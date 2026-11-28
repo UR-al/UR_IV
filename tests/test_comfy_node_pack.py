@@ -97,6 +97,7 @@ CUSTOM_WORKFLOW_NODES = frozenset({
     "ForgeNeoMossSpectrum",       # 1.9.0: Spectrum for MOSS-Image (MODEL -> MODEL; the compiler never emits it)
     "ForgeNeoDoraInferenceMode",  # 1.9.0: sam-extra's DoRA Inference Mode on a MODEL's DoRA patches (MODEL -> MODEL)
     "AIStudioLoraStack",          # Anima studio: Forge <lora:> tags -> LoRA loaders (the studio workflow, not the compiler)
+    "AIStudioRoutedLora",         # 1.22.0: routed-lokr native LoRA (shared + era expert by trigger/index/position)
     "AIStudioSaveForge",          # Anima studio: PNG save with Forge-style `parameters` + ComfyUI prompt/workflow chunks
     "AIStudioUpscaleImage",       # Anima studio: model upscale resized to original x scale_by (off = passthrough)
     "AIStudioPromptEncode",       # Anima studio: CLIPTextEncode + Forge prompt editing as timestep ranges
@@ -127,7 +128,7 @@ def _source(root: Path, body: str = "VALUE = 1\n") -> Path:
 
 MODEL_NODES_1_11 = ("AIStudioTextEncoderLoader", "AIStudioMossStream", "AIStudioAnimaReference", "AIStudioKrea2Reference")
 NODES_AFTER_1_10 = ("AIStudioRelight", "AIStudioExifView", "AIStudioAttention", "AIStudioInpaintDetailer",
-                    "AIStudioLoraControl", "AIStudioCFGSchedule", "AIStudioWordEmphasis")
+                    "AIStudioLoraControl", "AIStudioCFGSchedule", "AIStudioWordEmphasis", "AIStudioRoutedLora")
 
 
 class TestBundledComfyNodePack(unittest.TestCase):
@@ -197,7 +198,7 @@ class TestBundledComfyNodePack(unittest.TestCase):
 
     def test_expected_snapshot_matches_every_exported_bundled_node(self):
         self.assertFalse(COMPILER_BUILT_NODES & CUSTOM_WORKFLOW_NODES)
-        self.assertEqual(len(EXPECTED_BUNDLED_NODES), 62)
+        self.assertEqual(len(EXPECTED_BUNDLED_NODES), 63)
         self.assertEqual(EXPECTED_BUNDLED_NODES, frozenset(NODE_CLASS_MAPPINGS))
 
     def test_compiler_node_split_matches_app_sources(self):
@@ -246,7 +247,7 @@ class TestBundledComfyNodePack(unittest.TestCase):
         self.assertEqual(PACK_VERSION, bundled_pack.__version__)
 
     def test_adherence_release_is_1_17_0(self):
-        self.assertEqual(bundled_pack.__version__, "1.21.1")
+        self.assertEqual(bundled_pack.__version__, "1.23.0")
         root = Path(__file__).resolve().parent.parent
         source = (root / "core" / "comfy_node_pack.py").read_text(encoding="utf-8")
         self.assertIn("# 1.17.0: the studio's prompt adherence controls", source)
@@ -257,9 +258,39 @@ class TestBundledComfyNodePack(unittest.TestCase):
                      "`lora_ctl`", "`ext_cfg_schedule`", "`ext_emphasis`"):
             self.assertIn(text, changes)
 
+    def test_snapref_pair_release_is_1_23_0(self):
+        """1.23.0 = SnapRef v2s in the reference card: 2인 (stitched left / right + prompt clauses) and the 그림체 block."""
+        self.assertEqual(PACK_VERSION, "1.23.0")
+        root = Path(__file__).resolve().parent.parent
+        source = (root / "core" / "comfy_node_pack.py").read_text(encoding="utf-8")
+        self.assertIn("# 1.23.0: SnapRef v2s in the studio's reference card", source)
+        pack = root / "comfy_custom_nodes" / "ai_studio_forge_parity"
+        readme = (pack / "README.md").read_text(encoding="utf-8")
+        self.assertLess(readme.index("## 1.23.0 changes"), readme.index("## 1.22.0 changes"))
+        changes = " ".join(readme.split("## 1.23.0 changes", 1)[1].split("\n## ", 1)[0].split())
+        for text in ("`studio_reference_pair.py`", "`snapref_style.py`", "`reference_plan.js`", "`reference_pair_view.js`",
+                     "`reference_style_view.js`", "`reference_image_box.js`", "`characters`", "`image_right`", "`pair`",
+                     "`style_image_1`", "`style_weight_1`", "`style`", "`multi_layout=\"stitch\"`", "`AIStudioAnimaReference`",
+                     "`anima_ref_kv`", "`2girls`"):
+            with self.subTest(readme=text):
+                self.assertIn(text, changes)
+
+    def test_routed_lokr_release_is_1_22_0(self):
+        """1.22.0 = routed-lokr native LoRA (no bake): trigger routing in the studio stack, era= positions, a node."""
+        root = Path(__file__).resolve().parent.parent
+        source = (root / "core" / "comfy_node_pack.py").read_text(encoding="utf-8")
+        self.assertIn("# 1.22.0: routed-lokr native LoRA without baking", source)
+        pack = root / "comfy_custom_nodes" / "ai_studio_forge_parity"
+        readme = (pack / "README.md").read_text(encoding="utf-8")
+        self.assertLess(readme.index("## 1.22.0 changes"), readme.index("## 1.21.1 changes"))
+        changes = " ".join(readme.split("## 1.22.0 changes", 1)[1].split("\n## ", 1)[0].split())
+        for text in ("`routed_lokr.py`", "`routed_lokr_nodes.py`", "`AIStudioLoraStack`", "`AIStudioRoutedLora`",
+                     "`era=`", "`LoraTag.options`", "`tests/fixtures/routed_lokr_golden.json`"):
+            with self.subTest(readme=text):
+                self.assertIn(text, changes)
+
     def test_lora_model_folder_release_is_1_21_1(self):
         """1.21.1 = the LoRA picker reads D:\\LoRA's model folder (<MODEL>/<algo>/<group>/<run>, 11-16) in both parsers."""
-        self.assertEqual(PACK_VERSION, "1.21.1")
         root = Path(__file__).resolve().parent.parent
         source = (root / "core" / "comfy_node_pack.py").read_text(encoding="utf-8")
         self.assertIn("# 1.21.1: the studio's LoRA picker reads a model folder", source)

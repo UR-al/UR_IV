@@ -66,7 +66,9 @@ inspector recognises them.
   after the LoRA loaders; see "1.9.0 changes")
 - `AIStudioLoraStack` (Anima studio: strips Forge `<lora:name:strength>` tags from the positive/negative prompts and
   applies them to MODEL and CLIP through `ForgeNeoAnimaLoraLoader`; a LoRA file it cannot find is skipped with one
-  warning line)
+  warning line; a routed-lokr file is applied natively, see "1.22.0 changes")
+- `AIStudioRoutedLora` (one routed-lokr file: shared adapter + the expert picked by its trigger word in `text`, an expert
+  index or an era position; returns the text without the trigger, pack 1.22.0+)
 - `AIStudioSaveForge` (Anima studio: saves PNGs with a Forge-style `parameters` chunk built from the studio state
   (`Steps, Sampler, Schedule type, CFG scale, Shift, Seed, Size, Model, VAE`, plus `Denoising strength` and the `Hires …`
   keys when they apply) next to ComfyUI's `prompt` / `workflow` chunks, so the app's PNG Info and Forge read the files)
@@ -104,6 +106,54 @@ When the app generates from an ANIMA custom workflow it keeps
 model chain as they are (they already handle the 28/40/52-block layouts) and
 remaps only a core `LoraLoader` to `ForgeNeoAnimaLoraLoader`. Other LoRA nodes
 (including core `LoraLoaderModelOnly`) are rejected before queueing.
+
+## 1.23.0 changes
+
+- SnapRef 를 v2s 로 올린 뒤(노드·가중치, cs·char 는 v2a 와 비트 단위로 같음) 스튜디오 레퍼런스 카드에 2인 레퍼런스와 그림체 칸을
+  더했다. SnapRef(Anima)일 때만 보인다. 실행 규칙은 `reference_plan.js` 한 곳에 있고(Python 쪽 프롬프트 쌍둥이는
+  `studio_reference_pair.py`), 화면은 `reference_pair_view.js`·`reference_style_view.js` 로 나눴다(그림 칸은 `reference_image_box.js`).
+- 2인: 방식 줄 아래 `1인 / 2인` 스위치. 2인이면 왼쪽(`image`)·오른쪽(`image_right`) 그림을 나란히 한 장의 레퍼런스로 붙인다
+  (SnapRef 공식 두 캐릭터 방식: `image`·`image_2` + `multi_layout="stitch"`, 비중 1). 한쪽만 있으면 한 장으로 돌리고 알린다
+  (프롬프트엔 두 사람 설명이 그대로 들어감: 다른 한 명은 글로 그림). 워크플로에 두 번째 그림 노드가 없으면 저장된 2인도 1인으로 돈다.
+  칸마다 한 줄 설명과 여자/남자/기타, `좌우 바꾸기`(그림·설명·성별을 같이 바꿈), `그림의 인원 태그(2girls 등)를 프롬프트에 넣기`.
+  실행하는 프롬프트 맨 앞에 인원 태그(`2girls`·`1boy, 1girl`·`1girl, 1other` 등, 남·여·기타 순, 프롬프트에 없는 부분만:
+  `1girl` 이 있으면 `1boy` 만. 쉼표·줄바꿈으로 나눈 태그, `(2girls:1.2)` 같은 가중치 괄호도 알아봄)와
+  `the girl on the left is ...`, `the boy on the right is ...`(기타는 person)가 붙고 infotext 에도 남는다. 프롬프트의 `solo` 는
+  지우지 않고 카드가 지우라고 안내한다. X/Y/Z 는 이 말을 바탕 프롬프트에 한 번 굽고 칸마다 다시 붙이지 않는다(Prompt S/R 이
+  옛 말을 되살리지 않음). 세로로 긴 캔버스면 `공식 권장: 가로로 긴 크기` 안내. 1인의 첫 그림 칸에도 × 가 있어 비우면 그림체 칸이 풀린다.
+- 그림체 (v2s): 그림 최대 3장(앞 칸이 차면 다음 칸이 열림), 그림마다 세기 0~2. 캐릭터 그림이 하나도 없을 때만 SnapRef
+  `style` 모드로 돈다(캐릭터+그림체 섞기는 학습되지 않아 지원하지 않음: 캐릭터 그림이 있으면 칸이 회색으로 잠김). 고른 파일 이름에
+  v2s 가 없으면 목록의 가장 새 v2s 파일로 돌리고 카드가 알린다. v2s 파일이 없으면 실행을 막는다. 작은 그림도 같은 넓이로 키워서
+  넣는다(`snapref_style.py`, `참조 픽셀` 넓이, 변은 16의 배수, lanczos). 그림이 한 장이어도 그 세기를 SnapRef 에 보낸다.
+  세기가 모두 0 이면 실행을 막는다(카드 안내 + 노드 한국어 오류).
+- 상태 키(`reference`): `characters`(one/two), `image_right`, `pair`(left_text·right_text·left_kind·right_kind·count_tag),
+  `style_image_1`~`3`, `style_weight_1`~`3`. 옛 상태는 기본값을 받는다. 골든 `default_state`·`effective_prompt` 를 다시 만들었다.
+- `AIStudioAnimaReference`: `mode` 목록 맨 뒤에 `style`(저장된 워크플로 값 유지). 그림체 모드에선 그림 크기를 맞춘 뒤 SnapRef 를
+  부르고, 쓰는 파일의 헤더 메타데이터(`anima_ref_kv` 의 `modes`)에 그 모드가 없거나 SnapRef 메타데이터가 없으면 한국어 오류로
+  v2s 파일이 필요하다고 알린다. cs·char 는 SnapRef 의 `check_mode` 처럼 검사하지 않는다(어느 파일이든 돈다).
+- JS `withDefaults` 도 Python 처럼 레퍼런스 키를 정리한다: 모르는 키는 버리고, 그림 이름은 문자열만, `style_weight_*` 는 0~2,
+  `snapref.mode` 는 cs/char 만(저장된 `style` 이 캐릭터 그림을 그림체 모드로 돌리지 않음). 골든 `reference_normalize` 가 양쪽을 묶는다.
+
+## 1.22.0 changes
+
+- routed-lokr 원본 파일을 굽지 않고 그대로 쓴다(`routed_lokr.py`, `routed_lokr_nodes.py`). 파일 하나에 공통 어댑터와 시대별
+  전문가가 들어 있는 학습 결과(`ss_saved_format = routed-lokr-native`)를 `AIStudioLoraStack` 이 알아보고, 프롬프트에 쓴
+  트리거 단어(예: `otera_ki`)로 전문가를 골라 공통 + 그 전문가를 적용한다. 트리거는 학습 때처럼 인코딩 전에 프롬프트에서
+  지운다(`|||` 앞, 쉼표·줄바꿈으로 나뉜 정확한 단어만). 트리거가 없으면 공통 어댑터만, 서로 다른 트리거 둘은 오류.
+- 시대 사이 위치: `<lora:이름:1:era=1.5>` 처럼 태그에 `era=` 를 쓰면 이웃한 두 시대 전문가를 섞는다(스타일 전문가 sketch 는 섞지 않음).
+  태그의 `era=` 가 프롬프트 트리거보다 우선이고 트리거 단어는 그래도 지운다. `LoraTag.options` 가 `te`·`unet` 밖의 `key=value` 를 담는다.
+- 계산은 학습기의 무손실 bake(`routed_lokr_export.py --mode bake-point --format diff --formula lycoris`)와 같은 fp32 식:
+  `V = W0 + dW_shared + Σ c·dW_expert`, `W' = V · (dora_scale + Σ c·expert_dora_delta) / (‖V‖_행 + eps)`, 강도 `s` 는
+  `W0 + s·(W' − W0)`. ComfyUI `WeightAdapterBase` 로 넣어 일반·lowvram·dynamic VRAM 로딩 모두 같은 식을 쓴다(시대마다 10 GiB 굽기 불필요).
+  골든 `tests/fixtures/routed_lokr_golden.json` 은 학습기 함수로 만든 값이다.
+- `AIStudioRoutedLora` 노드: 스튜디오 밖 그래프용(MODEL → MODEL, 모드: 텍스트 트리거 / 공통만 / 전문가 번호 / 시대 위치).
+- routed 패치는 키마다 패치 목록 맨 앞에 둔다: 앞뒤에 다른 LoRA 가 있어도 DoRA 가 베이스 가중치로 정규화하고, 다른 LoRA 는
+  그 위에 더해진다(bake 와 같은 결과). 모델 블록 수가 파일과 다르면(2.9B 파일을 52블록 3.8B 에) 오류.
+- 한 스택의 routed 파일들은 태그를 지우기 전 프롬프트로 전문가를 고르고(같은 트리거를 쓰는 두 파일도 각각 라우팅) 트리거는
+  부정 프롬프트에서도 지운다. 하이레스 덮어쓰기·SAM3 프롬프트도 인코딩 전에 이 프로세스가 적용한 routed 파일의 트리거를 지운다.
+  `(otera_ki:1.1)`·대문자·BREAK 처럼 라우팅이 못 읽는 표기는 경고를 남긴다.
+- 기본 `ForgeNeoAnimaLoraLoader`(앱 컴파일러 경로)에 routed 파일이 오면 패치 0개로 조용히 넘어가지 않고 안내 오류를 낸다.
+  XYZ LoRA 축이 열 강도를 바꿔도 태그의 `era=` 는 남긴다. routed 파일 캐시는 프로세스에 하나(최대 2개)이고 `/free` 때 비운다.
 
 ## 1.21.1 changes
 

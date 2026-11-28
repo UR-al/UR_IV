@@ -31,6 +31,12 @@ class StudioLogicGoldenTests(unittest.TestCase):
             with self.subTest(state=case["state"]):
                 self.assertEqual(effective_prompt(normalize_state(case["state"])), case["expected"])
 
+    def test_reference_normalize_cases(self):
+        # 1.23.0 review: the JS twin cleans the reference keys a run's plan reads the same way
+        for case in self.golden["reference_normalize"]:
+            with self.subTest(case["reference"]):
+                self.assertEqual(normalize_state({"reference": case["reference"]})["reference"], case["expected"])
+
     def test_effective_negative_cases(self):
         for case in self.golden["effective_negative"]:
             with self.subTest(state=case["state"]):

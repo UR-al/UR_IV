@@ -4,6 +4,7 @@
 // studio_infotext.py's text; js_tests/fixtures/studio_logic_golden.json pins both sides.
 import { EXT_DEFAULTS, EXT_ROLES, extCnsInputs, extInputs, extModes, extNeedsSam3Mask, normalizeExt, sam3MaskOnly, sam3PassInputs } from "./studio_ext.js";
 import { postDefaults, postInputs } from "./studio_post.js";
+import { DEFAULT_PAIR, REFERENCE_CHARACTERS, STYLE_SLOTS, normalizePair, snaprefPlan, withPair } from "./reference_plan.js";
 import { ROLES } from "./studio_roles.js";
 
 export const DORA_MODES = Object.freeze([
@@ -28,6 +29,7 @@ const FORGE_ATTENTION = "pytorch"; // "Forge처럼": the user's Forge runs --use
 export const REFERENCE_METHODS = Object.freeze(["snapref", "ref_adapter"]);
 export const REFERENCE_CORRECTIONS = Object.freeze(["apg", "rescale", "none"]);
 export const REFERENCE_LAYOUTS = Object.freeze(["separate", "stitch"]); // SnapRef v2a, several pictures (studio_state.py)
+export const PANEL_REFERENCE_MODES = Object.freeze(["cs", "char"]); // studio_state.PANEL_REFERENCE_MODES: "style" is the plan's alone
 export const KREA2_POSITIONS = Object.freeze(["aligned (trained)", "beside (right of target)"]);
 export const INPAINT_FILLS = Object.freeze(["original", "fill", "latent noise", "latent nothing"]);
 // The LoRA card's adherence settings (studio_adherence.py CROSS_ATTN_MODES, LORA_BASE_MAX).
@@ -108,6 +110,13 @@ export const DEFAULT_STATE = deepFreeze({
     image: "",
     image_2: "", // SnapRef only: another picture of the same character
     image_3: "", // SnapRef v2a: a third one
+    // pack 1.23.0, SnapRef only (reference_plan.js): two characters side by side, image = the left one
+    characters: REFERENCE_CHARACTERS[0],
+    image_right: "",
+    pair: DEFAULT_PAIR,
+    // pack 1.23.0, SnapRef v2s: art style pictures, used only while no character picture is set
+    ...Object.fromEntries(STYLE_SLOTS.map((slot) => [`style_image_${slot}`, ""])),
+    ...Object.fromEntries(STYLE_SLOTS.map((slot) => [`style_weight_${slot}`, 1.0])),
     method: REFERENCE_METHODS[0], // Anima's two adapters; Krea2 has its own section
     megapixels: 1.0,
     snapref: { file: "", mode: "cs", strength: 0.0, fidelity: 1.0, weight_1: 1.0, weight_2: 1.0, weight_3: 1.0, multi_layout: REFERENCE_LAYOUTS[0], guidance_on: true, guidance: 4.5, correction: "apg", ref_end: 1.0, caption: "" },
@@ -142,10 +151,34 @@ function normalizeLora(item) {
   };
 }
 
+const NUMBER_TEXT = /^\s*[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?\s*$/i;
+
+/** studio_state._float: a number (or a number's text) clamped to lo..hi; a bool, any other value or a non-finite one is `fallback`. */
+function floatIn(value, fallback, lo, hi) {
+  const number = typeof value === "number" ? value : typeof value === "string" && NUMBER_TEXT.test(value) ? Number(value) : NaN;
+  return Number.isFinite(number) ? Math.max(lo, Math.min(hi, number)) : fallback;
+}
+
+const known = (value, defaults) => Object.fromEntries(Object.keys(defaults).filter((key) => key in value).map((key) => [key, value[key]]));
+const PICTURE_KEYS = ["image", "image_2", "image_3", "image_right", ...STYLE_SLOTS.map((slot) => `style_image_${slot}`)];
+
+/**
+ * studio_state._reference for the keys a run's plan reads (pack 1.23.0 review): unknown keys dropped, picture names
+ * strings only, the art style weights 0..2, and SnapRef's mode the panel's cs / char (style is the plan's alone).
+ */
 function normalizeReference(raw) {
   const value = isObject(raw) ? raw : {};
-  const out = { ...structuredClone(DEFAULT_STATE.reference), ...value };
-  for (const key of REFERENCE_SECTIONS) out[key] = { ...DEFAULT_STATE.reference[key], ...(isObject(value[key]) ? value[key] : {}) };
+  const defaults = DEFAULT_STATE.reference;
+  const out = { ...structuredClone(defaults), ...known(value, defaults) };
+  for (const key of REFERENCE_SECTIONS) out[key] = { ...defaults[key], ...(isObject(value[key]) ? known(value[key], defaults[key]) : {}) };
+  if (!REFERENCE_CHARACTERS.includes(out.characters)) out.characters = defaults.characters;
+  for (const key of PICTURE_KEYS) if (typeof out[key] !== "string") out[key] = defaults[key];
+  for (const slot of STYLE_SLOTS) {
+    const key = `style_weight_${slot}`;
+    out[key] = floatIn(value[key], defaults[key], 0, 2);
+  }
+  if (!PANEL_REFERENCE_MODES.includes(out.snapref.mode)) out.snapref.mode = defaults.snapref.mode;
+  out.pair = normalizePair(value.pair);
   return out;
 }
 
@@ -214,9 +247,12 @@ export function addPromptTrigger(state, trigger) {
   state[PROMPT_SWITCHES.prompt] = true;
 }
 
-/** studio_state.effective_prompt: the assembled prompt plus `<lora:name:strength>` for enabled list LoRAs not already tagged (R3). */
+/**
+ * studio_state.effective_prompt: the assembled prompt plus `<lora:name:strength>` for enabled list LoRAs not already tagged (R3).
+ * A 2인 SnapRef run gets its pair's count tag and left / right clauses in front (reference_plan.withPair).
+ */
 export function effectivePrompt(state) {
-  const prompt = assembledPrompt(state);
+  const prompt = withPair(assembledPrompt(state), state.reference, modelFamily(state.unet));
   const tagged = new Set([...prompt.matchAll(/<lora:([^:>]*)[:>]/g)].map((match) => match[1]));
   const tags = (state.loras || [])
     .filter((item) => item.on && item.name && !tagged.has(item.name))
@@ -336,6 +372,9 @@ export function referenceFile(state, family) {
 
 const referenceRuns = (s, family) => s.reference.on && family !== "moss";
 
+/** Anima's SnapRef reads reference_plan.snaprefPlan (1인 / 2인 / art style); null for every other reference. */
+const snaprefRun = (s, family, loras) => (family === "anima" && s.reference.method === "snapref" ? snaprefPlan(s.reference, loras) : null);
+
 /** The guidance suite when its row is on, else null. */
 const guidanceOn = (s) => (s.ext.guidance.on ? s.ext.guidance : null);
 
@@ -362,6 +401,8 @@ export const PICK_NOTICES = Object.freeze({
   controlnet: "ControlNet 모델 고르기",
   referenceImage: "레퍼런스 이미지 고르기",
   referenceFile: "레퍼런스 파일 고르기",
+  referenceStyleFile: "그림체 레퍼런스는 SnapRef v2s 파일이 필요함: LoRA 폴더에 받기",
+  referenceStyleWeight: "그림체 세기가 모두 0: 하나 이상 0 보다 크게",
   snaprefPag: "SnapRef 는 PAG 와 같이 못 씀: Ref Adapter 로 바꾸거나 PAG 끄기",
 });
 
@@ -385,9 +426,10 @@ export function missingSam3Picks(state, action = null) {
 /**
  * Why a run of `state` must not start (an empty pick would run the loader's first file), else "". `action` is a
  * gallery post-processing run ("upscale" needs only the upscale model), null for a generation. `sam3: false` leaves the
- * SAM3 picks out: a plot's cells may bring them (run_controller.js checks the cells).
+ * SAM3 picks out: a plot's cells may bring them (run_controller.js checks the cells). `loras`: the LoRA file list, where an
+ * art style run whose picked SnapRef file has no style mode finds a v2s one.
  */
-export function missingPicks(state, action = null, { sam3 = true } = {}) {
+export function missingPicks(state, action = null, { sam3 = true, loras } = {}) {
   const s = withDefaults(state);
   const upscale = action === "upscale" || (action === null && s.upscale.on);
   const draws = postDraws(s, action);
@@ -397,8 +439,13 @@ export function missingPicks(state, action = null, { sam3 = true } = {}) {
   if (sam3Pick) return sam3Pick;
   const family = modelFamily(s.unet);
   if (draws && referenceRuns(s, family)) {
-    if (!s.reference.image) return PICK_NOTICES.referenceImage;
-    if (!referenceFile(s, family)) return PICK_NOTICES.referenceFile;
+    const plan = snaprefRun(s, family, loras);
+    if (!(plan ? plan.images[0] : s.reference.image)) return PICK_NOTICES.referenceImage;
+    if (plan?.path === "style" && !plan.file) return PICK_NOTICES.referenceStyleFile;
+    if (plan?.path === "style" && plan.images.every((image, index) => !image || !(plan.inputs[`weight_${index + 1}`] > 0))) {
+      return PICK_NOTICES.referenceStyleWeight; // SnapRef drops weight-0 pictures and stops when none is left
+    }
+    if (!(plan ? plan.file : referenceFile(s, family))) return PICK_NOTICES.referenceFile;
     if (snaprefPagClash(s, family)) return PICK_NOTICES.snaprefPag;
   }
   return "";
@@ -651,6 +698,8 @@ function mainInputs(s, options) {
   const size = isI2i ? s.i2i : s;
   const generation = generationSize(s);
   const encode = { steps: s.steps, forge_syntax: s.forge_like.master && s.forge_like.prompt_syntax };
+  const plan = snaprefRun(s, family, options.loras);
+  const pictures = plan ? plan.images : [s.reference.image, s.reference.image_2, s.reference.image_3];
   return {
     unet: is38 ? {} : { unet_name: choice(s.unet) },
     unet38: is38 ? { model_name: choice(s.unet) } : {},
@@ -668,10 +717,10 @@ function mainInputs(s, options) {
     attention: { mode: effectiveAttention(s) },
     pos_encode: encode,
     neg_encode: encode,
-    reference_image: { image: choice(s.reference.image) },
-    reference_image_2: { image: choice(s.reference.image_2) },
-    reference_image_3: { image: choice(s.reference.image_3) },
-    anima_ref: animaRefInputs(s.reference),
+    reference_image: { image: choice(pictures[0]) },
+    reference_image_2: { image: choice(pictures[1]) },
+    reference_image_3: { image: choice(pictures[2]) },
+    anima_ref: { ...animaRefInputs(s.reference), ...plan?.inputs },
     krea2_ref: { ...s.reference.krea2, width: size.width, height: size.height, ...encode },
     latent: {
       mode: !isI2i ? "txt2img" : s.i2i_mode === "inpaint" ? "inpaint" : "img2img",
@@ -758,9 +807,10 @@ export function stageModes(state, postAction = null, options = {}) {
   if (family !== "moss" || (!s.moss_stream && !layerSkipOn(s))) bypass.add("moss_stream"); // one node carries both MOSS switches
   if (!effectiveLoraBase(s) && effectiveCrossAttn(s) === CROSS_ATTN_MODES[0]) bypass.add("lora_ctl");
   const reference = referenceRuns(s, family);
+  const plan = reference ? snaprefRun(s, family, options.loras) : null; // only SnapRef reads a second or third picture
   if (!reference) bypass.add("reference_image");
-  if (!reference || family !== "anima" || s.reference.method !== "snapref" || !s.reference.image_2) bypass.add("reference_image_2");
-  if (!reference || family !== "anima" || s.reference.method !== "snapref" || !s.reference.image_3) bypass.add("reference_image_3");
+  if (!plan?.images[1]) bypass.add("reference_image_2");
+  if (!plan?.images[2]) bypass.add("reference_image_3");
   if (!reference || family !== "anima") bypass.add("anima_ref");
   if (!reference || family !== "krea2") bypass.add("krea2_ref");
   if (s.tab === "t2i") bypass.add("i2i_image");

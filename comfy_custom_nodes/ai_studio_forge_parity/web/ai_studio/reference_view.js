@@ -2,6 +2,10 @@
 // Anima picks SnapRef or Anima Ref Adapter; Krea2 uses comfyui-krea2edit with an edit LoRA; MOSS has none.
 // Pure ES module: nothing runs at import (ComfyUI also loads this file as an extension).
 import { extLine } from "./ext_view.js";
+import { imageBox } from "./reference_image_box.js";
+import { characterPills, pairPictures } from "./reference_pair_view.js";
+import { snaprefPlan } from "./reference_plan.js";
+import { styleBlock } from "./reference_style_view.js";
 import { h, numberBox, optionItems, pill, select } from "./studio_dom.js";
 import { FAMILY_LABELS } from "./studio_ext.js";
 import { KREA2_POSITIONS, REFERENCE_CORRECTIONS, REFERENCE_LAYOUTS, REFERENCE_METHODS, addPromptTrigger, referenceFile } from "./studio_logic.js";
@@ -46,34 +50,20 @@ export function referenceBlock(family, method, hasRole) {
   return hasRole && !hasRole(role) ? OLD_GRAPH : "";
 }
 
-/** A picture box of `key` ("image" | "image_2" | "image_3"), read and uploaded through `node`; `clear` adds a remove button. */
-function imageBox(reference, view, { key, node, label, clear = false }) {
-  const value = reference[key]; // not the node's value: a fresh LoadImage holds the first file of input/
-  const file = h("input", { type: "file", accept: "image/*", hidden: true, onChange: async (event) => {
-    const chosen = event.target.files?.[0];
-    if (!chosen) return;
-    const uploaded = await node?.upload(chosen);
-    if (uploaded?.name) view.set((s) => { s.reference[key] = uploaded.name; }, true);
-  } });
-  const picture = value
-    ? h("img", { class: "ais-i2i-img", src: node?.url(value), alt: label })
-    : h("span", {}, label);
-  const remove = clear && value
-    ? h("button", { type: "button", class: "ais-mini ais-ref-clear", title: "빼기", onClick: (event) => {
-      event.stopPropagation();
-      view.set((s) => { s.reference[key] = ""; }, true);
-    } }, "×")
-    : null;
-  return h("div", { class: "ais-i2i-box", title: "눌러서 이미지 고르기", onClick: () => file.click() }, picture, remove, file);
-}
-
 /** SnapRef reads a second picture of the same character; a workflow from before 1.12.0 has no node for it. */
 const hasSecondImage = (reference, view) =>
   view.family === "anima" && reference.method === "snapref" && (!view.hasRole || view.hasRole("reference_image_2"));
 
 /** SnapRef v2a reads a third one (1.18.0's node); its box opens once the second picture is there. */
 const hasThirdImage = (reference, view) =>
-  hasSecondImage(reference, view) && (!view.hasRole || view.hasRole("reference_image_3")) && Boolean(reference.image_2 || reference.image_3);
+  hasSecondImage(reference, view) && !twoCharacters(reference, view) && (!view.hasRole || view.hasRole("reference_image_3"))
+  && Boolean(reference.image_2 || reference.image_3);
+
+/** 2인 (pack 1.23.0): the left and right pictures run in the first two picture roles, stitched into one reference. */
+const twoCharacters = (reference, view) => reference.characters === "two" && hasSecondImage(reference, view);
+
+/** What a SnapRef run on Anima feeds (reference_plan.snaprefPlan), null for the other references. */
+const planOf = (reference, view) => (view.family === "anima" && reference.method === "snapref" ? snaprefPlan(reference, view.loras) : null);
 
 const field = (label, control) =>
   h("div", { class: "ais-row" }, h("span", { class: "ais-label" }, label), h("span", { class: "ais-ctl" }, control));
@@ -108,7 +98,7 @@ function snaprefFields(reference, view) {
   const write = (key) => (value) => view.set((s) => { s.reference.snapref[key] = value; });
   const weight = (key, label, title) => field(label, number(values[key], write(key), { min: 0, max: 2, step: 0.05, title }));
   const third = Boolean(reference.image_3) && hasThirdImage(reference, view);
-  const several = Boolean(reference.image_2) || third;
+  const several = !twoCharacters(reference, view) && (Boolean(reference.image_2) || third); // 2인 is always stitched
   const separate = values.multi_layout !== "stitch"; // stitched pictures are one reference: no per-picture weights
   return [
     field("파일", filePick("snapref", values.file, view, (value) => view.set((s) => { s.reference.snapref.file = value; }, true))),
@@ -116,7 +106,7 @@ function snaprefFields(reference, view) {
     field("세기", number(values.strength, write("strength"), { min: -3, max: 3, step: 0.1, title: "로그 눈금. 0 = 학습값, +1 = 약 2.7배" })),
     several ? field("여러 장", select(LAYOUT_ITEMS, values.multi_layout, (value) => view.set((s) => { s.reference.snapref.multi_layout = value; }, true))) : null,
     several && separate ? weight("weight_1", "비중 1", "첫 그림이 얼마나 반영되는지. 1 = 학습값") : null,
-    reference.image_2 && separate ? weight("weight_2", "비중 2", "둘째 그림이 얼마나 반영되는지. 0 = 안 씀") : null,
+    several && reference.image_2 && separate ? weight("weight_2", "비중 2", "둘째 그림이 얼마나 반영되는지. 0 = 안 씀") : null,
     third && separate ? weight("weight_3", "비중 3", "셋째 그림이 얼마나 반영되는지. 0 = 안 씀") : null,
     field("가이던스", [pill(values.guidance_on, () => view.set((s) => { s.reference.snapref.guidance_on = !values.guidance_on; }, true)),
       values.guidance_on ? number(values.guidance, write("guidance"), { min: 0, max: 20, step: 0.1, title: "스텝마다 모델 호출 한 번 더" }) : null]),
@@ -165,6 +155,7 @@ function animaFields(reference, view) {
   return [
     field("방식", methods),
     blocked ? h("div", { class: "ais-note" }, blocked) : null,
+    reference.method === "snapref" && hasSecondImage(reference, view) ? field("인원", characterPills(reference, view)) : null,
     ...(reference.method === "snapref" ? snaprefFields(reference, view) : adapterFields(reference.ref_adapter, view)),
     field("참조 픽셀", number(reference.megapixels, (value) => view.set((s) => { s.reference.megapixels = value; }), { min: 0.25, max: 2, step: 0.05, title: "메가픽셀" })),
   ];
@@ -172,20 +163,24 @@ function animaFields(reference, view) {
 
 function fields(state, view) {
   const { reference } = state;
-  const pictures = [imageBox(reference, view, { key: "image", node: view.image, label: "레퍼런스 이미지" })];
-  if (hasSecondImage(reference, view)) {
+  const plan = planOf(reference, view);
+  const two = Boolean(plan) && twoCharacters(reference, view);
+  const pictures = two ? pairPictures(state, view, plan) : [imageBox(reference, view, { key: "image", node: view.image, label: "레퍼런스 이미지", clear: Boolean(plan) })]; // SnapRef: × frees the 그림체 block
+  if (!two && hasSecondImage(reference, view)) {
     pictures.push(imageBox(reference, view, { key: "image_2", node: view.image2, label: "같은 캐릭터 2장째 (선택)", clear: true }));
   }
-  if (hasThirdImage(reference, view)) {
+  if (!two && hasThirdImage(reference, view)) {
     pictures.push(imageBox(reference, view, { key: "image_3", node: view.image3, label: "같은 캐릭터 3장째 (선택)", clear: true }));
   }
-  return h("div", { class: "ais-ext-body ais-ref-body" }, h("div", { class: "ais-ref-images" }, pictures), h("div", { class: "ais-ext-fields" },
-    view.family === "krea2" ? krea2Fields(reference.krea2, view) : animaFields(reference, view)));
+  if (plan) pictures.push(styleBlock(reference, view, plan));
+  return h("div", { class: `ais-ext-body ais-ref-body${two ? " ais-ref-two" : ""}` }, h("div", { class: "ais-ref-images" }, pictures),
+    h("div", { class: "ais-ext-fields" }, view.family === "krea2" ? krea2Fields(reference.krea2, view) : animaFields(reference, view)));
 }
 
 /**
  * The card. `view`: `set(mutate, rerender)`, `hasRole(role)` (optional), `family`, `memory` (extMemory()),
- * `rerender()`, `loras` (file names), `refreshLoras()` (optional), `image`, `image2` and `image3` {url(value), upload(file) -> {name}}.
+ * `rerender()`, `loras` (file names), `refreshLoras()` (optional), `image`, `image2` and `image3` {url(value), upload(file) -> {name}}:
+ * the picture roles' nodes, also for SnapRef's 2인 right picture (image2) and its art style pictures (image, image2, image3).
  */
 export function renderReference(state, view) {
   const { reference } = state;
@@ -205,7 +200,8 @@ export function renderReference(state, view) {
     }, true);
     view.refreshLoras?.();
   };
-  const ready = reference.image && referenceFile(state, view.family);
+  const plan = planOf(reference, view);
+  const ready = plan ? plan.images[0] && plan.file : reference.image && referenceFile(state, view.family);
   const title = `레퍼런스 (${FAMILY_LABELS[view.family]})`;
   return h("div", { class: "ais-node ais-ext-group" },
     h("div", { class: "ais-nt" }, h("span", {}, "레퍼런스")),

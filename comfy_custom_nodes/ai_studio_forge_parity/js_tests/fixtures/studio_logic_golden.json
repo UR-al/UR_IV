@@ -149,6 +149,21 @@
       "image": "",
       "image_2": "",
       "image_3": "",
+      "characters": "one",
+      "image_right": "",
+      "pair": {
+        "left_text": "",
+        "right_text": "",
+        "left_kind": "girl",
+        "right_kind": "girl",
+        "count_tag": false
+      },
+      "style_image_1": "",
+      "style_image_2": "",
+      "style_image_3": "",
+      "style_weight_1": 1.0,
+      "style_weight_2": 1.0,
+      "style_weight_3": 1.0,
       "method": "snapref",
       "megapixels": 1.0,
       "snapref": {
@@ -921,6 +936,499 @@
         "prompt_suffix": "x"
       },
       "expected": "1girl, \n"
+    },
+    {
+      "state": {
+        "prompt": "smile, park",
+        "unet": "anima-2.9b.safetensors",
+        "reference": {
+          "on": true,
+          "characters": "two",
+          "image": "left.png",
+          "image_right": "right.png",
+          "pair": {
+            "left_text": "a witch girl",
+            "right_text": "a magical girl"
+          }
+        }
+      },
+      "expected": "the girl on the left is a witch girl, the girl on the right is a magical girl, smile, park"
+    },
+    {
+      "state": {
+        "prompt": "smile, park",
+        "unet": "anima-2.9b.safetensors",
+        "reference": {
+          "on": true,
+          "characters": "two",
+          "image": "left.png",
+          "image_right": "right.png",
+          "pair": {
+            "left_text": "a witch girl",
+            "right_text": "a magical girl",
+            "count_tag": true
+          }
+        }
+      },
+      "expected": "2girls, the girl on the left is a witch girl, the girl on the right is a magical girl, smile, park"
+    },
+    {
+      "state": {
+        "prompt": "smile, park",
+        "unet": "anima-2.9b.safetensors",
+        "reference": {
+          "on": true,
+          "characters": "two",
+          "image": "left.png",
+          "image_right": "right.png",
+          "pair": {
+            "left_text": "a witch girl",
+            "right_text": "a knight",
+            "count_tag": true,
+            "right_kind": "boy"
+          }
+        }
+      },
+      "expected": "1boy, 1girl, the girl on the left is a witch girl, the boy on the right is a knight, smile, park"
+    },
+    {
+      "state": {
+        "prompt": "smile, park",
+        "unet": "anima-2.9b.safetensors",
+        "reference": {
+          "on": true,
+          "characters": "two",
+          "image": "left.png",
+          "image_right": "right.png",
+          "pair": {
+            "left_text": "",
+            "right_text": "a magical girl",
+            "count_tag": true,
+            "left_kind": "other",
+            "right_kind": "other"
+          }
+        }
+      },
+      "expected": "2others, the person on the right is a magical girl, smile, park"
+    },
+    {
+      "state": {
+        "prompt": "smile, park",
+        "unet": "anima-2.9b.safetensors",
+        "reference": {
+          "on": true,
+          "characters": "two",
+          "image": "left.png",
+          "image_right": "right.png",
+          "pair": {
+            "left_text": "",
+            "right_text": "",
+            "count_tag": true,
+            "left_kind": "boy",
+            "right_kind": "other"
+          }
+        }
+      },
+      "expected": "1boy, 1other, smile, park"
+    },
+    {
+      "state": {
+        "prompt": "2girls, smile",
+        "unet": "anima-2.9b.safetensors",
+        "reference": {
+          "on": true,
+          "characters": "two",
+          "image": "left.png",
+          "image_right": "right.png",
+          "pair": {
+            "left_text": "a witch girl",
+            "right_text": "a magical girl",
+            "count_tag": true
+          }
+        }
+      },
+      "expected": "the girl on the left is a witch girl, the girl on the right is a magical girl, 2girls, smile"
+    },
+    {
+      "state": {
+        "prompt": "1BOY , 1girl, smile",
+        "unet": "anima-2.9b.safetensors",
+        "reference": {
+          "on": true,
+          "characters": "two",
+          "image": "left.png",
+          "image_right": "right.png",
+          "pair": {
+            "left_text": "a witch girl",
+            "right_text": "a magical girl",
+            "count_tag": true,
+            "right_kind": "boy"
+          }
+        }
+      },
+      "expected": "the girl on the left is a witch girl, the boy on the right is a magical girl, 1BOY , 1girl, smile"
+    },
+    {
+      "state": {
+        "prompt": "the girl on the left is a witch girl, smile",
+        "unet": "anima-2.9b.safetensors",
+        "reference": {
+          "on": true,
+          "characters": "two",
+          "image": "left.png",
+          "image_right": "right.png",
+          "pair": {
+            "left_text": "a witch girl",
+            "right_text": "a magical girl"
+          }
+        }
+      },
+      "expected": "the girl on the right is a magical girl, the girl on the left is a witch girl, smile"
+    },
+    {
+      "state": {
+        "prompt": "smile, park",
+        "unet": "anima-2.9b.safetensors",
+        "reference": {
+          "on": true,
+          "characters": "two",
+          "image": "left.png",
+          "image_right": "right.png",
+          "pair": {
+            "left_text": "  a witch,\r\nwith a hat ,",
+            "right_text": "\n"
+          }
+        }
+      },
+      "expected": "the girl on the left is a witch, with a hat, smile, park"
+    },
+    {
+      "state": {
+        "prompt": "smile, park",
+        "unet": "anima-2.9b.safetensors",
+        "reference": {
+          "on": true,
+          "characters": "two",
+          "image": "left.png",
+          "image_right": "right.png",
+          "pair": {
+            "left_text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "right_text": "a magical girl"
+          }
+        }
+      },
+      "expected": "the girl on the left is xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, the girl on the right is a magical girl, smile, park"
+    },
+    {
+      "state": {
+        "prompt": "",
+        "unet": "anima-2.9b.safetensors",
+        "reference": {
+          "on": true,
+          "characters": "two",
+          "image": "left.png",
+          "image_right": "right.png",
+          "pair": {
+            "left_text": "a witch girl",
+            "right_text": "a magical girl",
+            "count_tag": true
+          }
+        }
+      },
+      "expected": "2girls, the girl on the left is a witch girl, the girl on the right is a magical girl"
+    },
+    {
+      "state": {
+        "prompt": "smile, park",
+        "unet": "anima-2.9b.safetensors",
+        "reference": {
+          "on": true,
+          "characters": "one",
+          "image": "left.png",
+          "image_right": "right.png",
+          "pair": {
+            "left_text": "a witch girl",
+            "right_text": "a magical girl"
+          }
+        }
+      },
+      "expected": "smile, park"
+    },
+    {
+      "state": {
+        "prompt": "smile, park",
+        "unet": "anima-2.9b.safetensors",
+        "reference": {
+          "on": false,
+          "characters": "two",
+          "image": "left.png",
+          "image_right": "right.png",
+          "pair": {
+            "left_text": "a witch girl",
+            "right_text": "a magical girl"
+          }
+        }
+      },
+      "expected": "smile, park"
+    },
+    {
+      "state": {
+        "prompt": "smile, park",
+        "unet": "anima-2.9b.safetensors",
+        "reference": {
+          "on": true,
+          "characters": "two",
+          "image": "left.png",
+          "image_right": "right.png",
+          "method": "ref_adapter",
+          "pair": {
+            "left_text": "a witch girl",
+            "right_text": "a magical girl"
+          }
+        }
+      },
+      "expected": "smile, park"
+    },
+    {
+      "state": {
+        "prompt": "smile, park",
+        "unet": "anima-2.9b.safetensors",
+        "reference": {
+          "on": true,
+          "characters": "two",
+          "image": "",
+          "image_right": "",
+          "pair": {
+            "left_text": "a witch girl",
+            "right_text": "a magical girl"
+          }
+        }
+      },
+      "expected": "smile, park"
+    },
+    {
+      "state": {
+        "prompt": "smile, park",
+        "unet": "anima-2.9b.safetensors",
+        "reference": {
+          "on": true,
+          "characters": "two",
+          "image": "",
+          "image_right": "right.png",
+          "pair": {
+            "left_text": "a witch girl",
+            "right_text": "a magical girl"
+          }
+        }
+      },
+      "expected": "the girl on the left is a witch girl, the girl on the right is a magical girl, smile, park"
+    },
+    {
+      "state": {
+        "prompt": "smile, park",
+        "unet": "moss_image_sft.safetensors",
+        "reference": {
+          "on": true,
+          "characters": "two",
+          "image": "left.png",
+          "image_right": "right.png",
+          "pair": {
+            "left_text": "a witch girl",
+            "right_text": "a magical girl"
+          }
+        }
+      },
+      "expected": "smile, park"
+    },
+    {
+      "state": {
+        "prompt": "smile, park",
+        "unet": "krea2_raw.safetensors",
+        "reference": {
+          "on": true,
+          "characters": "two",
+          "image": "left.png",
+          "image_right": "right.png",
+          "pair": {
+            "left_text": "a witch girl",
+            "right_text": "a magical girl"
+          }
+        }
+      },
+      "expected": "smile, park"
+    },
+    {
+      "state": {
+        "prompt": "smile, park",
+        "unet": "anima-2.9b.safetensors",
+        "reference": {
+          "on": true,
+          "characters": "two",
+          "image": "left.png",
+          "image_right": "right.png",
+          "pair": {
+            "left_text": "a witch girl",
+            "right_text": "a magical girl",
+            "left_kind": "cat",
+            "count_tag": "yes"
+          }
+        }
+      },
+      "expected": "the girl on the left is a witch girl, the girl on the right is a magical girl, smile, park"
+    },
+    {
+      "state": {
+        "prompt": "smile, park",
+        "unet": "anima-2.9b.safetensors",
+        "reference": {
+          "on": true,
+          "characters": "two",
+          "image": "left.png",
+          "image_right": "right.png",
+          "pair": {
+            "left_text": "a witch girl",
+            "right_text": "a magical girl",
+            "count_tag": true
+          }
+        },
+        "prompt_prefix": "masterpiece",
+        "loras": [
+          {
+            "on": true,
+            "name": "style",
+            "strength": 0.8
+          }
+        ]
+      },
+      "expected": "2girls, the girl on the left is a witch girl, the girl on the right is a magical girl, masterpiece, smile, park <lora:style:0.8>"
+    },
+    {
+      "state": {
+        "prompt": "(2girls:1.2), smile",
+        "unet": "anima-2.9b.safetensors",
+        "reference": {
+          "on": true,
+          "characters": "two",
+          "image": "left.png",
+          "image_right": "right.png",
+          "pair": {
+            "left_text": "a witch girl",
+            "right_text": "a magical girl",
+            "count_tag": true
+          }
+        }
+      },
+      "expected": "the girl on the left is a witch girl, the girl on the right is a magical girl, (2girls:1.2), smile"
+    },
+    {
+      "state": {
+        "prompt": "(2girls), smile",
+        "unet": "anima-2.9b.safetensors",
+        "reference": {
+          "on": true,
+          "characters": "two",
+          "image": "left.png",
+          "image_right": "right.png",
+          "pair": {
+            "left_text": "a witch girl",
+            "right_text": "a magical girl",
+            "count_tag": true
+          }
+        }
+      },
+      "expected": "the girl on the left is a witch girl, the girl on the right is a magical girl, (2girls), smile"
+    },
+    {
+      "state": {
+        "prompt": "2girls\nsmile",
+        "unet": "anima-2.9b.safetensors",
+        "reference": {
+          "on": true,
+          "characters": "two",
+          "image": "left.png",
+          "image_right": "right.png",
+          "pair": {
+            "left_text": "a witch girl",
+            "right_text": "a magical girl",
+            "count_tag": true
+          }
+        }
+      },
+      "expected": "the girl on the left is a witch girl, the girl on the right is a magical girl, 2girls\nsmile"
+    },
+    {
+      "state": {
+        "prompt": "1girl, smile",
+        "unet": "anima-2.9b.safetensors",
+        "reference": {
+          "on": true,
+          "characters": "two",
+          "image": "left.png",
+          "image_right": "right.png",
+          "pair": {
+            "left_text": "a witch girl",
+            "right_text": "a magical girl",
+            "count_tag": true,
+            "left_kind": "boy"
+          }
+        }
+      },
+      "expected": "1boy, the boy on the left is a witch girl, the girl on the right is a magical girl, 1girl, smile"
+    },
+    {
+      "state": {
+        "prompt": "(1BOY:0.9)\n1girl",
+        "unet": "anima-2.9b.safetensors",
+        "reference": {
+          "on": true,
+          "characters": "two",
+          "image": "left.png",
+          "image_right": "right.png",
+          "pair": {
+            "left_text": "a witch girl",
+            "right_text": "a magical girl",
+            "count_tag": true,
+            "left_kind": "boy"
+          }
+        }
+      },
+      "expected": "the boy on the left is a witch girl, the girl on the right is a magical girl, (1BOY:0.9)\n1girl"
+    },
+    {
+      "state": {
+        "prompt": "solo, smile",
+        "unet": "anima-2.9b.safetensors",
+        "reference": {
+          "on": true,
+          "characters": "two",
+          "image": "left.png",
+          "image_right": "right.png",
+          "pair": {
+            "left_text": "a witch girl",
+            "right_text": "a magical girl",
+            "count_tag": true
+          }
+        }
+      },
+      "expected": "2girls, the girl on the left is a witch girl, the girl on the right is a magical girl, solo, smile"
+    },
+    {
+      "state": {
+        "prompt": "smile, park",
+        "unet": "anima-2.9b.safetensors",
+        "reference": {
+          "on": true,
+          "characters": "two",
+          "image": "",
+          "image_right": "right.png",
+          "pair": {
+            "left_text": "a witch girl",
+            "right_text": "a magical girl",
+            "count_tag": true
+          }
+        }
+      },
+      "expected": "2girls, the girl on the left is a witch girl, the girl on the right is a magical girl, smile, park"
     }
   ],
   "effective_negative": [
@@ -3021,5 +3529,200 @@
       [],
       "SAM3 타일"
     ]
+  ],
+  "reference_normalize": [
+    {
+      "reference": {
+        "characters": "three",
+        "image_right": 5,
+        "pair": "nope",
+        "style_image_2": 7,
+        "style_weight_1": null,
+        "snapref": {
+          "mode": "style",
+          "junk": 1
+        }
+      },
+      "expected": {
+        "on": false,
+        "image": "",
+        "image_2": "",
+        "image_3": "",
+        "characters": "one",
+        "image_right": "",
+        "pair": {
+          "left_text": "",
+          "right_text": "",
+          "left_kind": "girl",
+          "right_kind": "girl",
+          "count_tag": false
+        },
+        "style_image_1": "",
+        "style_image_2": "",
+        "style_image_3": "",
+        "style_weight_1": 1.0,
+        "style_weight_2": 1.0,
+        "style_weight_3": 1.0,
+        "method": "snapref",
+        "megapixels": 1.0,
+        "snapref": {
+          "file": "",
+          "mode": "cs",
+          "strength": 0.0,
+          "fidelity": 1.0,
+          "weight_1": 1.0,
+          "weight_2": 1.0,
+          "weight_3": 1.0,
+          "multi_layout": "separate",
+          "guidance_on": true,
+          "guidance": 4.5,
+          "correction": "apg",
+          "ref_end": 1.0,
+          "caption": ""
+        },
+        "ref_adapter": {
+          "file": "",
+          "strength": 1.0,
+          "guidance": 4.5,
+          "correction": "apg",
+          "ref_end": 1.0
+        },
+        "krea2": {
+          "file": "",
+          "strength": 1.0,
+          "grounding_px": 768,
+          "boost": 1.0,
+          "position": "aligned (trained)"
+        }
+      }
+    },
+    {
+      "reference": {
+        "on": true,
+        "image": "a.png",
+        "image_right": "b.png",
+        "characters": "two",
+        "style_image_1": "s.png",
+        "style_weight_1": 5,
+        "style_weight_2": -1,
+        "style_weight_3": "x",
+        "junk": 2
+      },
+      "expected": {
+        "on": true,
+        "image": "a.png",
+        "image_2": "",
+        "image_3": "",
+        "characters": "two",
+        "image_right": "b.png",
+        "pair": {
+          "left_text": "",
+          "right_text": "",
+          "left_kind": "girl",
+          "right_kind": "girl",
+          "count_tag": false
+        },
+        "style_image_1": "s.png",
+        "style_image_2": "",
+        "style_image_3": "",
+        "style_weight_1": 2.0,
+        "style_weight_2": 0.0,
+        "style_weight_3": 1.0,
+        "method": "snapref",
+        "megapixels": 1.0,
+        "snapref": {
+          "file": "",
+          "mode": "cs",
+          "strength": 0.0,
+          "fidelity": 1.0,
+          "weight_1": 1.0,
+          "weight_2": 1.0,
+          "weight_3": 1.0,
+          "multi_layout": "separate",
+          "guidance_on": true,
+          "guidance": 4.5,
+          "correction": "apg",
+          "ref_end": 1.0,
+          "caption": ""
+        },
+        "ref_adapter": {
+          "file": "",
+          "strength": 1.0,
+          "guidance": 4.5,
+          "correction": "apg",
+          "ref_end": 1.0
+        },
+        "krea2": {
+          "file": "",
+          "strength": 1.0,
+          "grounding_px": 768,
+          "boost": 1.0,
+          "position": "aligned (trained)"
+        }
+      }
+    },
+    {
+      "reference": {
+        "image": 3,
+        "style_weight_1": true,
+        "style_weight_2": "1.5",
+        "style_weight_3": " .25 ",
+        "snapref": {
+          "mode": "char"
+        }
+      },
+      "expected": {
+        "on": false,
+        "image": "",
+        "image_2": "",
+        "image_3": "",
+        "characters": "one",
+        "image_right": "",
+        "pair": {
+          "left_text": "",
+          "right_text": "",
+          "left_kind": "girl",
+          "right_kind": "girl",
+          "count_tag": false
+        },
+        "style_image_1": "",
+        "style_image_2": "",
+        "style_image_3": "",
+        "style_weight_1": 1.0,
+        "style_weight_2": 1.5,
+        "style_weight_3": 0.25,
+        "method": "snapref",
+        "megapixels": 1.0,
+        "snapref": {
+          "file": "",
+          "mode": "char",
+          "strength": 0.0,
+          "fidelity": 1.0,
+          "weight_1": 1.0,
+          "weight_2": 1.0,
+          "weight_3": 1.0,
+          "multi_layout": "separate",
+          "guidance_on": true,
+          "guidance": 4.5,
+          "correction": "apg",
+          "ref_end": 1.0,
+          "caption": ""
+        },
+        "ref_adapter": {
+          "file": "",
+          "strength": 1.0,
+          "guidance": 4.5,
+          "correction": "apg",
+          "ref_end": 1.0
+        },
+        "krea2": {
+          "file": "",
+          "strength": 1.0,
+          "grounding_px": 768,
+          "boost": 1.0,
+          "position": "aligned (trained)"
+        }
+      }
+    }
   ]
 }

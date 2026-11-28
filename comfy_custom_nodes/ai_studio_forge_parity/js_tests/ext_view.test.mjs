@@ -774,21 +774,24 @@ test("a family greys the extensions it cannot run and turns them off for the run
   assert.equal(anima.guidance.on, true);
 });
 
-function referenceCard(reference = {}, { family = "anima", hasRole = () => true } = {}) {
-  const state = withDefaults({ reference: { on: true, image: "one.png", ...reference } });
-  const sets = [];
-  const view = {
+function referenceView(state, sets, { family = "anima", hasRole = () => true, loras = ["snapref_v2a_pre2.safetensors", "snapref_v2a_pre2__40b.safetensors"] } = {}) {
+  return {
     set: (mutate) => { mutate(state); sets.push(state.reference); },
     hasRole,
     family,
     memory: { open: new Set(["reference"]), lists: {} },
     rerender: () => {},
-    loras: ["snapref_v2a_pre2.safetensors", "snapref_v2a_pre2__40b.safetensors"],
+    loras,
     image: { url: (value) => `/one/${value}`, upload: async () => ({ name: "up1.png" }) },
     image2: { url: (value) => `/two/${value}`, upload: async () => ({ name: "up2.png" }) },
     image3: { url: (value) => `/three/${value}`, upload: async () => ({ name: "up3.png" }) },
   };
-  return { card: renderReference(state, view), state, sets };
+}
+
+function referenceCard(reference = {}, options = {}) {
+  const state = withDefaults({ reference: { on: true, image: "one.png", ...reference } });
+  const sets = [];
+  return { card: renderReference(state, referenceView(state, sets, options)), state, sets };
 }
 
 test("the third box opens once the second picture is in (SnapRef v2a)", () => {
@@ -814,12 +817,158 @@ test("the layout shows with several pictures and stitching hides the per-picture
 
 test("clearing the third box leaves the other two", () => {
   const { card, state } = referenceCard({ image_2: "two.png", image_3: "three.png" });
-  card.byClass("ais-ref-clear")[1].fire("click");
+  card.byClass("ais-ref-clear")[2].fire("click"); // [0] is the main picture's (SnapRef, 1.23.0)
   assert.deepEqual([state.reference.image, state.reference.image_2, state.reference.image_3], ["one.png", "two.png", ""]);
 });
 
 const labelsOf = (card) => card.byClass("ais-label").map((label) => label.text);
-const imageBoxes = (card) => card.byClass("ais-i2i-box");
+const styleBoxes = (card) => card.byClass("ais-ref-style").flatMap((block) => block.byClass("ais-i2i-box"));
+/** The character picture boxes (the 그림체 block of 1.23.0 has its own). */
+const imageBoxes = (card) => {
+  const style = new Set(styleBoxes(card));
+  return card.byClass("ais-i2i-box").filter((box) => !style.has(box));
+};
+
+// ---------------------------------------------------------------------------------------------- SnapRef 2인 / 그림체 (1.23.0)
+
+const buttonsNamed = (card, text) => card.all((element) => element.tag === "button" && element.text === text);
+const notesOf = (card) => card.byClass("ais-note").map((note) => note.text);
+
+test("the 인원 row shows for SnapRef on Anima only, where the graph has the second picture", () => {
+  assert.ok(labelsOf(referenceCard().card).includes("인원"));
+  assert.ok(!labelsOf(referenceCard({ method: "ref_adapter" }).card).includes("인원"));
+  assert.ok(!labelsOf(referenceCard({}, { family: "krea2" }).card).includes("인원"));
+  assert.ok(!labelsOf(referenceCard({}, { hasRole: (role) => role !== "reference_image_2" }).card).includes("인원"));
+  const { card, state } = referenceCard();
+  buttonsNamed(card, "2인")[0].fire("click");
+  assert.equal(state.reference.characters, "two");
+});
+
+test("2인 shows the left and right boxes side by side, each with its text and kind", () => {
+  const { card } = referenceCard({ characters: "two", image_right: "right.png", image_2: "same.png", pair: { left_text: "a witch" } });
+  const boxes = imageBoxes(card);
+  assert.equal(boxes.length, 2); // the 1인 extra pictures are not shown
+  assert.deepEqual(boxes.map((box) => box.all((element) => element.tag === "img")[0].attrs.src), ["/one/one.png", "/two/right.png"]);
+  assert.ok(card.byClass("ais-ref-body")[0].className.split(" ").includes("ais-ref-two"));
+  const texts = card.byClass("ais-ref-side-text");
+  assert.deepEqual(texts.map((input) => input.attrs.placeholder ?? input.placeholder), ["예: a witch girl", "예: a magical girl"]);
+  assert.equal(texts[0].value, "a witch");
+  assert.equal(card.byClass("ais-ref-kinds").length, 2);
+  assert.ok(!labelsOf(card).includes("여러 장")); // always stitched: no layout or weights to pick
+  assert.ok(!labelsOf(card).some((label) => label.startsWith("비중")));
+});
+
+test("2인's inputs write the pair, and 좌우 바꾸기 swaps pictures, texts and kinds", () => {
+  const { card, state } = referenceCard({ characters: "two", image_right: "right.png", pair: { left_text: "a", right_text: "b", right_kind: "boy" } });
+  const text = card.byClass("ais-ref-side-text")[1];
+  text.value = "a knight";
+  text.fire("change");
+  assert.equal(state.reference.pair.right_text, "a knight");
+  card.byClass("ais-ref-kinds")[0].all((element) => element.tag === "button" && element.text === "기타")[0].fire("click");
+  assert.equal(state.reference.pair.left_kind, "other");
+  const box = card.all((element) => element.tag === "input" && element.attrs.type === "checkbox")[0];
+  box.checked = true;
+  box.fire("change");
+  assert.equal(state.reference.pair.count_tag, true);
+  buttonsNamed(card, "좌우 바꾸기")[0].fire("click");
+  const { image, image_right, pair } = state.reference;
+  assert.deepEqual([image, image_right, pair.left_text, pair.right_text, pair.left_kind, pair.right_kind],
+    ["right.png", "one.png", "a knight", "a", "boy", "other"]);
+});
+
+test("2인 says when the canvas is portrait or a side is empty, and the right box uploads to its own key", async () => {
+  const portrait = referenceCard({ characters: "two", image_right: "r.png" });
+  assert.ok(notesOf(portrait.card).includes("공식 권장: 가로로 긴 크기"));
+  const landscape = referenceCard({ characters: "two", image_right: "r.png" });
+  landscape.state.width = 1216;
+  landscape.state.height = 832;
+  const redrawn = renderReference(landscape.state, { ...referenceView(landscape.state, landscape.sets) });
+  assert.ok(!notesOf(redrawn).includes("공식 권장: 가로로 긴 크기"));
+  const oneSide = referenceCard({ characters: "two" });
+  assert.ok(notesOf(oneSide.card).some((note) => note.startsWith("오른쪽 그림이 비어 있음")));
+  const input = imageBoxes(oneSide.card)[1].all((element) => element.tag === "input")[0];
+  input.files = [{ name: "x.png" }];
+  await input.listeners.change[0]({ target: input });
+  assert.equal(oneSide.state.reference.image_right, "up2.png");
+  assert.equal(oneSide.state.reference.image_2, "");
+});
+
+test("the 그림체 block is greyed while a character picture is set, and opens its next box as each one fills", async () => {
+  const locked = referenceCard({});
+  const block = locked.card.byClass("ais-ref-style")[0];
+  assert.ok(block.className.split(" ").includes("dis"));
+  assert.ok(notesOf(locked.card).includes("캐릭터 그림이 있으면 그림체 칸은 쓰지 않습니다 — 캐릭터+그림체 모드는 캐릭터 그림의 그림체를 씁니다"));
+  assert.equal(styleBoxes(locked.card)[0].listeners.click, undefined); // inert: no picking
+  assert.ok(block.all((element) => element.tag === "input" && element.attrs.type === "range").every((range) => "disabled" in range.attrs));
+  const open = referenceCard({ image: "" });
+  assert.ok(!open.card.byClass("ais-ref-style")[0].className.split(" ").includes("dis"));
+  assert.equal(styleBoxes(open.card).length, 1);
+  const input = styleBoxes(open.card)[0].all((element) => element.tag === "input")[0];
+  input.files = [{ name: "s.png" }];
+  await input.listeners.change[0]({ target: input });
+  assert.equal(open.state.reference.style_image_1, "up1.png");
+  const two = referenceCard({ image: "", style_image_1: "s1.png" });
+  assert.equal(styleBoxes(two.card).length, 2);
+  const three = referenceCard({ image: "", style_image_1: "s1.png", style_image_2: "s2.png" });
+  assert.equal(styleBoxes(three.card).length, 3);
+  assert.equal(styleBoxes(referenceCard({ image: "" }, { family: "krea2" }).card).length, 0);
+  assert.equal(styleBoxes(referenceCard({ image: "", method: "ref_adapter" }).card).length, 0);
+});
+
+test("each 그림체 picture has its own 세기 (0..2), and the block says when the run takes a v2s file", () => {
+  const { card, state } = referenceCard({ image: "", style_image_1: "s1.png" });
+  const range = card.byClass("ais-ref-style")[0].all((element) => element.tag === "input" && element.attrs.type === "range")[0];
+  range.value = "0.35";
+  range.fire("change");
+  assert.equal(state.reference.style_weight_1, 0.35);
+  const numbers = card.byClass("ais-ref-style")[0].byClass("ais-num");
+  numbers[0].value = "5";
+  numbers[0].fire("change");
+  assert.equal(state.reference.style_weight_1, 2);
+  assert.ok(notesOf(card).some((note) => note.startsWith("그림체 레퍼런스는 SnapRef v2s 파일이 필요함"))); // the list has no v2s file
+  const loras = ["snapref_v2a_pre2.safetensors", "snapref-v2s/snapref_v2s_pre1.safetensors"];
+  const listed = referenceCard({ image: "", style_image_1: "s1.png", snapref: { file: "snapref_v2a_pre2.safetensors" } }, { loras });
+  assert.ok(notesOf(listed.card).includes("고른 파일은 그림체를 못 씀: 이번 실행은 snapref_v2s_pre1.safetensors"));
+  // 1.23.0 review: with no file picked, nothing "cannot" do style
+  const unpicked = referenceCard({ image: "", style_image_1: "s1.png" }, { loras });
+  assert.ok(notesOf(unpicked.card).includes("파일을 안 골라서 이번 실행은 snapref_v2s_pre1.safetensors"));
+  assert.ok(!notesOf(unpicked.card).some((note) => note.startsWith("고른 파일은")));
+  const picked = referenceCard({ image: "", style_image_1: "s1.png", snapref: { file: "snapref_v2s_pre1.safetensors" } });
+  assert.ok(!notesOf(picked.card).some((note) => note.includes("v2s")));
+});
+
+test("1인's main picture has a × under SnapRef, and clearing it frees the 그림체 block (1.23.0 review)", () => {
+  const { card, state } = referenceCard({ style_image_1: "s1.png" });
+  assert.ok(card.byClass("ais-ref-style")[0].className.split(" ").includes("dis"));
+  const remove = imageBoxes(card)[0].byClass("ais-ref-clear");
+  assert.equal(remove.length, 1);
+  remove[0].fire("click");
+  assert.equal(state.reference.image, "");
+  const redrawn = renderReference(state, referenceView(state, []));
+  assert.ok(!redrawn.byClass("ais-ref-style")[0].className.split(" ").includes("dis"));
+  assert.equal(imageBoxes(referenceCard({ method: "ref_adapter" }).card)[0].byClass("ais-ref-clear").length, 0); // as before
+  assert.equal(imageBoxes(referenceCard({}, { family: "krea2" }).card)[0].byClass("ais-ref-clear").length, 0);
+});
+
+test("2인 with one side's picture says the prompt still describes both, and a kept solo gets a hint (1.23.0 review)", () => {
+  const oneSide = referenceCard({ characters: "two", pair: { left_text: "a witch girl", right_text: "a magical girl" } });
+  assert.ok(notesOf(oneSide.card).includes("오른쪽 그림이 비어 있음: 왼쪽 한 장으로 실행 (프롬프트엔 두 사람 설명이 그대로 들어감)"));
+  const solo = referenceCard({ characters: "two", image_right: "r.png" });
+  const hint = "프롬프트에 solo 가 있음: 2인이면 지우기 (공식 예시는 solo 대신 2girls 같은 인원 태그)";
+  assert.ok(!notesOf(solo.card).includes(hint));
+  solo.state.prompt = "(solo:1.1), smile";
+  assert.ok(notesOf(renderReference(solo.state, referenceView(solo.state, []))).includes(hint));
+  solo.state.prompt = "smile, solo focus";
+  assert.ok(!notesOf(renderReference(solo.state, referenceView(solo.state, []))).includes(hint));
+});
+
+test("getState runs 1인 on a graph without the second picture role, and keeps the saved 2인 (1.23.0 review)", () => {
+  const saved = { reference: { on: true, characters: "two", image: "l.png", image_right: "r.png" } };
+  const old = panelView(saved, (role) => role !== "reference_image_2");
+  assert.equal(old.getState().reference.characters, "one");
+  assert.equal(old.state.reference.characters, "two");
+  assert.equal(panelView(saved).getState().reference.characters, "two");
+});
 
 test("충실도 shows with SnapRef's guidance off: the node ignores it with guidance on", () => {
   assert.ok(!labelsOf(referenceCard({ snapref: { guidance_on: true } }).card).includes("충실도"));
@@ -846,7 +995,7 @@ test("the weights show once a second picture is in", () => {
 test("the second box shows its own picture and clears without touching the first", () => {
   const { card, state } = referenceCard({ image_2: "two.png" });
   assert.equal(imageBoxes(card)[1].all((element) => element.tag === "img")[0].attrs.src, "/two/two.png");
-  card.byClass("ais-ref-clear")[0].fire("click");
+  imageBoxes(card)[1].byClass("ais-ref-clear")[0].fire("click"); // the first box has its own × since 1.23.0
   assert.equal(state.reference.image_2, "");
   assert.equal(state.reference.image, "one.png");
 });

@@ -7,7 +7,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from comfy_custom_nodes.ai_studio_forge_parity import anima_lora, generation, guidance, moss_lora_layout, reference_layout, studio_nodes
+from comfy_custom_nodes.ai_studio_forge_parity import (anima_lora, generation, guidance, moss_lora_layout, reference_layout,
+                                                       snapref_style, studio_nodes)
 from comfy_custom_nodes.ai_studio_forge_parity import studio_model_nodes as nodes
 from comfy_custom_nodes.ai_studio_forge_parity.guidance_common import ASYM_REFERENCE_KEY
 from tests._optional_deps import load_torch, requires_torch
@@ -15,6 +16,68 @@ from tests._optional_deps import load_torch, requires_torch
 
 def fake_torch_zeros(shape):
     return shape
+
+
+def write_adapter_header(path, metadata):
+    """A safetensors file with only a header (no tensors): what ``snapref_style.adapter_modes`` reads."""
+    header = json.dumps({"__metadata__": metadata}).encode("utf-8")
+    Path(path).write_bytes(len(header).to_bytes(8, "little") + header)
+
+
+class FakeImage:
+    """An IMAGE ``[B, H, W, C]`` as far as the style balancing reads it, and the moves it makes for the resize."""
+
+    def __init__(self, height, width, log=None):
+        self.shape = (1, height, width, 3)
+        self.log = log if log is not None else []
+
+    def movedim(self, source, target):
+        self.log.append(("movedim", source, target))
+        if (source, target) == (-1, 1):
+            return FakeImage(self.shape[1], self.shape[2], self.log)
+        return self
+
+
+class StyleBalanceTests(unittest.TestCase):
+    def test_every_picture_gets_the_same_area_with_sides_on_16(self):
+        self.assertEqual(snapref_style.balanced_size(1024, 1024, 1.0), (1024, 1024))
+        self.assertEqual(snapref_style.balanced_size(512, 512, 1.0), (1024, 1024))  # a small one is enlarged
+        self.assertEqual(snapref_style.balanced_size(3000, 2000, 1.0), (1248, 832))  # a big one shrinks
+        width, height = snapref_style.balanced_size(300, 700, 1.0)
+        self.assertEqual((width % 16, height % 16), (0, 0))
+        self.assertLessEqual(width * height, 1024 * 1024)  # SnapRef's own shrink then leaves it as it is
+        self.assertGreater(width * height, 0.95 * 1024 * 1024)
+        self.assertAlmostEqual(width / height, 300 / 700, delta=0.02)
+        self.assertEqual(snapref_style.balanced_size(4000, 10, 0.25), (10240, 16))  # never below one cell
+
+    def test_pictures_are_resized_by_lanczos_and_none_stays_none(self):
+        calls = []
+        utils = mock.Mock()
+        utils.common_upscale.side_effect = lambda pixels, width, height, method, crop: (
+            calls.append((width, height, method, crop)) or FakeImage(height, width))
+        same = FakeImage(1024, 1024)
+        with mock.patch.dict("sys.modules", {"comfy": mock.Mock(utils=utils), "comfy.utils": utils}):
+            out = snapref_style.balance_images([FakeImage(512, 256), None, same], 1.0)
+        self.assertEqual(calls, [(720, 1440, "lanczos", "disabled")])
+        self.assertEqual(out[0].shape, (1, 1440, 720, 3))
+        self.assertIsNone(out[1])
+        self.assertIs(out[2], same)  # already at the area: untouched
+
+    def test_modes_come_from_the_header_only(self):
+        with tempfile.TemporaryDirectory() as folder:
+            v2s = Path(folder) / "v2s.safetensors"
+            write_adapter_header(v2s, {"anima_ref_kv": json.dumps({"modes": ["cs", "char", "style"]})})
+            self.assertEqual(snapref_style.adapter_modes(v2s), ("cs", "char", "style"))
+            bare = Path(folder) / "bare.safetensors"
+            write_adapter_header(bare, {"anima_ref_kv": json.dumps({"format": "anima_ref_kv/1"})})
+            self.assertEqual(snapref_style.adapter_modes(bare), ("cs",))  # as SnapRef reads a file without modes
+            other = Path(folder) / "lora.safetensors"
+            write_adapter_header(other, {"ss_network_dim": "8"})
+            self.assertIsNone(snapref_style.adapter_modes(other))
+            broken = Path(folder) / "broken.safetensors"
+            broken.write_bytes(b"\x01")
+            self.assertIsNone(snapref_style.adapter_modes(broken))
+            self.assertIsNone(snapref_style.adapter_modes(Path(folder) / "missing.safetensors"))
 
 
 class ProviderCalls:
@@ -298,7 +361,7 @@ class AnimaReferenceTests(unittest.TestCase):
         with mock.patch.object(nodes, "invoke_provider", calls), mock.patch.object(nodes, "folder_paths_module"), \
                 mock.patch.object(nodes, "_adapter_is_asym", return_value=asym), \
                 mock.patch.object(nodes, "_snapref_native_layouts", return_value=native), \
-                mock.patch.object(nodes, "adapter_for_model", side_effect=fit):
+                mock.patch.object(nodes, "adapter_for_model", side_effect=fit),                 mock.patch.object(nodes, "adapter_modes", return_value=("cs", "char", "style")):
             result = nodes.AIStudioAnimaReference().apply(method=method, **(values or self.values))
         return result, calls.calls
 
@@ -419,6 +482,87 @@ class AnimaReferenceTests(unittest.TestCase):
         patcher = FakeWrapped()
         result, _ = self._apply("snapref", SnapRef=(patcher,))
         self.assertIs(result[0], patcher)
+
+    def test_two_characters_go_as_left_and_right_stitched(self):
+        values = {**self.values, "image": "left", "image_2": "right", "multi_layout": "stitch", "mode": "cs"}
+        _, calls = self._apply("snapref", values=values, SnapRef=("patched",))
+        kwargs = calls[0]["kwargs"]
+        self.assertEqual((kwargs["image"], kwargs["image_2"], kwargs["multi_layout"], kwargs["mode"]),
+                         ("left", "right", "stitch", "cs"))
+        self.assertNotIn("image_3", kwargs)
+
+    def test_the_mode_list_gains_style_last(self):
+        self.assertEqual(list(nodes.AIStudioAnimaReference.INPUT_TYPES()["required"]["mode"][0]), ["cs", "char", "style"])
+
+    def test_style_pictures_are_balanced_before_snapref(self):
+        seen = []
+
+        def balance(images, megapixels):
+            seen.append((tuple(images), megapixels))
+            return [f"big-{image}" if image else None for image in images]
+        values = {**self.values, "mode": "style", "image_2": "two", "weight_2": 0.35}
+        with mock.patch.object(nodes, "balance_images", side_effect=balance):
+            _, calls = self._apply("snapref", values=values, SnapRef=("patched",))
+        self.assertEqual(seen, [(("i", "two", None), 1.25)])
+        kwargs = calls[0]["kwargs"]
+        self.assertEqual((kwargs["image"], kwargs["image_2"], kwargs["mode"], kwargs["weight_2"]), ("big-i", "big-two", "style", 0.35))
+        self.assertNotIn("multi_layout", kwargs)
+        with mock.patch.object(nodes, "balance_images", side_effect=balance):
+            _, calls = self._apply("snapref", values={**self.values, "mode": "cs"}, SnapRef=("patched",))
+        self.assertEqual(len(seen), 1)  # character pictures keep SnapRef's own shrink
+        self.assertEqual(calls[0]["kwargs"]["image"], "i")
+
+    def test_a_lone_style_picture_sends_its_weight(self):
+        # 1.23.0 review: the 세기 of 그림체 1 alone was dropped, so its slider did nothing
+        values = {**self.values, "mode": "style", "weight_1": 0.4}
+        with mock.patch.object(nodes, "balance_images", side_effect=lambda images, _mp: list(images)):
+            _, calls = self._apply("snapref", values=values, SnapRef=("patched",))
+        self.assertEqual(calls[0]["kwargs"]["weight_1"], 0.4)
+        self.assertNotIn("image_2", calls[0]["kwargs"])
+        # a lone character picture keeps the call it had (the card shows no weight for it)
+        _, calls = self._apply("snapref", values={**self.values, "weight_1": 0.4}, SnapRef=("patched",))
+        self.assertNotIn("weight_1", calls[0]["kwargs"])
+
+    def test_every_weight_zero_stops_with_a_korean_message(self):
+        values = {**self.values, "mode": "style", "image_2": "two", "weight_1": 0.0, "weight_2": 0.0}
+        with mock.patch.object(nodes, "balance_images", side_effect=lambda images, _mp: list(images)),                 self.assertRaisesRegex(RuntimeError, "모두 0"):
+            self._apply("snapref", values=values, SnapRef=("patched",))
+        values = {**self.values, "image_2": "two", "weight_1": 0.0, "weight_2": 0.0}
+        with self.assertRaisesRegex(RuntimeError, "모두 0"):
+            self._apply("snapref", values=values, SnapRef=("patched",))
+        _, calls = self._apply("snapref", values={**values, "weight_2": 0.5}, SnapRef=("patched",))
+        self.assertEqual((calls[0]["kwargs"]["weight_1"], calls[0]["kwargs"]["weight_2"]), (0.0, 0.5))
+
+    def _apply_with_header(self, mode, modes, metadata=None):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "snapref_v2a.safetensors"
+            info = {"format": "anima_ref_kv/1", **({} if modes is None else {"modes": modes})}
+            write_adapter_header(path, metadata if metadata is not None else {"anima_ref_kv": json.dumps(info)})
+            with mock.patch.object(nodes, "invoke_provider", ProviderCalls(SnapRef=("patched",))), \
+                    mock.patch.object(nodes, "_snapref_native_layouts", return_value=frozenset()), \
+                    mock.patch.object(nodes, "adapter_for_model", side_effect=lambda _m, file, native=frozenset(): file), \
+                    mock.patch.object(nodes, "balance_images", side_effect=lambda images, _mp: list(images)), \
+                    mock.patch.object(nodes, "folder_paths_module") as folders:
+                folders.return_value.get_full_path_or_raise.return_value = str(path)
+                return nodes.AIStudioAnimaReference().apply(method="snapref", **{**self.values, "mode": mode})
+
+    def test_style_needs_a_file_with_the_style_mode(self):
+        with self.assertRaisesRegex(RuntimeError, r"'style' 모드가 없음.*cs, char.*v2s.*snapref_v2s_pre1\.safetensors"):
+            self._apply_with_header("style", ["cs", "char"])
+        self.assertEqual(self._apply_with_header("style", ["cs", "char", "style"]), ("patched",))
+        self.assertEqual(self._apply_with_header("char", ["cs", "char"]), ("patched",))
+
+    def test_cs_and_char_are_never_checked_like_snaprefs_own_check(self):
+        # 1.23.0 review: a cs-only file (no modes list) ran in char before; SnapRef's check_mode checks style alone
+        self.assertEqual(self._apply_with_header("char", None), ("patched",))
+        self.assertEqual(self._apply_with_header("char", ["cs"]), ("patched",))
+        self.assertEqual(self._apply_with_header("cs", None, metadata={"ss_network_dim": "8"}), ("patched",))
+
+    def test_style_on_a_header_without_snapref_modes_gets_the_korean_message(self):
+        with self.assertRaisesRegex(RuntimeError, r"모드 정보가 없음.*snapref_v2s_pre1\.safetensors"):
+            self._apply_with_header("style", None, metadata={"ss_network_dim": "8"})
+        with self.assertRaisesRegex(RuntimeError, r"'style' 모드가 없음 \(있는 모드: cs\)"):
+            self._apply_with_header("style", None)  # SnapRef metadata without modes: a cs-only file
 
     def test_a_v2_adapter_marks_the_model_for_the_guidance_suite(self):
         result, _ = self._apply("ref_adapter", asym=True, AnimaRefAdapter=(FakeWrapped(),))

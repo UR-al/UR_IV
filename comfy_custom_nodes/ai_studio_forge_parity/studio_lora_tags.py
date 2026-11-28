@@ -26,6 +26,13 @@ class LoraTag:
     name: str
     strength_model: float
     strength_clip: float
+    options: tuple[tuple[str, str], ...] = ()     # other ``key=value`` arguments, e.g. routed-lokr ``era=1.5``
+
+    def option(self, key: str) -> Optional[str]:
+        for name, value in self.options:
+            if name == key:
+                return value
+        return None
 
 
 def _finite_float(value: str, default: float) -> float:
@@ -56,7 +63,8 @@ def _lora_tag(args: str) -> Optional[LoraTag]:
     unet = _finite_float(positional[2], text_encoder) if len(positional) > 2 else text_encoder
     if "unet" in named:
         unet = _finite_float(named["unet"], unet)
-    return LoraTag(name, strength_model=unet, strength_clip=text_encoder)
+    options = tuple((key.strip(), value.strip()) for key, value in named.items() if key not in ("te", "unet"))
+    return LoraTag(name, strength_model=unet, strength_clip=text_encoder, options=options)
 
 
 def _tidy(text: str) -> str:

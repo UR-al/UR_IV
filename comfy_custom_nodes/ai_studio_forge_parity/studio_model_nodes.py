@@ -16,6 +16,7 @@ from .compat import clone_model, filename_choices, folder_paths_module, invoke_p
 from .guidance_common import ASYM_REFERENCE_KEY
 from .moss_lora_layout import is_moss_model
 from .reference_layout import adapter_for_model
+from .snapref_style import BRANCH_MODES as SNAPREF_BRANCH_MODES, adapter_modes, balance_images, mode_error
 from .studio_nodes import scheduled_encode
 from .studio_state import (ATTENTION_MODES, KREA2_POSITIONS, MOSS_SKIP_LAYER, REFERENCE_CORRECTIONS, REFERENCE_LAYOUTS,
                            REFERENCE_METHODS, REFERENCE_MODES)
@@ -262,6 +263,23 @@ def _adapter_is_asym(path) -> bool:
         return False
 
 
+def _check_snapref_mode(file, mode) -> None:
+    """Stops a style run when the (resolved) adapter file's header does not list the style mode (it needs a v2s file),
+    also when the header carries no SnapRef modes at all. cs / char are never checked, as SnapRef's own ``check_mode``:
+    every adapter runs them."""
+    if mode not in SNAPREF_BRANCH_MODES:
+        return
+    modes = adapter_modes(folder_paths_module().get_full_path_or_raise("loras", file))
+    if modes is None or mode not in modes:
+        raise RuntimeError(mode_error(file, mode, modes))
+
+
+def _check_snapref_weights(weights) -> None:
+    """SnapRef drops every picture of weight 0 and stops (in English) when none is left: say it here instead."""
+    if weights and all(weight <= 0 for weight in weights):
+        raise RuntimeError("레퍼런스 그림의 세기(비중)가 모두 0: 하나 이상 0 보다 크게")
+
+
 class AIStudioAnimaReference:
     """One Anima reference: SnapRef or ElectronGirl's Anima Ref Adapter, picked by ``method``."""
 
@@ -274,7 +292,9 @@ class AIStudioAnimaReference:
             "image": ("IMAGE",),
             "method": (list(REFERENCE_METHODS),),
             "file": ("STRING", {"default": "", "tooltip": "the adapter's file in the LoRA folders"}),
-            "mode": (list(REFERENCE_MODES), {"tooltip": "SnapRef: cs = character and style, char = character only"}),
+            # style (SnapRef v2s, pack 1.23.0) is last, so a saved workflow's mode keeps its meaning
+            "mode": (list(REFERENCE_MODES), {"tooltip": "SnapRef: cs = character and style, char = character only, "
+                                                        "style = only the pictures' art style (a v2s file)"}),
             "strength": ("FLOAT", {"default": 0.0, "min": -3.0, "max": 3.0, "step": 0.05,
                                    "tooltip": "SnapRef: log scale, 0 = as trained. Ref Adapter: LoRA strength"}),
             "guidance_on": ("BOOLEAN", {"default": True, "tooltip": "SnapRef only; Ref Adapter always uses guidance"}),
@@ -308,9 +328,13 @@ class AIStudioAnimaReference:
             raise ValueError("레퍼런스 파일이 비어 있음")
         file = adapter_for_model(model, file, native=_snapref_native_layouts() if method == "snapref" else frozenset())
         if method == "snapref":
+            _check_snapref_mode(file, mode)
+            if mode == "style":  # small pictures count as much as big ones: every one at the same area
+                image, image_2, image_3 = balance_images((image, image_2, image_3), megapixels)
             # defaults stay out of the call, so an older SnapRef node keeps working
             newer = {}
-            if image_2 is not None or image_3 is not None:
+            # style: the weight of a lone picture counts too (SnapRef adds log w to its keys), and the card shows it
+            if mode == "style" or image_2 is not None or image_3 is not None:
                 newer["weight_1"] = weight_1
                 if image_2 is not None:
                     newer.update(image_2=image_2, weight_2=weight_2)
@@ -320,6 +344,8 @@ class AIStudioAnimaReference:
                     newer["multi_layout"] = multi_layout
             if fidelity < 1.0:
                 newer["fidelity"] = fidelity
+            _check_snapref_weights([newer.get(f"weight_{slot}", 1.0) for slot, picture in ((1, image), (2, image_2), (3, image_3))
+                                    if picture is not None])
             try:
                 patched = invoke_provider("SnapRef", method="apply", feature="SnapRef", kwargs={
                     "model": model, "clip": clip, "vae": vae, "image": image, "adapter": file, "mode": mode,

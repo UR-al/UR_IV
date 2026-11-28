@@ -1116,7 +1116,9 @@ def _encode_prompt(clip: Any, text: str):
     encoder = mappings.get("CLIPTextEncode")
     if encoder is None:
         raise RuntimeError("ComfyUI CLIPTextEncode is unavailable for prompt override.")
-    output = _invoke_node(encoder, "encode", clip=clip, text=text)
+    from .routed_lokr_nodes import strip_seen_triggers  # routed-lokr triggers pick experts in the stack only
+
+    output = _invoke_node(encoder, "encode", clip=clip, text=strip_seen_triggers(text))
     values = _result_tuple(output)
     if not values:
         raise RuntimeError("CLIPTextEncode returned no conditioning.")

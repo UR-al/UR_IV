@@ -128,7 +128,14 @@ PACK_ID = "ai_studio_forge_parity"
 # model/algo/group/run (lora_index.parse_lora_path and web/ai_studio/lora_names.js parseLoraPath, golden lora_names_golden.json);
 # a manifest line to a folder that is gone no longer hides the run's training samples (lora_samples.run_dirs).
 # Picker follow-ups: tree by model/algo folder, family from the model folder, search without the model folder, label suffixes.
-PACK_VERSION = "1.21.1"
+# 1.22.0: routed-lokr native LoRA without baking (routed_lokr.py, routed_lokr_nodes.py): AIStudioLoraStack applies a
+# routed file's shared adapter + the expert its trigger word asks for (the trigger is removed before encoding), <lora:..:era=p>
+# for an era position between experts, and the AIStudioRoutedLora node for other graphs; weights are computed in fp32 at load.
+# 1.23.0: SnapRef v2s in the studio's reference card (studio_reference_pair.py, snapref_style.py, web/ai_studio/reference_plan.js,
+# reference_pair_view.js, reference_style_view.js): 2인 = left and right pictures stitched into one reference with the prompt's
+# count tag and left / right clauses; 그림체 (v2s) = up to three art style pictures (SnapRef mode "style", balanced sizes),
+# used only while no character picture is set; AIStudioAnimaReference checks the file's modes in its header.
+PACK_VERSION = "1.23.0"
 OWNER_ID = "ai-studio-pro.bundled-comfy-nodes"
 OWNER_MARKER = ".aistudio-owned.json"
 

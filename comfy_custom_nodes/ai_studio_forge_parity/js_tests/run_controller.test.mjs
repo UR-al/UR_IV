@@ -1084,3 +1084,12 @@ test("adherenceWarnings names the settings that do nothing on this run", () => {
   assert.deepEqual(warn({ ...emphasis("gripping"), unet: "big.safetensors" }, { "big.safetensors": "3.8b" }), [NOTICES.emphasis38]);
   assert.deepEqual(warn({ lora_base: 30, tab: "i2i", i2i_mode: "inpaint" }, {}, "hires"), []);  // a post run uses none
 });
+
+test("an art style reference finds its v2s file in the LoRA list the controller has (1.23.0)", () => {
+  const reference = { ...structuredClone(DEFAULT_STATE.reference), on: true, style_image_1: "s.png" };
+  reference.snapref.file = "snapref_v2a.safetensors";
+  const refusal = (loras) => setup({ state: { reference }, loras }).controller.refusal(withDefaults({ ...PICKS, reference }));
+  assert.equal(refusal(["snapref_v2a.safetensors"]), PICK_NOTICES.referenceStyleFile);
+  assert.equal(refusal(["snapref_v2a.safetensors", "snapref_v2s_pre1.safetensors"]), "");
+  assert.equal(setup({ loras: ["x.safetensors"] }).controller.options().loras[0], "x.safetensors");
+});

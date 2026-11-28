@@ -116,6 +116,87 @@ class StudioStateTests(unittest.TestCase):
         self.assertEqual(reference["ref_adapter"]["strength"], 2.0)
         self.assertEqual((reference["krea2"]["position"], reference["krea2"]["grounding_px"]), ("aligned (trained)", 0))
 
+    def test_reference_pair_and_style_defaults_clamps_and_enums(self):
+        d = ss.DEFAULT_STATE["reference"]
+        self.assertEqual((d["characters"], d["image_right"]), ("one", ""))
+        self.assertEqual(d["pair"], {"left_text": "", "right_text": "", "left_kind": "girl", "right_kind": "girl",
+                                     "count_tag": False})
+        self.assertEqual([d[f"style_image_{i}"] for i in (1, 2, 3)], ["", "", ""])
+        self.assertEqual([d[f"style_weight_{i}"] for i in (1, 2, 3)], [1.0, 1.0, 1.0])
+        reference = ss.normalize_state({"reference": {
+            "characters": "two", "image_right": "r.png", "style_image_2": "s.png", "style_weight_1": 9,
+            "style_weight_2": -1, "style_weight_3": "x",
+            "pair": {"left_text": "  a witch girl,\nwith a hat ", "right_text": 5, "left_kind": "boy",
+                     "right_kind": "cat", "count_tag": "yes", "extra": 1}}})["reference"]
+        self.assertEqual((reference["characters"], reference["image_right"], reference["style_image_2"]),
+                         ("two", "r.png", "s.png"))
+        self.assertEqual([reference[f"style_weight_{i}"] for i in (1, 2, 3)], [2.0, 0.0, 1.0])
+        self.assertEqual(reference["pair"], {"left_text": "a witch girl, with a hat", "right_text": "",
+                                             "left_kind": "boy", "right_kind": "girl", "count_tag": False})
+        self.assertEqual(ss.normalize_state({"reference": {"characters": "three"}})["reference"]["characters"], "one")
+        long_text = ss.normalize_state({"reference": {"pair": {"left_text": "x" * 500}}})["reference"]["pair"]["left_text"]
+        self.assertEqual(len(long_text), 200)
+
+    def test_style_mode_is_the_runs_never_a_saved_pick(self):
+        self.assertEqual(ss.REFERENCE_MODES, ("cs", "char", "style"))
+        self.assertEqual(ss.normalize_state({"reference": {"snapref": {"mode": "style"}}})["reference"]["snapref"]["mode"], "cs")
+
+    def test_two_characters_put_count_tags_and_sides_in_front_of_the_prompt(self):
+        def prompt(pair=None, unet="anima.safetensors", **reference):
+            ref = {"on": True, "characters": "two", "image": "l.png", "image_right": "r.png", **reference}
+            ref["pair"] = {"left_text": "a witch girl", "right_text": "a magical girl", **(pair or {})}
+            return ss.effective_prompt(ss.normalize_state({"prompt": "smile, park", "unet": unet, "reference": ref}))
+        sides = "the girl on the left is a witch girl, the girl on the right is a magical girl"
+        self.assertEqual(prompt(), f"{sides}, smile, park")
+        self.assertEqual(prompt({"count_tag": True}), f"2girls, {sides}, smile, park")
+        self.assertEqual(prompt({"count_tag": True, "left_kind": "girl", "right_kind": "boy", "right_text": "a knight"}),
+                         "1boy, 1girl, the girl on the left is a witch girl, the boy on the right is a knight, smile, park")
+        self.assertEqual(prompt({"count_tag": True, "left_kind": "other", "right_kind": "other", "left_text": "", "right_text": "a robot"}),
+                         "2others, the person on the right is a robot, smile, park")
+        self.assertEqual(prompt({"count_tag": True, "left_kind": "other", "left_text": "", "right_text": ""}),
+                         "1girl, 1other, smile, park")
+        for off in ({"characters": "one"}, {"on": False}, {"method": "ref_adapter"}, {"image": "", "image_right": ""}):
+            self.assertEqual(prompt(**off), "smile, park")
+        self.assertEqual(prompt(unet="moss_image.safetensors"), "smile, park")
+        self.assertEqual(prompt({"left_text": "", "right_text": ""}), "smile, park")
+        self.assertEqual(prompt(image=""), f"{sides}, smile, park")  # one side still runs (as a single picture)
+
+    def test_the_pair_is_not_added_twice(self):
+        state = {"prompt": "2girls, smile", "unet": "anima.safetensors", "reference": {
+            "on": True, "characters": "two", "image": "l.png", "image_right": "r.png",
+            "pair": {"left_text": "a", "right_text": "b", "count_tag": True}}}
+        once = ss.effective_prompt(ss.normalize_state(state))
+        self.assertEqual(once, "the girl on the left is a, the girl on the right is b, 2girls, smile")
+        again = ss.normalize_state({**state, "prompt": once})
+        self.assertEqual(ss.effective_prompt(again), once)
+        mixed = ss.normalize_state({**state, "prompt": "1GIRL , 1boy", "reference": {
+            **state["reference"], "pair": {"count_tag": True, "right_kind": "boy"}}})
+        self.assertEqual(ss.effective_prompt(mixed), "1GIRL , 1boy")
+
+    def test_the_count_tag_adds_only_its_missing_parts(self):
+        # 1.23.0 review: a partial, weighted or line-joined count tag was added again in full
+        def prompt(text, **pair):
+            return ss.effective_prompt(ss.normalize_state({"prompt": text, "unet": "anima.safetensors", "reference": {
+                "on": True, "characters": "two", "image": "l.png", "image_right": "r.png", "pair": {"count_tag": True, **pair}}}))
+        self.assertEqual(prompt("1girl, smile", left_kind="boy"), "1boy, 1girl, smile")
+        self.assertEqual(prompt("(2girls:1.2), smile"), "(2girls:1.2), smile")
+        self.assertEqual(prompt("(2girls), smile"), "(2girls), smile")
+        self.assertEqual(prompt("2girls\nsmile"), "2girls\nsmile")
+        self.assertEqual(prompt("(1BOY:0.9)\n1girl", left_kind="boy"), "(1BOY:0.9)\n1girl")
+        self.assertEqual(prompt("solo, smile"), "2girls, solo, smile")  # solo stays the user's (the card hints)
+        self.assertEqual(prompt("(2girls:x), smile"), "2girls, (2girls:x), smile")  # not a weight: not the tag
+
+    def test_x_y_z_base_drops_the_baked_pair_words(self):
+        state = ss.normalize_state({"prompt": "smile", "unet": "anima.safetensors", "reference": {
+            "on": True, "characters": "two", "image": "l.png", "image_right": "r.png",
+            "pair": {"left_text": "a", "right_text": "b", "right_kind": "boy", "count_tag": True}}})
+        out = ss.without_pair_words(state)
+        self.assertEqual(out["reference"]["pair"], {"left_text": "", "right_text": "", "left_kind": "girl", "right_kind": "boy",
+                                                    "count_tag": False})
+        self.assertEqual(state["reference"]["pair"]["left_text"], "a")  # the input is left alone
+        one = ss.normalize_state({**state, "reference": {**state["reference"], "characters": "one"}})
+        self.assertIs(ss.without_pair_words(one), one)
+
     def test_negpip_defaults_on_and_keeps_only_booleans(self):
         self.assertIs(ss.normalize_state({})["negpip"], True)
         self.assertIs(ss.normalize_state({"negpip": False})["negpip"], False)

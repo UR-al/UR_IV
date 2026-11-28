@@ -53,6 +53,24 @@ class PromptSearchReplaceTests(unittest.TestCase):
         for cell in plan.cells:
             self.assertEqual(cell.state["loras"], [])
 
+    def test_sr_on_the_two_character_words_does_not_bring_the_old_ones_back(self):
+        # 1.23.0 review: the base baked the pair's words, and every cell added them again next to the replaced ones
+        reference = {"on": True, "method": "snapref", "characters": "two", "image": "l.png", "image_right": "r.png",
+                     "pair": {"left_text": "a witch girl", "right_text": "a magical girl", "count_tag": True}}
+        state = {"prompt": "smile", "unet": "anima-2.9b.safetensors", "reference": reference}
+        plan = _plan(state, _axes(("prompt_sr", "witch, nurse"), ("prompt_sr", "2girls, 1boy")))
+        self.assertEqual(plan.errors, [])
+        self.assertEqual(effective_prompt(_cell(plan, 1, 0).state),
+                         "2girls, the girl on the left is a nurse girl, the girl on the right is a magical girl, smile")
+        self.assertEqual(effective_prompt(_cell(plan, 0, 1).state),
+                         "1boy, the girl on the left is a witch girl, the girl on the right is a magical girl, smile")
+        for cell in plan.cells:
+            self.assertEqual(cell.state["reference"]["pair"]["left_text"], "")
+            self.assertFalse(cell.state["reference"]["pair"]["count_tag"])
+            self.assertEqual((cell.state["reference"]["characters"], cell.state["reference"]["image_right"]), ("two", "r.png"))
+        one = _plan({**state, "reference": {**reference, "characters": "one"}}, _axes(("cfg", "1, 2")))
+        self.assertEqual(_cell(one).state["reference"]["pair"]["left_text"], "a witch girl")  # no pair ran: kept
+
     def test_sr_replaces_in_negative_too(self):
         plan = _plan({"prompt": "red hair", "negative": "red eyes"}, _axes(("prompt_sr", "red, blue")))
         self.assertEqual(_cell(plan, 1).state["prompt"], "blue hair")

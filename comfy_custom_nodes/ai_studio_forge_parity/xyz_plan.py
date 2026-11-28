@@ -43,7 +43,7 @@ from .dora_infer_mode import MODE_LABELS, mode_key
 from .studio_lora_tags import parse_lora_tags, resolve_lora_name
 from .studio_choices import unet_family
 from .studio_state import (ATTENTION_MODES, EXT_SCHEMA, NEGATIVE_SWITCH, effective_negative, effective_prompt, generation_size,
-                           inpaint_by_detailer, normalize_state, single_prompt)
+                           inpaint_by_detailer, normalize_state, single_prompt, without_pair_words)
 from .studio_wildcards import expand_state, uses_wildcards
 from . import xyz_lora
 from .xyz_axes import AxisSpec, axis_by_id, ext_key
@@ -466,6 +466,7 @@ def plan_xyz(state: dict, axes: list, options: dict, *, rng: random.Random, fami
             base["seed"] = rng.randrange(SEED_RANGE)
         fixed = _fix_seed_axes(parsed, resolved, rng, keep_minus1)
         base.update(single_prompt(prompt), loras=[])
+        base = without_pair_words(base)  # the 2인 words are in the baked prompt: the cells add none again
         searches = [values[0] if axis.spec.id == "prompt_sr" else None for axis, values in zip(parsed, resolved)]
         find_file = xyz_lora.file_finder(_lora_file_list(loras)()) if any(axis.spec.id == "lora" for axis in parsed) else None
         cells = []

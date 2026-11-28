@@ -1,0 +1,396 @@
+"""ComfyUI side of the routed-lokr native LoRA: weight adapter, file cache, model patching and a node.
+
+The adapter computes each patched weight from the file's factors at load time (no 10 GiB pre-baked diff):
+``W0 + s * (DoRA(W0 + dW_shared + sum c_e dW_e) - W0)`` in fp32 (see ``routed_lokr``).  It is a ComfyUI
+``WeightAdapterBase`` so normal, lowvram and dynamic-VRAM loading all call it; ``__init__(loaded_keys, weights)``
+and all state inside ``weights`` are required by ComfyUI's prefetch (it rebuilds the object from those two).
+Its patch goes FIRST in each key's patch list, so DoRA normalises the base weight as in training and in the
+trainer's bake, and LoRAs stacked before or after it simply add on top (order-independent, like the bake).
+
+ComfyUI/torch imports stay inside functions so the app's test process can import the pack.
+"""
+from __future__ import annotations
+
+import functools
+import importlib
+import logging
+import os
+import re
+import threading
+from collections import OrderedDict
+from dataclasses import dataclass
+from typing import Any, Iterable, Optional
+
+from .compat import filename_choices, folder_paths_module
+from .routed_lokr import (
+    Route, RoutedLokrError, RoutedSpec, branch_shape, describe_selection, is_routed_metadata, module_names, module_plan,
+    parse_spec, read_safetensors_metadata, route_prompt, selection_weights, strip_triggers, unrecognized_triggers,
+)
+
+CATEGORY = "AI Studio/LoRA"
+LOGGER = logging.getLogger("ai_studio_forge_parity")
+ROUTED_ADAPTER_NAME = "routed_lokr"
+_ADAPTER_CLASS = None
+_BLOCK_RE = re.compile(r"^lora_unet_blocks_(\d+)_")
+_CACHE_SIZE = 2                      # routed files kept in RAM (about 1.8 GB each for Anima 2.9B)
+
+
+def adapter_class():
+    """The ``WeightAdapterBase`` subclass (defined on first use, inside ComfyUI)."""
+    global _ADAPTER_CLASS
+    if _ADAPTER_CLASS is not None:
+        return _ADAPTER_CLASS
+    import torch
+    from comfy.weight_adapter.base import WeightAdapterBase
+
+    from .routed_lokr import effective_delta
+
+    class RoutedLokrAdapter(WeightAdapterBase):
+        name = ROUTED_ADAPTER_NAME
+
+        def __init__(self, loaded_keys, weights):
+            self.loaded_keys = loaded_keys
+            # one part per routed file on this key: ((strength, shared_branch, ((coef, branch, dora_row), ...),
+            # dora_scale), ...) — every part is computed from the same incoming weight and the deltas are summed,
+            # like each file's bake diff against W0 (two routed files never re-normalise each other)
+            self.weights = weights
+
+        def calculate_weight(self, weight, key, strength, strength_model, offset, function,
+                             intermediate_dtype=torch.float32, original_weight=None):
+            if offset is not None:
+                raise RoutedLokrError(f"{key}: routed-lokr cannot patch an offset (fused) weight")
+            if not float(strength):
+                return weight
+            delta = None
+            for part_strength, shared, experts, dora_scale in self.weights:
+                if not float(part_strength):
+                    continue
+                part = float(part_strength) * effective_delta(weight, shared, experts, dora_scale, torch)
+                delta = part if delta is None else delta + part
+            if delta is None:
+                return weight
+            delta = float(strength) * delta
+            if function is not None:
+                delta = function(delta)
+            # Full load passes an fp16/fp32 copy with intermediate fp32: return fp32 so ComfyUI rounds once to the
+            # stored dtype (exact bake values).  Lowvram/dynamic pass intermediate = the weight's dtype.
+            out_dtype = intermediate_dtype if intermediate_dtype is not None else weight.dtype
+            return (weight.to(torch.float32) + delta).to(out_dtype)
+
+    _ADAPTER_CLASS = RoutedLokrAdapter
+    return _ADAPTER_CLASS
+
+
+# ----------------------------------------------------------------------------------------------- files
+
+def lora_path(lora_name: str) -> str:
+    folder_paths = folder_paths_module()
+    resolve = getattr(folder_paths, "get_full_path_or_raise", None)
+    if callable(resolve):
+        return str(resolve("loras", lora_name))
+    path = str(folder_paths.get_full_path("loras", lora_name) or "")
+    if not path or not os.path.isfile(path):
+        raise FileNotFoundError(f"LoRA not found: {lora_name}")
+    return path
+
+
+def _stamp(path: str) -> tuple[str, int, int]:
+    st = os.stat(path)
+    return (os.path.normcase(os.path.abspath(path)), int(st.st_mtime_ns), int(st.st_size))
+
+
+@dataclass
+class _Loaded:
+    stamp: tuple
+    tensors: dict
+    metadata: dict
+    spec: RoutedSpec
+
+
+_LOCK = threading.Lock()
+_SPECS: dict[tuple, Optional[RoutedSpec]] = {}
+_FILES: "OrderedDict[tuple, _Loaded]" = OrderedDict()
+_SEEN_TRIGGERS: set[str] = set()         # every routing trigger of a routed file this process applied
+
+
+def routed_spec(path: str) -> Optional[RoutedSpec]:
+    """The routing table when ``path`` is a routed-lokr file, else None (header only, cached per file version)."""
+    if not str(path).lower().endswith((".safetensors", ".sft")) or not os.path.isfile(path):
+        return None
+    stamp = _stamp(path)
+    with _LOCK:
+        if stamp in _SPECS:
+            return _SPECS[stamp]
+    meta = read_safetensors_metadata(path)
+    spec = parse_spec(meta) if is_routed_metadata(meta) else None
+    with _LOCK:
+        _SPECS[stamp] = spec
+    return spec
+
+
+def load_routed(path: str) -> _Loaded:
+    """The routed file's tensors (one shared LRU of ``_CACHE_SIZE`` files for every node in the process)."""
+    stamp = _stamp(path)
+    with _LOCK:
+        hit = _FILES.get(stamp)
+        if hit is not None:
+            _FILES.move_to_end(stamp)
+            return hit
+    comfy_utils = importlib.import_module("comfy.utils")
+    tensors, metadata = comfy_utils.load_torch_file(path, safe_load=True, return_metadata=True)
+    metadata = dict(metadata or {})
+    loaded = _Loaded(stamp, tensors, metadata, parse_spec(metadata))
+    with _LOCK:
+        _FILES[stamp] = loaded
+        _FILES.move_to_end(stamp)
+        while len(_FILES) > _CACHE_SIZE:
+            _FILES.popitem(last=False)
+        _SEEN_TRIGGERS.update(loaded.spec.triggers)
+    return loaded
+
+
+def clear_routed_cache() -> None:
+    """Drop cached routed files (models patched from them keep their own references)."""
+    with _LOCK:
+        _FILES.clear()
+
+
+class RoutedLokrFiles:
+    """Kept for callers/tests: thin access to the shared, process-wide routed-file cache."""
+
+    def spec_for(self, path: str) -> Optional[RoutedSpec]:
+        return routed_spec(path)
+
+    def load(self, path: str) -> _Loaded:
+        return load_routed(path)
+
+
+_UNLOAD_HOOK_MARK = "_aistudio_releases_routed_lokr_cache"
+
+
+def install_unload_release_hook(management: Any = None) -> bool:
+    """Make ComfyUI's ``unload_all_models`` (``/free``, OOM recovery) also drop the routed-file cache. Idempotent."""
+    if management is None:
+        try:
+            import comfy.model_management as management
+        except Exception:
+            return False
+    original = getattr(management, "unload_all_models", None)
+    if not callable(original) or getattr(original, _UNLOAD_HOOK_MARK, False):
+        return False
+
+    @functools.wraps(original)
+    def unload_all_models(*args, **kwargs):
+        try:
+            return original(*args, **kwargs)
+        finally:
+            clear_routed_cache()
+
+    for mark in dir(original):                 # keep other packs' hook marks visible on the wrapper
+        if mark.startswith("_aistudio_releases_"):
+            setattr(unload_all_models, mark, True)
+    setattr(unload_all_models, _UNLOAD_HOOK_MARK, True)
+    management.unload_all_models = unload_all_models
+    return True
+
+
+def strip_seen_triggers(text: str) -> str:
+    """``text`` without the routing triggers of any routed file applied in this process — for prompts encoded
+    outside the LoRA stack (Hires override, SAM3 detailer): those words were never encoded in training."""
+    with _LOCK:
+        triggers = sorted(_SEEN_TRIGGERS)
+    return strip_triggers(text, triggers) if triggers and text else text
+
+
+# ----------------------------------------------------------------------------------------------- patching
+
+def _block_count(names: Iterable[str]) -> int:
+    blocks = [int(m.group(1)) for m in (_BLOCK_RE.match(n) for n in names) if m]
+    return (max(blocks) + 1) if blocks else 0
+
+
+def build_patches(model, tensors: dict, spec: RoutedSpec, weights, metadata: Optional[dict] = None,
+                  strength: float = 1.0) -> dict:
+    """``{model_key: part}`` for every routed module, ``part = (strength, shared, experts, dora_scale)`` (one part of a
+    RoutedLokrAdapter); the model must be the file's base layout."""
+    comfy_lora = importlib.import_module("comfy.lora")
+    key_map = comfy_lora.model_lora_keys_unet(model.model, {})
+    state = model.model.state_dict()
+    modules = module_names(tensors.keys())
+    base_name = str((metadata or {}).get("ss_sd_model_name", "") or "")
+    hint = f" (trained on {base_name})" if base_name else ""
+    file_blocks = _block_count(modules)
+    model_blocks = _block_count(k for k in key_map if isinstance(k, str))
+    if file_blocks and model_blocks and file_blocks != model_blocks:
+        raise RoutedLokrError(
+            f"this model has {model_blocks} blocks, the routed-lokr file was trained on a {file_blocks}-block model"
+            f"{hint}; it cannot be used here — 다른 베이스 모델용 파일입니다"
+        )
+    patches: dict = {}
+    missing: list[str] = []
+    for module in modules:
+        target = key_map.get(module)
+        if target is None or target not in state:
+            missing.append(module)
+            continue
+        plan = module_plan(tensors, module, spec, weights)
+        want = tuple(int(d) for d in state[target].shape)
+        for branch in (plan[0], *(b for _c, b, _r in plan[1])):
+            if branch_shape(branch) != want:
+                raise RoutedLokrError(f"{module}: factor shape {branch_shape(branch)} does not match the model weight {want}{hint}")
+        if plan[2] is not None and int(plan[2].shape[0]) != want[0]:
+            raise RoutedLokrError(f"{module}.dora_scale has {int(plan[2].shape[0])} rows, the model weight has {want[0]}")
+        patches[target] = (float(strength), *plan)
+    if missing:
+        raise RoutedLokrError(
+            f"{len(missing)} routed-lokr modules have no matching weight in this model (e.g. {missing[:3]}){hint}; "
+            "the file was trained for a different base model — 다른 베이스 모델용 파일입니다"
+        )
+    if not patches:
+        raise RoutedLokrError("routed-lokr file has no modules")
+    return patches
+
+
+def _routed_entry(entries) -> Optional[int]:
+    for index, entry in enumerate(entries or ()):
+        if getattr(entry[1], "name", None) == ROUTED_ADAPTER_NAME:
+            return index
+    return None
+
+
+def apply_routed(model, tensors: dict, spec: RoutedSpec, weights, strength: float, metadata: Optional[dict] = None,
+                 *, first: bool = True):
+    """A clone of ``model`` with the routed LoRA applied at ``strength``; ``model`` itself is untouched.
+
+    A key that already has a routed adapter (another routed file) gets this file as one more part of that same adapter,
+    so both are computed from the same weight and summed.  A new adapter goes to the front of the key's list when
+    ``first`` (its DoRA then sees the weight before any LoRA already on the MODEL), else to the end (the LoRA stack
+    applies routed files before its other tags, so the end is right after the entries the MODEL came with).
+    The patch strength is 1.0; each part carries its own strength.
+    """
+    if float(strength) == 0.0:
+        return model
+    parts = build_patches(model, tensors, spec, weights, metadata, strength)
+    adapter = adapter_class()
+    patched = model.clone()
+    fresh: dict = {}
+    merged = 0
+    for key, part in parts.items():
+        entries = patched.patches.get(key)
+        index = _routed_entry(entries)
+        if index is None:
+            fresh[key] = adapter(set(), (part,))
+            continue
+        old = entries[index]
+        entries = list(entries)
+        entries[index] = (old[0], adapter(set(), tuple(old[1].weights) + (part,)), *old[2:])
+        patched.patches[key] = entries
+        merged += 1
+    if fresh:
+        accepted = patched.add_patches(fresh, 1.0)
+        if len(accepted) != len(fresh):
+            raise RoutedLokrError(f"ComfyUI accepted {len(accepted)} of {len(fresh)} routed-lokr patches")
+        if first:
+            for key in accepted:
+                entries = patched.patches[key]
+                entries.insert(0, entries.pop())
+    if merged:
+        import uuid
+
+        patched.patches_uuid = uuid.uuid4()        # changed entries without add_patches: weights must be redone
+    return patched
+
+
+@dataclass(frozen=True)
+class RoutedResult:
+    model: Any
+    text: str
+    description: str
+
+
+def route_and_apply(model, path: str, text: str, strength: float, *, position: Optional[float] = None,
+                    expert: Optional[int] = None, route_text: Optional[str] = None,
+                    files: Optional[RoutedLokrFiles] = None, first: bool = True) -> RoutedResult:
+    """Pick the expert (explicit position/expert, else the trigger in ``route_text`` — default ``text``), remove the
+    file's triggers from ``text``, patch the model.
+
+    An explicit ``position``/``expert`` wins over a trigger; the trigger is still removed so it never reaches the
+    text encoder (training never encoded it).  ``route_text`` lets a stack route several files on the original prompt
+    while their triggers are removed cumulatively.
+    """
+    loaded = (files or RoutedLokrFiles()).load(path)
+    spec = loaded.spec
+    name = os.path.basename(path)
+    source = text if route_text is None else route_text
+    route: Route = route_prompt(source, spec)
+    for missed in unrecognized_triggers(source, spec):
+        LOGGER.warning("routed-lokr %s: '%s' is written in a form that does not select an expert (weights, brackets, "
+                       "case, BREAK or after '%s'); write it as its own comma-separated word", name, missed, spec.separator)
+    if position is not None or expert is not None:
+        weights = selection_weights(spec, expert=expert, position=position)
+        if route.trigger is not None:
+            LOGGER.warning("routed-lokr %s: '%s' in the prompt is ignored, the tag/node selection wins", name, route.trigger)
+    else:
+        weights = selection_weights(spec, expert=route.expert)
+    stripped = strip_triggers(text, spec.triggers) if spec.strip_trigger else text
+    description = describe_selection(spec, weights)
+    LOGGER.info("routed-lokr %s: %s, strength %g", name, description, float(strength))
+    patched = apply_routed(model, loaded.tensors, spec, weights, strength, loaded.metadata, first=first)
+    return RoutedResult(patched, stripped, description)
+
+
+# ----------------------------------------------------------------------------------------------- node
+
+_MODES = ("trigger in text", "shared only", "expert index", "era position")
+
+
+class AIStudioRoutedLora:
+    """One routed-lokr file: shared adapter + the expert chosen by trigger word, index or era position."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "model": ("MODEL",),
+                "lora_name": (filename_choices("loras"),),
+                "strength": ("FLOAT", {"default": 1.0, "min": -4.0, "max": 4.0, "step": 0.01}),
+                "mode": (list(_MODES), {"default": _MODES[0]}),
+                "expert_index": ("INT", {"default": 0, "min": 0, "max": 63}),
+                "era_position": ("FLOAT", {"default": 1.0, "min": 1.0, "max": 64.0, "step": 0.05}),
+                "text": ("STRING", {"multiline": True, "default": ""}),
+            }
+        }
+
+    RETURN_TYPES = ("MODEL", "STRING", "STRING")
+    RETURN_NAMES = ("model", "text", "selection")
+    FUNCTION = "apply"
+    CATEGORY = CATEGORY
+    DESCRIPTION = (
+        "Applies a routed-lokr LoRA (one file, shared + per-era experts) without baking. 'trigger in text' picks the "
+        "expert from its trigger word and returns the text without it; wire that text to the prompt encoder. "
+        "'era position' runs 1..(number of era experts) between neighbouring eras."
+    )
+
+    def apply(self, model, lora_name, strength, mode, expert_index, era_position, text):
+        path = lora_path(lora_name)
+        if routed_spec(path) is None:
+            raise RoutedLokrError(f"{lora_name} is not a routed-lokr file; use a normal LoRA loader")
+        kwargs: dict = {}
+        if mode == "shared only":
+            kwargs["expert"] = -1
+        elif mode == "expert index":
+            kwargs["expert"] = int(expert_index)
+        elif mode == "era position":
+            kwargs["position"] = float(era_position)
+        result = route_and_apply(model, path, text, strength, **kwargs)
+        return (result.model, result.text, result.description)
+
+
+NODE_CLASS_MAPPINGS = {"AIStudioRoutedLora": AIStudioRoutedLora}
+NODE_DISPLAY_NAME_MAPPINGS = {"AIStudioRoutedLora": "AI Studio Routed LoRA (era experts)"}
+
+__all__ = [
+    "AIStudioRoutedLora", "NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS", "RoutedLokrFiles", "RoutedResult",
+    "adapter_class", "apply_routed", "build_patches", "clear_routed_cache", "install_unload_release_hook", "load_routed",
+    "lora_path", "route_and_apply", "routed_spec", "strip_seen_triggers",
+]

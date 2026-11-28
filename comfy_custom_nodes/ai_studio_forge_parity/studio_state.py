@@ -13,6 +13,7 @@ from pathlib import Path
 
 from .studio_adherence import CROSS_ATTN_MODES, CROSS_ATTN_OFF, LORA_BASE_MAX, base_steps
 from .studio_post_schema import POST_SCHEMA, post_defaults
+from .studio_reference_pair import PAIR_KINDS, REFERENCE_CHARACTERS, pair_runs, pair_text, with_pair
 
 EXT_SCHEMA: dict = json.loads(
     (Path(__file__).resolve().parent / "web" / "ai_studio" / "ext_schema.json").read_text(encoding="utf-8"))
@@ -30,7 +31,10 @@ MOSS_SIZE_STEP = 16
 # core SkipLayerGuidanceDiTSimple(double_layers="", single_layers="22", start_percent=0, end_percent=1).
 MOSS_SKIP_LAYER = 22
 REFERENCE_METHODS = ("snapref", "ref_adapter")
-REFERENCE_MODES = ("cs", "char")
+# style (SnapRef v2s, pack 1.23.0): the run sets it for the art style pictures; the panel's pick stays cs / char
+REFERENCE_MODES = ("cs", "char", "style")
+PANEL_REFERENCE_MODES = REFERENCE_MODES[:2]
+STYLE_SLOTS = (1, 2, 3)  # the art style section's pictures
 REFERENCE_CORRECTIONS = ("apg", "rescale", "none")
 REFERENCE_LAYOUTS = ("separate", "stitch")  # SnapRef v2a, several pictures: each encoded alone, or side by side in one
 KREA2_POSITIONS = ("aligned (trained)", "beside (right of target)")
@@ -94,6 +98,14 @@ DEFAULT_STATE: dict = {
         "image": "",
         "image_2": "",  # SnapRef only: another picture of the same character
         "image_3": "",  # SnapRef v2a: a third one
+        # pack 1.23.0, SnapRef only: two characters side by side (image = the left one, image_right the right one)
+        "characters": REFERENCE_CHARACTERS[0],
+        "image_right": "",
+        "pair": {"left_text": "", "right_text": "", "left_kind": PAIR_KINDS[0], "right_kind": PAIR_KINDS[0],
+                 "count_tag": False},
+        # pack 1.23.0, SnapRef v2s: art style pictures, used only while no character picture is set
+        **{f"style_image_{slot}": "" for slot in STYLE_SLOTS},
+        **{f"style_weight_{slot}": 1.0 for slot in STYLE_SLOTS},
         "method": REFERENCE_METHODS[0],  # Anima's two adapters; Krea2 has its own section
         "megapixels": 1.0,
         "snapref": {"file": "", "mode": REFERENCE_MODES[0], "strength": 0.0, "fidelity": 1.0, "weight_1": 1.0, "weight_2": 1.0,
@@ -119,7 +131,9 @@ _ENUMS = {
     "inpaint_area": ("masked", "whole"),
     "inpaint_fill": INPAINT_FILLS,
     "method": REFERENCE_METHODS,
-    "mode": REFERENCE_MODES,
+    "mode": PANEL_REFERENCE_MODES,
+    "characters": REFERENCE_CHARACTERS,
+    "pair_kind": PAIR_KINDS,
     "correction": REFERENCE_CORRECTIONS,
     "multi_layout": REFERENCE_LAYOUTS,
     "position": KREA2_POSITIONS,
@@ -237,11 +251,23 @@ def _reference(raw) -> dict:
     guidance = lambda v, df: _float(v, df, 0.0, 20.0)
     unit = lambda v, df: _float(v, df, 0.0, 1.0)
     weight = lambda v, df: _float(v, df, 0.0, 2.0)
+    side_text = lambda v, df: pair_text(v) if isinstance(v, str) else df  # one line, capped
     return {
         "on": _bool(raw.get("on"), d["on"]),
         "image": _str(raw.get("image"), d["image"]),
         "image_2": _str(raw.get("image_2"), d["image_2"]),
         "image_3": _str(raw.get("image_3"), d["image_3"]),
+        "characters": _enum(raw.get("characters"), d["characters"], "characters"),
+        "image_right": _str(raw.get("image_right"), d["image_right"]),
+        "pair": _section(raw.get("pair"), d["pair"], {
+            "left_text": side_text,
+            "right_text": side_text,
+            "left_kind": enum("pair_kind"),
+            "right_kind": enum("pair_kind"),
+            "count_tag": _bool,
+        }),
+        **{f"style_image_{slot}": _str(raw.get(f"style_image_{slot}"), d[f"style_image_{slot}"]) for slot in STYLE_SLOTS},
+        **{f"style_weight_{slot}": weight(raw.get(f"style_weight_{slot}"), d[f"style_weight_{slot}"]) for slot in STYLE_SLOTS},
         "method": _enum(raw.get("method"), d["method"], "method"),
         "megapixels": _float(raw.get("megapixels"), d["megapixels"], 0.25, 2.0),
         "snapref": _section(raw.get("snapref"), d["snapref"], {
@@ -432,9 +458,21 @@ def single_prompt(text: str) -> dict:
     return {**dict.fromkeys(PROMPT_BOXES, ""), "prompt": text, PROMPT_SWITCHES["prompt"]: True}
 
 
+def without_pair_words(state: dict) -> dict:
+    """``state`` once its 2인 pair's words are in its prompt (an X/Y/Z base bakes ``effective_prompt``): the pair keeps
+    its kinds but loses its texts and count tag, so a run adds nothing a second time (a Prompt S/R on a clause would
+    otherwise bring the old clause back). The pictures stay, so the stitch still runs. As it is when no pair runs."""
+    reference = state.get("reference")
+    if not pair_runs(reference, _family_by_name(state.get("unet", ""))):
+        return state
+    pair = {**reference["pair"], "left_text": "", "right_text": "", "count_tag": False}
+    return {**state, "reference": {**reference, "pair": pair}}
+
+
 def effective_prompt(state: dict) -> str:
-    """The assembled prompt plus ``<lora:name:strength>`` tags for enabled list LoRAs not already tagged in it."""
-    prompt = assembled_prompt(state)
+    """The assembled prompt plus ``<lora:name:strength>`` tags for enabled list LoRAs not already tagged in it. A 2인
+    SnapRef run gets its pair's count tag and left / right clauses in front (``studio_reference_pair.with_pair``)."""
+    prompt = with_pair(assembled_prompt(state), state.get("reference"), _family_by_name(state.get("unet", "")))
     tagged = set(_LORA_TAG.findall(prompt))
     tags = [
         f"<lora:{item['name']}:{item['strength']:g}>"

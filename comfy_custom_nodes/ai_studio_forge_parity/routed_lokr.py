@@ -1,0 +1,433 @@
+"""Routed-LoKr native LoRA (one file: a shared adapter + one expert per era/style) — pure helpers.
+
+A routed-lokr file (``ss_saved_format = routed-lokr-native``, ``ss_lycoris_algo = routed-lokr``) holds, per Linear
+module, ``<m>.shared.*`` (LoKr), ``<m>.experts.<e>.*`` (LoKr or LoRA), ``<m>.dora_scale`` [out,1] and
+``<m>.expert_dora_delta`` [K,out,1].  Training picked one expert from a trigger word in the caption and stripped
+the word before the text encoder; inference does the same here.
+
+The effective weight follows the trainer's lossless bake (``routed_lokr_export.py --mode bake-point --format diff
+--formula lycoris``), all in fp32:
+
+    delta = dW_shared + sum_e c_e * dW_e
+    m     = dora_scale + sum_e c_e * expert_dora_delta[e]        (when the file has DoRA)
+    V     = W0 + delta
+    W'    = V * m / (||V||_row + eps_fp32)                        (norm over each output row)
+    dW    = W' - W0                 strength s gives  W0 + s * dW
+
+Expert selection ``c``: none (shared only), one expert (``c = 1``) or an era position ``p`` between the era knots,
+linearly between the two neighbouring experts.  Style experts (``axis == "style"``, e.g. sketch) are selected by
+trigger only and never interpolated.
+
+No torch or ComfyUI import at module level (the app's tests import the pack); math functions take ``torch``.
+The math is the LyCORIS DoRA formula as used by the trainer, written from the formula (no LyCORIS code copied).
+"""
+from __future__ import annotations
+
+import json
+import math
+import re
+import struct
+from dataclasses import dataclass
+from typing import Any, Iterable, Mapping, Optional, Sequence
+
+FORMAT = "routed-lokr-native"
+ALGO = "routed-lokr"
+SUPPORTED_VERSION = 1
+DEFAULT_SEPARATOR = "|||"
+
+_MODULE_RE = re.compile(r"^(?P<m>.+)\.(shared|experts|dora_scale|expert_dora_delta)(\.|$)")
+
+
+class RoutedLokrError(ValueError):
+    """A routed-lokr file or request the loader cannot honour (shown to the user in ComfyUI)."""
+
+
+@dataclass(frozen=True)
+class Knot:
+    expert: int
+    trigger: str
+    label: str
+    axis: str
+
+
+@dataclass(frozen=True)
+class RoutedSpec:
+    triggers: tuple[str, ...]
+    knots: tuple[Knot, ...]
+    era_experts: tuple[int, ...]      # interpolation axis, in display order
+    strip_trigger: bool
+    separator: str
+    dora_mode: str
+    artist: str
+
+    @property
+    def num_experts(self) -> int:
+        return len(self.triggers)
+
+    def label(self, expert: int) -> str:
+        for knot in self.knots:
+            if knot.expert == expert:
+                return knot.label
+        return str(expert)
+
+
+# ----------------------------------------------------------------------------------------------- metadata
+
+def _formats(meta: Mapping[str, Any]) -> set[str]:
+    return {part.strip() for part in str(meta.get("ss_saved_format", "") or "").split("+") if part.strip()}
+
+
+def is_routed_metadata(meta: Optional[Mapping[str, Any]]) -> bool:
+    """True for a routed-lokr native file (by its safetensors metadata)."""
+    if not meta:
+        return False
+    return FORMAT in _formats(meta) or str(meta.get("ss_lycoris_algo", "")).strip().lower() == ALGO
+
+
+def _network_args(meta: Mapping[str, Any]) -> dict:
+    raw = meta.get("ss_network_args")
+    if isinstance(raw, Mapping):
+        return dict(raw)
+    try:
+        parsed = json.loads(raw) if raw else {}
+    except (TypeError, ValueError):
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def parse_spec(meta: Mapping[str, Any]) -> RoutedSpec:
+    """The routing table of a routed-lokr file; raises ``RoutedLokrError`` for anything this loader cannot apply."""
+    if not is_routed_metadata(meta):
+        raise RoutedLokrError("not a routed-lokr file (ss_saved_format/ss_lycoris_algo)")
+    raw = meta.get("ss_routed_lokr")
+    if not raw:
+        raise RoutedLokrError("routed-lokr file has no ss_routed_lokr routing table; re-save it with the trainer")
+    try:
+        cfg = raw if isinstance(raw, Mapping) else json.loads(raw)
+    except (TypeError, ValueError) as exc:
+        raise RoutedLokrError(f"ss_routed_lokr is not valid JSON: {exc}") from exc
+    if int(cfg.get("version", -1)) != SUPPORTED_VERSION:
+        raise RoutedLokrError(f"unsupported routed-lokr version {cfg.get('version')!r} (this loader reads {SUPPORTED_VERSION})")
+    formula = str(cfg.get("dora_formula", "lycoris") or "lycoris")
+    if formula != "lycoris":
+        raise RoutedLokrError(f"unsupported DoRA formula {formula!r} (only 'lycoris')")
+    dora_mode = str(cfg.get("dora_mode", "per_expert") or "per_expert")
+    if dora_mode not in ("per_expert", "shared", "none"):
+        raise RoutedLokrError(f"unsupported dora_mode {dora_mode!r}")
+    triggers = tuple(str(t) for t in (cfg.get("triggers") or ()))
+    if not triggers or any(not t or t != t.strip() for t in triggers) or len(set(triggers)) != len(triggers):
+        raise RoutedLokrError(f"routed-lokr triggers must be distinct non-empty words, got {list(triggers)}")
+    knots_raw = cfg.get("knots") or [{"expert": i, "trigger": t, "label": t, "axis": "era"} for i, t in enumerate(triggers)]
+    knots = []
+    for i, kn in enumerate(knots_raw):
+        expert = int(kn.get("expert", i))
+        if not 0 <= expert < len(triggers):
+            raise RoutedLokrError(f"knot {i} points at expert {expert}, outside 0..{len(triggers) - 1}")
+        knots.append(Knot(expert, str(kn.get("trigger", triggers[expert])), str(kn.get("label", "")), str(kn.get("axis", "era"))))
+    if sorted(k.expert for k in knots) != list(range(len(triggers))):
+        raise RoutedLokrError("routed-lokr knots must name every expert exactly once")
+    era = tuple(k.expert for k in knots if k.axis != "style")
+    args = _network_args(meta)
+    separator = str(cfg.get("separator") or args.get("routed_separator") or DEFAULT_SEPARATOR)
+    return RoutedSpec(
+        triggers=triggers, knots=tuple(knots), era_experts=era,
+        strip_trigger=bool(cfg.get("strip_trigger", True)), separator=separator,
+        dora_mode=dora_mode, artist=str(cfg.get("artist", "") or ""),
+    )
+
+
+def read_safetensors_metadata(path: str) -> dict:
+    """``__metadata__`` of a .safetensors file from its header only (no tensor data, no torch)."""
+    with open(path, "rb") as handle:
+        head = handle.read(8)
+        if len(head) != 8:
+            return {}
+        (size,) = struct.unpack("<Q", head)
+        if size <= 0 or size > 512 * 1024 * 1024:
+            return {}
+        try:
+            header = json.loads(handle.read(size).decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            return {}
+    meta = header.get("__metadata__") if isinstance(header, dict) else None
+    return dict(meta) if isinstance(meta, dict) else {}
+
+
+# ----------------------------------------------------------------------------------------------- prompt routing
+
+@dataclass(frozen=True)
+class Route:
+    expert: int                 # -1 = shared only
+    trigger: Optional[str]
+    text: str                   # the prompt with the trigger removed (when the file strips triggers)
+
+
+def _strip_token(line: str, trigger: str) -> Optional[str]:
+    """``line`` (no line break) without the comma-separated ``trigger`` tokens; None when nothing else is left."""
+    segments = line.split(",")
+    kept = [s for s in segments if s.strip() != trigger]
+    if len(kept) == len(segments):
+        return line
+    if not any(s.strip() for s in kept):
+        return None
+    if segments[0].strip() == trigger:            # the line started with the trigger: no leading ", " but keep its
+        first = segments[0]                       # own leading space (e.g. right after "|||")
+        lead = first[: len(first) - len(first.lstrip(" \t"))]
+        kept[0] = lead + kept[0].lstrip(" \t")
+    return ",".join(kept)
+
+
+def route_prompt(prompt: str, spec: RoutedSpec) -> Route:
+    """The expert a prompt asks for and the prompt without the trigger.
+
+    Like training: only the part before the first separator (``|||``) is searched and a trigger is a whole
+    comma-separated token (on any line), exact and case-sensitive.  Two *different* triggers are an error; the same
+    trigger repeated is fine.  No trigger: shared adapter only.  Removing the trigger keeps everything else as written
+    (a line holding only the trigger disappears).
+    """
+    text = str(prompt or "")
+    sep = spec.separator
+    if sep and sep in text:
+        head, tail = text.split(sep, 1)
+        has_sep = True
+    else:
+        head, tail, has_sep = text, "", False
+    trig_index = {t: i for i, t in enumerate(spec.triggers)}
+    lines = head.splitlines(keepends=True)
+    found = [seg.strip() for line in lines for seg in line.split(",") if seg.strip() in trig_index]
+    distinct = list(dict.fromkeys(found))
+    if len(distinct) > 1:
+        raise RoutedLokrError(
+            f"prompt has more than one routing trigger {distinct}; use one (or the tag's era= position) — "
+            f"트리거는 하나만 쓰세요"
+        )
+    if not distinct:
+        return Route(-1, None, text)
+    trigger = distinct[0]
+    if not spec.strip_trigger:
+        return Route(trig_index[trigger], trigger, text)
+    out: list[str] = []
+    for line in lines:
+        body = line.rstrip("\r\n")
+        eol = line[len(body):]
+        trailing = body[len(body.rstrip()):] if has_sep and line is lines[-1] else ""
+        stripped = _strip_token(body[: len(body) - len(trailing)] if trailing else body, trigger)
+        if stripped is None:
+            continue
+        out.append(stripped + trailing + eol)
+    new_head = "".join(out)
+    if has_sep:
+        if new_head.strip():
+            gap = "" if new_head[-1:].isspace() else " "
+            new_text = f"{new_head}{gap}{sep}{tail}"
+        else:
+            new_text = f"{sep}{tail}"
+    else:
+        new_text = new_head.rstrip("\r\n") if not text.endswith(("\n", "\r")) else new_head
+    return Route(trig_index[trigger], trigger, new_text)
+
+
+def unrecognized_triggers(prompt: str, spec: RoutedSpec) -> list[str]:
+    """Triggers written in a form routing does not read (``(otera_ki:1.1)``, ``OTERA_KI``, ``otera_ki BREAK``,
+    after the separator): they go to the text encoder as plain words and pick no expert."""
+    text = str(prompt or "")
+    route_head = text.split(spec.separator, 1)[0] if spec.separator else text
+    exact = {seg.strip() for line in route_head.splitlines() for seg in line.split(",")}
+    lowered = text.casefold()
+    return [t for t in spec.triggers if t not in exact and re.search(r"(?<![0-9a-z_])" + re.escape(t.casefold()) + r"(?![0-9a-z_])", lowered)]
+
+
+def _strip_in_line(body: str, trigger: str, separator: str) -> Optional[str]:
+    """One line without ``trigger`` tokens, on both sides of ``separator``; None when nothing is left."""
+    parts = body.split(separator) if separator and separator in body else [body]
+    out = []
+    for part in parts:
+        core = part.rstrip()
+        trailing = part[len(core):]
+        stripped = _strip_token(core, trigger)
+        out.append("" if stripped is None else stripped + (trailing if stripped else ""))
+    if not any(p.strip() for p in out):
+        return None
+    return separator.join(out) if len(parts) > 1 else out[0]
+
+
+def strip_triggers(text: str, triggers: Iterable[str], separator: str = DEFAULT_SEPARATOR) -> str:
+    """``text`` without any of ``triggers`` as whole comma tokens, on every line and on both sides of ``separator``
+    (for negatives and prompts encoded outside the stack); other text stays as written."""
+    out = str(text or "")
+    for trigger in triggers:
+        kept = []
+        for line in out.splitlines(keepends=True):
+            body = line.rstrip("\r\n")
+            stripped = _strip_in_line(body, trigger, separator)
+            if stripped is not None:
+                kept.append(stripped + line[len(body):])
+        new = "".join(kept)
+        out = new.rstrip("\r\n") if not out.endswith(("\n", "\r")) else new
+    return out
+
+
+# ----------------------------------------------------------------------------------------------- expert weights
+
+def interpolation_weights(position: float, count: int, *, allow_extrapolate: bool = False) -> list[tuple[int, float]]:
+    """Knot index weights for a 1-based position on ``count`` knots (the trainer's interpolation_weights_for_pos)."""
+    if count < 1:
+        raise RoutedLokrError("routed-lokr file has no era experts to interpolate")
+    pos = float(position)
+    lo = 0.5 if allow_extrapolate else 1.0
+    hi = (count + 0.5) if allow_extrapolate else float(count)
+    if not math.isfinite(pos) or not lo <= pos <= hi:
+        raise RoutedLokrError(f"era position {position} is outside {lo:g}..{hi:g}")
+    if count == 1:
+        return [(0, 1.0)]
+    k = min(max(int(math.floor(pos - 1.0)), 0), count - 2)
+    tau = pos - float(k + 1)
+    if abs(tau) <= 1e-12:
+        return [(k, 1.0)]
+    if abs(tau - 1.0) <= 1e-12:
+        return [(k + 1, 1.0)]
+    return [(k, 1.0 - tau), (k + 1, tau)]
+
+
+def selection_weights(spec: RoutedSpec, *, expert: Optional[int] = None, position: Optional[float] = None,
+                      allow_extrapolate: bool = False) -> tuple[tuple[int, float], ...]:
+    """``((expert, coefficient), ...)`` for shared only (nothing given / expert -1), one expert, or an era position."""
+    if position is not None:
+        idx = interpolation_weights(position, len(spec.era_experts), allow_extrapolate=allow_extrapolate)
+        return tuple((spec.era_experts[i], float(w)) for i, w in idx)
+    if expert is None or int(expert) < 0:
+        return ()
+    if not 0 <= int(expert) < spec.num_experts:
+        raise RoutedLokrError(f"expert {expert} is outside 0..{spec.num_experts - 1}")
+    return ((int(expert), 1.0),)
+
+
+def describe_selection(spec: RoutedSpec, weights: Sequence[tuple[int, float]]) -> str:
+    if not weights:
+        return "shared only"
+    return " + ".join(f"{spec.triggers[e]} ({spec.label(e)}) x{w:g}" for e, w in weights)
+
+
+# ----------------------------------------------------------------------------------------------- file layout
+
+def module_names(keys: Iterable[str]) -> list[str]:
+    """Routed module prefixes in first-seen order (``lora_unet_blocks_0_mlp_layer1`` ...)."""
+    seen: dict[str, None] = {}
+    for key in keys:
+        match = _MODULE_RE.match(key)
+        if match:
+            seen.setdefault(match.group("m"), None)
+    return list(seen)
+
+
+def pack_branch(tensors: Mapping[str, Any], prefix: str) -> tuple:
+    """One ``shared`` / ``experts.<e>`` branch as a tuple the ComfyUI adapter can carry (and prefetch).
+
+    ``("lokr", scale, (w1,) | (w1_a, w1_b), (w2,) | (w2_a, w2_b))`` or ``("lora", scale, (up,), (down,))``;
+    the scale rules are the trainer's ``_branch_delta_fp32``.
+    """
+    def has(name: str) -> bool:
+        return f"{prefix}.{name}" in tensors
+
+    def get(name: str):
+        return tensors[f"{prefix}.{name}"]
+
+    alpha = float(get("alpha").float().item()) if has("alpha") else None
+    if has("lora_up.weight") or has("lora_down.weight"):
+        if not (has("lora_up.weight") and has("lora_down.weight")):
+            raise RoutedLokrError(f"{prefix}: incomplete LoRA expert (needs lora_up.weight and lora_down.weight)")
+        up, down = get("lora_up.weight"), get("lora_down.weight")
+        rank = int(down.shape[0])
+        scale = (alpha / rank) if (alpha is not None and rank > 0) else 1.0
+        return ("lora", float(scale), (up,), (down,))
+    if has("lokr_w1"):
+        w1, full1, dim1 = (get("lokr_w1"),), True, None
+    elif has("lokr_w1_a") and has("lokr_w1_b"):
+        w1, full1, dim1 = (get("lokr_w1_a"), get("lokr_w1_b")), False, int(get("lokr_w1_b").shape[0])
+    else:
+        raise RoutedLokrError(f"{prefix}: missing lokr_w1 (or lokr_w1_a/b)")
+    if has("lokr_w2"):
+        w2, full2, dim2 = (get("lokr_w2"),), True, None
+    elif has("lokr_w2_a") and has("lokr_w2_b"):
+        w2, full2, dim2 = (get("lokr_w2_a"), get("lokr_w2_b")), False, int(get("lokr_w2_b").shape[0])
+    else:
+        raise RoutedLokrError(f"{prefix}: missing lokr_w2 (or lokr_w2_a/b)")
+    dim = dim2 if dim2 is not None else dim1
+    scale = 1.0 if (full1 and full2) else ((alpha / dim) if (alpha is not None and dim) else 1.0)
+    return ("lokr", float(scale), w1, w2)
+
+
+def branch_shape(branch: tuple) -> tuple[int, int]:
+    kind, _scale, a, b = branch
+    def mat_shape(parts):
+        return (int(parts[0].shape[0]), int(parts[-1].shape[-1])) if len(parts) == 2 else (int(parts[0].shape[0]), int(parts[0].shape[1]))
+    (a0, a1), (b0, b1) = mat_shape(a), mat_shape(b)
+    if kind == "lora":
+        return (a0, b1)
+    return (a0 * b0, a1 * b1)
+
+
+# ----------------------------------------------------------------------------------------------- fp32 math
+
+def _matrix(parts, torch, device):
+    mats = [p.to(device=device, dtype=torch.float32) for p in parts]
+    return mats[0] @ mats[1] if len(mats) == 2 else mats[0]
+
+
+def branch_delta(branch: tuple, shape: Sequence[int], torch, device) -> Any:
+    """Dense fp32 ``dW`` of one packed branch (the trainer's ``_branch_delta_fp32``)."""
+    kind, scale, a, b = branch
+    out_dim, in_dim = int(shape[0]), int(shape[1])
+    if kind == "lora":
+        up, down = _matrix(a, torch, device), _matrix(b, torch, device)
+        rank = int(down.shape[0])
+        delta = (up.reshape(out_dim, rank) @ down.reshape(rank, in_dim)) * scale
+        return delta.reshape(out_dim, in_dim)
+    kron = torch.kron(_matrix(a, torch, device), _matrix(b, torch, device))
+    if kron.numel() != out_dim * in_dim:
+        raise RoutedLokrError(f"Kronecker shape {tuple(kron.shape)} does not match the model weight {(out_dim, in_dim)}")
+    return kron.reshape(out_dim, in_dim) * scale
+
+
+def effective_delta(w0, shared: tuple, experts: Sequence[tuple], dora_scale, torch) -> Any:
+    """fp32 ``W' - W0`` for one module.  ``experts`` = ``((coef, branch, dora_delta_row_or_None), ...)``."""
+    device = w0.device
+    w0f = w0.to(dtype=torch.float32)
+    shape = tuple(w0f.shape)
+    delta = branch_delta(shared, shape, torch, device).clone()
+    for coef, branch, _row in experts:
+        delta = delta + float(coef) * branch_delta(branch, shape, torch, device)
+    if dora_scale is None:
+        return delta
+    magnitude = dora_scale.to(device=device, dtype=torch.float32).clone()
+    for coef, _branch, row in experts:
+        if row is not None:
+            magnitude = magnitude + float(coef) * row.to(device=device, dtype=torch.float32)
+    combined = w0f + delta
+    denom = torch.linalg.vector_norm(combined, dim=1, keepdim=True) + torch.finfo(torch.float32).eps
+    return combined * (magnitude / denom) - w0f
+
+
+def module_plan(tensors: Mapping[str, Any], module: str, spec: RoutedSpec,
+                weights: Sequence[tuple[int, float]]) -> tuple:
+    """``(shared_branch, ((coef, branch, row), ...), dora_scale)`` for one module and expert selection."""
+    shared = pack_branch(tensors, f"{module}.shared")
+    dora_scale = tensors.get(f"{module}.dora_scale") if spec.dora_mode != "none" else None
+    delta_rows = tensors.get(f"{module}.expert_dora_delta") if spec.dora_mode == "per_expert" else None
+    if dora_scale is not None and (dora_scale.ndim != 2 or int(dora_scale.shape[1]) != 1):
+        raise RoutedLokrError(f"{module}.dora_scale: expected [out, 1], got {tuple(dora_scale.shape)}")
+    if delta_rows is not None and (delta_rows.ndim != 3 or int(delta_rows.shape[0]) != spec.num_experts):
+        raise RoutedLokrError(f"{module}.expert_dora_delta: expected [{spec.num_experts}, out, 1], got {tuple(delta_rows.shape)}")
+    experts = tuple(
+        (float(coef), pack_branch(tensors, f"{module}.experts.{e}"), (delta_rows[e] if delta_rows is not None else None))
+        for e, coef in weights
+    )
+    return (shared, experts, dora_scale)
+
+
+__all__ = [
+    "ALGO", "DEFAULT_SEPARATOR", "FORMAT", "Knot", "Route", "RoutedLokrError", "RoutedSpec", "SUPPORTED_VERSION",
+    "branch_delta", "branch_shape", "describe_selection", "effective_delta", "interpolation_weights",
+    "is_routed_metadata", "module_names", "module_plan", "pack_branch", "parse_spec", "read_safetensors_metadata",
+    "route_prompt", "selection_weights", "strip_triggers", "unrecognized_triggers",
+]

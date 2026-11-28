@@ -214,6 +214,8 @@ export class PanelView {
     }
     if (this.inpaintBlock()) state.i2i.inpaint_area = "whole";
     if (referenceBlock(this.family, state.reference.method, this.ctx.hasRole)) state.reference.on = false;
+    // 2인 needs the second picture role (the panel shows 1인 there): run, prompt and infotext all read 1인
+    if (this.ctx.hasRole && !this.ctx.hasRole("reference_image_2")) state.reference.characters = "one";
     dropBlockedExt(state.ext, this.ctx.hasRole, this.family);
     return state;
   }

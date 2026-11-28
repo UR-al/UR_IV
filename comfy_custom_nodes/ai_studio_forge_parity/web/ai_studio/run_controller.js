@@ -196,7 +196,8 @@ export class RunController {
   }
 
   options() {
-    return { families: this.deps.families?.() || undefined, upscalers: this.deps.upscalers?.() || undefined };
+    // loras: an art style reference whose SnapRef file has no style mode runs the newest listed v2s file (reference_plan.js)
+    return { families: this.deps.families?.() || undefined, upscalers: this.deps.upscalers?.() || undefined, loras: this.deps.loras?.() || undefined };
   }
 
   /** The panel state applied to an API prompt built with that state's stage modes (also used for Ctrl+Enter). */
@@ -225,7 +226,7 @@ export class RunController {
   refusal(state, action = null, picks = undefined) {
     const te = this.deps.roleClass?.("te");
     const oldTe = postDraws(state, action) && te && te !== TE_LOADER && modelFamily(state.unet) === "moss";
-    return missingPicks(state, action, picks) || (oldTe ? NOTICES.oldTeNode : "");
+    return missingPicks(state, action, { ...picks, loras: this.deps.loras?.() }) || (oldTe ? NOTICES.oldTeNode : "");
   }
 
   /** The notices `state` alone gives: `(x:-1)` without NegPiP, `(x:1.2)` on MOSS or Krea2, what Ref Adapter drops, files of switched-on extensions. */

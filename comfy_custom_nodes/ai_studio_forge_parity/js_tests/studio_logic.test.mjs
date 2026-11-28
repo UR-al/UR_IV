@@ -843,6 +843,144 @@ test("a reference run needs its image and file", () => {
   assert.equal(missingPicks(ready({ unet: "anima.safetensors", reference: reference({}), upscale: { ...DEFAULT_STATE.upscale, model: "x" } }), "upscale"), "");
 });
 
+// ---------------------------------------------------------------------------------------------- SnapRef 2인 / 그림체 (1.23.0)
+
+const snapref = (changes = {}, snaprefChanges = {}) => {
+  const base = structuredClone(DEFAULT_STATE.reference);
+  return { ...base, on: true, ...changes, snapref: { ...base.snapref, file: "snapref_v2a.safetensors", ...snaprefChanges } };
+};
+const V2S_LIST = ["_downloaded/snapref-v2a/snapref_v2a.safetensors", "_downloaded/snapref-v2s/snapref_v2s_pre1_fp8.safetensors",
+  "_downloaded/snapref-v2s/snapref_v2s_pre1.safetensors", "_downloaded/snapref-v2s/snapref_v2s_pre1__52b.safetensors"];
+const refRun = (reference, options = {}) => {
+  const out = applyStateToPrompt(familyPrompt(), FAMILY_ROLES, ready({ unet: "anima.safetensors", reference }), { rng: fixedRng, ...options });
+  return (role) => out[FAMILY_ROLES[role]].inputs;
+};
+const refModes = (reference, options = {}) => {
+  const modes = stageModes(state({ unet: "anima.safetensors", reference }), null, options);
+  return ["reference_image", "reference_image_2", "reference_image_3", "anima_ref"].map((role) => modes[role]);
+};
+
+test("1인 stays as before: the character pictures and the panel's settings", () => {
+  const reference = snapref({ image: "a.png", image_2: "b.png", style_image_1: "s.png" }, { mode: "char", multi_layout: "separate", weight_2: 0.4 });
+  const node = refRun(reference);
+  assert.deepEqual([node("reference_image").image, node("reference_image_2").image], ["a.png", "b.png"]);
+  assert.deepEqual([node("anima_ref").mode, node("anima_ref").weight_2, node("anima_ref").file], ["char", 0.4, "snapref_v2a.safetensors"]);
+  assert.deepEqual(refModes(reference), [0, 0, 4, 0]);
+});
+
+test("2인 stitches the left and right pictures into one reference at weight 1", () => {
+  const reference = snapref({ characters: "two", image: "left.png", image_right: "right.png", image_2: "same.png", image_3: "third.png" },
+    { mode: "char", multi_layout: "separate", weight_1: 0.5, weight_2: 0.3 });
+  const node = refRun(reference);
+  assert.deepEqual([node("reference_image").image, node("reference_image_2").image], ["left.png", "right.png"]);
+  const ref = node("anima_ref");
+  assert.deepEqual([ref.multi_layout, ref.weight_1, ref.weight_2, ref.weight_3, ref.mode], ["stitch", 1.0, 1.0, 1.0, "char"]);
+  assert.deepEqual(refModes(reference), [0, 0, 4, 0]); // the 1인 extra pictures stay out
+});
+
+test("2인 with one side runs it as a single picture, either side", () => {
+  for (const [changes, picture] of [[{ image: "left.png" }, "left.png"], [{ image_right: "right.png" }, "right.png"]]) {
+    const reference = snapref({ characters: "two", ...changes });
+    const node = refRun(reference);
+    assert.equal(node("reference_image").image, picture);
+    assert.notEqual(node("anima_ref").multi_layout, "stitch");
+    assert.deepEqual(refModes(reference), [0, 4, 4, 0]);
+    assert.equal(missingPicks(ready({ unet: "anima.safetensors", reference })), "");
+  }
+});
+
+test("art style pictures run SnapRef's style mode, only while no character picture is set", () => {
+  const styles = { style_image_1: "s1.png", style_image_3: "s3.png", style_weight_1: 1.0, style_weight_3: 0.35 };
+  const reference = snapref({ ...styles }, { file: "snapref_v2s_pre1.safetensors", mode: "cs", caption: "1girl", multi_layout: "stitch" });
+  const node = refRun(reference);
+  assert.deepEqual([node("reference_image").image, node("reference_image_2").image], ["s1.png", "s3.png"]); // set pictures in order
+  const ref = node("anima_ref");
+  assert.deepEqual([ref.mode, ref.multi_layout, ref.weight_1, ref.weight_2, ref.weight_3, ref.caption], ["style", "separate", 1.0, 0.35, 1.0, ""]);
+  assert.equal(ref.file, "snapref_v2s_pre1.safetensors");
+  assert.deepEqual(refModes(reference), [0, 0, 4, 0]);
+  const locked = refRun({ ...reference, image: "char.png" })("anima_ref");
+  assert.deepEqual([locked.mode, locked.caption], ["cs", "1girl"]); // a character picture wins: no character + style mix
+  const twoLocked = refRun({ ...reference, characters: "two", image_right: "r.png" })("anima_ref");
+  assert.equal(twoLocked.mode, "cs");
+});
+
+test("an art style run whose file has no style mode takes the newest listed v2s file, or cannot start", () => {
+  const reference = snapref({ style_image_1: "s1.png" });
+  assert.equal(refRun(reference, { loras: V2S_LIST })("anima_ref").file, "_downloaded/snapref-v2s/snapref_v2s_pre1.safetensors"); // bf16 first, no run-time copy
+  const picks = (ref, loras) => missingPicks(ready({ unet: "anima.safetensors", reference: ref }), null, { loras });
+  assert.equal(picks(reference, V2S_LIST), "");
+  assert.equal(picks(reference, ["snapref_v2a.safetensors"]), PICK_NOTICES.referenceStyleFile);
+  assert.equal(picks(reference, undefined), PICK_NOTICES.referenceStyleFile);
+  assert.equal(picks(snapref({ style_image_1: "s1.png" }, { file: "" }), V2S_LIST), ""); // no pick: the v2s file runs
+  assert.equal(picks(snapref({ image: "a.png" }, { file: "" }), V2S_LIST), PICK_NOTICES.referenceFile); // a character still needs its pick
+  assert.equal(picks(snapref({}), V2S_LIST), PICK_NOTICES.referenceImage);
+  assert.equal(picks(snapref({ characters: "two" }), V2S_LIST), PICK_NOTICES.referenceImage);
+  assert.equal(picks(snapref({ image_2: "b.png" }), V2S_LIST), PICK_NOTICES.referenceImage); // 1인 still needs its first picture
+});
+
+test("the other references keep their pictures as before", () => {
+  const reference = snapref({ method: "ref_adapter", image: "a.png", style_image_1: "s.png", characters: "two", image_right: "r.png" });
+  reference.ref_adapter.file = "anima_ref_adapter.safetensors";
+  assert.equal(refRun(reference)("reference_image").image, "a.png");
+  assert.deepEqual(refModes(reference), [0, 4, 4, 0]);
+  const krea2 = stageModes(state({ unet: "krea2.safetensors", reference: snapref({ image: "a.png", image_2: "b.png" }) }));
+  assert.deepEqual([krea2.reference_image, krea2.reference_image_2], [0, 4]);
+});
+
+test("2인 puts the count tag and the left / right clauses in front of the prompt the run sends", () => {
+  const pair = { left_text: "a witch girl", right_text: "a knight", left_kind: "girl", right_kind: "boy", count_tag: true };
+  const reference = snapref({ characters: "two", image: "l.png", image_right: "r.png", pair });
+  const sent = (overrides) => {
+    const { prompt: api, roleIds } = studioPrompt();
+    return inputs(applyStateToPrompt(api, roleIds, ready({ unet: "anima.safetensors", prompt: "smile", reference, ...overrides }), { rng: fixedRng }), roleIds, "lora_stack").positive;
+  };
+  assert.equal(sent({}), "1boy, 1girl, the girl on the left is a witch girl, the boy on the right is a knight, smile");
+  assert.equal(sent({ prompt: "1girl, 1boy, smile" }), "the girl on the left is a witch girl, the boy on the right is a knight, 1girl, 1boy, smile");
+  const once = sent({});
+  assert.equal(sent({ prompt: once }), once); // an X/Y/Z cell or a gallery run gets it once
+  assert.equal(sent({ reference: { ...reference, characters: "one" } }), "smile");
+  assert.equal(sent({ reference: { ...reference, pair: { ...pair, count_tag: false, left_text: "", right_text: "" } } }), "smile");
+  assert.equal(effectivePrompt(withDefaults({ prompt: "x", unet: "anima.safetensors", reference: { ...reference, pair: { ...pair, left_kind: "other", right_kind: "other" } } })),
+    "2others, the person on the left is a witch girl, the person on the right is a knight, x");
+});
+
+test("withDefaults gives an older reference the 2인 and style keys, and keeps only known kinds", () => {
+  const ref = withDefaults({ reference: { on: true, image: "a.png", characters: "three", pair: { left_kind: "cat", right_text: "  b,\nc ", count_tag: 1 } } }).reference;
+  assert.equal(ref.characters, "one");
+  assert.deepEqual(ref.pair, { left_text: "", right_text: "b, c", left_kind: "girl", right_kind: "girl", count_tag: false });
+  assert.deepEqual([ref.image_right, ref.style_image_1, ref.style_weight_3], ["", "", 1.0]);
+});
+
+test("withDefaults cleans the reference keys a run's plan reads, as Python does (golden, 1.23.0 review)", () => {
+  for (const { reference, expected } of golden.reference_normalize) {
+    assert.deepEqual(withDefaults({ reference }).reference, expected, JSON.stringify(reference));
+  }
+  // a saved snapref.mode "style" no longer runs a character picture in style mode
+  const reference = snapref({ image: "a.png" }, { mode: "style", file: "snapref_v2s_pre1.safetensors" });
+  assert.equal(refRun(reference)("anima_ref").mode, "cs");
+});
+
+test("a lone art style picture sends its 세기, and every 세기 at 0 cannot start (1.23.0 review)", () => {
+  const reference = snapref({ style_image_1: "s1.png", style_weight_1: 0.3 }, { file: "snapref_v2s_pre1.safetensors" });
+  assert.equal(refRun(reference)("anima_ref").weight_1, 0.3);
+  const picks = (ref) => missingPicks(ready({ unet: "anima.safetensors", reference: ref }));
+  assert.equal(picks(reference), "");
+  assert.equal(picks({ ...reference, style_weight_1: 0 }), PICK_NOTICES.referenceStyleWeight);
+  assert.equal(picks({ ...reference, style_weight_1: 0, style_image_2: "s2.png", style_weight_2: 0 }), PICK_NOTICES.referenceStyleWeight);
+  assert.equal(picks({ ...reference, style_weight_1: 0, style_image_2: "s2.png", style_weight_2: 0.5 }), "");
+  assert.equal(picks({ ...reference, image: "a.png", style_weight_1: 0 }), ""); // the character path ignores the style weights
+});
+
+test("the count tag adds only its missing parts and sees weighted or line-joined tags (1.23.0 review)", () => {
+  const pair = { left_text: "", right_text: "", left_kind: "boy", right_kind: "girl", count_tag: true };
+  const sent = (prompt) => effectivePrompt(withDefaults({ prompt, unet: "anima.safetensors",
+    reference: snapref({ characters: "two", image: "l.png", image_right: "r.png", pair }) }));
+  assert.equal(sent("1girl, smile"), "1boy, 1girl, smile");
+  assert.equal(sent("(1boy:1.2), 1girl"), "(1boy:1.2), 1girl");
+  assert.equal(sent("(1BOY)\n1girl"), "(1BOY)\n1girl");
+  assert.equal(sent("solo, smile"), "1boy, 1girl, solo, smile"); // a solo stays (the card hints to drop it)
+});
+
 test("pickCheckpoint keeps each family's picks", () => {
   const lists = {
     tes: ["qwen_3_06b_base.safetensors", "qwen3.5_9b_moss_image_sft_bf16.safetensors", "qwen3vl_4b_bf16.safetensors"],

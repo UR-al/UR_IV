@@ -608,6 +608,10 @@ class ForgeNeoHiresFix:
                 raise RuntimeError("Hi-res prompt override requires a CLIP input or text-encoder override.")
             positive_source = positive_text if positive_text.strip() else base_positive_text
             negative_source = negative_text if negative_text.strip() else base_negative_text
+            # routed-lokr trigger words pick the expert in the LoRA stack only; never encode them here
+            from .routed_lokr_nodes import strip_seen_triggers
+
+            positive_source, negative_source = strip_seen_triggers(positive_source), strip_seen_triggers(negative_source)
             if positive_text.strip() or clip_changed:
                 positive = invoke_provider("CLIPTextEncode", method="encode", feature="hires positive prompt", args=(active_clip, positive_source))[0]
             if negative_text.strip() or clip_changed:

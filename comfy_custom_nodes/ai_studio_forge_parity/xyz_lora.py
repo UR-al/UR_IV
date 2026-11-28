@@ -325,7 +325,10 @@ def _swap_tags(text: str, pattern: re.Pattern, base: str, column: Column) -> str
         if tag is None or tag.name.casefold() != base.casefold():
             return match.group(0)
         if column.strength is not None:
-            return f"<lora:{column.name}:{_digits(column.strength)}>"
+            # keep named options other than the strengths (routed-lokr ``era=``) on the new tag
+            extras = [part for part in match.group(2).split(":")
+                      if len(part.split("=", 2)) == 2 and part.split("=", 1)[0] not in ("te", "unet")]
+            return f"<lora:{column.name}:{_digits(column.strength)}{''.join(':' + extra for extra in extras)}>"
         parts = match.group(2).split(":")
         name_at = next(index for index, part in enumerate(parts) if len(part.split("=", 2)) != 2)
         parts[name_at] = column.name

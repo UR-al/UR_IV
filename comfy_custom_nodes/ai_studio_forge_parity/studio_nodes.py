@@ -56,14 +56,66 @@ class AIStudioLoraStack:
             self._loader = ForgeNeoAnimaLoraLoader()
         return self._loader
 
+    def _routed_path(self, file_name):
+        """Full path when ``file_name`` is a routed-lokr file (header check), else None.
+
+        A name that does not resolve to a file is left to the normal loader, which reports it."""
+        import os
+
+        from .compat import folder_paths_module
+
+        folder_paths = folder_paths_module()
+        resolve = getattr(folder_paths, "get_full_path", None)
+        path = resolve("loras", file_name) if callable(resolve) else None
+        if not path or not os.path.isfile(str(path)):
+            return None
+        from .routed_lokr_nodes import routed_spec
+
+        path = str(path)
+        return path if routed_spec(path) is not None else None
+
+    def _apply_routed(self, model, path, tag, positive_text, route_text):
+        """Routed-lokr: the tag's ``era=`` position, else the trigger word in the prompt as written (``route_text``)
+        picks the expert; the file's triggers are removed from ``positive_text`` (training never encoded them).
+        The file has no text-encoder part."""
+        from .routed_lokr import RoutedLokrError
+        from .routed_lokr_nodes import route_and_apply
+
+        era = tag.option("era")
+        position = None
+        if era is not None:
+            try:
+                position = float(era)
+            except ValueError as exc:
+                raise RoutedLokrError(f"<lora:{tag.name}:...:era={era}> needs a number (e.g. era=1.5)") from exc
+        result = route_and_apply(model, path, positive_text, tag.strength_model, position=position,
+                                 route_text=route_text, first=False)
+        return result.model, result.text
+
     def apply(self, model, clip, positive, negative):
         tags, (positive_text, negative_text) = parse_lora_tags(positive, negative)
         if tags:
             available = _available_loras()
+            route_text = positive_text            # every routed file routes on the prompt as written
+            resolved = []
             for tag in collapse_duplicates(tags):
                 file_name = resolve_lora_name(tag.name, available)
                 if file_name is None:
                     LOGGER.warning("LoRA not found, skipped: %s", tag.name)
+                    continue
+                resolved.append((tag, file_name, self._routed_path(file_name)))
+            # Routed files first: their DoRA normalises the weight the MODEL came with, and the other LoRAs then add
+            # on top (the result a bake gives, whatever the tag order); their patches still end the lists, which is
+            # what AIStudioLoraControl's LoRA spans expect.
+            for tag, _file_name, routed_path in resolved:
+                if routed_path is not None:
+                    from .routed_lokr import strip_triggers
+                    from .routed_lokr_nodes import routed_spec
+
+                    model, positive_text = self._apply_routed(model, routed_path, tag, positive_text, route_text)
+                    negative_text = strip_triggers(negative_text, routed_spec(routed_path).triggers)
+            for tag, file_name, routed_path in resolved:
+                if routed_path is not None:
                     continue
                 model, clip = self._get_loader().load_lora(
                     model, clip, file_name, tag.strength_model, tag.strength_clip
