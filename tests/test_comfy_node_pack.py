@@ -247,7 +247,7 @@ class TestBundledComfyNodePack(unittest.TestCase):
         self.assertEqual(PACK_VERSION, bundled_pack.__version__)
 
     def test_adherence_release_is_1_17_0(self):
-        self.assertEqual(bundled_pack.__version__, "1.23.0")
+        self.assertEqual(bundled_pack.__version__, "1.24.0")
         root = Path(__file__).resolve().parent.parent
         source = (root / "core" / "comfy_node_pack.py").read_text(encoding="utf-8")
         self.assertIn("# 1.17.0: the studio's prompt adherence controls", source)
@@ -258,9 +258,34 @@ class TestBundledComfyNodePack(unittest.TestCase):
                      "`lora_ctl`", "`ext_cfg_schedule`", "`ext_emphasis`"):
             self.assertIn(text, changes)
 
+    def test_dora_order_free_release_is_1_24_0(self):
+        """1.24.0 = ForgeNeoDoraInferenceMode merges several LoRAs on one weight order-free (each from W0) by default."""
+        self.assertEqual(PACK_VERSION, "1.24.0")
+        root = Path(__file__).resolve().parent.parent
+        source = (root / "core" / "comfy_node_pack.py").read_text(encoding="utf-8")
+        self.assertIn("# 1.24.0: ForgeNeoDoraInferenceMode merges several LoRAs on one weight order-free", source)
+        readme = (root / "comfy_custom_nodes" / "ai_studio_forge_parity" / "README.md").read_text(encoding="utf-8")
+        self.assertLess(readme.index("## 1.24.0 changes"), readme.index("## 1.23.1 changes"))
+        changes = " ".join(readme.split("## 1.24.0 changes", 1)[1].split("\n## ", 1)[0].split())
+        for text in ("`ForgeNeoDoraInferenceMode`", "`multi_lora`", "`order-free (each from W0)`",
+                     "`sequential (Forge/Comfy)`", "`W0 + sum s_f (W_f - W0)`", "`merge_group`", "LowVramPatch"):
+            with self.subTest(readme=text):
+                self.assertIn(text, changes)
+
+    def test_routed_blend_release_is_1_23_1(self):
+        """1.23.1 = routed-lokr: several triggers blend their experts (weights scaled to sum to 1) instead of an error."""
+        root = Path(__file__).resolve().parent.parent
+        source = (root / "core" / "comfy_node_pack.py").read_text(encoding="utf-8")
+        self.assertIn("# 1.23.1: routed-lokr: several trigger words blend their experts", source)
+        readme = (root / "comfy_custom_nodes" / "ai_studio_forge_parity" / "README.md").read_text(encoding="utf-8")
+        self.assertLess(readme.index("## 1.23.1 changes"), readme.index("## 1.23.0 changes"))
+        changes = " ".join(readme.split("## 1.23.1 changes", 1)[1].split("\n## ", 1)[0].split())
+        for text in ("`(otera_ka:0.7)`", "`otera_ka, otera_ku`", "`Route.weights`", "`route_prompt`"):
+            with self.subTest(readme=text):
+                self.assertIn(text, changes)
+
     def test_snapref_pair_release_is_1_23_0(self):
         """1.23.0 = SnapRef v2s in the reference card: 2인 (stitched left / right + prompt clauses) and the 그림체 block."""
-        self.assertEqual(PACK_VERSION, "1.23.0")
         root = Path(__file__).resolve().parent.parent
         source = (root / "core" / "comfy_node_pack.py").read_text(encoding="utf-8")
         self.assertIn("# 1.23.0: SnapRef v2s in the studio's reference card", source)

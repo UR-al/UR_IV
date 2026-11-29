@@ -210,7 +210,7 @@ def _block_count(names: Iterable[str]) -> int:
 
 
 def build_patches(model, tensors: dict, spec: RoutedSpec, weights, metadata: Optional[dict] = None,
-                  strength: float = 1.0) -> dict:
+                  strength: float = 1.0, shared_scale: float = 1.0) -> dict:
     """``{model_key: part}`` for every routed module, ``part = (strength, shared, experts, dora_scale)`` (one part of a
     RoutedLokrAdapter); the model must be the file's base layout."""
     comfy_lora = importlib.import_module("comfy.lora")
@@ -233,7 +233,7 @@ def build_patches(model, tensors: dict, spec: RoutedSpec, weights, metadata: Opt
         if target is None or target not in state:
             missing.append(module)
             continue
-        plan = module_plan(tensors, module, spec, weights)
+        plan = module_plan(tensors, module, spec, weights, shared_scale=shared_scale)
         want = tuple(int(d) for d in state[target].shape)
         for branch in (plan[0], *(b for _c, b, _r in plan[1])):
             if branch_shape(branch) != want:
@@ -259,7 +259,7 @@ def _routed_entry(entries) -> Optional[int]:
 
 
 def apply_routed(model, tensors: dict, spec: RoutedSpec, weights, strength: float, metadata: Optional[dict] = None,
-                 *, first: bool = True):
+                 *, first: bool = True, shared_scale: float = 1.0):
     """A clone of ``model`` with the routed LoRA applied at ``strength``; ``model`` itself is untouched.
 
     A key that already has a routed adapter (another routed file) gets this file as one more part of that same adapter,
@@ -270,7 +270,7 @@ def apply_routed(model, tensors: dict, spec: RoutedSpec, weights, strength: floa
     """
     if float(strength) == 0.0:
         return model
-    parts = build_patches(model, tensors, spec, weights, metadata, strength)
+    parts = build_patches(model, tensors, spec, weights, metadata, strength, shared_scale)
     adapter = adapter_class()
     patched = model.clone()
     fresh: dict = {}
@@ -310,9 +310,10 @@ class RoutedResult:
 
 def route_and_apply(model, path: str, text: str, strength: float, *, position: Optional[float] = None,
                     expert: Optional[int] = None, route_text: Optional[str] = None,
-                    files: Optional[RoutedLokrFiles] = None, first: bool = True) -> RoutedResult:
+                    files: Optional[RoutedLokrFiles] = None, first: bool = True,
+                    shared_scale: float = 1.0) -> RoutedResult:
     """Pick the expert (explicit position/expert, else the trigger in ``route_text`` — default ``text``), remove the
-    file's triggers from ``text``, patch the model.
+    file's triggers from ``text``, patch the model.  ``shared_scale`` scales only the shared adapter (1 = as trained).
 
     An explicit ``position``/``expert`` wins over a trigger; the trigger is still removed so it never reaches the
     text encoder (training never encoded it).  ``route_text`` lets a stack route several files on the original prompt
@@ -324,18 +325,25 @@ def route_and_apply(model, path: str, text: str, strength: float, *, position: O
     source = text if route_text is None else route_text
     route: Route = route_prompt(source, spec)
     for missed in unrecognized_triggers(source, spec):
-        LOGGER.warning("routed-lokr %s: '%s' is written in a form that does not select an expert (weights, brackets, "
-                       "case, BREAK or after '%s'); write it as its own comma-separated word", name, missed, spec.separator)
+        LOGGER.warning("routed-lokr %s: '%s' is written in a form that does not select an expert (case, brackets other "
+                       "than (t) / (t:w), BREAK or after '%s'); write it as its own comma-separated word",
+                       name, missed, spec.separator)
     if position is not None or expert is not None:
         weights = selection_weights(spec, expert=expert, position=position)
         if route.trigger is not None:
             LOGGER.warning("routed-lokr %s: '%s' in the prompt is ignored, the tag/node selection wins", name, route.trigger)
     else:
-        weights = selection_weights(spec, expert=route.expert)
+        weights = route.weights               # one trigger: that expert; several: a blend summing to 1
+        if len(weights) > 1:
+            LOGGER.warning("routed-lokr %s: several triggers (%s) blend their experts — a mix training never saw",
+                           name, route.trigger)
     stripped = strip_triggers(text, spec.triggers) if spec.strip_trigger else text
     description = describe_selection(spec, weights)
+    if float(shared_scale) != 1.0:
+        description += f", shared {float(shared_scale):g}"
     LOGGER.info("routed-lokr %s: %s, strength %g", name, description, float(strength))
-    patched = apply_routed(model, loaded.tensors, spec, weights, strength, loaded.metadata, first=first)
+    patched = apply_routed(model, loaded.tensors, spec, weights, strength, loaded.metadata, first=first,
+                           shared_scale=float(shared_scale))
     return RoutedResult(patched, stripped, description)
 
 
@@ -358,7 +366,11 @@ class AIStudioRoutedLora:
                 "expert_index": ("INT", {"default": 0, "min": 0, "max": 63}),
                 "era_position": ("FLOAT", {"default": 1.0, "min": 1.0, "max": 64.0, "step": 0.05}),
                 "text": ("STRING", {"multiline": True, "default": ""}),
-            }
+            },
+            "optional": {
+                # 1 = as trained; lower to test how much of the style the shared adapter carries (e.g. two files stacked)
+                "shared_strength": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 2.0, "step": 0.05}),
+            },
         }
 
     RETURN_TYPES = ("MODEL", "STRING", "STRING")
@@ -371,7 +383,7 @@ class AIStudioRoutedLora:
         "'era position' runs 1..(number of era experts) between neighbouring eras."
     )
 
-    def apply(self, model, lora_name, strength, mode, expert_index, era_position, text):
+    def apply(self, model, lora_name, strength, mode, expert_index, era_position, text, shared_strength=1.0):
         path = lora_path(lora_name)
         if routed_spec(path) is None:
             raise RoutedLokrError(f"{lora_name} is not a routed-lokr file; use a normal LoRA loader")
@@ -382,7 +394,7 @@ class AIStudioRoutedLora:
             kwargs["expert"] = int(expert_index)
         elif mode == "era position":
             kwargs["position"] = float(era_position)
-        result = route_and_apply(model, path, text, strength, **kwargs)
+        result = route_and_apply(model, path, text, strength, shared_scale=float(shared_strength), **kwargs)
         return (result.model, result.text, result.description)
 
 

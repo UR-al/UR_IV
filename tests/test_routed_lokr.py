@@ -104,7 +104,7 @@ class RoutePromptTests(unittest.TestCase):
 
     def test_no_trigger_is_shared_only_and_text_unchanged(self):
         self.check("1boy, smile", -1, "1boy, smile")
-        self.check("1boy, otera_kii, (otera_ki:1.2), Otera_ki", -1, "1boy, otera_kii, (otera_ki:1.2), Otera_ki")
+        self.check("1boy, otera_kii, [otera_ki], Otera_ki", -1, "1boy, otera_kii, [otera_ki], Otera_ki")
         self.check("", -1, "")
 
     def test_only_the_head_before_the_separator(self):
@@ -112,9 +112,28 @@ class RoutePromptTests(unittest.TestCase):
         self.check("otera_ki ||| a man", 1, "||| a man")
         self.check("tags ||| otera_ki", -1, "tags ||| otera_ki")
 
-    def test_two_different_triggers_are_an_error(self):
-        with self.assertRaises(rl.RoutedLokrError):
-            rl.route_prompt("otera_ka, otera_ku, 1boy", self.spec)
+    def weights(self, prompt):
+        route = rl.route_prompt(prompt, self.spec)
+        return [(e, round(w, 6)) for e, w in route.weights], route.text
+
+    def test_one_trigger_is_that_expert(self):
+        self.assertEqual(self.weights("otera_ki, 1boy"), ([(1, 1.0)], "1boy"))
+        self.assertEqual(self.weights("(otera_ki:1.3), 1boy"), ([(1, 1.0)], "1boy"))      # one trigger: weight is relative
+        self.assertEqual(self.weights("1boy"), ([], "1boy"))
+
+    def test_several_triggers_blend_to_a_sum_of_one(self):
+        self.assertEqual(self.weights("otera_ka, otera_ku, 1boy"), ([(0, 0.5), (2, 0.5)], "1boy"))
+        self.assertEqual(self.weights("(otera_ka:0.7), (otera_ku:0.3), 1boy"), ([(0, 0.7), (2, 0.3)], "1boy"))
+        self.assertEqual(self.weights("1boy, (otera_ku:3), otodoodle"), ([(2, 0.75), (3, 0.25)], "1boy"))
+        self.assertEqual(self.weights("otera_ku\n(otera_ka), 1boy"), ([(0, 0.5), (2, 0.5)], "1boy"))
+        route = rl.route_prompt("otera_ka, otera_ku, 1boy", self.spec)
+        self.assertEqual((route.expert, route.trigger), (0, "otera_ka, otera_ku"))
+
+    def test_repeats_zero_weights_and_the_separator(self):
+        self.assertEqual(self.weights("otera_ka, (otera_ka:2), otera_ku"), ([(0, round(2 / 3, 6)), (2, round(1 / 3, 6))], ""))
+        self.assertEqual(self.weights("(otera_ka:0), otera_ku, 1boy"), ([(2, 1.0)], "1boy"))
+        self.assertEqual(self.weights("(otera_ka:0), 1boy"), ([], "1boy"))              # all <= 0: shared only, still removed
+        self.assertEqual(self.weights("otera_ka, x ||| otera_ku"), ([(0, 1.0)], "x ||| otera_ku"))
 
     def test_strip_off_keeps_text(self):
         spec = rl.parse_spec(_ototo_meta(strip_trigger=False))
@@ -171,6 +190,41 @@ class GoldenMathTests(unittest.TestCase):
         names = rl.module_names(golden["tensors"].keys())
         self.assertEqual(names, ["m_full", "m_fact", "m_lora"])
 
+    def test_shared_scale_scales_only_the_shared_branch(self):
+        """shared=s: delta = s*dW_shared + sum c*dW_e; the DoRA magnitude and the experts are unchanged."""
+        torch = load_torch()
+        golden, spec = _golden(), _spec()
+        dtypes = {"float16": torch.float16, "float32": torch.float32, "bfloat16": torch.bfloat16}
+        tensors = {k: torch.tensor(v["values"], dtype=torch.float32).to(dtypes[v["dtype"]]).reshape(v["shape"])
+                   for k, v in golden["tensors"].items()}
+        sel = [(0, 1.0)]
+        for module, base in golden["bases"].items():
+            w0 = torch.tensor(base["values"], dtype=torch.float32).to(torch.bfloat16)
+            full = rl.module_plan(tensors, module, spec, sel)
+            for s in (0.0, 0.5, 1.0):
+                with self.subTest(module=module, shared=s):
+                    shared, experts, dora = rl.module_plan(tensors, module, spec, sel, shared_scale=s)
+                    self.assertEqual(shared[1], full[0][1] * s)                     # only the shared branch scale moves
+                    self.assertEqual([b for _c, b, _r in experts], [b for _c, b, _r in full[1]])
+                    self.assertIs(dora, full[2])
+                    shape = tuple(w0.shape)
+                    delta = s * rl.branch_delta(full[0], shape, torch, w0.device)
+                    for coef, branch, _row in full[1]:
+                        delta = delta + coef * rl.branch_delta(branch, shape, torch, w0.device)
+                    want = delta
+                    if dora is not None:
+                        mag = dora.to(torch.float32).clone()
+                        for coef, _b, row in full[1]:
+                            if row is not None:
+                                mag = mag + coef * row.to(torch.float32)
+                        v = w0.to(torch.float32) + delta
+                        want = v * (mag / (torch.linalg.vector_norm(v, dim=1, keepdim=True) + torch.finfo(torch.float32).eps)) \
+                            - w0.to(torch.float32)
+                    torch.testing.assert_close(rl.effective_delta(w0, shared, experts, dora, torch), want, rtol=1e-6, atol=1e-7)
+            torch.testing.assert_close(                                                 # shared=1 is the golden path
+                rl.effective_delta(w0, *rl.module_plan(tensors, module, spec, sel, shared_scale=1.0), torch),
+                rl.effective_delta(w0, *full, torch), rtol=0, atol=0)
+
 
 
 class _FakeSpecFiles:
@@ -188,9 +242,12 @@ class RouteAndApplyTests(unittest.TestCase):
         self.files = _FakeSpecFiles(self.spec)
         self.calls = []
 
-        def fake_apply(model, tensors, spec, weights, strength, metadata=None, first=True):
+        def fake_apply(model, tensors, spec, weights, strength, metadata=None, first=True, shared_scale=1.0):
             self.calls.append((tuple(weights), strength))
+            self.shared_scales.append(shared_scale)
             return f"{model}+routed"
+
+        self.shared_scales = []
 
         patcher = mock.patch.object(rln, "apply_routed", side_effect=fake_apply)
         patcher.start()
@@ -211,14 +268,28 @@ class RouteAndApplyTests(unittest.TestCase):
         self.assertEqual(self.calls, [(((0, 0.5), (1, 0.5)), 1.0)])
         self.assertEqual(result.text, "1boy")
 
+    def test_two_triggers_blend_and_warn(self):
+        with self.assertLogs("ai_studio_forge_parity", level="WARNING") as logs:
+            result = rln.route_and_apply("M", "x.safetensors", "(otera_ka:0.25), otera_ki, 1boy", 1.0, files=self.files)
+        self.assertEqual(self.calls, [(((0, 0.2), (1, 0.8)), 1.0)])
+        self.assertEqual(result.text, "1boy")
+        self.assertTrue(any("blend" in line for line in logs.output))
+
     def test_route_text_picks_the_expert_when_an_earlier_file_already_stripped_it(self):
         result = rln.route_and_apply("M", "x.safetensors", "1boy", 1.0, route_text="otera_ku, 1boy", files=self.files)
         self.assertEqual(self.calls, [(((2, 1.0),), 1.0)])
         self.assertEqual(result.text, "1boy")
 
+    def test_shared_scale_reaches_the_patch_and_the_description(self):
+        result = rln.route_and_apply("M", "x.safetensors", "otera_ki, 1boy", 1.0, files=self.files, shared_scale=0.5)
+        self.assertEqual(self.shared_scales, [0.5])
+        self.assertIn("shared 0.5", result.description)
+        rln.route_and_apply("M", "x.safetensors", "otera_ki, 1boy", 1.0, files=self.files)
+        self.assertEqual(self.shared_scales, [0.5, 1.0])
+
     def test_unrecognized_trigger_forms_warn_and_stay_shared(self):
         with self.assertLogs("ai_studio_forge_parity", level="WARNING") as logs:
-            rln.route_and_apply("M", "x.safetensors", "(otera_ki:1.1), 1boy", 1.0, files=self.files)
+            rln.route_and_apply("M", "x.safetensors", "OTERA_KI, 1boy", 1.0, files=self.files)
         self.assertEqual(self.calls, [((), 1.0)])
         self.assertTrue(any("otera_ki" in line for line in logs.output))
 
@@ -261,9 +332,12 @@ class StackRoutingTests(unittest.TestCase):
             get_full_path=lambda kind, name: files.get(name),
         )
 
-        def fake_route(model, path, text, strength, position=None, route_text=None, files=None, first=True):
+        def fake_route(model, path, text, strength, position=None, route_text=None, files=None, first=True,
+                       shared_scale=1.0):
             assert first is False                    # the stack appends routed patches (applied before other tags)
             calls.append(("routed", Path(path).name, text, strength, position, route_text))
+            if shared_scale != 1.0:
+                calls.append(("shared", shared_scale))
             return rln.RoutedResult(model + "+R", rl.strip_triggers(text, ["otera_ka", "otera_ki", "otera_ku"]), "x")
 
         with mock.patch.dict(sys.modules, {"folder_paths": folder}), \
@@ -282,6 +356,15 @@ class StackRoutingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             calls, _ = self._run("<lora:routed:1:era=2.5> 1boy", tmp)
         self.assertEqual(calls, [("routed", "routed.safetensors", "1boy", 1.0, 2.5, "1boy")])
+
+    def test_shared_option_sets_the_shared_scale(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            calls, _ = self._run("<lora:routed:1:shared=0.5> otera_ki, 1boy", tmp)
+        self.assertEqual(calls, [("routed", "routed.safetensors", "otera_ki, 1boy", 1.0, None, "otera_ki, 1boy"),
+                                 ("shared", 0.5)])
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(rl.RoutedLokrError):
+                self._run("<lora:routed:1:shared=half> 1boy", tmp)
 
     def test_bad_era_value_is_an_error(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -312,6 +395,7 @@ class StripHelpersTests(unittest.TestCase):
         self.assertEqual(rl.strip_triggers("a, otera_ki ||| b, otera_ki", ["otera_ki"]), "a ||| b")
         self.assertEqual(rl.strip_triggers("otera_ki\nx", ["otera_ki"]), "x")
         self.assertEqual(rl.strip_triggers("keep otera_kii", ["otera_ki"]), "keep otera_kii")
+        self.assertEqual(rl.strip_triggers("(otera_ki:0.5), lowres", ["otera_ki"]), "lowres")
         # the space after the separator stays when the removed trigger opened that side
         self.assertEqual(rl.strip_triggers("otodoodle, 1girl ||| otera_ku, desc", ["otodoodle", "otera_ku"]),
                          "1girl ||| desc")
@@ -319,7 +403,8 @@ class StripHelpersTests(unittest.TestCase):
 
     def test_unrecognized_triggers(self):
         spec = rl.parse_spec(_ototo_meta())
-        self.assertEqual(rl.unrecognized_triggers("(otera_ki:1.1), x", spec), ["otera_ki"])
+        self.assertEqual(rl.unrecognized_triggers("(otera_ki:1.1), x", spec), [])         # a weight is read now
+        self.assertEqual(rl.unrecognized_triggers("[otera_ki], x", spec), ["otera_ki"])
         self.assertEqual(rl.unrecognized_triggers("OTERA_KU, x", spec), ["otera_ku"])
         self.assertEqual(rl.unrecognized_triggers("otera_ki, x", spec), [])
         self.assertEqual(rl.unrecognized_triggers("otera_kii", spec), [])

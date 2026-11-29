@@ -14,8 +14,8 @@ The effective weight follows the trainer's lossless bake (``routed_lokr_export.p
     W'    = V * m / (||V||_row + eps_fp32)                        (norm over each output row)
     dW    = W' - W0                 strength s gives  W0 + s * dW
 
-Expert selection ``c``: none (shared only), one expert (``c = 1``) or an era position ``p`` between the era knots,
-linearly between the two neighbouring experts.  Style experts (``axis == "style"``, e.g. sketch) are selected by
+Expert selection ``c``: none (shared only), one expert (``c = 1``), an era position ``p`` between the era knots
+(linearly between the two neighbouring experts), or several trigger words blended with coefficients summing to 1.  Style experts (``axis == "style"``, e.g. sketch) are selected by
 trigger only and never interpolated.
 
 No torch or ComfyUI import at module level (the app's tests import the pack); math functions take ``torch``.
@@ -157,33 +157,53 @@ def read_safetensors_metadata(path: str) -> dict:
 
 @dataclass(frozen=True)
 class Route:
-    expert: int                 # -1 = shared only
-    trigger: Optional[str]
-    text: str                   # the prompt with the trigger removed (when the file strips triggers)
+    expert: int                 # -1 = shared only; with several triggers the first one's expert
+    trigger: Optional[str]      # the trigger(s) found, comma-joined
+    text: str                   # the prompt with the triggers removed (when the file strips triggers)
+    weights: tuple[tuple[int, float], ...] = ()   # ((expert, coefficient), ...) summing to 1; () = shared only
+
+
+_WEIGHTED_RE = re.compile(r"^\(\s*([^():]+?)\s*(?::\s*([-+]?(?:\d+\.?\d*|\.\d+))\s*)?\)$")
+
+
+def _token_trigger(token: str, triggers: Iterable[str]) -> Optional[tuple[str, float]]:
+    """``(trigger, weight)`` when ``token`` is a trigger written as ``t``, ``(t)`` or ``(t:w)``, else None."""
+    names = set(triggers)
+    text = token.strip()
+    if text in names:
+        return text, 1.0
+    match = _WEIGHTED_RE.match(text)
+    if match and match.group(1) in names:
+        return match.group(1), (float(match.group(2)) if match.group(2) is not None else 1.0)
+    return None
 
 
 def _strip_token(line: str, trigger: str) -> Optional[str]:
-    """``line`` (no line break) without the comma-separated ``trigger`` tokens; None when nothing else is left."""
+    """``line`` (no line break) without the comma-separated ``trigger`` tokens (plain or ``(t:w)``); None when nothing
+    else is left."""
     segments = line.split(",")
-    kept = [s for s in segments if s.strip() != trigger]
+    kept = [s for s in segments if _token_trigger(s, (trigger,)) is None]
     if len(kept) == len(segments):
         return line
     if not any(s.strip() for s in kept):
         return None
-    if segments[0].strip() == trigger:            # the line started with the trigger: no leading ", " but keep its
-        first = segments[0]                       # own leading space (e.g. right after "|||")
+    if _token_trigger(segments[0], (trigger,)) is not None:   # the line started with the trigger: no leading ", "
+        first = segments[0]                                   # but keep its own leading space (e.g. after "|||")
         lead = first[: len(first) - len(first.lstrip(" \t"))]
         kept[0] = lead + kept[0].lstrip(" \t")
     return ",".join(kept)
 
 
 def route_prompt(prompt: str, spec: RoutedSpec) -> Route:
-    """The expert a prompt asks for and the prompt without the trigger.
+    """The experts a prompt asks for and the prompt without the triggers.
 
-    Like training: only the part before the first separator (``|||``) is searched and a trigger is a whole
-    comma-separated token (on any line), exact and case-sensitive.  Two *different* triggers are an error; the same
-    trigger repeated is fine.  No trigger: shared adapter only.  Removing the trigger keeps everything else as written
-    (a line holding only the trigger disappears).
+    Like training, only the part before the first separator (``|||``) is searched and a trigger is a whole
+    comma-separated token (on any line), case-sensitive; ``(trigger:w)`` / ``(trigger)`` give it a weight (default 1).
+    One trigger: that expert, as trained.  Several different triggers (era or style alike): a blend whose
+    coefficients are the weights scaled to sum to 1 (``otera_ka, otera_ku`` = half and half) — a mix training never
+    saw.  The same trigger repeated counts once (its largest weight); weights <= 0 drop that trigger.  No trigger:
+    shared adapter only.  Removing the triggers keeps everything else as written (a line holding only triggers
+    disappears).
     """
     text = str(prompt or "")
     sep = spec.separator
@@ -194,28 +214,36 @@ def route_prompt(prompt: str, spec: RoutedSpec) -> Route:
         head, tail, has_sep = text, "", False
     trig_index = {t: i for i, t in enumerate(spec.triggers)}
     lines = head.splitlines(keepends=True)
-    found = [seg.strip() for line in lines for seg in line.split(",") if seg.strip() in trig_index]
-    distinct = list(dict.fromkeys(found))
-    if len(distinct) > 1:
-        raise RoutedLokrError(
-            f"prompt has more than one routing trigger {distinct}; use one (or the tag's era= position) — "
-            f"트리거는 하나만 쓰세요"
-        )
-    if not distinct:
-        return Route(-1, None, text)
-    trigger = distinct[0]
-    if not spec.strip_trigger:
-        return Route(trig_index[trigger], trigger, text)
-    out: list[str] = []
+    found: dict[str, float] = {}
     for line in lines:
-        body = line.rstrip("\r\n")
-        eol = line[len(body):]
-        trailing = body[len(body.rstrip()):] if has_sep and line is lines[-1] else ""
-        stripped = _strip_token(body[: len(body) - len(trailing)] if trailing else body, trigger)
-        if stripped is None:
-            continue
-        out.append(stripped + trailing + eol)
-    new_head = "".join(out)
+        for seg in line.split(","):
+            hit = _token_trigger(seg, spec.triggers)
+            if hit is not None:
+                name, weight = hit
+                found[name] = max(found.get(name, weight), weight)
+    if not found:
+        return Route(-1, None, text)
+    positive = {name: w for name, w in found.items() if w > 0}
+    total = sum(positive.values())
+    weights = tuple(sorted(((trig_index[n], w / total) for n, w in positive.items()), key=lambda ew: ew[0])) if total else ()
+    first = next(iter(found))
+    expert = trig_index[first] if weights else -1
+    label = ", ".join(found)
+    if not spec.strip_trigger:
+        return Route(expert, label, text, weights)
+    new_head = head
+    for trigger in found:
+        out: list[str] = []
+        current = new_head.splitlines(keepends=True)
+        for line in current:
+            body = line.rstrip("\r\n")
+            eol = line[len(body):]
+            trailing = body[len(body.rstrip()):] if has_sep and line is current[-1] else ""
+            stripped = _strip_token(body[: len(body) - len(trailing)] if trailing else body, trigger)
+            if stripped is None:
+                continue
+            out.append(stripped + trailing + eol)
+        new_head = "".join(out)
     if has_sep:
         if new_head.strip():
             gap = "" if new_head[-1:].isspace() else " "
@@ -224,17 +252,18 @@ def route_prompt(prompt: str, spec: RoutedSpec) -> Route:
             new_text = f"{sep}{tail}"
     else:
         new_text = new_head.rstrip("\r\n") if not text.endswith(("\n", "\r")) else new_head
-    return Route(trig_index[trigger], trigger, new_text)
+    return Route(expert, label, new_text, weights)
 
 
 def unrecognized_triggers(prompt: str, spec: RoutedSpec) -> list[str]:
-    """Triggers written in a form routing does not read (``(otera_ki:1.1)``, ``OTERA_KI``, ``otera_ki BREAK``,
-    after the separator): they go to the text encoder as plain words and pick no expert."""
+    """Triggers written in a form routing does not read (``OTERA_KI``, ``otera_ki BREAK``, ``[otera_ki]``, after the
+    separator): they go to the text encoder as plain words and pick no expert."""
     text = str(prompt or "")
     route_head = text.split(spec.separator, 1)[0] if spec.separator else text
-    exact = {seg.strip() for line in route_head.splitlines() for seg in line.split(",")}
+    read = {hit[0] for line in route_head.splitlines() for seg in line.split(",")
+            if (hit := _token_trigger(seg, spec.triggers)) is not None}
     lowered = text.casefold()
-    return [t for t in spec.triggers if t not in exact and re.search(r"(?<![0-9a-z_])" + re.escape(t.casefold()) + r"(?![0-9a-z_])", lowered)]
+    return [t for t in spec.triggers if t not in read and re.search(r"(?<![0-9a-z_])" + re.escape(t.casefold()) + r"(?![0-9a-z_])", lowered)]
 
 
 def _strip_in_line(body: str, trigger: str, separator: str) -> Optional[str]:
@@ -409,9 +438,14 @@ def effective_delta(w0, shared: tuple, experts: Sequence[tuple], dora_scale, tor
 
 
 def module_plan(tensors: Mapping[str, Any], module: str, spec: RoutedSpec,
-                weights: Sequence[tuple[int, float]]) -> tuple:
-    """``(shared_branch, ((coef, branch, row), ...), dora_scale)`` for one module and expert selection."""
+                weights: Sequence[tuple[int, float]], *, shared_scale: float = 1.0) -> tuple:
+    """``(shared_branch, ((coef, branch, row), ...), dora_scale)`` for one module and expert selection.
+
+    ``shared_scale`` multiplies only the shared branch (``delta = s*dW_shared + sum c*dW_e``); the experts and the
+    DoRA magnitude are unchanged.  1.0 is the trained file; other values are an inference-time experiment."""
     shared = pack_branch(tensors, f"{module}.shared")
+    if float(shared_scale) != 1.0:
+        shared = (shared[0], shared[1] * float(shared_scale), *shared[2:])
     dora_scale = tensors.get(f"{module}.dora_scale") if spec.dora_mode != "none" else None
     delta_rows = tensors.get(f"{module}.expert_dora_delta") if spec.dora_mode == "per_expert" else None
     if dora_scale is not None and (dora_scale.ndim != 2 or int(dora_scale.shape[1]) != 1):

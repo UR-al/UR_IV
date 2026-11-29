@@ -30,6 +30,7 @@ import uuid
 from typing import Any
 
 from .compat import clone_model, require_torch
+from .dora_infer_mode import flat_patches, remove_spans
 from .guidance_common import STEP_OFFSET_KWARG, declares_keyword, republished_from, sampler_base
 from .studio_adherence import (
     CFG_CURVES,
@@ -37,7 +38,7 @@ from .studio_adherence import (
     CROSS_ATTN_OFF,
     LORA_SCHEDULE_KEY,
     base_steps,
-    drop_cross_attn,
+    cross_attn_key,
     emphasis_logit,
     emphasis_phrases,
     find_positions,
@@ -45,7 +46,6 @@ from .studio_adherence import (
     lora_spans,
     scheduled_cfg,
     step_progress,
-    without_spans,
 )
 
 CATEGORY = "AI Studio/Studio"
@@ -105,10 +105,14 @@ class AIStudioLoraControl:
         if percent <= 0 and cross_attn == CROSS_ATTN_OFF:
             return (model,)
         patched = clone_model(model, "LoRA control")
-        spans = lora_spans(getattr(base_model, "patches", None) or {}, patched.patches)
+        # positions with the DoRA node's order-free groups taken apart (1.24.0: a group is several LoRA entries)
+        spans = lora_spans(flat_patches(getattr(base_model, "patches", None) or {}), flat_patches(patched.patches))
         if cross_attn != CROSS_ATTN_OFF:
-            patches, spans, keys = drop_cross_attn(patched.patches, spans, cross_attn)
+            dropped = {key: span for key, span in spans.items() if cross_attn_key(key, cross_attn)}
+            keys = len(dropped)
+            spans = {key: span for key, span in spans.items() if key not in dropped}
             if keys:
+                patches = remove_spans(patched.patches, dropped)
                 patched.patches.clear()
                 patched.patches.update(patches)
                 patched.patches_uuid = uuid.uuid4()  # ComfyUI re-merges only when this changes
@@ -147,7 +151,7 @@ def planned_split(model: Any, steps, latent: dict, *, warn: bool = True) -> tupl
 def base_model_of(model: Any, schedule: dict) -> Any:
     """A clone of ``model`` without the LoRA patch entries ``schedule`` names (the base pass of a split run)."""
     base = clone_model(model, "LoRA Base 먼저")
-    patches = without_spans(base.patches, schedule["spans"])
+    patches = remove_spans(base.patches, schedule["spans"])
     base.patches.clear()
     base.patches.update(patches)
     base.patches_uuid = uuid.uuid4()

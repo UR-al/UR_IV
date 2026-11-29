@@ -88,8 +88,15 @@ class AIStudioLoraStack:
                 position = float(era)
             except ValueError as exc:
                 raise RoutedLokrError(f"<lora:{tag.name}:...:era={era}> needs a number (e.g. era=1.5)") from exc
+        kwargs = {}
+        shared = tag.option("shared")
+        if shared is not None:                    # shared=0.5: scale only the shared adapter (1 = as trained)
+            try:
+                kwargs["shared_scale"] = float(shared)
+            except ValueError as exc:
+                raise RoutedLokrError(f"<lora:{tag.name}:...:shared={shared}> needs a number (e.g. shared=0.5)") from exc
         result = route_and_apply(model, path, positive_text, tag.strength_model, position=position,
-                                 route_text=route_text, first=False)
+                                 route_text=route_text, first=False, **kwargs)
         return result.model, result.text
 
     def apply(self, model, clip, positive, negative):

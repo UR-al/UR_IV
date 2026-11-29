@@ -107,6 +107,31 @@ model chain as they are (they already handle the 28/40/52-block layouts) and
 remaps only a core `LoraLoader` to `ForgeNeoAnimaLoraLoader`. Other LoRA nodes
 (including core `LoraLoaderModelOnly`) are rejected before queueing.
 
+## 1.24.0 changes
+
+- `ForgeNeoDoraInferenceMode`: 한 가중치에 LoRA 가 여럿 걸리면 기본으로 순서와 무관하게 합친다(새 선택 입력 `multi_lora`,
+  기본 `order-free (each from W0)`). ComfyUI 는 각 패치에 앞 패치의 결과를 넘기므로 DoRA 패치가 `W_prev + dW` 를 다시
+  정규화하고, 강도 1 이면 앞 LoRA 의 크기(magnitude)를 자기 것으로 덮는다 — 그래서 결과가 불러온 순서에 따라 달랐다
+  (11-29 섞기 실험: 0.5 + 0.5 에서 나중에 불러온 LoRA 가 크기의 절반을 가져감). 이제 fp32 모드(`LyCORIS fp32 (as trained)`,
+  `Forge/Comfy fp32`)에서 한 가중치의 LoRA 패치가 둘 이상 이어지고 그중 DoRA 가 있으면 한 묶음으로 바꿔
+  `W0 + sum s_f (W_f - W0)` 로 합친다(`merge_group`): 각 LoRA 를 같은 `W0` 에서 따로 합친 뒤 차이만 더함. DoRA 없는 LoRA 는
+  `s * a*dW` 로 같이 들어간다. LowVramPatch 의 재구성(`type(v)(v.loaded_keys, weights)`)도 묶음과 그 안의 패치를 그대로
+  다시 만든다. 오프셋·function·strength_model 이 붙은 패치, GLoRA, 그 밖의 패치 종류는 묶지 않고 묶음을 끊는다.
+  `sequential (Forge/Comfy)` 를 고르면 예전처럼 ComfyUI 순서(앞 결과 위에 차례로)다. 묶음 하나는 층 하나의 fp32 사본을
+  최대 넷 쓴다. 실패하면 그 묶음의 LoRA 들을 예전처럼 차례로 합치고 로그에 한 번 남긴다. 노드 로그에 묶인 가중치 수가 나온다.
+  이 노드 뒤에 불러온 LoRA 는 여전히 stock 이다.
+
+## 1.23.1 changes
+
+- routed-lokr: 시대·스타일 트리거를 둘 이상 쓰면 오류 대신 전문가를 섞는다(`route_prompt`, `Route.weights`).
+  `otera_ka, otera_ku` 는 반반, `(otera_ka:0.7), (otera_ku:0.3)` 처럼 쓰면 그 비율(비중을 합이 1이 되게 맞춤),
+  `(otera_ka:0.7)` 같은 비중 표기는 트리거 하나일 때도 읽는다(혼자면 비중은 상대값이라 그대로 그 전문가). 같은 트리거를
+  여러 번 쓰면 큰 비중 하나, 비중 0 이하는 빠진다. 섞기는 학습하지 않은 조합이라 로그에 경고를 남긴다. 태그의 `era=`
+  는 여전히 트리거보다 우선이고, 비중 붙은 트리거도 프롬프트·부정 프롬프트에서 지운다.
+- routed-lokr: 공통 어댑터 강도를 따로 줄 수 있다 — 태그 `<lora:파일:1:shared=0.5>`, 노드 `shared_strength`(기본 1).
+  공통 가지만 곱하고 전문가·DoRA 크기는 그대로(`module_plan(shared_scale=)`). 1 이 학습 그대로이고, 다른 값은 routed 파일
+  두 개를 겹칠 때 공통이 두 번 들어가는 걸 줄이는 실험용이다.
+
 ## 1.23.0 changes
 
 - SnapRef 를 v2s 로 올린 뒤(노드·가중치, cs·char 는 v2a 와 비트 단위로 같음) 스튜디오 레퍼런스 카드에 2인 레퍼런스와 그림체 칸을

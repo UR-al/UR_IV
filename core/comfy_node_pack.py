@@ -135,7 +135,12 @@ PACK_ID = "ai_studio_forge_parity"
 # reference_pair_view.js, reference_style_view.js): 2인 = left and right pictures stitched into one reference with the prompt's
 # count tag and left / right clauses; 그림체 (v2s) = up to three art style pictures (SnapRef mode "style", balanced sizes),
 # used only while no character picture is set; AIStudioAnimaReference checks the file's modes in its header.
-PACK_VERSION = "1.23.0"
+# 1.23.1: routed-lokr: several trigger words blend their experts (coefficients = the weights scaled to sum to 1,
+# `(trigger:w)` gives a weight) instead of an error; one trigger is still that expert.
+# 1.24.0: ForgeNeoDoraInferenceMode merges several LoRAs on one weight order-free by default (multi_lora): each from the
+# same W0, W0 + sum s_f (W_f - W0), so the load order no longer matters and a later DoRA no longer replaces an earlier
+# one's magnitude; "sequential (Forge/Comfy)" keeps ComfyUI's order.
+PACK_VERSION = "1.24.0"
 OWNER_ID = "ai-studio-pro.bundled-comfy-nodes"
 OWNER_MARKER = ".aistudio-owned.json"
 

@@ -197,6 +197,54 @@ class LoraControlTests(unittest.TestCase):
         self.assertFalse(nodes.has_wrapper(model, "other"))
 
 
+class GroupedLoraControlTests(unittest.TestCase):
+    """Pack 1.24.0 review: the DoRA node's order-free groups make several LoRA entries one, so the LoRA control
+    counts positions on the lists with the groups taken apart and removes members from the groups."""
+
+    def setUp(self):
+        from comfy_custom_nodes.ai_studio_forge_parity import dora_infer_mode as dim
+
+        class Stock:
+            def __init__(self, loaded_keys, weights):
+                self.loaded_keys, self.weights = loaded_keys, weights
+
+        dora = dim.mode_class(Stock, dim.AdapterSpec(0), dim.MODE_LYCORIS)
+        self.dim = dim
+        self.a = (1.0, dora({"a"}, ("dora-a",)), 1.0, None, None)
+        self.b = (0.5, dora({"b"}, ("dora-b",)), 1.0, None, None)
+        self.c = (0.5, dora({"c"}, ("dora-c",)), 1.0, None, None)
+        self.before = FakePatcher({CROSS: [self.a], SELF: [self.a]})
+        self.after = FakePatcher({CROSS: [self._group(self.a, self.b)], SELF: [self._group(self.a, self.b, self.c)],
+                                  MLP: [self._group(self.b, self.c)]})
+
+    def _group(self, *members):
+        return (1.0, self.dim.group_class(object)(set(), tuple(members)), 1.0, None, None)
+
+    def _members(self, patch):
+        return list(patch[1].weights) if self.dim.is_group_patch(patch) else [patch]
+
+    def test_cross_attn_takes_the_lora_out_of_the_group_and_keeps_the_entry_from_before(self):
+        (out,) = nodes.AIStudioLoraControl().apply(self.after, self.before, 0, sa.CROSS_ATTN_ONLY)
+        self.assertEqual(out.patches[CROSS], [self.a])                    # B left the group, A stays (alone)
+        self.assertIs(out.patches[SELF][0], self.after.patches[SELF][0])  # not a text-path key: untouched
+        self.assertNotEqual(out.patches_uuid, "original")
+
+    def test_base_first_spans_count_group_members(self):
+        (out,) = nodes.AIStudioLoraControl().apply(self.after, self.before, 30, sa.CROSS_ATTN_OFF)
+        schedule = nodes.lora_schedule(out)
+        self.assertEqual(schedule["spans"], {CROSS: (1, 2), SELF: (1, 3), MLP: (0, 2)})
+        base = nodes.base_model_of(out, schedule)
+        self.assertEqual(base.patches, {CROSS: [self.a], SELF: [self.a]})
+
+    def test_removing_members_keeps_a_group_of_the_rest(self):
+        (patch,) = self.dim.regroup_without([self._group(self.a, self.b, self.c)], {1})
+        self.assertTrue(self.dim.is_group_patch(patch))
+        self.assertEqual(self._members(patch), [self.a, self.c])
+        whole = self._group(self.a, self.b)
+        self.assertEqual(self.dim.regroup_without([whole, "x"], set()), [whole, "x"])
+        self.assertEqual(self.dim.regroup_without([whole, "x"], {0, 2}), [self.b])
+
+
 class Executor:
     """A WrapperExecutor stand-in: records the guider's CFG when called."""
 

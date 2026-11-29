@@ -884,7 +884,7 @@
       ],
       "size": [
         340,
-        88
+        112
       ],
       "flags": {
         "collapsed": true
@@ -912,6 +912,14 @@
             "name": "mode"
           },
           "link": null
+        },
+        {
+          "name": "multi_lora",
+          "type": "COMBO",
+          "widget": {
+            "name": "multi_lora"
+          },
+          "link": null
         }
       ],
       "outputs": [
@@ -931,7 +939,8 @@
       },
       "widgets_values": [
         true,
-        "LyCORIS fp32 (as trained)"
+        "LyCORIS fp32 (as trained)",
+        "order-free (each from W0)"
       ]
     },
     {
