@@ -19,6 +19,12 @@ function isRecord(value: unknown): value is Record<string, any> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
 }
 
+export function comicPageDimension(value: unknown, fallback: number): number {
+  if (typeof value !== 'number' && typeof value !== 'string') return fallback
+  const pixels = Number(value)
+  return Number.isInteger(pixels) && pixels >= 320 && pixels <= 8192 ? pixels : fallback
+}
+
 export function parseComicRecovery(raw: string | null): Record<string, any> | null {
   if (!raw) return null
   try {

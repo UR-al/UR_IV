@@ -99,7 +99,6 @@ class GenerationFlowWorker(QThread, _CancellableMixin):
         self._backend_lock = threading.RLock()
         self._owned_backend = None
         self._active_lease_cm = None
-        self._active_lease_coord = None
         self._start_time: float | None = None
         self._result_emitted = False
 
@@ -117,70 +116,49 @@ class GenerationFlowWorker(QThread, _CancellableMixin):
             if self._owned_backend is not None:
                 self._owned_backend.interrupt()
 
+    @contextmanager
+    def _lease_critical_section(self):
+        # Qt defers terminate() until this thread has recorded/released ownership.
+        # Direct synchronous run() calls and cleanup on the GUI thread need no guard.
+        in_worker = QThread.currentThread() is self
+        if in_worker:
+            self.setTerminationEnabled(False)
+        try:
+            yield
+        finally:
+            if in_worker:
+                self.setTerminationEnabled(True)
+
     def force_release_lease(self) -> bool:
-        """강제 종료(terminate) 최후 경로에서 GPU 리스가 영구 점유되지 않도록 명시 해제한다."""
+        """Recover this worker's reservation after wait() confirms termination."""
         with self._backend_lock:
-            cm = self._active_lease_cm
-            coord = self._active_lease_coord
-            self._active_lease_cm = None
-            self._active_lease_coord = None
             self._owned_backend = None
-        if cm is None and coord is None:
-            return False
-        if cm is not None:
-            try:
-                cm.__exit__(None, None, None)
-                return True
-            except Exception:
-                logger.warning("force_release_lease: contextmanager exit failed, falling back", exc_info=True)
-        if coord is not None:
-            try:
-                coord._set_state("idle", "", False)
-            except Exception:
-                pass
-            try:
-                if coord._lease.locked():
-                    coord._lease.release()
-                    return True
-            except Exception:
-                logger.warning("force_release_lease: lock release failed", exc_info=True)
-        return False
+            reservation = self._active_lease_cm
+            self._active_lease_cm = None
+        return reservation.release() if reservation is not None else False
 
     @contextmanager
     def _backend_lease(self, backend):
         # run() 초입의 기다림 뒤에 막 시작된 '생성 후 언로드'가 리스를 쥐었으면 그걸 기다렸다 다시 잡는다
-        coord = get_generation_coordinator()
-        lease_cm = reserve_generation_lease("txt2img", coordinator=coord,
-                                            cancelled=lambda: self.is_cancelled)
-        lease_cm.__enter__()
-        with self._backend_lock:
-            self._active_lease_cm = lease_cm
-            self._active_lease_coord = coord
+        with self._lease_critical_section():
+            coord = get_generation_coordinator()
+        reservation = coord.reserve("txt2img", unload_llm=False, timeout=0,
+                                    critical_section=self._lease_critical_section)
+        self._active_lease_cm = reservation
         try:
-            with self._backend_lock:
-                if self._backend_snapshot is not None and get_backend() is not self._backend_snapshot:
-                    raise _GenerationDeferred("XYZ 작업의 백엔드가 변경되었습니다. 원래 백엔드를 선택하고 대기열을 재개하세요.")
-                self._owned_backend = backend
-            try:
-                yield
-            finally:
-                with self._backend_lock:
-                    self._owned_backend = None
-        except BaseException as exc:
-            with self._backend_lock:
-                cm = self._active_lease_cm
-                self._active_lease_cm = None
-                self._active_lease_coord = None
-            if cm is not None:
-                if not cm.__exit__(type(exc), exc, exc.__traceback__):
-                    raise
-        else:
-            with self._backend_lock:
-                cm = self._active_lease_cm
-                self._active_lease_cm = None
-                self._active_lease_coord = None
-            if cm is not None:
-                cm.__exit__(None, None, None)
+            with reserve_generation_lease("txt2img", coordinator=coord, reservation=reservation,
+                                          cancelled=lambda: self.is_cancelled):
+                with self._lease_critical_section(), self._backend_lock:
+                    if self._backend_snapshot is not None and get_backend() is not self._backend_snapshot:
+                        raise _GenerationDeferred("XYZ 작업의 백엔드가 변경되었습니다. 원래 백엔드를 선택하고 대기열을 재개하세요.")
+                    self._owned_backend = backend
+                try:
+                    yield
+                finally:
+                    with self._lease_critical_section(), self._backend_lock:
+                        self._owned_backend = None
+        finally:
+            self._active_lease_cm = None
 
     def run(self):
         self._start_time = time.monotonic()
@@ -215,7 +193,10 @@ class GenerationFlowWorker(QThread, _CancellableMixin):
                     dispatched = True
                     # cancel_check 를 넘겨야 모델 전환 중·발송 직후의 취소가 사라지지 않는다
                     # (받지 못하는 옛 어댑터·fake 에는 넘기지 않는다 — core/cancellable_call.py).
-                    if generation_family == "krea2":
+                    if "_workspace_params" in payload:
+                        from core.workspace_generation import run_workspace_generation
+                        result = run_workspace_generation(backend, "t2i", payload, on_progress, self._cancel_check)
+                    elif generation_family == "krea2":
                         from core.krea2_generation import run_krea2_generation
 
                         result = call_with_optional_cancel(
@@ -309,7 +290,10 @@ class Img2ImgFlowWorker(QThread, _CancellableMixin):
                     cancelled_in_lease = True
                 else:
                     # T2I 와 같은 이유로 cancel_check 를 넘긴다(모델 전환 중·발송 직후 취소)
-                    if generation_family == "krea2":
+                    if "_workspace_params" in payload:
+                        from core.workspace_generation import run_workspace_generation
+                        result = run_workspace_generation(backend, "i2i", payload, on_progress, self._cancel_check)
+                    elif generation_family == "krea2":
                         from core.krea2_generation import run_krea2_generation
 
                         result = call_with_optional_cancel(

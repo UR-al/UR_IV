@@ -1,7 +1,25 @@
-import { describe, expect, it } from 'vitest'
-import { droppedImagePaths, newPaths } from './dropPaths'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { droppedImagePaths, importDroppedImage, newPaths } from './dropPaths'
+import { getBackend } from '../bridge.js'
+
+vi.mock('../bridge.js', () => ({ getBackend: vi.fn() }))
+afterEach(() => vi.unstubAllGlobals())
 
 describe('droppedImagePaths', () => {
+  it('reads a same-origin Web media URL and preserves literal percent signs', () => {
+    vi.stubGlobal('window', { location: new URL('https://studio.test/app') })
+    const url = '/file?path=' + encodeURIComponent('D:/art%20/샘플#1.png') + '&t=1'
+    expect(droppedImagePaths({ getData: () => url }).paths).toEqual(['D:/art%20/샘플#1.png'])
+    expect(droppedImagePaths({ getData: () => 'https://another.test' + url }).paths).toEqual([])
+  })
+
+  it('imports original browser file bytes without re-encoding alpha', async () => {
+    const editorPasteImage = vi.fn((_data, _mime, reply) => reply('{"path":"C:/temp/ref.png"}'))
+    vi.mocked(getBackend).mockResolvedValue({ editorPasteImage } as any)
+    const file = new File([new Uint8Array([0, 27, 255])], 'ref.png', { type: 'image/png' })
+    expect(await importDroppedImage(file)).toBe('C:/temp/ref.png')
+    expect(editorPasteImage).toHaveBeenCalledWith('ABv/', 'image/png', expect.any(Function))
+  })
   it('QtWebEngine File 에는 path 가 없다 — undefined 를 넣지 않고 건너뛴 수를 센다', () => {
     const result = droppedImagePaths({
       files: [{ name: 'a.png', type: 'image/png' }, { name: 'b.jpg', type: 'image/jpeg' }],

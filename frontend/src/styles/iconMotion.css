@@ -8,10 +8,11 @@
 
 :root[data-icon-animation='gpt'] .icon[data-icon-motion] {
   --icon-hover-transform: none;
-  --icon-press-transform: scale(.97);
+  --icon-press-transform: scale(.93);
   --icon-hover-duration: 170ms;
   --icon-press-duration: 95ms;
-  --icon-ease: cubic-bezier(.2, .7, .2, 1);
+  --icon-ease: cubic-bezier(.22, 1, .36, 1);
+  --icon-press-ease: cubic-bezier(.22, 1.24, .36, 1);
   transform: var(--icon-state-transform, none);
   transition-property: transform, opacity;
   transition-duration: var(--icon-duration, var(--icon-hover-duration)), 140ms;
@@ -277,9 +278,9 @@
     :is(.half-moon, .cpm-item, .q-row, .file-item, .folder-info, .gallery-card, .exif-close, .exif-preview, .drop-empty, .compare-container, .image-area)
   ):active .icon[data-icon-motion] {
   animation: none;
-  --icon-state-transform: var(--icon-press-transform, scale(.97));
+  --icon-state-transform: var(--icon-press-transform, scale(.93));
   --icon-duration: var(--icon-press-duration);
-  --icon-ease: cubic-bezier(.2, .7, .2, 1);
+  --icon-ease: var(--icon-press-ease, cubic-bezier(.22, 1.24, .36, 1));
 }
 
 :root[data-icon-animation='gpt']
@@ -473,8 +474,15 @@
   50% { transform: rotate(180deg); }
 }
 
-/* 이동을 줄이는 사용자는 위치·회전·확대를 전부 제거한다. 기존 버튼의 색·테두리와
- * 짧은 opacity 변화만 남아서 focus/selected/loading 의미는 사라지지 않는다. */
+/* UI 마이크로 애니메이션 끔 또는 시스템 동작 줄이기: 위치·회전·확대를 전부 제거하고
+ * 짧은 opacity 변화만 남겨 focus/selected/loading 의미는 보존한다. */
+:root[data-ui-motion='off'][data-icon-animation='gpt'] .icon.icon[data-icon-motion],
+:root[data-ui-motion='off'][data-icon-animation='gpt'] .icon.icon[data-icon-motion] .icon-part {
+  animation: none !important;
+  transform: none !important;
+  transition: opacity 100ms linear !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root[data-icon-animation='gpt'] .icon.icon[data-icon-motion],
   :root[data-icon-animation='gpt'] .icon.icon[data-icon-motion] .icon-part {

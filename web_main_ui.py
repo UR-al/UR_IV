@@ -224,7 +224,7 @@ _WEB_SIGNALS = frozenset({
     "genNlResult", "globalWeightsLoaded", "uiPrefsLoaded", "compareImageLoaded",
     "galleryImagesReady", "thumbnailReady", "imageSearchTextsReady", "upscalersReady", "ollamaModelsReady",
     "chatToken", "chatDone", "chatThreads", "chatGenerationEvent", "chatModelInfo",
-    "chatModelsReady", "aiAssistInstructionsChanged", "instructionPresetsChanged",
+    "chatModelsReady", "chatProviderStatus", "aiAssistInstructionsChanged", "instructionPresetsChanged",
     # 메모 목록·동기화 상태(memo_* 액션 응답) — 빠지면 웹 모드에서 메모가 영영 안 뜬다.
     "memoState",
     "xyzCapabilitiesReceived", "xyzPlotEvent",
@@ -241,6 +241,7 @@ _WEB_SIGNALS = frozenset({
     "promptOrderLoaded", "workflowProfilesList", "widgetValueChanged",
     "widgetPropertyChanged", "batchUpdate", "tabChanged", "vramUpdated",
     "creatorStateChanged", "creatorProgress", "creatorResult", "creatorCacheEvent",
+    "creatorPackStatus", "workspaceCapabilities", "qwenClothingSwapPrompt",
     "creatorMediaSelected", "comicStoryboardReady", "comicDocumentChanged",
     # SAM3 Refine (sam-extra 워크플로 2) + 임베드 LoRA Manager (워크플로 4)
     "refineResult", "loraManagerUrlReady",

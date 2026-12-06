@@ -343,6 +343,107 @@ class B08GenerationLeaseReleaseTests(unittest.TestCase):
     def setUp(self):
         _ensure_qt_app()
 
+    def test_termination_requested_inside_primitive_acquire_observes_recorded_ownership(self):
+        from contextlib import contextmanager
+        from core.resource_coordinator import GenerationResourceCoordinator
+        from workers.generation_worker import GenerationFlowWorker
+
+        class StopWorker(BaseException):
+            pass
+
+        coord = GenerationResourceCoordinator()
+        primitive = coord._lease
+        worker = GenerationFlowWorker("m", {})
+        guarded = pending = False
+
+        def acquire(**options):
+            nonlocal pending
+            acquired = primitive.acquire(**options)
+            self.assertTrue(guarded and acquired)
+            pending = True
+            return acquired
+
+        @contextmanager
+        def defer_termination():
+            nonlocal guarded, pending
+            guarded = True
+            try:
+                yield
+            finally:
+                guarded = False
+                if pending:
+                    pending = False
+                    self.assertTrue(worker.force_release_lease())
+                    raise StopWorker()
+
+        with mock.patch.object(coord, "_lease", SimpleNamespace(acquire=acquire, release=primitive.release)), \
+                mock.patch.object(worker, "_lease_critical_section", defer_termination), \
+                mock.patch("workers.generation_worker.get_generation_coordinator", return_value=coord):
+            with self.assertRaises(StopWorker), worker._backend_lease(object()):
+                self.fail("The backend must not run")
+        self.assertFalse(primitive.locked())
+        self.assertEqual(coord.state.phase, "idle")
+
+    def test_lease_is_recoverable_while_enter_is_still_preparing(self):
+        from core.resource_coordinator import GenerationResourceCoordinator
+        from workers.generation_worker import GenerationFlowWorker
+
+        class StopWorker(BaseException):
+            pass
+
+        worker = GenerationFlowWorker("m", {})
+        recovered = []
+
+        def stop_during_enter():
+            recovered.append((coord.state.phase, worker.force_release_lease(), coord._lease.locked()))
+            raise StopWorker()
+
+        coord = GenerationResourceCoordinator(before_generation=stop_during_enter)
+        with mock.patch("workers.generation_worker.get_generation_coordinator", return_value=coord):
+            with self.assertRaises(StopWorker), worker._backend_lease(object()):
+                self.fail("The backend must not run")
+        self.assertEqual(recovered, [("preparing", True, False)])
+        self.assertFalse(worker.force_release_lease())
+        with coord.try_hold("next"):
+            self.assertTrue(coord._lease.locked())
+
+    def test_termination_before_acquire_leaves_the_current_owner_alone(self):
+        from core.resource_coordinator import GenerationResourceCoordinator, ResourceBusyError
+        from workers.generation_worker import GenerationFlowWorker
+
+        coord = GenerationResourceCoordinator()
+        worker = GenerationFlowWorker("m", {})
+        attempts = []
+
+        def stop_during_wait(**kwargs):
+            attempts.append(worker.force_release_lease())
+
+        with coord.reserve("txt2img"), \
+                mock.patch("workers.generation_worker.get_generation_coordinator", return_value=coord), \
+                mock.patch("core.post_generation.wait_for_pending_unload", side_effect=stop_during_wait):
+            with self.assertRaises(ResourceBusyError), worker._backend_lease(object()):
+                self.fail("The current owner still holds the lease")
+            self.assertEqual(attempts, [False, False])
+            self.assertEqual(coord.state.phase, "running")
+            self.assertTrue(coord._lease.locked())
+
+    def test_cleanup_waits_for_confirmed_termination_before_recovery(self):
+        from ui.generator_generation import GenerationMixin
+
+        worker = mock.Mock()
+        worker._termination_pending = False
+        worker.wait.side_effect = [False, False, False, True]
+        host = SimpleNamespace(gen_worker=worker)
+        with mock.patch("PyQt6.QtCore.QTimer.singleShot") as schedule:
+            self.assertFalse(GenerationMixin._cleanup_gen_worker(host))
+            callback = schedule.call_args.args[1]
+            callback()
+            self.assertIs(host.gen_worker, worker)
+            worker.force_release_lease.assert_not_called()
+            callback()
+            worker.force_release_lease.assert_called_once_with()
+            self.assertIsNone(host.gen_worker)
+
     def test_emit_result_fires_after_gpu_lease_is_released(self):
         from core.resource_coordinator import GenerationResourceCoordinator
         from workers.generation_worker import GenerationFlowWorker

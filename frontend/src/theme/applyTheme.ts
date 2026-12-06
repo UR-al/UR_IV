@@ -16,13 +16,68 @@ import { PRESETS, DEFAULT_PRESET, EDITABLE_KEYS, type ThemeColors } from './pres
 
 const STORAGE_PRESET = 'theme.preset'
 const STORAGE_OVERRIDES = 'theme.overrides'
+const STORAGE_ARTWORK = 'theme.artworkEnabled'
+const STORAGE_BG_ANIM = 'theme.bgAnimationEnabled'
+const STORAGE_UI_MOTION = 'theme.uiMotionEnabled'
+
+/** 테마 상태가 바뀔 때 window 로 발행되는 이벤트 이름. */
+export const THEME_CHANGE_EVENT = 'ur-theme-changed'
 
 /** 색이 아닌 메타데이터 — CSS 변수로 내보내지 않는다. */
-const META_KEYS = new Set(['mode', 'label'])
+const META_KEYS = new Set(['mode', 'label', 'surface'])
 
-export interface ThemeState {
+export interface ThemeSurfacePrefs {
+  artworkEnabled: boolean
+  bgAnimationEnabled: boolean
+  uiMotionEnabled: boolean
+}
+
+export interface ThemeState extends ThemeSurfacePrefs {
   preset: string
   overrides: Record<string, string>
+}
+
+export interface ThemePersistPayload {
+  theme: string
+  themeOverrides: Record<string, string>
+  themeArtworkEnabled: boolean
+  themeBgAnimationEnabled: boolean
+  themeUiMotionEnabled: boolean
+}
+
+export interface ThemeRootLike {
+  style: {
+    setProperty(name: string, value: string): void
+    colorScheme?: string
+  }
+  setAttribute(name: string, value: string): void
+}
+
+export interface ApplyColorsOptions extends Partial<ThemeSurfacePrefs> {
+  preset?: string
+  reducedMotion?: boolean
+  root?: ThemeRootLike
+}
+
+export function prefersReducedMotion(): boolean {
+  try {
+    return (
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    )
+  } catch {
+    return false
+  }
+}
+
+export function getSurfaceForPreset(preset?: string): string {
+  const name = preset && PRESETS[preset] ? preset : DEFAULT_PRESET
+  return PRESETS[name]?.surface || 'flat'
+}
+
+export function isArtworkPreset(preset?: string): boolean {
+  return getSurfaceForPreset(preset) !== 'flat'
 }
 
 // ── 색 계산 (theme_presets.py 의 대응 함수와 같은 결과여야 한다) ──────────
@@ -214,25 +269,57 @@ export function resolveTheme(preset?: string, overrides?: Record<string, string>
 /**
  * 색 표를 `:root` 에 넣는다.
  *
- * `data-theme-mode` 도 같이 세운다 — 밝기에 따라 갈라져야 하는 규칙(그림자·오버레이
- * 처럼 색 하나로는 안 되는 것)이 `[data-theme-mode="light"]` 로 붙을 수 있게.
+ * `data-theme-mode` · `data-theme-preset` · `data-surface` · `data-artwork` ·
+ * `data-bg-anim` · `data-ui-motion` 도 같이 세운다 — 밝기·아트워크 서피스·모션 설정에
+ * 따라 갈라지는 CSS 규칙이 첫 페인트 전에 한 번에 잡히게.
  */
-export function applyColors(colors: ThemeColors): void {
-  const root = document.documentElement
+export function applyColors(colors: ThemeColors, options?: ApplyColorsOptions): void {
+  const root = options?.root ?? (typeof document !== 'undefined' ? document.documentElement : undefined)
+  if (!root) return
   for (const [key, value] of Object.entries(colors)) {
     if (!META_KEYS.has(key)) root.style.setProperty(`--${key}`, value)
   }
-  root.setAttribute('data-theme-mode', colors.mode === 'light' ? 'light' : 'dark')
-  root.style.colorScheme = colors.mode === 'light' ? 'light' : 'dark'
+  const mode = colors.mode === 'light' ? 'light' : 'dark'
+  const preset = options?.preset && PRESETS[options.preset] ? options.preset : current.preset
+  const surface = colors.surface || getSurfaceForPreset(preset)
+  const hasArtworkSurface = surface !== 'flat'
+  const reduced = options?.reducedMotion ?? prefersReducedMotion()
+  const artworkOn = hasArtworkSurface && (options?.artworkEnabled ?? current.artworkEnabled)
+  const bgAnimOn = (options?.bgAnimationEnabled ?? current.bgAnimationEnabled) && !reduced
+  const uiMotionOn = (options?.uiMotionEnabled ?? current.uiMotionEnabled) && !reduced
+
+  root.setAttribute('data-theme-mode', mode)
+  root.setAttribute('data-theme-preset', preset)
+  root.setAttribute('data-surface', surface)
+  root.setAttribute('data-artwork', artworkOn ? 'on' : 'off')
+  root.setAttribute('data-bg-anim', bgAnimOn ? 'on' : 'off')
+  root.setAttribute('data-ui-motion', uiMotionOn ? 'on' : 'off')
+  root.style.colorScheme = mode
 }
 
-export function applyTheme(preset?: string, overrides?: Record<string, string>): ThemeColors {
-  const colors = resolveTheme(preset, overrides)
-  applyColors(colors)
+export function applyTheme(
+  preset?: string,
+  overrides?: Record<string, string>,
+  surfacePrefs?: Partial<ThemeSurfacePrefs>,
+): ThemeColors {
+  const name = preset && PRESETS[preset] ? preset : DEFAULT_PRESET
+  const colors = resolveTheme(name, overrides)
+  applyColors(colors, { preset: name, ...surfacePrefs })
   return colors
 }
 
 // ── 영속 ──────────────────────────────────────────────────────────────────
+
+function readBoolPref(key: string, fallback: boolean): boolean {
+  try {
+    const raw = window.localStorage.getItem(key)
+    if (raw === 'true') return true
+    if (raw === 'false') return false
+  } catch {
+    /* 차단된 저장소 */
+  }
+  return fallback
+}
 
 function readStored(): ThemeState {
   let preset = DEFAULT_PRESET
@@ -248,23 +335,84 @@ function readStored(): ThemeState {
   } catch {
     /* 사생활 모드 등 — 기본값으로 간다 */
   }
-  return { preset, overrides }
+  return {
+    preset,
+    overrides,
+    artworkEnabled: readBoolPref(STORAGE_ARTWORK, true),
+    bgAnimationEnabled: readBoolPref(STORAGE_BG_ANIM, true),
+    uiMotionEnabled: readBoolPref(STORAGE_UI_MOTION, true),
+  }
 }
 
 function writeStored(state: ThemeState): void {
   try {
     window.localStorage.setItem(STORAGE_PRESET, state.preset)
     window.localStorage.setItem(STORAGE_OVERRIDES, JSON.stringify(state.overrides))
+    window.localStorage.setItem(STORAGE_ARTWORK, String(state.artworkEnabled))
+    window.localStorage.setItem(STORAGE_BG_ANIM, String(state.bgAnimationEnabled))
+    window.localStorage.setItem(STORAGE_UI_MOTION, String(state.uiMotionEnabled))
   } catch {
     /* 무시 — 화면은 이미 바뀌었고, 다음 실행에 기본값으로 뜰 뿐이다 */
   }
 }
 
-/** 현재 상태 — 설정 화면이 읽고 쓴다. */
-let current: ThemeState = { preset: DEFAULT_PRESET, overrides: {} }
+/** 현재 상태 — 설정 화면과 AmbientBackdrop 이 읽고 쓴다. */
+let current: ThemeState = {
+  preset: DEFAULT_PRESET,
+  overrides: {},
+  artworkEnabled: true,
+  bgAnimationEnabled: true,
+  uiMotionEnabled: true,
+}
+
+const listeners = new Set<(state: ThemeState) => void>()
 
 export function getThemeState(): ThemeState {
-  return { preset: current.preset, overrides: { ...current.overrides } }
+  return {
+    preset: current.preset,
+    overrides: { ...current.overrides },
+    artworkEnabled: current.artworkEnabled,
+    bgAnimationEnabled: current.bgAnimationEnabled,
+    uiMotionEnabled: current.uiMotionEnabled,
+  }
+}
+
+function notifyThemeListeners(): void {
+  const snapshot = getThemeState()
+  for (const fn of listeners) {
+    try { fn(snapshot) } catch { /* 리스너 예외로 테마 적용을 막지 않는다 */ }
+  }
+  try {
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+      window.dispatchEvent(new CustomEvent(THEME_CHANGE_EVENT, { detail: snapshot }))
+    }
+  } catch {
+    /* 비브라우저 환경 */
+  }
+}
+
+export function subscribeTheme(listener: (state: ThemeState) => void): () => void {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+
+let reducedMotionBound = false
+function bindReducedMotionListener(): void {
+  if (reducedMotionBound) return
+  try {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const onChange = () => {
+      applyTheme(current.preset, current.overrides, current)
+      notifyThemeListeners()
+    }
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', onChange)
+      reducedMotionBound = true
+    }
+  } catch {
+    /* 무시 */
+  }
 }
 
 /**
@@ -272,7 +420,20 @@ export function getThemeState(): ThemeState {
  */
 export function bootTheme(): ThemeColors {
   current = readStored()
-  return applyTheme(current.preset, current.overrides)
+  bindReducedMotionListener()
+  const colors = applyTheme(current.preset, current.overrides, current)
+  notifyThemeListeners()
+  return colors
+}
+
+function toPersistPayload(state: ThemeState): ThemePersistPayload {
+  return {
+    theme: state.preset,
+    themeOverrides: { ...state.overrides },
+    themeArtworkEnabled: state.artworkEnabled,
+    themeBgAnimationEnabled: state.bgAnimationEnabled,
+    themeUiMotionEnabled: state.uiMotionEnabled,
+  }
 }
 
 /**
@@ -282,7 +443,7 @@ export function bootTheme(): ThemeColors {
  */
 export function setTheme(
   next: Partial<ThemeState>,
-  persist?: (payload: { theme: string; themeOverrides: Record<string, string> }) => void,
+  persist?: (payload: ThemePersistPayload) => void,
 ): ThemeColors {
   if (next.preset && PRESETS[next.preset]) current.preset = next.preset
   if (next.overrides) {
@@ -293,9 +454,15 @@ export function setTheme(
     }
     current.overrides = clean
   }
+  if (typeof next.artworkEnabled === 'boolean') current.artworkEnabled = next.artworkEnabled
+  if (typeof next.bgAnimationEnabled === 'boolean') current.bgAnimationEnabled = next.bgAnimationEnabled
+  if (typeof next.uiMotionEnabled === 'boolean') current.uiMotionEnabled = next.uiMotionEnabled
+
   writeStored(current)
-  persist?.({ theme: current.preset, themeOverrides: current.overrides })
-  return applyTheme(current.preset, current.overrides)
+  persist?.(toPersistPayload(current))
+  const colors = applyTheme(current.preset, current.overrides, current)
+  notifyThemeListeners()
+  return colors
 }
 
 /**
@@ -307,13 +474,28 @@ export function setTheme(
 export function reconcileTheme(prefs: {
   theme?: unknown
   themeOverrides?: unknown
+  themeArtworkEnabled?: unknown
+  themeBgAnimationEnabled?: unknown
+  themeUiMotionEnabled?: unknown
 }): ThemeColors | null {
   const preset = typeof prefs.theme === 'string' && PRESETS[prefs.theme] ? prefs.theme : null
   const overrides =
     prefs.themeOverrides && typeof prefs.themeOverrides === 'object'
       ? (prefs.themeOverrides as Record<string, string>)
       : null
-  if (!preset && !overrides) return null
+  const artworkEnabled = typeof prefs.themeArtworkEnabled === 'boolean' ? prefs.themeArtworkEnabled : null
+  const bgAnimationEnabled = typeof prefs.themeBgAnimationEnabled === 'boolean' ? prefs.themeBgAnimationEnabled : null
+  const uiMotionEnabled = typeof prefs.themeUiMotionEnabled === 'boolean' ? prefs.themeUiMotionEnabled : null
+
+  if (
+    !preset &&
+    !overrides &&
+    artworkEnabled === null &&
+    bgAnimationEnabled === null &&
+    uiMotionEnabled === null
+  ) {
+    return null
+  }
 
   const nextPreset = preset ?? current.preset
   const nextOverrides: Record<string, string> = {}
@@ -321,12 +503,27 @@ export function reconcileTheme(prefs: {
     const value = (overrides ?? current.overrides)[key]
     if (isValidHex(value)) nextOverrides[key] = normalizeHex(value)
   }
+  const nextArtwork = artworkEnabled ?? current.artworkEnabled
+  const nextBgAnim = bgAnimationEnabled ?? current.bgAnimationEnabled
+  const nextUiMotion = uiMotionEnabled ?? current.uiMotionEnabled
+
   const same =
     nextPreset === current.preset &&
-    JSON.stringify(nextOverrides) === JSON.stringify(current.overrides)
+    JSON.stringify(nextOverrides) === JSON.stringify(current.overrides) &&
+    nextArtwork === current.artworkEnabled &&
+    nextBgAnim === current.bgAnimationEnabled &&
+    nextUiMotion === current.uiMotionEnabled
   if (same) return null
 
-  current = { preset: nextPreset, overrides: nextOverrides }
+  current = {
+    preset: nextPreset,
+    overrides: nextOverrides,
+    artworkEnabled: nextArtwork,
+    bgAnimationEnabled: nextBgAnim,
+    uiMotionEnabled: nextUiMotion,
+  }
   writeStored(current)
-  return applyTheme(current.preset, current.overrides)
+  const colors = applyTheme(current.preset, current.overrides, current)
+  notifyThemeListeners()
+  return colors
 }

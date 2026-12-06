@@ -1072,6 +1072,29 @@ class ActionsMixinTests(unittest.TestCase):
         self.assertEqual(signal.sent[-1]["status"], "not_applicable")
         self.assertFalse(signal.sent[-1]["known"])
 
+    def test_comfy_connection_publishes_not_applicable_without_forge_http(self):
+        from contextlib import ExitStack
+        from backends import BackendType
+        from ui.generator_webui import WebUIMixin
+
+        fetch = mock.Mock()
+        capabilities, signal = self._host(fetch)
+        host = mock.MagicMock()
+        host._refresh_sam_extra_capabilities = capabilities._refresh_sam_extra_capabilities
+        with ExitStack() as stack:
+            stack.enter_context(mock.patch("backends._current_type", BackendType.COMFYUI))
+            for name in ("ui.combo_restore.snapshot_backend_combos", "ui.combo_restore.restore_backend_combos",
+                         "core.model_inventory.get_model_inventory", "ui.anima38_ui.prewarm_model_kinds",
+                         "core.sam3_face_crop.watch_comfy_support", "core.sam3_face_crop.push_comfy_model_items",
+                         "core.forge_modules.list_sam3_checkpoints", "ui.lora_catalog_cache.invalidate",
+                         "ui.lora_catalog_cache.prewarm_async"):
+                stack.enter_context(mock.patch(name))
+            stack.enter_context(mock.patch("core.main_module_choices.main_module_choices", return_value=([], [])))
+            WebUIMixin.on_webui_info_loaded(host, {})
+        self.assertEqual(signal.sent[-1]["status"], "not_applicable")
+        host._resolve_backend_gate.assert_called_once_with(True)
+        fetch.assert_not_called()
+
     def test_reconnect_and_manual_refresh_forget_the_frozen_verdict(self):
         """(P10 검토 3) 잠금 기억은 백엔드 변경·재연결(set_backend → 무효화)과 사용자의 수동 새로고침에서만 잊는다 —
         재시도 알림이 부르는 강제 새로고침(연결 훅과 같은 force)은 잊지 않는다(잊으면 생성마다 거절이 되풀이된다)."""

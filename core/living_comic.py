@@ -17,8 +17,8 @@ import os
 import re
 import uuid
 
+from core.comic_studio import PAGE_SIZE, page_dimension
 
-PAGE_SIZE = (1400, 2100)
 MAX_PANELS = 6
 MIN_FPS = 1
 MAX_FPS = 24
@@ -98,14 +98,14 @@ def _bounded_float(value: Any, name: str, minimum: float, maximum: float) -> flo
     return parsed
 
 
-def _fraction(value: Any, default: float, minimum: float, maximum: float) -> float:
-    """Accept both Vue's 0..1 coordinates and legacy 0..100 percentages."""
+def _fraction(value: Any, default: float, minimum: float, maximum: float, *, percent: bool | None) -> float:
+    """Studio pages store percentages. Unversioned input also accepts legacy ratios."""
 
     try:
         parsed = float(value)
     except (TypeError, ValueError):
-        parsed = default
-    if abs(parsed) > 1.0:
+        return default
+    if percent or abs(parsed) > 1.0 or (percent is None and abs(parsed) == 1.0):
         parsed /= 100.0
     return min(maximum, max(minimum, parsed))
 
@@ -115,17 +115,27 @@ def _safe_title(value: Any) -> str:
     return re.sub(r"[\x00-\x1f]", "", title)
 
 
-def _bubble_from_raw(raw: Mapping[str, Any]) -> BubbleSpec:
+def _bubble_from_raw(raw: Mapping[str, Any], *, percent: bool | None) -> BubbleSpec:
     kind = str(raw.get("kind", raw.get("style", "speech"))).strip().lower()
     if kind not in {"speech", "thought", "narration"}:
         kind = "speech"
+    if percent is None:
+        # Legacy unversioned ratios use a sub-unit width or height. A bare x=1 is one percent.
+        dimensions = []
+        for key in ("width", "height"):
+            try:
+                dimensions.append(float(raw[key]))
+            except (KeyError, TypeError, ValueError):
+                continue
+        if dimensions:
+            percent = max(dimensions) > 1
     return BubbleSpec(
         text=str(raw.get("text", "")).strip()[:800],
         kind=kind,
-        x=_fraction(raw.get("x"), 0.08, 0.0, 0.95),
-        y=_fraction(raw.get("y"), 0.08, 0.0, 0.95),
-        width=_fraction(raw.get("width"), 0.38, 0.08, 0.90),
-        height=_fraction(raw.get("height"), 0.18, 0.05, 0.80),
+        x=_fraction(raw.get("x"), 0.08, 0.0, 0.95, percent=percent),
+        y=_fraction(raw.get("y"), 0.08, 0.0, 0.95, percent=percent),
+        width=_fraction(raw.get("width"), 0.38, 0.08, 0.90, percent=percent),
+        height=_fraction(raw.get("height"), 0.18, 0.05, 0.80, percent=percent),
     )
 
 
@@ -196,7 +206,7 @@ def normalize_living_document(document: Mapping[str, Any]) -> LivingDocument:
                 continue
             if bubble_id:
                 seen.add(bubble_id)
-            bubble = _bubble_from_raw(raw_bubble)
+            bubble = _bubble_from_raw(raw_bubble, percent=True if document.get("version") == 1 else None)
             if bubble.text:
                 bubbles.append(bubble)
 
@@ -216,11 +226,12 @@ def normalize_living_document(document: Mapping[str, Any]) -> LivingDocument:
     elif layout == "focus":
         layout = "hero"
 
-    # Export dimensions stay fixed so the viewer has one stable page contract.
     return LivingDocument(
         title=_safe_title(document.get("title")),
         layout=layout,
         panels=tuple(panels),
+        width=page_dimension(document.get("width"), PAGE_SIZE[0]),
+        height=page_dimension(document.get("height"), PAGE_SIZE[1]),
     )
 
 
@@ -536,9 +547,10 @@ def _compose_frame(
     boxes: Sequence[PanelBox],
     output_fps: int,
     pillow: tuple[Any, Any, Any, Any],
+    page_size: tuple[int, int],
 ):
     Image, ImageDraw, ImageFont, ImageOps = pillow
-    page = Image.new("RGB", PAGE_SIZE, (16, 16, 18))
+    page = Image.new("RGB", page_size, (16, 16, 18))
     for source, panel, box in zip(sources, panels, boxes):
         frame = source.next_image(output_fps)
         rgb = None
@@ -609,7 +621,8 @@ def render_living_comic(
     webp_path = output_dir / f"{basename}.webp"
     mp4_temp = output_dir / f".{basename}.mp4.writing"
     webp_temp = output_dir / f".{basename}.webp.writing"
-    boxes = compute_panel_boxes(len(document.panels), document.layout)
+    page_size = (document.width, document.height)
+    boxes = compute_panel_boxes(len(document.panels), document.layout, page_size)
 
     sources: list[Any] = []
     mp4_container = None
@@ -628,8 +641,9 @@ def render_living_comic(
                 str(mp4_temp), mode="w", format="mp4", options={"movflags": "+faststart"}
             )
             stream = mp4_container.add_stream("libx264", rate=fps)
-            stream.width, stream.height = PAGE_SIZE
-            stream.pix_fmt = "yuv420p"
+            stream.width, stream.height = page_size
+            # 4:2:0 requires even chroma dimensions. Keep odd-sized pages at their original size.
+            stream.pix_fmt = "yuv444p" if document.width % 2 or document.height % 2 else "yuv420p"
             stream.options = {"crf": "20", "preset": "medium"}
         except Exception as exc:
             raise LivingComicDependencyError(
@@ -640,7 +654,7 @@ def render_living_comic(
         for frame_index in range(total_frames):
             if cancelled is not None and cancelled():
                 raise LivingComicCancelled("Living Comic 내보내기가 취소되었습니다")
-            page = _compose_frame(sources, document.panels, boxes, fps, pillow)
+            page = _compose_frame(sources, document.panels, boxes, fps, pillow, page_size)
             try:
                 video_frame = av.VideoFrame.from_image(page)
                 video_frame.pts = frame_index

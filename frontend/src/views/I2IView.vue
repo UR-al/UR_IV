@@ -36,6 +36,7 @@
             <div class="edit-overlay">{{ referenceSrc ? 'CHANGE REFERENCE' : 'ADD REFERENCE' }}</div>
           </div>
           <button v-if="referenceSrc" class="clear-reference" @click.stop="clearReference">참조 제거</button>
+          <small v-if="selectedWorkspace && referenceSrc">아이덴티티 참조 외에 최대 세 장을 더 사용할 수 있습니다.</small>
           <input ref="referenceFileInput" type="file" accept="image/*" hidden @change="handleReferenceSelect" />
         </div>
 
@@ -115,6 +116,7 @@
       </div>
 
       <div class="sidebar-footer">
+        <p v-if="referenceError" role="alert">{{ referenceError }}</p>
         <!-- 실행 중 재요청은 Python 이 거절한다 — 그동안은 막고, 멈춘 생성을 끊을 취소 버튼을 둔다(i2iJobState). -->
         <div class="generate-row">
           <button class="btn-generate primary" @click="generate" :disabled="!imageSrc || jobState.running">
@@ -161,6 +163,7 @@ import RefinePanel from '../components/RefinePanel.vue'
 import RelightPanel from '../components/RelightPanel.vue'
 import TileRepairPanel from '../components/TileRepairPanel.vue'
 import { useViewMode } from '../composables/useViewMode'
+import { useWorkspaceFamily } from '../composables/useWorkspaceFamily'
 import { useTabDefaultsFollower } from '../composables/useTabDefaultsFollower'
 import { followDefault } from '../utils/tabDefaults'
 import { IDLE_I2I_JOB, i2iGenerateLabel, parseI2IJobState } from '../utils/i2iJobState'
@@ -299,8 +302,22 @@ watch(subTab, (v) => {
   if (v === 'refine' && imagePath.value) refineRef.value?.setImage?.(imagePath.value)
 })
 
+const { recent: selectedWorkspace, workspaceParams, referenceImages, clothingInstruction, method } = useWorkspaceFamily()
+watch(clothingInstruction, item => {
+  if (item?.route === 'i2i') prompt.value = item.prompt
+})
+const referenceError = computed(() => {
+  const count = referenceImages.value.length
+  if (selectedWorkspace.value === 'krea2' && referenceSrc.value && count > 3) return '아이덴티티 참조를 포함해 네 장까지 사용할 수 있습니다.'
+  if (selectedWorkspace.value === 'qwen' && count > 3) return 'Qwen은 원본 외에 최대 세 장을 참조할 수 있습니다.'
+  if (selectedWorkspace.value === 'anima' && method.value === 'siglip2' && count > 1) return 'SigLIP2는 참조 한 장을 사용합니다.'
+  return ''
+})
 function generate() {
+  if (referenceError.value) return
+  const workspaceExtra = selectedWorkspace.value ? { workspace: workspaceParams() } : {}
   requestAction('generate_i2i', {
+    ...workspaceExtra,
     generation_family: isKrea2.value ? 'krea2' : 'standard',
     image: imagePath.value ? '' : imageSrc.value,
     image_path: imagePath.value,

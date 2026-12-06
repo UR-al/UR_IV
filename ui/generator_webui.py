@@ -882,8 +882,9 @@ class WebUIMixin:
     def on_webui_info_loaded(self, info):
         """서버 정보 로드 완료"""
         self._managed_runtime_startup_inflight = False
-        backend_name = "ComfyUI" if get_backend_type() == BackendType.COMFYUI else "WebUI"
-        inventory_engine = "comfyui" if get_backend_type() == BackendType.COMFYUI else "forge"
+        is_comfy = get_backend_type() == BackendType.COMFYUI
+        backend_name = "ComfyUI" if is_comfy else "WebUI"
+        inventory_engine = "comfyui" if is_comfy else "forge"
 
         # 아래에서 콤보를 비우기 전에 지금 선택을 기억한다 — 목록을 채운 뒤 같은 항목을 다시
         # 고른다(ui/combo_restore.py). load_settings() 전체를 다시 돌리지 않는다(감사 #29).
@@ -943,9 +944,7 @@ class WebUIMixin:
         # ComfyUI 의 얼굴 검출 모델 추천 목록 — 앱 Forge models/adetailer 의 파일(ADetailer 모델 API 가 없다). 부팅 뒤 백엔드를
         # ComfyUI 로 바꿔 연결해도 ADetailer 기본값 대체 목록이 남지 않게 연결 때 다시 채운다
         try:
-            from backends import BackendType, get_backend_type
-
-            if get_backend_type() == BackendType.COMFYUI:
+            if is_comfy:
                 from core.sam3_face_crop import push_comfy_model_items
 
                 push_comfy_model_items((getattr(self, 'sam3_widgets', None) or {}).get('face_crop_model'))
@@ -1046,7 +1045,7 @@ class WebUIMixin:
 
         # ComfyUI: 워크플로우의 체크포인트를 자동 선택 — 방금 되살린 모델(연결 전 선택·저장값)이
         # 있으면 덮지 않는다(워크플로를 새로 고른 경우만 예외, core.combo_selection.workflow_model_wins).
-        if get_backend_type() == BackendType.COMFYUI:
+        if is_comfy:
             self._auto_select_workflow_model(models, keep_current='model_combo' in restored)
 
         # UI 활성화 — 백엔드가 실제로 응답함 → 연결됨 표시(VRAM 폴링 재개, LoRA 캐시 프리워밍)

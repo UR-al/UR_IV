@@ -318,6 +318,85 @@ class TestProgressTracker(unittest.TestCase):
         tracker = ProgressTracker(self.workflow)
         self.assertIsNone(tracker.consume({'type': 'unrelated', 'data': {}}))
 
+    def test_progress_state_weights_finished_and_simultaneously_running_nodes(self):
+        tracker = ProgressTracker(self.workflow)
+        nodes = {
+            '1': {'state': 'finished', 'value': 1, 'max': 1},
+            '3': {'state': 'running', 'value': 3, 'max': 4},
+            '4': {'state': 'running', 'value': 1, 'max': 2},
+        }
+        update = tracker.consume({'type': 'progress_state', 'data': {'nodes': nodes}})
+        # Weights: loader 2, sampler 12, VAE 3, whole graph 21.
+        self.assertEqual((update.step, update.node_id, update.node_class), (60, '3', 'KSampler'))
+        old_progress = tracker.consume({'type': 'progress', 'data': {'node': '4', 'value': 1, 'max': 2}})
+        self.assertEqual(old_progress.step, 60)  # switching progress bars does not finish the sampler
+        nodes['3']['state'] = 'finished'
+        nodes['4']['value'] = 0  # stale value
+        update = tracker.consume({'type': 'progress_state', 'data': {'nodes': nodes}})
+        self.assertEqual((update.step, update.node_id), (74, '4'))
+
+    def test_promptless_idle_and_foreign_success_do_not_fetch_or_emit_completion(self):
+        ws = _FakeWebSocket([
+            {'type': 'status', 'data': {}},
+            {'type': 'progress_state', 'data': {'nodes': {}}},
+            {'type': 'progress_state', 'data': {'nodes': {'3': {'state': 'pending'}}}},
+            {'type': 'executing', 'data': {'node': None}},
+            {'type': 'execution_start', 'data': {'prompt_id': 'theirs'}},
+            {'type': 'progress', 'data': {'node': '3', 'value': 9, 'max': 10}},
+            {'type': 'executing', 'data': {'node': None}},
+            {'type': 'execution_success', 'data': {'prompt_id': 'theirs'}},
+            {'type': 'execution_success', 'data': {}},
+            {'type': 'progress_state', 'data': {'prompt_id': 'ours', 'nodes': {
+                '3': {'state': 'running', 'value': 1, 'max': 2},
+            }}},
+            {'type': 'executing', 'data': {'node': None}},
+        ])
+        backend = ComfyUIBackend('http://127.0.0.1:8188')
+        callback = mock.Mock()
+        with mock.patch.object(backend, '_fetch_result_artifacts') as fetch:
+            result = backend._wait_for_result(ws, 'ours', callback, tracker=ProgressTracker(self.workflow))
+        self.assertIs(result, fetch.return_value)
+        fetch.assert_called_once_with('ours')
+        self.assertEqual([call.args for call in callback.call_args_list],
+                         [(0, 100, None), (29, 100, None), (100, 100, None)])
+
+    def test_legacy_stream_with_anonymous_activity_accepts_anonymous_completion(self):
+        ws = _FakeWebSocket([
+            {'type': 'executing', 'data': {'node': '3'}},
+            {'type': 'executing', 'data': {'node': None}},
+        ])
+        backend = ComfyUIBackend('http://127.0.0.1:8188')
+        with mock.patch.object(backend, '_fetch_result_artifacts') as fetch:
+            result = backend._wait_for_result(ws, 'ours', None)
+        self.assertIs(result, fetch.return_value)
+        fetch.assert_called_once_with('ours')
+
+    def test_execution_success_can_precede_history_publication_without_final_idle(self):
+        ws = _FakeWebSocket([{'type': 'execution_success', 'data': {'prompt_id': 'ours'}}])
+        history = {'ours': {'outputs': {'1': {'images': [{'filename': 'ok.png'}]}}}}
+        backend = ComfyUIBackend('http://127.0.0.1:8188')
+        callback = mock.Mock()
+        with mock.patch('backends.comfyui_backend.requests.get', side_effect=[
+            _FakeResponse(payload={}), _FakeResponse(payload=history), _FakeResponse(content=b'ok')
+        ]) as get, mock.patch('backends.comfyui_backend.time.sleep'):
+            result = backend._wait_for_result(ws, 'ours', callback)
+        self.assertTrue(result.success, result.error)
+        self.assertEqual(result.image_data, b'ok')
+        self.assertEqual(get.call_count, 3)
+        callback.assert_called_once_with(100, 100, None)
+
+    def test_cancel_while_execution_success_is_waiting_for_history(self):
+        ws = _FakeWebSocket([{'type': 'execution_success', 'data': {'prompt_id': 'ours'}}])
+        backend = ComfyUIBackend('http://127.0.0.1:8188')
+        cancel_check = mock.Mock(side_effect=[False, False, True])
+        with mock.patch('backends.comfyui_backend.requests.get', return_value=_FakeResponse(payload={})) as get, \
+                mock.patch('backends.comfyui_backend.time.sleep'), mock.patch.object(backend, '_cancel_prompt') as cancel:
+            result = backend._wait_for_result(ws, 'ours', None, cancel_check=cancel_check)
+        self.assertFalse(result.success)
+        self.assertIn('취소', result.error)
+        get.assert_called_once()
+        cancel.assert_called_once_with('ours')
+
     def test_backend_wait_preserves_three_argument_callback(self):
         ws = _FakeWebSocket([
             {'type': 'status', 'data': {'status': {}}},

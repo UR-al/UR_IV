@@ -362,7 +362,7 @@ export async function initBridge() {
   console.log('[bridge] no transport — using mock')
   const mock = {
     onWidgetChanged: (id, v) => console.log(`[mock] widget ${id} = ${v}`),
-    onAction: (a, p) => console.log(`[mock] action ${a}`, p),
+    onAction: (a) => console.log(`[mock] action ${a}`),
     getAllWidgetValues: (cb) => cb('{}'),
     widgetValueChanged: _createSignalShim(),
     widgetPropertyChanged: _createSignalShim(),

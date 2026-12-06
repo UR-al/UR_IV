@@ -70,6 +70,17 @@ _logger = get_logger('generation')
 class GenerationMixin:
     """이미지 생성 관련 로직을 담당하는 Mixin"""
 
+    def _set_workspace_state(self, data):
+        """Freeze a copy for the next manual or queued generation."""
+        from core.workspace_generation import validated_workspace_params
+        try:
+            self._workspace_params = validated_workspace_params(data)
+        except ValueError as exc:
+            self._workspace_params = None
+            self._workspace_state_error = str(exc)
+            raise
+        self._workspace_state_error = ''
+
     def _is_krea2_generation(self) -> bool:
         combo = getattr(self, 'generation_family_combo', None)
         if combo is None or not hasattr(combo, 'currentText'):
@@ -162,7 +173,9 @@ class GenerationMixin:
         if not str(selected_model or '').strip() and self._backend_needs_checkpoint():
             self._abort_generation("체크포인트가 아직 선택되지 않았습니다 — 목록이 로딩 중이면 잠시 후 다시 누르세요")
             return False
-        self._cleanup_gen_worker()
+        if self._cleanup_gen_worker() is False:
+            self._abort_generation("이전 생성 작업이 종료 중입니다. 잠시 후 다시 시도하세요.")
+            return False
         # sam-extra 생성 전 경고(CFG≈1 의 APG, sam3.pt 자동 다운로드, 없는 스크립트) — 막지는 않는다
         from ui.sam_extra_notices_ui import check_before_generation
         check_before_generation(self, payload)
@@ -399,7 +412,21 @@ class GenerationMixin:
         # Opt-in Comfy sampler experiments are snapshotted with the queued job.
         # Never leak provider-specific switches into Forge or Krea2 requests.
         from backends import BackendType, get_backend_type, get_backend
-        if get_backend_type() == BackendType.COMFYUI and not self._is_krea2_generation():
+        workspace = getattr(self, '_workspace_params', None) if prompt_override is None else None
+        workspace_error = getattr(self, '_workspace_state_error', '')
+        if prompt_override is None and isinstance(workspace_error, str) and workspace_error:
+            return None, workspace_error
+        workspace_graph = False
+        if isinstance(workspace, dict):
+            from core.workspace_generation import needs_workspace_graph
+            workspace_graph = needs_workspace_graph(workspace, checkpoint=self.model_combo.currentText(),
+                                                     comfy=get_backend_type() == BackendType.COMFYUI)
+        if workspace_graph:
+            if get_backend_type() != BackendType.COMFYUI:
+                return None, '이 모델 또는 레퍼런스 설정에는 ComfyUI 백엔드가 필요합니다.'
+            payload['_workspace_params'] = copy.deepcopy(workspace)
+            payload['_generation_family'] = workspace['family']
+        elif get_backend_type() == BackendType.COMFYUI and not self._is_krea2_generation():
             from core.ui_prefs import read_ui_prefs
             from core.spectrum_settings import spectrum_payload_from_prefs
             from ui.comfy_workflow_actions import quality_preset_payload
@@ -429,7 +456,7 @@ class GenerationMixin:
             _logger.error("payload invalid: %s", msg)
             return None, msg
 
-        if self._is_krea2_generation():
+        if not workspace_graph and self._is_krea2_generation():
             payload["_generation_family"] = "krea2"
         if snapshot:
             payload["_chat_deferred_prompt"] = {"wildcards": bool(wc_enabled)}
@@ -470,6 +497,8 @@ class GenerationMixin:
         worker = getattr(self, 'gen_worker', None)
         if worker is None:
             return
+        if getattr(worker, '_termination_pending', False) is True:
+            return False
         for sig_name in ('finished', 'progress'):
             try:
                 sig = getattr(worker, sig_name, None)
@@ -489,10 +518,23 @@ class GenerationMixin:
                 if not worker.wait(5000):
                     _logger.warning("gen_worker wait timeout — terminate 호출")
                     worker.terminate()
-                    worker.wait(500)
-                    release_lease = getattr(worker, 'force_release_lease', None)
-                    if callable(release_lease):
-                        release_lease()
+                    if not worker.wait(500):
+                        # terminate() may be deferred during an ownership transition.
+                        # Keep the worker alive and recover its lease only after it stops.
+                        from PyQt6.QtCore import QTimer
+                        worker._termination_pending = True
+
+                        def reap():
+                            if not worker.wait(0):
+                                QTimer.singleShot(100, reap)
+                                return
+                            worker.force_release_lease()
+                            if self.gen_worker is worker:
+                                self.gen_worker = None
+
+                        QTimer.singleShot(100, reap)
+                        return False
+                    worker.force_release_lease()
         except RuntimeError:
             pass
         self.gen_worker = None

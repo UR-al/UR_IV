@@ -15,10 +15,9 @@
         <div class="pane-state" :class="stateClass"><span class="state-dot" />{{ stateLabel }}</div>
         <div class="section-heading">
           <div><span class="section-kicker">MiniMax H3</span><h3>영상 생성</h3></div>
-          <div class="segmented">
-            <button v-for="mode in videoModes" :key="mode.id" :class="{ active: videoForm.mode === mode.id }"
-              @click="videoForm.mode = mode.id">{{ mode.label }}</button>
-          </div>
+          <label class="field"><span>생성 모드</span>
+            <select v-model="videoForm.mode"><option v-for="mode in videoModes" :key="mode.id" :value="mode.id">{{ mode.label }}</option></select>
+          </label>
         </div>
 
         <label class="field wide"><span>프롬프트</span>
@@ -30,21 +29,21 @@
 
         <div v-if="videoForm.mode !== 't2v'" class="media-slot">
           <div class="slot-preview">
-            <video v-if="videoForm.mode === 'v2v' && videoForm.sourcePath" :src="displayMedia(videoForm.sourcePath)" muted />
-            <img v-else-if="videoForm.sourcePath" :src="displayMedia(videoForm.sourcePath)" alt="Video source" />
+            <video v-if="referenceVideoMode && sourcePath" :src="displayMedia(sourcePath)" muted />
+            <img v-else-if="sourcePath" :src="displayMedia(sourcePath)" alt="시작 이미지" />
             <span v-else>{{ videoForm.mode === 'i2v' ? 'SOURCE IMAGE' : 'SOURCE VIDEO' }}</span>
           </div>
-          <div class="slot-info"><b>{{ videoForm.mode.toUpperCase() }} SOURCE</b><small>{{ videoForm.sourcePath || 'No media selected' }}</small></div>
-          <button class="secondary-button" v-host-dialog="'creator_select_media'" @click="pickMedia('video_source')">선택</button>
-          <button v-if="videoForm.sourcePath" class="icon-button" title="Clear" @click="videoForm.sourcePath = ''">×</button>
+          <div class="slot-info"><b>{{ referenceVideoMode ? '원본 영상' : '시작 이미지' }}</b><small>{{ sourcePath || (videoForm.mode === 'ref2va' ? '참조 이미지 또는 영상 필요' : '파일을 선택하세요') }}</small></div>
+          <button class="secondary-button" v-host-dialog="'creator_select_media'" @click="pickMedia(referenceVideoMode ? 'video_motion' : 'video_frame')">선택</button>
+          <button v-if="sourcePath" class="icon-button" title="원본 지우기" @click="sourcePath = ''">×</button>
         </div>
 
-        <div v-if="videoForm.mode === 'v2v'" class="media-slot">
+        <div v-if="referenceVideoMode" class="media-slot">
           <div class="slot-preview">
             <img v-if="videoForm.identityPath" :src="displayMedia(videoForm.identityPath)" alt="Identity reference" />
             <span v-else>아이덴티티</span>
           </div>
-          <div class="slot-info"><b>아이덴티티 참조</b><small>{{ videoForm.identityPath || 'Optional character reference' }}</small></div>
+          <div class="slot-info"><b>아이덴티티 참조</b><small>{{ videoForm.identityPath || (videoForm.mode === 'person_swap' ? '교체할 인물 이미지 필요' : '참조 이미지 선택') }}</small></div>
           <button class="secondary-button" v-host-dialog="'creator_select_media'" @click="pickMedia('video_identity')">선택</button>
           <button v-if="videoForm.identityPath" class="icon-button" title="Clear" @click="videoForm.identityPath = ''">×</button>
         </div>
@@ -52,11 +51,25 @@
         <div class="field-grid four">
           <label class="field"><span>너비</span><input v-model.number="videoForm.width" type="number" min="256" step="32" /></label>
           <label class="field"><span>높이</span><input v-model.number="videoForm.height" type="number" min="256" step="32" /></label>
-          <label class="field"><span>프레임</span><input v-model.number="videoForm.frames" type="number" min="9" step="4" /></label>
+          <label class="field"><span>프레임{{ videoForm.mode === 'person_swap' ? ' · 원본 영상 최소 1초' : '' }}</span><select v-model.number="videoForm.frames">
+            <option v-for="n in frameChoices" :key="n" :value="n" :disabled="videoForm.mode === 'person_swap' && n < 24">{{ n }}</option>
+          </select></label>
           <label class="field"><span>FPS · H3 기본값</span><input v-model.number="videoForm.fps" type="number" min="24" max="24" readonly /></label>
           <label class="field span-two"><span>시드</span><input v-model.number="videoForm.seed" type="number" min="-1" /></label>
           <label class="toggle-field span-two"><input v-model="videoForm.includeAudio" type="checkbox" /><span>오디오 유지 · 생성</span></label>
+          <label class="field span-two"><span>샘플링</span><select v-model="fastVideo" :disabled="videoForm.mode === 'v2v'">
+            <option :value="false">Quality · 20 steps</option><option :value="true">{{ referenceVideoMode ? '참조 Turbo' : 'PDMD' }} · 4 steps</option>
+          </select></label>
+          <label class="toggle-field"><input v-model="firstBlockCache" type="checkbox" />FirstBlockCache</label>
+          <label class="toggle-field"><input v-model="motionBooster" type="checkbox" />MotionBooster V2</label>
+          <template v-if="referenceVideoMode">
+            <label class="toggle-field"><input v-model="videoForm.identityPriority" :disabled="!videoForm.identityPath" type="checkbox" />IdentityPriority</label>
+            <label class="toggle-field"><input v-model="videoForm.refinePose" :disabled="!sourcePath" type="checkbox" />RefinePose</label>
+          </template>
         </div>
+        <details class="model-presets"><summary>모델 프리셋</summary>
+          <CreatorModelPreset v-model="videoForm.modelPreset" :fields="videoModelFields" :choices="modelChoices" />
+        </details>
         <template v-if="videoForm.includeAudio">
           <label class="field wide"><span>사운드</span>
             <textarea v-model="videoForm.audioPrompt" rows="2" placeholder="Ambient sound, Foley, music and timing..." />
@@ -84,6 +97,7 @@
       <section class="settings-pane scroll-pane">
         <div class="pane-state" :class="stateClass"><span class="state-dot" />{{ stateLabel }}</div>
         <div class="section-heading"><div><span class="section-kicker">Krea2</span><h3>아이덴티티 편집</h3></div></div>
+        <p class="field-caption">Krea2 정지 이미지 생성은 모델 허브에서 Krea2를 선택한 뒤 T2I에서 시작하세요.</p>
         <label class="field wide"><span>편집 프롬프트</span>
           <textarea v-model="kreaForm.prompt" rows="6" placeholder="Describe the desired edit while preserving identity..." />
         </label>
@@ -99,6 +113,10 @@
             <b>참조</b><small>{{ basename(kreaForm.referencePath) || 'Select image' }}</small>
           </button>
         </div>
+        <div class="dual-media">
+          <button class="secondary-button" :disabled="!kreaForm.sourcePath" @click="kreaForm.sourcePath = ''">원본 지우기</button>
+          <button class="secondary-button" :disabled="!kreaForm.referencePath" @click="kreaForm.referencePath = ''">참조 지우기</button>
+        </div>
         <label class="range-field">
           <span><b>아이덴티티 유지도</b><output>{{ kreaForm.fidelity.toFixed(2) }}</output></span>
           <input v-model.number="kreaForm.fidelity" type="range" min="0.5" max="12" step="0.25" />
@@ -106,12 +124,19 @@
         </label>
         <div class="field-grid two">
           <label class="field"><span>시드</span><input v-model.number="kreaForm.seed" type="number" min="-1" /></label>
+          <label class="field"><span>샘플러</span><select v-model="kreaForm.sampler"><option v-for="s in kreaSamplers" :key="s">{{ s }}</option></select></label>
+          <label class="field"><span>Steps</span><input v-model.number="kreaForm.steps" type="number" min="1" max="80" /></label>
+          <label class="field"><span>CFG</span><input v-model.number="kreaForm.cfg" type="number" min="1" max="10" step="0.1" /></label>
+          <label class="toggle-field"><input v-model="kreaForm.useTextFusion" type="checkbox" />TextFusion LoRA</label>
           <label class="toggle-field"><input v-model="kreaForm.hires" type="checkbox" /><span>Hires pass</span></label>
           <template v-if="kreaForm.hires">
             <label class="field"><span>고해상도 배율</span><input v-model.number="kreaForm.hiresScale" type="number" min="1" max="4" step="0.25" /></label>
-            <label class="field"><span>디노이즈</span><input v-model.number="kreaForm.hiresDenoise" type="number" min="0" max="1" step="0.05" /></label>
+            <label class="field"><span>디노이즈</span><input v-model.number="kreaForm.hiresDenoise" type="number" min="0.05" max="1" step="0.05" /></label>
           </template>
         </div>
+        <details class="model-presets"><summary>모델 프리셋</summary>
+          <CreatorModelPreset v-model="kreaForm.modelPreset" :fields="kreaModelFields" :choices="modelChoices" />
+        </details>
         <div class="action-row sticky-actions">
           <button class="primary-button" :disabled="!canGenerateKrea || progress.visible" @click="generateKrea">Krea2 편집 생성</button>
           <button v-if="progress.visible" class="danger-button" @click="cancelCreator">취소</button>
@@ -241,6 +266,7 @@ import { onBackendEvent } from '../bridge.js'
 import { requestAction } from '../stores/widgetStore.js'
 import { vHostDialog } from '../utils/hostDialogs'
 import {
+  comicPageDimension,
   createComicRecoveryMirror,
   parseComicRecovery,
   prepareComicDocumentForBackend,
@@ -251,8 +277,10 @@ import {
 } from '../utils/comicRecovery'
 import { mediaUrl } from '../utils/media.js'
 import { useViewMode } from '../composables/useViewMode'
+import { useWorkspaceFamily } from '../composables/useWorkspaceFamily'
+import CreatorModelPreset from '../components/CreatorModelPreset.vue'
 
-type VideoMode = 't2v' | 'i2v' | 'v2v'
+type VideoMode = 't2v' | 'i2v' | 'v2v' | 'ref2va' | 'person_swap'
 type BubbleKind = 'speech' | 'thought' | 'narration'
 
 interface ComicBubble { id: string; text: string; kind: BubbleKind; x: number; y: number; width: number; height: number }
@@ -271,7 +299,23 @@ const videoModes = [
   { id: 't2v' as VideoMode, label: 'T2V' },
   { id: 'i2v' as VideoMode, label: 'I2V' },
   { id: 'v2v' as VideoMode, label: 'V2V' },
+  { id: 'ref2va' as VideoMode, label: 'Singularity Ref2VA' },
+  { id: 'person_swap' as VideoMode, label: 'PersonSwap' },
 ]
+const frameChoices = [5, 22, 39, 56, 73, 90, 107, 124]
+const kreaSamplers = ['euler', 'heun', 'dpmpp_sde', 'dpmpp_2m_sde']
+const videoModelFields = [
+  ['h3_unet', 'T2V / I2V 모델', 'unet'], ['h3_ref_unet', 'V2V / PersonSwap 모델', 'unet'],
+  ['h3_singularity_unet', 'Singularity Ref2VA 모델', 'unet'], ['h3_clip', 'H3 텍스트 인코더', 'clip'],
+  ['h3_video_vae', 'Video VAE', 'vae'], ['h3_audio_vae', 'Audio VAE', 'vae'],
+  ['h3_pdmd_lora', 'PDMD LoRA', 'lora'], ['h3_turbo_lora', 'T2V / I2V Turbo LoRA', 'lora'],
+  ['h3_ref_turbo_lora', '참조 Turbo LoRA', 'lora'], ['krea2_clip', 'PersonSwap 인코더', 'clip'],
+] as const
+const kreaModelFields = [
+  ['krea2_unet', 'Krea2 모델', 'unet'], ['krea2_clip', '텍스트 인코더', 'clip'],
+  ['krea2_vae', 'VAE', 'vae'], ['krea2_identity_lora', 'Identity Edit LoRA', 'lora'],
+  ['krea2_textfusion_lora', 'TextFusion LoRA', 'lora'], ['krea2_upscaler', '업스케일러', 'upscaler'],
+] as const
 const layouts = [
   { id: 'auto', label: 'Auto' },
   { id: 'grid', label: 'Grid' },
@@ -283,6 +327,7 @@ const comicStyles = ['Anime', 'Manga', 'Webtoon', 'Cinematic', 'Painterly', 'Gra
 
 /** 모드는 왼쪽 레일이 정한다 — 여기선 읽기만 한다. `useViewMode` 참조. */
 const { mode: creatorMode } = useViewMode('creator')
+const { h3Acceleration, setH3Acceleration, modelChoices, activeFamily, acceleration, globalAcceleration } = useWorkspaceFamily()
 const creatorState = ref<any>({ status: 'idle', ready: false })
 const lastResult = ref<CreatorResult | null>(null)
 const progress = ref({ visible: false, percent: 0, stage: '', message: '' })
@@ -290,12 +335,16 @@ const unsubscribers: Array<() => void> = []
 
 const savedForms = loadJson(FORM_STORAGE_KEY, {})
 const videoForm = ref({
-  mode: (savedForms.video?.mode || 't2v') as VideoMode,
+  mode: (videoModes.find(mode => mode.id === savedForms.video?.mode)?.id || 't2v') as VideoMode,
   prompt: savedForms.video?.prompt || '', negative: savedForms.video?.negative || '',
-  sourcePath: savedForms.video?.sourcePath || '', identityPath: savedForms.video?.identityPath || '',
+  firstFramePath: savedForms.video?.firstFramePath ?? (savedForms.video?.mode === 'i2v' ? savedForms.video.sourcePath || '' : ''),
+  motionPath: savedForms.video?.motionPath ?? (savedForms.video?.mode === 'v2v' ? savedForms.video.sourcePath || '' : ''),
+  identityPath: savedForms.video?.identityPath || '',
+  identityPriority: savedForms.video?.identityPriority === true, refinePose: savedForms.video?.refinePose === true,
+  modelPreset: savedForms.video?.modelPreset || {},
   audioPrompt: savedForms.video?.audioPrompt || '', dialogue: savedForms.video?.dialogue || '',
   width: Number(savedForms.video?.width) || 768, height: Number(savedForms.video?.height) || 448,
-  frames: Number(savedForms.video?.frames) || 121, fps: 24,
+  frames: frameChoices.find(n => n >= (Number(savedForms.video?.frames) || 124)) || 124, fps: 24,
   seed: Number.isFinite(Number(savedForms.video?.seed)) ? Number(savedForms.video.seed) : -1,
   includeAudio: savedForms.video?.includeAudio !== false,
 })
@@ -305,8 +354,34 @@ const kreaForm = ref({
   fidelity: Number.isFinite(Number(savedForms.krea?.fidelity)) ? clamp(Number(savedForms.krea.fidelity), 0.5, 12, 4) : 4,
   seed: Number.isFinite(Number(savedForms.krea?.seed)) ? Number(savedForms.krea.seed) : -1,
   hires: !!savedForms.krea?.hires, hiresScale: Number(savedForms.krea?.hiresScale) || 2,
-  hiresDenoise: Number.isFinite(Number(savedForms.krea?.hiresDenoise)) ? Number(savedForms.krea.hiresDenoise) : 0.25,
+  hiresDenoise: clamp(Number(savedForms.krea?.hiresDenoise ?? 0.25), 0.05, 1, 0.25),
+  steps: clamp(Number(savedForms.krea?.steps ?? 15), 1, 80, 15), cfg: clamp(Number(savedForms.krea?.cfg ?? 1), 1, 10, 1),
+  sampler: kreaSamplers.includes(savedForms.krea?.sampler) ? savedForms.krea.sampler : 'euler',
+  modelPreset: savedForms.krea?.modelPreset || {}, useTextFusion: savedForms.krea?.useTextFusion === true,
 })
+const referenceVideoMode = computed(() => ['v2v', 'ref2va', 'person_swap'].includes(videoForm.value.mode))
+const sourcePath = computed({
+  get: () => referenceVideoMode.value ? videoForm.value.motionPath : videoForm.value.firstFramePath,
+  set: (path: string) => {
+    if (referenceVideoMode.value) videoForm.value.motionPath = path
+    else videoForm.value.firstFramePath = path
+  },
+})
+const fastVideo = computed({
+  get: () => videoForm.value.mode !== 'v2v' && h3Acceleration.value.h3_pdmd_4step,
+  set: (enabled: boolean) => setH3Acceleration({ h3_pdmd_4step: enabled }),
+})
+const firstBlockCache = computed({
+  get: () => h3Acceleration.value.h3_first_block_cache,
+  set: (enabled: boolean) => setH3Acceleration({ h3_first_block_cache: enabled }),
+})
+const motionBooster = computed({
+  get: () => h3Acceleration.value.h3_motion_booster,
+  set: (enabled: boolean) => setH3Acceleration({ h3_motion_booster: enabled }),
+})
+watch(() => videoForm.value.mode, mode => {
+  if (mode === 'person_swap' && videoForm.value.frames < 24) videoForm.value.frames = 39
+}, { immediate: true })
 
 const planner = ref({ scene: '', panelCount: 4, style: 'Anime' })
 const storedComicRecoveryRaw = window.localStorage.getItem(STORAGE_KEY)
@@ -354,8 +429,18 @@ const stateLabel = computed(() => {
   return STATE_LABELS[raw] ?? raw
 })
 const stateClass = computed(() => creatorState.value.status === 'error' ? 'error' : creatorState.value.ready ? 'ready' : '')
-const canGenerateVideo = computed(() => !!videoForm.value.prompt.trim() && (videoForm.value.mode === 't2v' || !!videoForm.value.sourcePath))
-const canGenerateKrea = computed(() => !!kreaForm.value.prompt.trim() && !!kreaForm.value.sourcePath && !!kreaForm.value.referencePath)
+const canGenerateVideo = computed(() => {
+  const form = videoForm.value
+  if (form.mode === 'person_swap') return !!form.motionPath && !!form.identityPath
+  if (!form.prompt.trim()) return false
+  if (form.mode === 'ref2va') return !!form.motionPath || !!form.identityPath
+  return form.mode === 't2v' || !!sourcePath.value
+})
+const canGenerateKrea = computed(() => {
+  const f = kreaForm.value
+  return !!f.prompt.trim() && !!f.sourcePath && Number.isInteger(f.steps) && f.steps >= 1 && f.steps <= 80
+    && f.cfg >= 1 && f.cfg <= 10 && (!f.hires || (f.hiresDenoise >= 0.05 && f.hiresDenoise <= 1 && f.hiresScale >= 1 && f.hiresScale <= 4))
+})
 const allPanelsHaveImages = computed(() => !!comicDoc.value.panels.length && comicDoc.value.panels.every(panel => !!panel.imagePath))
 const allPanelsHaveVideos = computed(() => !!comicDoc.value.panels.length && comicDoc.value.panels.every(panel => !!panel.videoPath))
 const selectedPanel = computed(() => comicDoc.value.panels.find(p => p.id === selectedPanelId.value) || null)
@@ -513,7 +598,8 @@ function normalizeDocument(raw: any): ComicDocument {
     version: 1, id: String(raw?.id || uid('comic')), title: String(raw?.title || 'Untitled Comic'),
     scene: String(raw?.scene || ''), style: String(raw?.style || 'Anime'),
     layout: layouts.some(l => l.id === raw?.layout) ? raw.layout : 'auto',
-    width: 1400, height: 2100, panels: panelRaw.map(normalizePanel),
+    width: comicPageDimension(raw?.width, 1400), height: comicPageDimension(raw?.height, 2100),
+    panels: panelRaw.map(normalizePanel),
     revision: Math.max(0, Math.trunc(Number(raw?.revision) || 0)),
     contentHash: String(raw?.contentHash || raw?.content_hash || ''),
     updatedAt: Number(raw?.updatedAt || raw?.updated_at) || 0,
@@ -538,14 +624,17 @@ function generateVideo() {
   const form = videoForm.value
   requestAction('creator_generate', {
     mode: `h3_${form.mode}`, prompt: form.prompt.trim(), negative: form.negative.trim(),
-    // 보이는 슬롯만 보낸다 — 원본은 t2v 에서 숨고, 아이덴티티는 v2v 전용(i2v 에 남은 사진이
-    // 시작 프레임을 덮지 않게; 백엔드도 mode 가 읽지 않는 입력은 올리지 않는다).
-    sourcePath: form.mode === 't2v' ? '' : form.sourcePath,
-    identityPath: form.mode === 'v2v' ? form.identityPath : '',
+    sourcePath: form.mode === 't2v' ? '' : sourcePath.value,
+    identityPath: referenceVideoMode.value ? form.identityPath : '',
+    quality: fastVideo.value ? 'pdmd' : 'quality',
+    acceleration: { ...h3Acceleration.value },
+    model_preset: { ...form.modelPreset },
+    identity_priority: referenceVideoMode.value && !!form.identityPath && form.identityPriority,
+    refine_pose: referenceVideoMode.value && !!form.motionPath && form.refinePose,
     width: Math.max(64, Math.round(form.width / 32) * 32),
     height: Math.max(64, Math.round(form.height / 32) * 32),
     frames: Math.round(form.frames), fps: Math.round(form.fps), seed: Math.round(form.seed),
-    includeAudio: form.includeAudio, audioPrompt: form.audioPrompt.trim(), dialogue: form.dialogue.trim(),
+    includeAudio: form.includeAudio, audioPrompt: form.includeAudio ? form.audioPrompt.trim() : '', dialogue: form.includeAudio ? form.dialogue.trim() : '',
   })
 }
 function generateKrea() {
@@ -554,6 +643,9 @@ function generateKrea() {
   requestAction('creator_generate', {
     mode: 'krea2', prompt: form.prompt.trim(), sourcePath: form.sourcePath,
     referencePath: form.referencePath, fidelity: form.fidelity, seed: Math.round(form.seed),
+    sampler: form.sampler, steps: form.steps, cfg: form.cfg, model_preset: { ...form.modelPreset },
+    use_textfusion: form.useTextFusion,
+    attention_mode: activeFamily.value === 'krea2' ? acceleration.value.attention_mode : globalAcceleration.value.attention_mode,
     hires: form.hires, hiresScale: form.hiresScale, hiresDenoise: form.hiresDenoise,
   })
 }
@@ -569,7 +661,9 @@ function generateAllPanels() { requestAction('comic_generate_all', { document: b
 function animateAllPanels() {
   requestAction('comic_animate_all', {
     document: backendComicDocument(),
-    videoSettings: { width: 608, height: 352, frames: 124, fps: 24, includeAudio: true },
+    videoSettings: { width: 608, height: 352, frames: videoForm.value.frames, fps: 24, includeAudio: true,
+      acceleration: { ...h3Acceleration.value },
+      model_preset: { ...videoForm.value.modelPreset } },
   })
 }
 function exportLivingComic() {
@@ -868,15 +962,12 @@ function handleResult(raw: any) {
   const data = decodePayload(raw)
   if (data.error) { progress.value.visible = false; toast('error', String(data.error)); return }
   progress.value.visible = false; lastResult.value = data
-  if (data.panelId && data.path) {
-    const panel = comicDoc.value.panels.find(p => p.id === data.panelId)
-    if (panel) panel.imagePath = data.path
-  }
 }
 function handleMediaSelected(raw: any) {
   const data = decodePayload(raw), slot = String(data.slot || ''), path = String(data.path || '')
   if (!path) return
-  if (slot === 'video_source') videoForm.value.sourcePath = path
+  if (slot === 'video_motion') videoForm.value.motionPath = path
+  else if (slot === 'video_frame') videoForm.value.firstFramePath = path
   else if (slot === 'video_identity') videoForm.value.identityPath = path
   else if (slot === 'krea_source') kreaForm.value.sourcePath = path
   else if (slot === 'krea_reference') kreaForm.value.referencePath = path
@@ -941,8 +1032,7 @@ onUnmounted(() => {
 .section-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 2px; }.section-heading.compact { margin-bottom: 10px; }
 /* 검사기는 창 오른쪽 끝에 붙는다 — 첫 줄의 버튼이 알림 종 밑에 깔리지 않게 자리를 비운다 */
 .inspector .section-heading { padding-right: calc(var(--notif-gutter) - 18px); }
-.segmented { display: flex; padding: 2px; background: var(--bg-input); border: 1px solid var(--border); border-radius: 7px; }
-.segmented button { min-height: 28px; padding: 5px 11px; border: 0; border-radius: var(--radius-base); color: var(--text-secondary); background: transparent; font-size: var(--fs-meta); font-weight: var(--fw-bold); cursor: pointer; }.segmented button.active { color: var(--on-accent); background: var(--accent-fill); }
+.model-presets summary { color: var(--text-secondary); cursor: pointer; font-size: var(--fs-meta); }
 .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }.field > span, .field-caption { color: var(--text-muted); font-size: var(--fs-label); font-weight: var(--fw-bold); letter-spacing: 0; }
 .field input, .field textarea, .field select, .bubble-editor textarea, .bubble-editor select, .bubble-position input { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--border); border-radius: 7px; outline: 0; background: var(--bg-input); color: var(--text-primary); font: inherit; font-size: 11px; }
 .field textarea, .bubble-editor textarea { resize: vertical; line-height: 1.5; }.field input:focus, .field textarea:focus, .field select:focus, .bubble-editor textarea:focus { border-color: var(--accent); }

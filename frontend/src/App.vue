@@ -1,5 +1,8 @@
 <template>
   <div class="app-container">
+    <!-- 아트워크 테마 6종의 배경 일러스트 + 초경량 2D 캔버스 환경 입자 (생성 중 자동 일시정지) -->
+    <AmbientBackdrop :paused="isGenerating" />
+
     <!-- 시작 백엔드 게이트 — 앱 전체를 덮는 불투명 화면(z-index 900 > 레일 100).
          예전의 별도 QDialog 를 대신하므로, 시작할 때 사용자가 보는 창은 하나뿐이다.
          맨 위에 두는 이유: 이걸 통과하기 전엔 뒤의 레일·패널이 쓸 수 없는 상태다. -->
@@ -67,12 +70,15 @@
             <!-- 카드마다 components/params/*.vue — 위젯 키·클래스·문구는 예전 그대로 옮겼다(App.vue 분할 ④).
                  .ext-* 카드 모양은 styles/panels.css 의 `:where(.extend-overlay)` 규칙이 이 열 안에서만 입힌다. -->
             <ParamsBasicCard :high-res="highRes" :random-res="randomRes" />
+            <ReferencePanel />
+            <AccelerationPanel />
             <HiresFixCard />
             <PromptFilterCard :rating="rating" />
             <AdetailerCard :model-items="adModelItems" />
             <Sam3MaskCard />
             <!-- VAE DeGrid(NAFNet) — 모든 후처리 뒤 이미지마다 한 번(메인 요청만). 카드가 위젯 스토어(_degrid_*)와
                  _degrid_model 의 comfyModels 속성을 직접 읽는다(destructure 없음) -->
+            <template v-if="activeFamily === 'anima'">
             <VaeDegridCard />
 
             <!-- Anima 3.8B(Qwen3.5 커넥터·v2 번들) — 가이던스 패널과 별도 카드. 카드가 위젯 스토어(_a38_*)와
@@ -82,10 +88,11 @@
             <!-- Anima SPEED — Anima38 다음(Forge 의 Anima 레인 순서, 네 기능 계획 R8). 카드가 위젯 스토어(_aspeed_*)를 직접
                  읽는다(destructure 없음) -->
             <AnimaSpeedCard />
+            </template>
 
             <!-- Anima Guidance Suite — SAM3와 완전히 분리된 독립 기능.
                  인자 계약(위치 기반, 스크립트별)은 core/anima_guidance.py SPECS 참조. -->
-            <AnimaGuidancePanel :widgets="storeWidgets" />
+            <AnimaGuidancePanel v-if="activeFamily === 'anima'" :widgets="storeWidgets" />
 
             <!-- Colorcraft — 가이던스 다음(Forge 에서 Anima Optimal Scale 바로 아래, 네 기능 계획 R8). 카드가 위젯 스토어
                  (_cc_*)를 직접 읽는다(destructure 없음) -->
@@ -296,7 +303,11 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
-import { initBridge, onBackendEvent, getBackend } from './bridge.js'
+import { onBackendEvent, getBackend } from './bridge.js'
+import { connectAppBridge } from './composables/connectAppBridge'
+import { useWorkspaceFamily } from './composables/useWorkspaceFamily'
+import ReferencePanel from './components/workspace/ReferencePanel.vue'
+import AccelerationPanel from './components/workspace/AccelerationPanel.vue'
 import { requestAction, useWidgetStore } from './stores/widgetStore.js'
 import { initialiseAppUpdates } from './stores/appUpdateStore'
 import { mediaUrl } from './utils/media.js'
@@ -381,6 +392,9 @@ const {
 import PromptPanel from './components/PromptPanel.vue'
 import CustomSelect from './components/CustomSelect.vue'
 import NavRail from './components/NavRail.vue'
+const props = defineProps<{ launchWorkspace?: boolean }>()
+const { activeFamily, recent, bindWorkspace, openHubOnStart, restoreWorkspacePrefs, workspaceParams } = useWorkspaceFamily()
+import AmbientBackdrop from './components/AmbientBackdrop.vue'
 import BackendGate from './components/BackendGate.vue'
 import { viewMode, setViewMode } from './composables/useViewMode'
 import QuickDock from './components/dock/QuickDock.vue'
@@ -717,7 +731,7 @@ function _doGenerateNow() {
   syncAutomationSettings()
   genStartTime.value = Date.now()
   genEta.value = ''
-  action('generate')
+  action('generate', recent.value ? { workspace: workspaceParams() } : {})
 }
 
 function cancelGeneration() {
@@ -877,8 +891,17 @@ watch(historyImages, (arr) => {
 import { useRouter, useRoute } from 'vue-router'
 const router = useRouter()
 const route = useRoute()
+let initialDestinationPending = props.launchWorkspace === true
+async function openInitialWorkspace() {
+  if (!initialDestinationPending) return
+  await router.isReady()
+  if (!initialDestinationPending) return
+  initialDestinationPending = false
+  if (route.name === 't2i' && openHubOnStart.value) void router.replace('/hub')
+}
 
 watch(() => route.name, (name, oldName) => {
+  if (oldName && name !== oldName) initialDestinationPending = false
   if (oldName && typeof name === 'string' && name && name !== oldName) onTabChanged(name)
 })
 
@@ -926,16 +949,13 @@ onMounted(async () => {
   bindHistoryThumbs()
   setPreviewThumbWidth(normalizePreviewThumbWidth(window.localStorage.getItem('previewThumbWidth')), historyImages.value)
   window.addEventListener('previewThumbWidthChanged', onPreviewThumbWidthChanged, { signal })
-  try {
-    await initBridge()
-  } catch (e) {
-    console.error('[App] bridge init failed:', e)
-    return
-  }
-  if (signal.aborted) return
+  if (!await connectAppBridge(signal, addToast)) return
   // 게이트를 가장 먼저 붙인다. 파이썬은 Vue 로드 직후 backendSelectionRequired 를
   // 보내기 시작하므로(0.3초 뒤 첫 재전송), 다른 구독보다 늦으면 첫 신호를 흘린다.
   _trackUnsub(bindBackendGate())
+  _trackUnsub(bindWorkspace())
+  // Production sends sticky uiPrefsLoaded from getInitialConfig. The offline dev bridge has no config file.
+  if ((await getBackend())?._mock) openInitialWorkspace()
   // 계기 스트립의 백엔드 칸. 게이트와 같은 이유로 일찍 붙인다 — 파이썬이 되풀이해
   // 보내긴 하지만, 늦게 붙을수록 첫 몇 번을 흘려 스트립이 '연결 안 됨'으로 머문다.
   _trackUnsub(onBackendEvent('backendStatus', (json: string) => {
@@ -1159,6 +1179,8 @@ onMounted(async () => {
   _trackUnsub(onBackendEvent('uiPrefsLoaded', (json: string) => {
     try {
       const prefs = JSON.parse(json)
+      restoreWorkspacePrefs(prefs)
+      openInitialWorkspace()
       // 파일 값 → localStorage 캐시: 미러는 여기 한 곳(utils/uiPrefMirror 표). 부팅 때 동기로 읽는 곳
       // (UI 배율·탭 순서·블록 모드·Ollama 등)의 첫 렌더 캐시일 뿐이고 파일 값이 이긴다.
       const mirrored = new Set(mirrorPrefsToStorage(prefs))

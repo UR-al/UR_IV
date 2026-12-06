@@ -148,6 +148,13 @@ class WarningTests(unittest.TestCase):
         self.assertEqual(len(got), 1)
         self.assertIn("정적", got[0])
 
+    def test_not_applicable_comfy_snapshot_keeps_names_without_a_forge_warning(self):
+        got = []
+        state = names.normalize_state(self._state(sam3_cn_module="none", sam3_cn_model="custom"),
+                                      unknown_capabilities(STATUS_NOT_APPLICABLE), warn=got.append)
+        self.assertEqual((state["sam3_cn_module"], state["sam3_cn_model"]), ("None", "custom"))
+        self.assertEqual(got, [])
+
     def test_known_snapshot_flags_names_forge_does_not_have(self):
         got = []
         state = names.normalize_state(

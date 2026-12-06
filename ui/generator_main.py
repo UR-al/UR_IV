@@ -232,7 +232,7 @@ class GeneratorMainUI(
         # (base64 이미지) 같은 큰 페이로드에서 로그 100자 때문에 GUI 스레드가 멈췄다.
         # 로그 줄은 ASCII 이고, 출력 실패(cp949 리다이렉트·닫힌 stdout)도 액션을 막지 않는다.
         from core.action_log import log_action
-        log_action(action, payload)
+        log_action(action, {} if action == 'chat_save_api_key' else payload)
 
         # Creator Studio는 별도 deep module에서 처리한다. 이 seam을 먼저
         # 통과시켜 아래의 거대한 레거시 문자열 라우터를 더 키우지 않는다.
@@ -268,6 +268,9 @@ class GeneratorMainUI(
 
         try:
             # 1. 워크스페이스 제어
+            if action == 'set_workspace_state':
+                self._set_workspace_state(payload)
+                return
             if action == 'native_tab_switch':
                 if getattr(self, 'web_mode', False):
                     from core.web_action_policy import web_blocked_message
@@ -299,6 +302,8 @@ class GeneratorMainUI(
             # 2. 이미지 생성 엔진
             elif action == 'generate':
                 # Vue 데이터가 Store를 통해 Proxy에 이미 동기화되어 있어야 함
+                if 'workspace' in payload:
+                    self._set_workspace_state(payload['workspace'])
                 self.on_generate_clicked()
 
             elif action == 'set_high_res_factor':

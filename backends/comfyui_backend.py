@@ -21,7 +21,9 @@ from backends.base import (
     AbstractBackend, BackendInfo, GenerationResult, MediaArtifact,
     ProgressCallback,
 )
-from backends.comfyui_execution_error import execution_error_log, execution_error_message
+from backends.comfyui_execution_error import (
+    execution_error_log, execution_error_message, prompt_validation_message,
+)
 from backends.comfyui_progress import ProgressTracker
 from backends.comfyui_preview import PreviewStream
 from backends.comfyui_workflow_inspector import (
@@ -44,6 +46,7 @@ _logger = get_logger('comfyui')
 
 _WS_IDLE_TIMEOUT_S = 600.0
 _WS_RECV_POLL_S = 1.0
+_HISTORY_POLL_S = 0.5
 
 _MEDIA_OUTPUT_FIELDS = {
     'images': 'image',
@@ -849,28 +852,16 @@ class ComfyUIBackend(AbstractBackend):
             if prompt_response.status_code != 200:
                 error_text = prompt_response.text
                 try:
-                    error_data = prompt_response.json()
-                    # ComfyUI 에러 응답 파싱
-                    error_info = error_data.get('error', {})
-                    error_msg = error_info.get('message', error_text)
-
-                    # 노드별 에러 상세
-                    node_errors = error_data.get('node_errors', {})
-                    if node_errors:
-                        details = []
-                        for nid, nerr in node_errors.items():
-                            for e in nerr.get('errors', []):
-                                details.append(f"  노드 {nid}: {e.get('message', str(e))}")
-                        if details:
-                            error_msg += "\n\n노드 에러:\n" + "\n".join(details)
-                except Exception:
+                    error_msg = prompt_validation_message(prompt_response.json(), workflow, error_text)
+                except ValueError:
                     error_msg = error_text
 
                 from core.error_handler import sanitize_for_ui
                 _logger.error(f"프롬프트 제출 실패: {error_msg}")
                 return GenerationResult(
                     success=False,
-                    error=f"ComfyUI 큐 등록 실패 (HTTP {prompt_response.status_code}): {sanitize_for_ui(error_msg)}"
+                    error=f"ComfyUI 큐 등록 실패 (HTTP {prompt_response.status_code}): "
+                          f"{sanitize_for_ui(error_msg, max_len=2000)}"
                 )
 
             resp_data = prompt_response.json()
@@ -881,12 +872,9 @@ class ComfyUIBackend(AbstractBackend):
             # 노드 에러 확인 (200이어도 에러가 있을 수 있음)
             node_errors = resp_data.get('node_errors', {})
             if node_errors:
-                details = []
-                for nid, nerr in node_errors.items():
-                    for e in nerr.get('errors', []):
-                        details.append(f"  노드 {nid}: {e.get('message', str(e))}")
+                details = prompt_validation_message(resp_data, workflow, '')
                 if details:
-                    _logger.warning(f"노드 경고: {details}")
+                    _logger.warning("노드 경고: %s", details)
 
             _logger.info(f"프롬프트 등록 완료: {prompt_id}")
             with self._prompt_lock:
@@ -942,6 +930,7 @@ class ComfyUIBackend(AbstractBackend):
         _logger.info(f"결과 대기 중... (prompt_id={prompt_id})")
         tracker = tracker or ProgressTracker({})
         previews = PreviewStream(prompt_id)
+        active_prompt_id = None
         last_progress = (0, 100)
         idle_timeout_s = float(_WS_IDLE_TIMEOUT_S)
         idle_deadline = time.monotonic() + idle_timeout_s
@@ -984,18 +973,43 @@ class ComfyUIBackend(AbstractBackend):
             data = json.loads(msg)
             if not isinstance(data, dict):
                 continue
-            previews.observe(data)
             msg_type = data.get('type', '')
-            event_data = data.get('data', {})
+            event_data = data.get('data')
+            if not isinstance(event_data, dict):
+                continue
 
             # status는 전역 큐 이벤트지만 실행 이벤트는 prompt_id가 붙는다.
             # 같은 client websocket에 섞인 다른 작업의 이벤트는 무시한다.
-            event_prompt_id = (
-                event_data.get('prompt_id')
-                if isinstance(event_data, dict) else None
+            event_prompt_id = event_data.get('prompt_id')
+            if msg_type == 'progress_state' and not event_prompt_id and active_prompt_id is None:
+                nodes = event_data.get('nodes')
+                if not isinstance(nodes, dict) or not any(
+                    isinstance(node, dict) and node.get('state') in ('running', 'finished')
+                    for node in nodes.values()
+                ):
+                    # An anonymous snapshot of idle/pending nodes does not start a job.
+                    continue
+            activity = msg_type in ('execution_start', 'execution_cached', 'executed', 'progress', 'progress_state') or (
+                msg_type == 'executing' and event_data.get('node') is not None
             )
+            if activity:
+                # On older per-job sockets even the first execution event can be anonymous.
+                active_prompt_id = event_prompt_id or active_prompt_id or prompt_id
             if event_prompt_id and event_prompt_id != prompt_id:
+                previews.observe(data)
                 continue
+            if not event_prompt_id and active_prompt_id not in (None, prompt_id) and msg_type != 'status':
+                continue
+            if msg_type == 'executing':
+                if 'node' not in event_data:
+                    continue
+                # Some hosts announce idle at connection time on our per-job socket.
+                # Legacy streams may omit IDs throughout the actual execution.
+                if event_data['node'] is None and (event_prompt_id or active_prompt_id) != prompt_id:
+                    continue
+            if msg_type == 'execution_success' and event_prompt_id != prompt_id:
+                continue
+            previews.observe(data)
 
             progress_update = tracker.consume(data)
             if progress_update is not None:
@@ -1003,35 +1017,22 @@ class ComfyUIBackend(AbstractBackend):
                 if progress_callback:
                     progress_callback(*last_progress, None)
 
-            if msg_type == 'status':
-                # 큐 상태 업데이트
-                continue
-
-            elif msg_type == 'progress':
-                continue
-
-            elif msg_type == 'executing':
-                d = data.get('data', {})
-                if d.get('node') is None:
-                    # 실행 완료 (node=None은 전체 완료를 의미)
-                    _logger.info("실행 완료")
-                    break
-
-            elif msg_type == 'execution_error':
-                # 결과에는 예외 메시지만 — traceback 은 앱 로그에 남긴다(comfy-3 O4).
-                d = data.get('data', {})
-                _logger.error(f"실행 오류: {execution_error_log(d)}")
-                return GenerationResult(success=False,
-                                        error=f"ComfyUI 실행 오류:\n{execution_error_message(d)}")
-
-            elif msg_type == 'execution_interrupted':
+            if msg_type == 'execution_error':
+                return self._execution_failure(event_data)
+            if msg_type == 'execution_interrupted':
                 # interrupt() 호출로 서버가 실행을 중단함
                 _logger.info("실행 중단됨 (interrupt)")
                 return GenerationResult(success=False, error="생성 취소됨")
 
-            elif msg_type == 'execution_cached':
-                # 캐시된 노드 알림
-                continue
+            if msg_type == 'execution_success':
+                # ComfyUI emits this before task_done publishes the history entry.
+                return self._fetch_result_artifacts(
+                    prompt_id, allow_empty_outputs=allow_empty_outputs,
+                    wait_for_history=True, cancel_check=cancel_check,
+                )
+            if msg_type == 'executing' and event_data['node'] is None:
+                _logger.info("실행 완료")
+                break
 
         # 히스토리의 모든 미디어 결과 가져오기
         if allow_empty_outputs:
@@ -1073,20 +1074,43 @@ class ComfyUIBackend(AbstractBackend):
         guessed, _encoding = mimetypes.guess_type(filename)
         return guessed
 
-    def _fetch_result_artifacts(self, prompt_id: str,
-                                *, allow_empty_outputs: bool = False) -> GenerationResult:
+    @staticmethod
+    def _execution_failure(event_data) -> GenerationResult:
+        _logger.error("실행 오류: %s", execution_error_log(event_data))
+        return GenerationResult(success=False, error=f"ComfyUI 실행 오류:\n{execution_error_message(event_data)}")
+
+    def _fetch_result_artifacts(self, prompt_id: str, *, allow_empty_outputs: bool = False,
+                                wait_for_history: bool = False,
+                                cancel_check: Optional[Callable[[], bool]] = None) -> GenerationResult:
         """Download every image, animation, video, and audio history output."""
         _logger.info(f"결과 미디어 다운로드 중... (prompt_id={prompt_id})")
 
-        history_response = requests.get(
-            f'{self.api_url}/history/{prompt_id}', timeout=10
-        )
-        history_response.raise_for_status()
-        history = history_response.json()
+        deadline = time.monotonic() + _WS_IDLE_TIMEOUT_S if wait_for_history else None
+        while True:
+            if cancel_check and cancel_check():
+                self._cancel_prompt(prompt_id)
+                return GenerationResult(success=False, error="사용자가 작업을 취소했습니다.")
+            history_response = requests.get(f'{self.api_url}/history/{prompt_id}', timeout=10)
+            history_response.raise_for_status()
+            history = history_response.json()
+            if deadline is None or not isinstance(history, dict) or prompt_id in history:
+                break
+            if time.monotonic() >= deadline:
+                return GenerationResult(success=False, error="ComfyUI 실행 완료 후 히스토리 등록 대기 시간 초과")
+            time.sleep(_HISTORY_POLL_S)
 
         prompt_history = history.get(prompt_id, {}) if isinstance(history, dict) else {}
         if not isinstance(prompt_history, dict):
             return GenerationResult(success=False, error="ComfyUI 히스토리 형식이 올바르지 않습니다.")
+        status = prompt_history.get('status', {})
+        if isinstance(status, dict):
+            messages = status.get('messages')
+            if isinstance(messages, list):
+                for event in reversed(messages):
+                    if isinstance(event, (list, tuple)) and len(event) >= 2 and event[0] == 'execution_error':
+                        return self._execution_failure(event[1])
+            if status.get('status_str') == 'error':
+                return GenerationResult(success=False, error="ComfyUI 히스토리에 실행 실패가 기록되었습니다.")
         outputs = prompt_history.get('outputs', {})
         if not isinstance(outputs, dict):
             return GenerationResult(success=False, error="ComfyUI 출력 형식이 올바르지 않습니다.")
@@ -1094,7 +1118,6 @@ class ComfyUIBackend(AbstractBackend):
         # Encoding/cache preparation is an explicit non-media workflow. Never
         # accept a missing, running, or failed history entry as a successful pass.
         if allow_empty_outputs:
-            status = prompt_history.get('status', {})
             if (not isinstance(status, dict) or status.get('completed') is not True
                     or status.get('status_str') != 'success'):
                 return GenerationResult(success=False, error="ComfyUI 준비 작업의 성공 완료를 확인할 수 없습니다.")

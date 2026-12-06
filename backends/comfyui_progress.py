@@ -75,6 +75,7 @@ class ProgressTracker:
         self._completed: set[str] = set()
         self._fractions: dict[str, float] = {}
         self._current_node: Optional[str] = None
+        self._has_progress_state = False
         self._last_step = 0
         self._status_reported = False
 
@@ -112,32 +113,35 @@ class ProgressTracker:
                 return self._update(stage="complete", force_complete=True)
 
             node_id = str(raw_node_id)
-            if self._current_node and self._current_node != node_id:
-                self._complete(self._current_node)
-            self._current_node = node_id
-            self._fractions.setdefault(node_id, 0.0)
+            self._activate(node_id)
             return self._update(stage="executing", node_id=node_id)
 
         if message_type == "progress":
             raw_node_id = data.get("node", self._current_node)
             node_id = str(raw_node_id) if raw_node_id is not None else None
             if node_id is not None:
-                if self._current_node and self._current_node != node_id:
-                    self._complete(self._current_node)
-                self._current_node = node_id
-
-            try:
-                value = float(data.get("value", 0))
-                maximum = float(data.get("max", 0))
-            except (TypeError, ValueError):
-                value, maximum = 0.0, 0.0
-
-            if node_id is not None and maximum > 0:
-                fraction = min(1.0, max(0.0, value / maximum))
-                self._fractions[node_id] = max(
-                    self._fractions.get(node_id, 0.0), fraction
-                )
+                self._activate(node_id)
+                self._record_fraction(node_id, data)
             return self._update(stage="progress", node_id=node_id)
+
+        if message_type == "progress_state":
+            nodes = data.get("nodes")
+            if not isinstance(nodes, Mapping):
+                return None
+            self._has_progress_state = True
+            active = []
+            for raw_node_id, item in nodes.items():
+                if not isinstance(item, Mapping):
+                    continue
+                node_id = str(raw_node_id)
+                if item.get("state") == "finished":
+                    self._complete(node_id)
+                elif item.get("state") == "running":
+                    self._record_fraction(node_id, item)
+                    active.append(node_id)
+            if self._current_node not in active:
+                self._current_node = active[0] if active else None
+            return self._update(stage="progress")
 
         # ``executed`` is not guaranteed by every ComfyUI version, but using it
         # when present makes completion accounting more accurate.
@@ -155,6 +159,24 @@ class ProgressTracker:
             return self._update(stage="complete", force_complete=True)
 
         return None
+
+    def _activate(self, node_id: str) -> None:
+        # Only legacy streams need to infer completion from a change of node.
+        if not self._has_progress_state and self._current_node and self._current_node != node_id:
+            self._complete(self._current_node)
+        self._current_node = node_id
+
+    def _record_fraction(self, node_id: str, data: Mapping[str, Any]) -> None:
+        if node_id not in self._weights:
+            return
+        try:
+            value = float(data.get("value", 0))
+            maximum = float(data.get("max", 0))
+        except (TypeError, ValueError, OverflowError):
+            return
+        if maximum > 0:
+            fraction = min(1.0, max(0.0, value / maximum))
+            self._fractions[node_id] = max(self._fractions.get(node_id, 0.0), fraction)
 
     def _complete(self, node_id: str) -> None:
         if node_id not in self._weights:

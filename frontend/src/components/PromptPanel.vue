@@ -69,21 +69,34 @@
     <!-- 2. MODEL -->
     <div id="sec-character" class="glass-card">
       <div class="card-header">모델</div>
-      <div v-if="showGenerationFamily" class="input-group generation-family">
+      <div v-if="showGenerationFamily" hidden class="legacy-generation-family">
         <label>생성 엔진</label>
         <CustomSelect v-model="widgets.generation_family_combo" :options="generationFamilyItems" />
         <span class="engine-hint">T2I와 I2I에 공통 적용됩니다.</span>
       </div>
-      <div v-if="!isKrea2Generation" class="input-group">
+      <div v-if="managedModel" class="input-group">
+        <label for="workspace-unet">{{ FAMILY_INFO[activeFamily].label }} 모델</label>
+        <input id="workspace-unet" v-model="workspaceModel" list="workspace-unets" placeholder="자동 선택" />
+        <datalist id="workspace-unets"><option v-for="name in (modelChoices.unet || [])" :key="name" :value="name" /></datalist>
+      </div>
+      <div v-else-if="!isKrea2Generation" class="input-group">
         <label>Checkpoint</label>
         <CustomSelect v-model="widgets.model_combo" :options="modelItems"
           :option-groups="modelOptionGroups" :disabled="modelDisabled" placeholder="모델 선택..." />
       </div>
-      <div v-if="!isKrea2Generation" class="input-group">
+      <div v-if="managedModel" class="input-group">
+        <label for="workspace-vae">VAE</label>
+        <input id="workspace-vae" v-model="workspaceVae" list="workspace-vaes" placeholder="자동 선택" />
+        <datalist id="workspace-vaes"><option v-for="name in (modelChoices.vae || [])" :key="name" :value="name" /></datalist>
+        <label for="workspace-clip">텍스트 인코더</label>
+        <input id="workspace-clip" v-model="workspaceClip" list="workspace-clips" placeholder="자동 선택" />
+        <datalist id="workspace-clips"><option v-for="name in (modelChoices.clip || [])" :key="name" :value="name" /></datalist>
+      </div>
+      <div v-else-if="!isKrea2Generation" class="input-group">
         <label>VAE <span class="hint">(ANIMA 등 외부 VAE)</span></label>
         <CustomSelect v-model="widgets.vae_main_combo" :options="vaeItems" placeholder="(체크포인트 기본 사용)" />
       </div>
-      <div v-if="!isKrea2Generation" class="input-group">
+      <div v-if="!managedModel && !isKrea2Generation" class="input-group">
         <label>텍스트 인코더 <span class="hint">(드롭다운에서 추가 · 칩 클릭으로 제거)</span></label>
         <CustomSelect :modelValue="''" @update:modelValue="addTeFile"
           :options="teUnselectedItems"
@@ -95,7 +108,7 @@
           </button>
         </div>
       </div>
-      <div v-else class="krea-engine-note">
+      <div v-if="isKrea2Generation" class="krea-engine-note">
         <strong>Krea 2 Turbo</strong>
         <span>전용 UNET · Qwen3-VL · VAE 워크플로를 실행하며 ComfyUI 백엔드가 필요합니다.</span>
         <span>T2I 전환 시 8 steps / CFG 1을 설정합니다. Sampler는 Euler 권장, Scheduler는 Simple 고정입니다.</span>
@@ -321,6 +334,7 @@ import { useRoute } from 'vue-router'
 import { useWidgetStore, requestAction, whenWidgetValuesLoaded } from '../stores/widgetStore.js'
 import { openCharPresetModal } from '../composables/uiModals.js'
 import { tagBlockMode } from '../composables/uiPrefs'
+import { FAMILY_INFO, useWorkspaceFamily } from '../composables/useWorkspaceFamily'
 import { getBackend, onBackendEvent } from '../bridge.js'
 import { isCaretMoveKey, isSameTagQuery, replaceTagToken, tagQueryAt, tagTokenAt, type TagQuery } from '../utils/tagSuggest'
 import { useTagAutocomplete } from '../composables/useTagAutocomplete'
@@ -375,6 +389,9 @@ function appendComposition(text: string) {
 // 옵션 라벨 = Python ComboBoxProxy 항목(대소문자 구분) — utils/generationFamily.ts 참고.
 // 저장값(대문자)과 라벨 비교는 전부 대소문자 무시(isKrea2Family/toFamilyLabel).
 const generationFamilyItems: string[] = [...GENERATION_FAMILY_ITEMS]
+const { activeFamily, recent, workspaceModel, workspaceClip, workspaceVae, modelChoices, backendKind } = useWorkspaceFamily()
+const managedModel = computed(() => recent.value !== null && activeFamily.value !== 'sdxl'
+  && !(activeFamily.value === 'anima' && backendKind.value === 'webui'))
 const generationFamilyStorageKey = 'generationFamily'
 const standardSnapshotStorageKey = 'generationFamily.standardParams'
 const savedGenerationFamily = storedFamilyLabel(window.localStorage.getItem(generationFamilyStorageKey))
@@ -404,7 +421,7 @@ function clearStandardGenerationSnapshot() {
 }
 
 watch(() => widgets.generation_family_combo, (value: any, previous: any) => {
-  if (!generationFamilyRestored) return
+  if (!generationFamilyRestored || recent.value !== null) return
   const family = String(value || 'STANDARD').toUpperCase()
   try { window.localStorage.setItem(generationFamilyStorageKey, family) } catch {}
   if (isKrea2Family(family) && !isKrea2Family(previous)) {
@@ -428,6 +445,7 @@ onMounted(() => {
   getBackend().then(() => {
     let attempts = 0
     const restore = () => {
+      if (recent.value !== null) return
       // QWebChannel의 초기 getAllWidgetValues 콜백이 끝난 뒤 복원해야
       // Python 기본값이 localStorage 선택을 다시 덮어쓰지 않는다.
       if (widgets.generation_family_combo === undefined && attempts++ < 40) {

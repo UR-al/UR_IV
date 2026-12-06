@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  comicPageDimension,
   createComicRecoveryMirror,
   prepareComicDocumentForBackend,
   parseComicRecovery,
@@ -25,6 +26,14 @@ const document = {
 }
 
 describe('Comic recovery mirror', () => {
+  it('restores the pixel dimensions of the page and defaults invalid or missing sizes', () => {
+    expect(comicPageDimension('721', 1400)).toBe(721)
+    expect(comicPageDimension(520, 2100)).toBe(520)
+    for (const value of [undefined, null, 100, 8193, 420.5]) {
+      expect(comicPageDimension(value, 1400)).toBe(1400)
+    }
+  })
+
   it('keeps a legacy localStorage-only document readable for one-time migration', () => {
     expect(recoveryDocument(document)).toEqual(document)
   })

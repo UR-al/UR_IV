@@ -45,6 +45,16 @@ _KEEP_RESTORE = object()
 _SD_MODELS_RETRY_PAUSE_S = 1.0
 
 
+def canonicalise_forge_cfg(payload: Dict) -> Dict:
+    """Map the ComfyUI spelling to Forge's wire field without changing the caller's request."""
+    if "cfg" not in payload:
+        return payload
+    result = payload.copy()
+    cfg = result.pop("cfg")
+    result.setdefault("cfg_scale", cfg)
+    return result
+
+
 def _get_retrying_once(url: str, *, headers, timeout):
     """GET — 응답 지연(ReadTimeout)·5xx 만 **정확히 한 번** 더 시도한다(총 최대 2회).
 
@@ -1149,7 +1159,7 @@ class WebUIBackend(AbstractBackend):
                 payload = dict(payload)
                 transient_modules = bool(payload.pop(TRANSIENT_MODULES_KEY, False))
                 te_cell = payload.pop(FORGE_TE_CELL_KEY, None)
-            payload, provenance = take_provenance(payload)
+            payload, provenance = take_provenance(canonicalise_forge_cfg(payload))
             # 프롬프트 주석(// · /* */)은 보내지 않는다 — 생성 API·대기열·자동화 어느 길로 와도(ComfyUI 와 같은 방어선)
             payload = strip_request_comments(payload)
             if cancel_check and cancel_check():

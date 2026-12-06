@@ -1,15 +1,17 @@
 import { computed, ref, watch } from 'vue'
 import { getBackend, onBackendEvent } from '../bridge.js'
 import { requestAction } from '../stores/widgetStore.js'
-import { DEFAULT_OLLAMA_URL, resolveInstalledModel } from '../utils/ollamaPrefs'
-import { CHAT_SYSTEM_PRESETS, thinkingValue, type ChatModelInfo } from '../utils/chatSettings'
-import type { GenerationRequest } from '../utils/chatGeneration'
+import type { ChatProviderStatusEvent } from '../types/bridge'
+import { resolveInstalledModel } from '../utils/ollamaPrefs'
+import { CHAT_PROVIDERS, CHAT_SYSTEM_PRESETS, normalizeTagger, providerInfo, thinkingValue,
+  validChatBaseUrl, type ChatModelInfo, type ChatProvider, type ChatTagger } from '../utils/chatSettings'
+import { EXTRACTION_FAMILIES, type GenerationRequest } from '../utils/chatGeneration'
 import { PROMPT_JSON_SCHEMA, parseChatSchema } from '../utils/chatStructuredOutput'
 import { createSchemaAutosave } from './useSchemaAutosave'
 import { createRefCountedSingleton } from '../utils/refCountedSingleton'
 
 /**
- * 대화 설정 — 서버(Ollama/LM Studio) · 모델 · 지침 · 추론 · 생성 옵션 · JSON 스키마.
+ * 대화 설정 — 공급자별 연결 · 모델 · 기본 태거 · 지침 · 추론 · 생성 옵션 · JSON 스키마.
  *
  * views/ChatView.vue 에서 **위치만 옮겼다**. 대화 탭과 우하단 도크의 작은 대화 패널
  * (components/dock/ChatMiniPanel.vue)이 같은 설정으로 보내야 해서다 — 패널이 먼저 열려도
@@ -39,12 +41,101 @@ function loadChatOptions(): ChatOptions {
   return o
 }
 
+// Keep the two existing settings shared with Ollama assist and older chat installs.
+function connectionKeys(id: ChatProvider) {
+  const prefix = id === 'ollama' ? 'ollama' : id === 'lmstudio' ? 'chatLmStudio' : 'chat.' + id + '.'
+  return { model: prefix + 'Model', url: prefix + 'Url' }
+}
+function desktopTransport() {
+  const host = window as Window & { qt?: { webChannelTransport?: unknown }; __AISTUDIO_WS_PORT__?: unknown; __AISTUDIO_WS_URL__?: unknown }
+  return !!host.qt?.webChannelTransport && !host.__AISTUDIO_WS_PORT__ && !host.__AISTUDIO_WS_URL__
+}
+function readConnection(id: ChatProvider) {
+  const keys = connectionKeys(id)
+  const info = providerInfo(id)
+  const baseUrl = info.cloud && !desktopTransport() ? null : localStorage.getItem(keys.url)
+  return { model: localStorage.getItem(keys.model) || '',
+    baseUrl: validChatBaseUrl(baseUrl) ? baseUrl : info.defaultUrl }
+}
+
 function createChatPreferences() {
-  const generationRequest = ref<GenerationRequest>({ mode: 'auto', family: 'current', duration: 5, denoise: 0.65 })
+  const defaultTagger = ref(normalizeTagger(localStorage.getItem('chatDefaultTagger')))
+  const generationRequest = ref<GenerationRequest>({ mode: 'auto', family: 'current', duration: 5, denoise: 0.65,
+    extractMode: defaultTagger.value === 'vlm' ? 'detailed' : 'fast', tagger: defaultTagger.value })
+  const selectedTagger = computed({
+    get: () => generationRequest.value.tagger ?? defaultTagger.value,
+    set: (tagger: ChatTagger) => {
+      generationRequest.value.tagger = tagger
+      generationRequest.value.extractMode = tagger === 'vlm' ? 'detailed' : 'fast'
+    },
+  })
+  const composerMode = computed({
+    get: () => generationRequest.value.mode,
+    set: (mode: GenerationRequest['mode']) => {
+      const request = generationRequest.value
+      request.mode = mode
+      if (mode === 'extract_prompt' && !EXTRACTION_FAMILIES.some(f => f.id === request.family)) request.family = 'anima'
+      else if (mode === 'video') request.family = 'h3'
+      else if (mode !== 'extract_prompt' && request.family === 'h3') request.family = 'current'
+    },
+  })
   const models = ref<string[]>([])
-  const provider = ref<'ollama' | 'lmstudio'>(localStorage.getItem('chatProvider') === 'lmstudio' ? 'lmstudio' : 'ollama')
-  const model = ref(localStorage.getItem(provider.value === 'lmstudio' ? 'chatLmStudioModel' : 'ollamaModel') || '')
-  const url = ref(localStorage.getItem(provider.value === 'lmstudio' ? 'chatLmStudioUrl' : 'ollamaUrl') || (provider.value === 'lmstudio' ? 'http://localhost:1234' : DEFAULT_OLLAMA_URL))
+  const provider = ref<ChatProvider>(providerInfo(localStorage.getItem('chatProvider')).id)
+  const connection = readConnection(provider.value)
+  const model = ref(connection.model)
+  const url = ref(connection.baseUrl)
+  const isCloudProvider = computed(() => providerInfo(provider.value).cloud)
+  const canManageKeys = desktopTransport()
+  const keyConfigured = ref(false)
+  const keyMasked = ref('')
+  const keyError = ref('')
+  const keyPending = ref(false)
+  let keyRequestId = ''
+  let keyMutation = false
+  let keyTimer: ReturnType<typeof setTimeout> | undefined
+  function newKeyRequest(mutation: boolean) {
+    keyRequestId = uid()
+    keyMutation = mutation
+    keyPending.value = true
+    keyError.value = ''
+    clearTimeout(keyTimer)
+    keyTimer = setTimeout(() => {
+      keyPending.value = false
+      keyError.value = '키 저장소 응답이 없습니다. 연결을 확인하세요.'
+    }, 12000)
+    return { id: keyRequestId, provider: provider.value }
+  }
+  function requestKeyStatus() {
+    clearTimeout(keyTimer)
+    keyRequestId = ''
+    keyConfigured.value = false
+    keyMasked.value = ''
+    keyError.value = ''
+    keyPending.value = false
+    if (isCloudProvider.value && canManageKeys) requestAction('chat_get_provider_status', newKeyRequest(false))
+  }
+  function saveApiKey(raw: string) {
+    if (!isCloudProvider.value || !canManageKeys || !raw.trim() || keyPending.value) return
+    requestAction('chat_save_api_key', { ...newKeyRequest(true), key: raw.trim() })
+  }
+  function deleteApiKey() {
+    if (!isCloudProvider.value || !canManageKeys || keyPending.value) return
+    requestAction('chat_delete_api_key', newKeyRequest(true))
+  }
+  function onKeyStatus(raw: string) {
+    try {
+      const result: ChatProviderStatusEvent = JSON.parse(raw)
+      if (!keyRequestId || result.id !== keyRequestId || result.provider !== provider.value) return
+      clearTimeout(keyTimer)
+      keyRequestId = ''
+      keyPending.value = false
+      if (!result.ok) { keyError.value = result.error || '키 저장소에 접근할 수 없습니다'; return }
+      keyError.value = ''
+      keyConfigured.value = result.configured === true
+      keyMasked.value = keyConfigured.value && typeof result.masked === 'string' ? result.masked : ''
+      if (keyMutation) requestModels()
+    } catch { /* ignore malformed or stale replies */ }
+  }
   const modelsError = ref('')
   const modelsLoading = ref(false)
   let modelsRequestId = ''
@@ -102,8 +193,13 @@ function createChatPreferences() {
 
   // ── 모델 · 설정 ──
   function saveModel() {
-    localStorage.setItem(provider.value === 'lmstudio' ? 'chatLmStudioModel' : 'ollamaModel', model.value)
-    if (provider.value === 'ollama') requestAction('save_ui_prefs', { ollamaModel: model.value, ollamaUrl: url.value })
+    localStorage.setItem(connectionKeys(provider.value).model, model.value)
+    if (provider.value === 'ollama') requestAction('save_ui_prefs', { ollamaModel: model.value, ollamaUrl: readConnection('ollama').baseUrl })
+    savePreferences()
+  }
+  function saveDefaultTagger() {
+    selectedTagger.value = defaultTagger.value
+    localStorage.setItem('chatDefaultTagger', defaultTagger.value)
     savePreferences()
   }
   function saveSystemPrompt() {
@@ -115,7 +211,7 @@ function createChatPreferences() {
     savePreferences()
   }
   function usesStructuredOutput(request: GenerationRequest) {
-    return structuredEnabled.value && request.mode !== 'image' && request.mode !== 'video'
+    return structuredEnabled.value && (request.mode === 'auto' || request.mode === 'chat')
   }
   /** 보내면 안 되는 스키마 초안이면 그 오류 문구, 괜찮으면 ''. 화면 처리(설정 열기 · 토스트)는 부르는 쪽. */
   function schemaProblem(request: GenerationRequest = generationRequest.value) {
@@ -130,8 +226,12 @@ function createChatPreferences() {
     localStorage.setItem('chatStructuredEnabled', structuredEnabled.value ? '1' : '0')
     localStorage.setItem('chatJsonSchema', schemaText.value)
     requestAction('save_ui_prefs', { chatSettingsV2: {
-      provider: provider.value, lmStudioUrl: localStorage.getItem('chatLmStudioUrl') || 'http://localhost:1234',
-      lmStudioModel: localStorage.getItem('chatLmStudioModel') || '',
+      provider: provider.value, defaultTagger: defaultTagger.value,
+      // Web clients can write shared UI preferences. Keep cloud credential destinations desktop-local.
+      providers: Object.fromEntries(CHAT_PROVIDERS.map(({ id, cloud }) => {
+        const connection = readConnection(id)
+        return [id, cloud ? { model: connection.model } : connection]
+      })),
       structuredEnabled: structuredEnabled.value, schemaText: schemaText.value,
       systemPrompt: systemPrompt.value, personalSystemPrompt: personalSystemPrompt.value,
       options: chatOptions.value,
@@ -139,21 +239,34 @@ function createChatPreferences() {
   }
   async function restorePreferences() {
     const backend = await getBackend()
-    if (disposed || preferencesEdited || !backend?.getUiPrefs) return
+    if (disposed || preferencesEdited) return
+    requestKeyStatus(); requestModels(); requestModelInfo()
+    if (!backend?.getUiPrefs) return
     backend.getUiPrefs((raw: string) => {
       if (disposed || preferencesEdited) return
       try {
         const prefs = JSON.parse(raw), saved = prefs.chatSettingsV2
         if (!saved || typeof saved !== 'object') return
-        if (typeof saved.lmStudioUrl === 'string') localStorage.setItem('chatLmStudioUrl', saved.lmStudioUrl)
-        if (typeof saved.lmStudioModel === 'string') localStorage.setItem('chatLmStudioModel', saved.lmStudioModel)
-        provider.value = saved.provider === 'lmstudio' ? 'lmstudio' : 'ollama'
+        for (const { id, cloud } of CHAT_PROVIDERS) {
+          const keys = connectionKeys(id)
+          const profile = saved.providers?.[id]
+          const oldModel = id === 'ollama' ? prefs.ollamaModel : id === 'lmstudio' ? saved.lmStudioModel : undefined
+          const oldUrl = id === 'ollama' ? prefs.ollamaUrl : id === 'lmstudio' ? saved.lmStudioUrl : undefined
+          // AI Assist can independently change the top-level Ollama connection.
+          const name = id === 'ollama' ? oldModel ?? profile?.model : profile?.model ?? oldModel
+          const baseUrl = id === 'ollama' ? oldUrl ?? profile?.baseUrl : profile?.baseUrl ?? oldUrl
+          if (typeof name === 'string') localStorage.setItem(keys.model, name)
+          if (!cloud && validChatBaseUrl(baseUrl)) localStorage.setItem(keys.url, baseUrl)
+        }
+        provider.value = providerInfo(saved.provider ?? provider.value).id
         localStorage.setItem('chatProvider', provider.value)
-        model.value = provider.value === 'lmstudio' ? saved.lmStudioModel || '' : prefs.ollamaModel || model.value
-        url.value = provider.value === 'lmstudio' ? saved.lmStudioUrl || 'http://localhost:1234' : prefs.ollamaUrl || url.value
-        if (provider.value === 'ollama') {
-          localStorage.setItem('ollamaUrl', url.value)
-          localStorage.setItem('ollamaModel', model.value)
+        const restored = readConnection(provider.value)
+        model.value = restored.model
+        url.value = restored.baseUrl
+        if (saved.defaultTagger) {
+          defaultTagger.value = normalizeTagger(saved.defaultTagger)
+          selectedTagger.value = defaultTagger.value
+          localStorage.setItem('chatDefaultTagger', defaultTagger.value)
         }
         if (typeof saved.systemPrompt === 'string') systemPrompt.value = saved.systemPrompt
         if (typeof saved.personalSystemPrompt === 'string') personalSystemPrompt.value = saved.personalSystemPrompt
@@ -168,19 +281,31 @@ function createChatPreferences() {
           chatOptions.value = loadChatOptions()
         }
         structuredEnabled.value = saved.structuredEnabled === true
-        requestModels()
+        requestKeyStatus(); requestModels()
       } catch { /* do not replace local edits on invalid saved settings */ }
     })
   }
   function changeProvider() {
     models.value = []; modelsError.value = ''
-    model.value = localStorage.getItem(provider.value === 'lmstudio' ? 'chatLmStudioModel' : 'ollamaModel') || ''
-    url.value = localStorage.getItem(provider.value === 'lmstudio' ? 'chatLmStudioUrl' : 'ollamaUrl') || (provider.value === 'lmstudio' ? 'http://localhost:1234' : DEFAULT_OLLAMA_URL)
-    savePreferences(); requestModels()
+    const selected = readConnection(provider.value)
+    model.value = selected.model
+    url.value = selected.baseUrl
+    savePreferences(); requestKeyStatus(); requestModels()
   }
   function saveConnection() {
-    localStorage.setItem(provider.value === 'lmstudio' ? 'chatLmStudioUrl' : 'ollamaUrl', url.value)
-    models.value = []; saveModel(); requestModels()
+    if (isCloudProvider.value && !canManageKeys) {
+      url.value = providerInfo(provider.value).defaultUrl
+      return
+    }
+    const baseUrl = url.value.trim() || providerInfo(provider.value).defaultUrl
+    if (!validChatBaseUrl(baseUrl)) {
+      url.value = readConnection(provider.value).baseUrl
+      modelsError.value = '사용자 정보, 쿼리, #이 없는 HTTP(S) 서버 주소를 입력하세요.'
+      return
+    }
+    url.value = baseUrl
+    localStorage.setItem(connectionKeys(provider.value).url, baseUrl)
+    models.value = []; saveModel(); requestModels(); requestModelInfo()
   }
   function requestModelInfo() {
     modelInfo.value = null
@@ -190,7 +315,7 @@ function createChatPreferences() {
     modelInfoLoading.value = !!model.value
     if (!model.value) return
     const id = modelInfoRequestId
-    requestAction('chat_model_info', { id, url: url.value, model: model.value, provider: provider.value })
+    requestAction('chat_model_info', { id, url: readConnection(provider.value).baseUrl, model: model.value, provider: provider.value })
     modelInfoTimer = setTimeout(() => {
       if (modelInfoRequestId === id && modelInfoLoading.value) {
         modelInfoLoading.value = false
@@ -211,8 +336,8 @@ function createChatPreferences() {
       else modelInfoError.value = event.error || '모델 정보를 확인할 수 없습니다'
     } catch { /* stale/malformed metadata never changes the selected model */ }
   }
-  watch([model, url, provider], requestModelInfo)
-  async function requestModels() {
+  watch([model, provider], requestModelInfo)
+  function requestModels() {
     modelsRequestId = uid()
     const id = modelsRequestId
     clearTimeout(modelsTimer)
@@ -221,42 +346,21 @@ function createChatPreferences() {
       if (id !== modelsRequestId) return
       modelsLoading.value = false; modelsError.value = '모델 목록 응답이 없습니다. 서버 실행과 주소를 확인하세요.'
     }, 12000)
-    if (provider.value === 'lmstudio') {
-      requestAction('chat_models', { id, url: url.value })
-      return
-    }
-    try {
-      const bk: any = await getBackend()
-      if (disposed || id !== modelsRequestId || provider.value !== 'ollama') return
-      url.value = localStorage.getItem('ollamaUrl') || url.value
-      if (bk?.requestOllamaModels) bk.requestOllamaModels(url.value)
-    } catch {}
-  }
-  function onModels(json: string) {
-    if (provider.value !== 'ollama') return
-    try {
-      const p = JSON.parse(json)
-      const list = Array.isArray(p) ? p : p.models
-      if (!Array.isArray(list)) return
-      clearTimeout(modelsTimer); modelsLoading.value = false
-      models.value = list
-      // 백엔드 resolve_model 과 같은 규칙(utils/ollamaPrefs) — 같은 모델 → 같은 계열 태그 → 첫 모델
-      if (list.length && !list.includes(model.value)) model.value = resolveInstalledModel(model.value, list)
-    } catch {}
+    requestAction('chat_models', { id, provider: provider.value, url: readConnection(provider.value).baseUrl })
   }
   function onChatModels(raw: string) {
     try {
       const event = JSON.parse(raw)
-      if (provider.value !== 'lmstudio' || event.id !== modelsRequestId) return
+      if (event.id !== modelsRequestId || (event.provider && event.provider !== provider.value)) return
       clearTimeout(modelsTimer); modelsLoading.value = false
       if (!event.ok) { models.value = []; modelsError.value = event.error || '모델 목록을 받지 못했습니다'; return }
       if (!Array.isArray(event.models)) return
       models.value = event.models.filter((item: unknown) => typeof item === 'string')
-      if (!models.value.includes(model.value)) {
-        model.value = models.value[0] || ''
-        localStorage.setItem('chatLmStudioModel', model.value)
+      if (models.value.length && !models.value.includes(model.value) && (!isCloudProvider.value || !model.value)) {
+        model.value = provider.value === 'ollama' ? resolveInstalledModel(model.value, models.value) : models.value[0]!
+        localStorage.setItem(connectionKeys(provider.value).model, model.value)
       }
-      if (!models.value.length) modelsError.value = '서버에 모델이 없습니다. LM Studio에서 모델을 준비하세요.'
+      if (!models.value.length) modelsError.value = '서버가 빈 모델 목록을 반환했습니다.'
     } catch { /* obsolete/malformed model lists do not alter the selection */ }
   }
 
@@ -265,7 +369,7 @@ function createChatPreferences() {
     return {
       provider: provider.value,
       schema: usesStructuredOutput(request) ? parseChatSchema(schemaText.value) : undefined,
-      url: url.value,
+      url: readConnection(provider.value).baseUrl,
       model: model.value,
       system: systemPrompt.value,
       think: thinkingValue(modelInfo.value, deepThink.value, thinkingLevel.value),
@@ -275,17 +379,15 @@ function createChatPreferences() {
 
   // ── 시작 — 예전 ChatView onMounted 의 설정 부분 ──
   const unsubs: Array<() => void> = []
-  unsubs.push(onBackendEvent('ollamaModelsReady', onModels))
+  unsubs.push(onBackendEvent('chatProviderStatus', onKeyStatus))
   unsubs.push(onBackendEvent('chatModelInfo', onModelInfo))
   unsubs.push(onBackendEvent('chatModelsReady', onChatModels))
   window.addEventListener('beforeunload', schemaAutosave.flush)
   if (recoveringSchema) schemaAutosave.queue(schemaText.value)
-  requestModels()
   restorePreferences().catch(() => {})
-  requestModelInfo()
 
   function dispose() {
-    disposed = true; clearTimeout(modelsTimer)
+    disposed = true; clearTimeout(modelsTimer); clearTimeout(keyTimer)
     unsubs.forEach((u) => { try { u() } catch {} })
     window.removeEventListener('beforeunload', schemaAutosave.flush)
     schemaAutosave.close()
@@ -294,7 +396,9 @@ function createChatPreferences() {
 
   return {
     api: {
-      generationRequest, models, provider, model, url, modelsError, modelsLoading,
+      generationRequest, composerMode, selectedTagger, models, provider, model, url, modelsError, modelsLoading,
+      defaultTagger, saveDefaultTagger, isCloudProvider, canManageKeys, keyConfigured, keyMasked,
+      keyPending, keyError, saveApiKey, deleteApiKey,
       structuredEnabled, schemaText, schemaAutosave, schemaSaveError, schemaSaveStatus, schemaError,
       systemPrompt, personalSystemPrompt, modelInfo, modelInfoError, modelInfoLoading,
       thinkingLevel, chatOptions, deepThink,

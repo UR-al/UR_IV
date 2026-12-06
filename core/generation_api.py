@@ -90,6 +90,7 @@ _IMAGE_PAYLOAD_KEYS = frozenset({
     "mask", "image", "input_image", "krea2_reference_image",
 })
 _IMAGE_LIST_PAYLOAD_KEYS = frozenset({"init_images", "controlnet_input_images"})
+_ALL_IMAGE_PAYLOAD_KEYS = _IMAGE_PAYLOAD_KEYS | _IMAGE_LIST_PAYLOAD_KEYS
 _PROMPT_TEXT_KEYS = frozenset({"prompt", "negative_prompt"})
 _RASTER_MIME_BY_FORMAT = {
     "PNG": "image/png",
@@ -589,10 +590,7 @@ def _sanitise_request_payload(value: Any, *, key: str = "", depth: int = 0) -> A
         }
     if isinstance(value, list):
         return [_sanitise_request_payload(v, key=key, depth=depth + 1) for v in value[:1000]]
-    if isinstance(value, str) and (
-        key.lower() in _IMAGE_PAYLOAD_KEYS
-        or key.lower() in {"init_images", "controlnet_input_images"}
-    ):
+    if isinstance(value, str) and key.strip().lower() in _ALL_IMAGE_PAYLOAD_KEYS:
         return f"[base64 image: {len(value)} chars]"
     return _json_safe(value, depth=depth)
 
@@ -615,6 +613,19 @@ def _bounded_request_summary(value: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _a1111_response_parameters(value: Any) -> Any:
+    """Keep request settings in the compatibility response, omitting image inputs."""
+    if isinstance(value, dict):
+        return {
+            key: _a1111_response_parameters(item)
+            for key, item in value.items()
+            if key.strip().lower() not in _ALL_IMAGE_PAYLOAD_KEYS
+        }
+    if isinstance(value, list):
+        return [_a1111_response_parameters(item) for item in value]
+    return value
+
+
 def _validate_no_external_references(value: Any, *, key_name: str = "", depth: int = 0) -> None:
     if depth > 10:
         raise GenerationValidationError("payload 중첩 깊이가 너무 큽니다")
@@ -630,7 +641,7 @@ def _validate_no_external_references(value: Any, *, key_name: str = "", depth: i
     elif isinstance(value, float) and not math.isfinite(value):
         raise GenerationValidationError("payload에는 NaN 또는 Infinity를 사용할 수 없습니다")
     elif isinstance(value, str) and key_name not in (
-        _PROMPT_TEXT_KEYS | _IMAGE_PAYLOAD_KEYS | _IMAGE_LIST_PAYLOAD_KEYS
+        _PROMPT_TEXT_KEYS | _ALL_IMAGE_PAYLOAD_KEYS
     ):
         text = value.strip()
         lowered = text.lower()
@@ -1388,6 +1399,9 @@ class GenerationApiManager:
                 progress,
                 cancel_check,
             )
+        if backend_type == "webui":
+            from backends.webui_backend import canonicalise_forge_cfg
+            payload = canonicalise_forge_cfg(payload)
         method = backend.txt2img if job["mode"] == "txt2img" else backend.img2img
         return self._invoke_cancellable(
             method,
@@ -2081,12 +2095,9 @@ class GenerationApiManager:
                             error = GenerationConflictError("백엔드가 이미지 결과를 반환하지 않았습니다")
                             error.status = HTTPStatus.BAD_GATEWAY
                             raise error
-                        response_parameters = {
-                            k: v for k, v in payload.items() if k != "init_images"
-                        }
                         self._json(HTTPStatus.OK, {
                             "images": images,
-                            "parameters": response_parameters,
+                            "parameters": _a1111_response_parameters(payload),
                             "info": json.dumps(finished.get("info") or {}, ensure_ascii=False),
                         })
                         return

@@ -54,18 +54,58 @@ def is_running(mw) -> bool:
         return False
 
 
+def _publish_busy(mw, value, request_id=None):
+    # Cached widget properties replay to late subscribers and reconnected web clients.
+    push = getattr(getattr(mw, 'vue_bridge', None), 'pushWidgetProperty', None)
+    if callable(push):
+        push('inpaint_job', 'running', value)
+        if request_id:
+            push('inpaint_job', 'ack', request_id)
+
+
 def start_vue_inpaint(mw, payload: dict, *, worker_factory=None) -> bool:
     """Vue InpaintView 페이로드로 인페인트를 시작한다. 시작했으면 True."""
+    request_id = str((payload or {}).get('request_id', ''))[:100]
+    try:
+        return _start_vue_inpaint(mw, payload, worker_factory, request_id)
+    except Exception as exc:
+        from core.error_handler import sanitize_for_ui
+        logger.exception("인페인트 요청 준비 실패")
+        _publish_busy(mw, False, request_id)
+        _notify(mw, 'error', sanitize_for_ui(exc))
+        return False
+
+
+def _start_vue_inpaint(mw, payload, worker_factory, request_id):
     if is_running(mw):
+        # finished is emitted inside run(). Do not announce another active job after its final update.
+        finishing = getattr(getattr(mw, WORKER_ATTR), '_inpaint_finished', False)
+        _publish_busy(mw, not finishing, request_id)
         _notify(mw, 'warning', '인페인트가 이미 진행 중입니다 — 끝난 뒤 다시 시도하세요')
         return False
     try:
+        values = dict(payload or {})
+        if values.get('workspace_family') or values.get('family'):
+            from backends import BackendType, get_backend_type
+            if get_backend_type() != BackendType.COMFYUI:
+                from core.workspace_generation import needs_workspace_graph, validated_workspace_params
+                settings = validated_workspace_params(values)
+                combo = getattr(mw, 'model_combo', None)
+                family_graph = needs_workspace_graph(settings, checkpoint=combo.currentText() if combo else '')
+                masked_graph = (any(values.get(k) for k in ('region_boxes', 'protected_boxes', 'lanpaint'))
+                                or values.get('clothing_mode', 'off') != 'off')
+                if family_graph or masked_graph:
+                    raise ImagePayloadError('이 작업공간의 모델·레퍼런스·영역 편집에는 ComfyUI 백엔드가 필요합니다.')
+                # Legacy Forge brush requests retain the selected checkpoint and extension chain.
+                values.pop('workspace_family', None)
+                values.pop('family', None)
         request = build_inpaint_request(
-            payload or {},
+            values,
             main_prompt=_plain_text(getattr(mw, 'total_prompt_display', None)),
             main_negative=_plain_text(getattr(mw, 'neg_prompt_text', None)),
         )
-    except ImagePayloadError as exc:
+    except ValueError as exc:
+        _publish_busy(mw, False, request_id)
         _notify(mw, 'error', str(exc))
         return False
 
@@ -96,6 +136,7 @@ def start_vue_inpaint(mw, payload: dict, *, worker_factory=None) -> bool:
     worker = worker_factory(model_name, backend_payload)
     setattr(mw, WORKER_ATTR, worker)
     worker.finished.connect(lambda result, info, w=worker: _on_finished(mw, w, result, info))
+    _publish_busy(mw, True, request_id)
     worker.start()
     _notify(mw, 'info', f'인페인트 생성 중… ({request.width}×{request.height})')
     return True
@@ -112,6 +153,9 @@ def _on_finished(mw, worker, result, gen_info) -> None:
     # 워커 참조는 여기서 끊지 않는다 — 이 시그널은 run() 안에서 나오므로 스레드가 아직
     # 돌고 있다. 참조가 사라져 GC 되면 'QThread destroyed while running' 으로 죽는다.
     # 다음 요청은 isRunning() 으로 판정하고, 그때 끝난 워커를 교체한다.
+    worker._inpaint_finished = True
+    if getattr(mw, WORKER_ATTR, None) is worker:
+        _publish_busy(mw, False)
     info = gen_info if isinstance(gen_info, dict) else {}
     if isinstance(result, (bytes, bytearray)) and result:
         try:
@@ -126,6 +170,9 @@ def _on_finished(mw, worker, result, gen_info) -> None:
         bridge = getattr(mw, 'vue_bridge', None)
         if bridge is not None:
             try:
+                publish = getattr(bridge, 'pushWidgetProperty', None)
+                if callable(publish):
+                    publish('inpaint_job', 'last_result', filepath.replace('\\', '/'))
                 bridge.send_image(filepath, width, height, info.get('seed', -1))
             except Exception as exc:
                 logger.warning("inpaint send_image failed: %s", exc)

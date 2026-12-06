@@ -1,0 +1,167 @@
+"""Anima diffusion, native/expanded text conditioning and image references."""
+from __future__ import annotations
+
+from core.comfy_workflows import shared_edits
+from core.comfy_workflows.graph import WorkflowGraph, apply_attention, model_choice
+from core.creator_workflows import (
+    CreatorWorkflowError, _choice, _relative_filename, _text, workflow_result,
+)
+from ._image import (
+    canvas, dimension_metadata, edit_source, flag, generated_image, linked, load_image,
+    mode_inputs, number, references, sampler_controls, sampling_image,
+)
+
+
+def _reference(graph, params, assets, object_info, variant, model, clip, vae, filenames):
+    engine = _choice(params.get("reference_engine", "snapref"), "reference_engine",
+                     {"snapref", "snapref_mix", "siglip2"})
+    strength = number(params, "reference_strength", 1., 0., 2.)
+    fidelity = number(params, "reference_fidelity", 1., 0., 1.)
+    imgs = [load_image(graph, name) for name in filenames]
+    if engine == "siglip2":
+        if len(imgs) != 1:
+            raise CreatorWorkflowError("SigLIP2 takes one reference image")
+        name = model_choice(params, "anima_ip_adapter", "anima_ip_adapter.safetensors",
+                            ("*anima*ip*adapter*.safetensors", "*ip*adapter*.safetensors"),
+                            object_info, "GemmaAnimaIPAdapterLoader", "ip_adapter_name")
+        assets["anima_ip_adapter"] = name
+        adapter = linked(graph, "GemmaAnimaIPAdapterLoader", ip_adapter_name=name, auto_download=False)
+        model = linked(graph, "GemmaAnimaIPAdapterApply", model=model, ip_adapter=adapter,
+                       ref_image=imgs[0], strength=strength, ref_image_size=512, siglip_layer=-1,
+                       ip_cfg_scale=number(params, "ip_cfg_scale", 4., 1., 10.),
+                       ip_cfg_separate=False, gray_null=False, use_lora=True)
+        heatmap = None
+        if flag(params, "visualize_reference"):
+            heatmap = linked(graph, "GemmaAnimaIPAdapterVisualize", ip_adapter=adapter,
+                             ref_image=imgs[0], mode="combined", opacity=.6)
+        return model, heatmap
+
+    use_mix = engine == "snapref_mix" or len(imgs) == 4
+    snapref_mode = _choice(params.get("snapref_mode", "cs"), "snapref_mode", {"cs", "char", "style"})
+    if params.get("reference_roles") is not None:
+        use_mix = True
+    cls = "SnapRefMixSockets" if use_mix else "SnapRef"
+    if variant == "3.8b":
+        # The installed runtime remaps 28 to 40 blocks, but requires native weights for 52.
+        default = "snapref_v2s_pre1__52b.safetensors"
+        patterns = ("*snapref*v2s*52b*.safetensors", "*snapref*v2s*3.8b*.safetensors")
+        if not use_mix and snapref_mode != "style":
+            patterns += ("snapref_v2a*52b.safetensors",)
+    else:
+        default = "snapref_v2s_pre1.safetensors"
+        patterns = ("snapref_v2s_pre*.safetensors",)
+    name = model_choice(params, "anima_snapref", default, patterns, object_info, cls, "adapter")
+    if variant == "3.8b" and name.replace("\\", "/").split("/")[-1].lower() == "snapref_v2s_pre1.safetensors":
+        raise CreatorWorkflowError("Anima 3.8B requires a SnapRef adapter trained or converted for 52 blocks")
+    assets["anima_snapref"] = name
+    inputs = dict(model=model, clip=clip, vae=vae, adapter=name, fidelity=fidelity)
+    if use_mix:
+        default_slots = ("character", "style", "character_2", "style_2")[:len(imgs)]
+        slots = params.get("reference_roles", default_slots)
+        allowed = {"character", "character_2", "style", "style_2"}
+        if (not isinstance(slots, (tuple, list)) or len(slots) != len(imgs)
+                or any(not isinstance(role, str) or role not in allowed for role in slots)
+                or len(set(slots)) != len(slots)):
+            raise CreatorWorkflowError("reference_roles must assign a unique Mix socket to each picture")
+        inputs.update(zip(slots, imgs))
+        inputs.update(character_mode="Character", character_strength=strength,
+                      style_strength=number(params, "style_strength", 1., 0., 2.))
+    else:
+        inputs.update(image=imgs[0], mode=snapref_mode, ref_in_uncond=False, ref_megapixels=1.)
+        for index, img in enumerate(imgs, 1):
+            if index > 1:
+                inputs[f"image_{index}"] = img
+            inputs[f"weight_{index}"] = strength
+    return linked(graph, cls, **inputs), None
+
+
+def build(mode, params, object_info=None):
+    params = dict(params or {})
+    mode = mode.removeprefix("anima_")
+    if mode not in {"t2i", "i2i", "reference", "regional_edit"}:
+        raise CreatorWorkflowError(f"Unknown Anima mode: {mode}")
+    chosen_model = params.get("anima_unet", (params.get("model_preset") or {}).get("anima_unet", ""))
+    default_variant = "3.8b" if "3.8b" in str(chosen_model).casefold() else "2.9b"
+    variant = _choice(params.get("anima_variant", default_variant), "anima_variant", {"2.9b", "3.8b"})
+    expanded = variant == "3.8b"
+    graph = WorkflowGraph()
+    assets = {}
+
+    def asset(key, default, patterns, cls, field):
+        assets[key] = model_choice(params, key, default, patterns, object_info, cls, field)
+        return assets[key]
+
+    if expanded:
+        cls = "ForgeNeoAnima38V2Loader"
+        model = linked(graph, cls, model_name=asset("anima_unet", "Anima-3.8B-v1.1.safetensors",
+                       ("anima-3.8b-v1*.safetensors",), cls, "model_name"))
+        cls = "ForgeNeoAnimaQwen35Loader"
+        expanded_clip = linked(graph, cls, qwen35_model=asset("anima_qwen35", "qwen35_4b.safetensors",
+                               ("qwen35_4b*.safetensors",), cls, "qwen35_model"))
+    else:
+        model = linked(graph, "UNETLoader", unet_name=asset("anima_unet",
+                       "Anima-2.9B-preview-v1.safetensors", ("anima-2.9b*.safetensors",),
+                       "UNETLoader", "unet_name"), weight_dtype="default")
+    clip = linked(graph, "CLIPLoader", clip_name=asset("anima_clip", "qwen_3_06b_base.safetensors",
+                  ("qwen_3_06b_base*.safetensors",), "CLIPLoader", "clip_name"),
+                  type="stable_diffusion", device="default")
+    if flag(params, "qwen2d_vae", True):
+        vae_default = "Qwen2D-Anime-dense-440k_ema_epoch_1.safetensors"
+        vae_patterns = ("qwen2d-anime*.safetensors", "qwen_image_vae.safetensors")
+    else:
+        vae_default, vae_patterns = "qwen_image_vae.safetensors", ()
+    vae = linked(graph, "VAELoader", vae_name=asset("anima_vae", vae_default, vae_patterns,
+                                                    "VAELoader", "vae_name"))
+    dims = canvas(params)
+    _, _, iw, ih = dims
+    source, mask = edit_source(graph, params, mode, object_info)
+
+    def conditioning(text):
+        if flag(params, "prompt_formatter"):
+            text = linked(graph, "AnimaPromptFormatter", text=text)
+        if expanded:
+            return linked(graph, "ForgeNeoAnima38V2Prompt", model=model, native_clip=clip,
+                          qwen35_clip=expanded_clip, prompt=text)
+        return linked(graph, "CLIPTextEncode", clip=clip, text=text)
+
+    positive = conditioning(_text(params.get("prompt"), "prompt", required=True))
+    negative = conditioning(_text(params.get("negative_prompt", ""), "negative_prompt", required=False))
+    model = apply_attention(graph, model, params, object_info)
+    filenames = references(params, mode)
+    heatmap = None
+    if filenames:
+        model, heatmap = _reference(graph, params, assets, object_info, variant,
+                                    model, clip, vae, filenames)
+    if source:
+        latent = linked(graph, "VAEEncode", pixels=sampling_image(graph, params, source, dims), vae=vae)
+    else:
+        latent = linked(graph, "EmptyLatentImage", width=iw, height=ih, batch_size=1)
+    if mask is not None:
+        latent = linked(graph, "SetLatentNoiseMask", samples=latent, mask=mask)
+    controls = sampler_controls(params, steps=30, cfg=4.5, sampler="er_sde", scheduler="simple",
+                                denoise=.65 if source else 1.)
+    sampler_inputs = dict(controls, model=model, positive=positive, negative=negative, latent_image=latent)
+    spectrum = flag(params, "spectrum")
+    lanpaint = flag(params, "lanpaint")
+    if lanpaint and (mask is None or spectrum):
+        raise CreatorWorkflowError("LanPaint requires a masked edit and its own sampler")
+    if spectrum:
+        sample = graph.add_node("SpectrumKSampler", **sampler_inputs, mod_w_profile="off",
+                                quality_tags="", quality_neg="", refresh_ratio=0., adaptive_smc_alpha=0.,
+                                xattn_boost=1., fsg=False)
+    else:
+        sample = shared_edits.apply_lanpaint_sampler(graph, sampler_inputs, enabled=lanpaint,
+                                                     object_info=object_info)
+    image = generated_image(graph, params, sample, vae, source, mask, dims, object_info)
+    prefix = _relative_filename(params.get("output_prefix", "Creator/Anima"), "output_prefix")
+    output_ids = [graph.add_node("SaveImage", images=image, filename_prefix=prefix)]
+    if heatmap:
+        output_ids.append(graph.add_node("SaveImage", images=heatmap, filename_prefix=prefix + "_attention"))
+    metadata = dict(controls, **dimension_metadata(params, dims, source, mask),
+                    anima_variant=variant, uses_reference_image=bool(filenames))
+    custom = ("ForgeNeoAnima38V2Loader", "ForgeNeoAnimaQwen35Loader", "ForgeNeoAnima38V2Prompt",
+              "GemmaAnimaIPAdapterLoader", "GemmaAnimaIPAdapterApply", "GemmaAnimaIPAdapterVisualize",
+              "SnapRef", "SnapRefMixSockets", "SpectrumKSampler", "AnimaPromptFormatter",
+              "PathchSageAttentionKJ", "LanPaint_KSampler", "URIVClothingComposite", "GemmaMossClothingComposite")
+    return workflow_result("anima_" + mode, graph.to_prompt(), output_ids, metadata, models=assets,
+                           family="anima", inputs=mode_inputs(mode), custom_node_types=custom)

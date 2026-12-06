@@ -39,7 +39,8 @@ describe('B-25 / B-30 / U-06 / U-17 / U-19: InpaintView fixes', () => {
   })
 
   it('accepts Windows backslash paths on drop (B-30)', () => {
-    expect(sfc.script).toContain("if (p && (p.includes('/') || p.includes('\\\\'))) loadFromPath(p)")
+    expect(sfc.script).toContain('droppedImagePaths(e.dataTransfer).paths')
+    expect(sfc.script).toContain("stripFileUrl(path).replace(/\\\\/g, '/')")
   })
 
   it('unsubscribes backend events on unmount (B-28)', () => {

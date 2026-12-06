@@ -79,7 +79,8 @@ def write_presets_ts() -> pathlib.Path:
     out = (
         _HEADER
         + "\nexport type ThemeMode = 'dark' | 'light'\n"
-        + "\n/** 색 표. `mode`/`label` 은 색이 아니라 메타데이터다. */\n"
+        + "export type ThemeSurface = 'flat' | 'cosmos' | 'botanical' | 'abyssal' | 'ember' | 'washi' | 'glacier'\n"
+        + "\n/** 색 표. `mode`/`label`/`surface` 는 색이 아니라 메타데이터다. */\n"
         + 'export type ThemeColors = Record<string, string>\n'
         + '\n/** 사용자가 설정에서 직접 바꿀 수 있는 색. 나머지는 프리셋이 정한다. */\n'
         + f'export const EDITABLE_KEYS = {json.dumps(list(EDITABLE_KEYS))} as const\n'

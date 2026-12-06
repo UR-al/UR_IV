@@ -118,17 +118,19 @@ class H3BlockCacheTests(unittest.TestCase):
         actions._creator_configure_h3_cache(mode, params, available)
         return params
 
-    def test_turbo_i2v_enables_block_cache_when_server_has_node_for_living_comic_too(self):
-        params = self._configure("h3_i2v", {"prompt": "x"}, {"MiniMaxH3BlockCacheT8"})
+    def test_i2v_enables_first_block_cache_when_server_has_node_for_living_comic_too(self):
+        params = self._configure("h3_i2v", {"prompt": "x"}, {"ApplyMiniMaxH3FirstBlockCache"})
         self.assertTrue(params["block_cache"])
-        params = self._configure("h3_i2v", {"prompt": "x"}, set())
+        params = self._configure("h3_i2v", {"prompt": "x"}, {"MiniMaxH3BlockCacheT8"})
         self.assertFalse(params["block_cache"])
 
     def test_quality_mode_v2v_and_explicit_choice_are_respected(self):
-        self.assertNotIn("block_cache", self._configure("h3_t2v", {"quality": "quality"}, {"MiniMaxH3BlockCacheT8"}))
-        self.assertNotIn("block_cache", self._configure("h3_v2v", {}, {"MiniMaxH3BlockCacheT8"}))
-        self.assertIs(self._configure("h3_t2v", {"block_cache": False}, {"MiniMaxH3BlockCacheT8"})["block_cache"], False)
-        self.assertNotIn("block_cache", self._configure("h3_t2v", {"blockCache": False}, {"MiniMaxH3BlockCacheT8"}))
+        nodes = {"ApplyMiniMaxH3FirstBlockCache"}
+        self.assertTrue(self._configure("h3_t2v", {"quality": "quality"}, nodes)["block_cache"])
+        self.assertTrue(self._configure("h3_v2v", {}, nodes)["block_cache"])
+        self.assertIs(self._configure("h3_t2v", {"block_cache": False}, nodes)["block_cache"], False)
+        self.assertNotIn("block_cache", self._configure("h3_t2v", {"blockCache": False}, nodes))
+        self.assertFalse(self._configure("h3_i2v", {"acceleration": {"h3_first_block_cache": False}}, nodes)["block_cache"])
 
     def test_living_comic_animation_passes_server_capabilities_to_the_shared_configurator(self):
         from pathlib import Path
@@ -153,13 +155,13 @@ class H3BlockCacheTests(unittest.TestCase):
             backend = SimpleNamespace(upload_media=lambda *_a: "panel.png",
                                       get_object_info=lambda: {name: {} for name in
                                                                build("h3_i2v", {"prompt": "x", "input_image": "a.png"})["required_node_types"]}
-                                      | {"MiniMaxH3BlockCacheT8": {}})
+                                                               | {"ApplyMiniMaxH3FirstBlockCache": {}})
             with mock.patch("backends.get_backend_type", return_value=BackendType.COMFYUI), \
                  mock.patch("backends.get_backend", return_value=backend):
                 with self.assertRaisesRegex(RuntimeError, "stop after configure"):
                     actions._comic_animate_all({"document": {}})
         self.assertEqual(seen[0][0], "h3_i2v")
-        self.assertIn("MiniMaxH3BlockCacheT8", seen[0][1])
+        self.assertIn("ApplyMiniMaxH3FirstBlockCache", seen[0][1])
 
 
 class SeedRangeTests(unittest.TestCase):

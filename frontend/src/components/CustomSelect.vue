@@ -17,7 +17,7 @@
       <span class="csel-arrow" aria-hidden="true"><Icon name="chevron-down" /></span>
     </button>
     <Teleport to="body">
-    <div ref="dropdown" :id="listboxId" class="csel-dropdown" :style="menuStyle" role="listbox" v-if="isOpen">
+    <div ref="dropdown" :id="listboxId" class="csel-dropdown" :class="{ above: isAbove }" :style="menuStyle" role="listbox" v-if="isOpen">
       <template v-if="normalizedGroups.length">
         <section v-for="(group, groupIndex) in normalizedGroups"
           :key="`${group.source || group.label}-${groupIndex}`" class="csel-group"
@@ -82,6 +82,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{ 'update:modelValue': [value: SelectValue] }>()
 
 const isOpen = ref(false)
+const isAbove = ref(false)
 const root = ref<HTMLElement | null>(null)
 const trigger = ref<HTMLButtonElement | null>(null)
 const dropdown = ref<HTMLElement | null>(null)
@@ -141,9 +142,10 @@ function open(direction: 1 | -1 = 1) {
 
 function updatePlacement() {
   if (!trigger.value) return
-  const { above: _above, ...position } = dropdownPlacement(trigger.value.getBoundingClientRect(), {
+  const { above, ...position } = dropdownPlacement(trigger.value.getBoundingClientRect(), {
     width: document.documentElement.clientWidth, height: window.innerHeight,
   })
+  isAbove.value = Boolean(above)
   menuStyle.value = Object.fromEntries(Object.entries(position).map(([key, value]) => [key, `${value}px`]))
 }
 
@@ -255,17 +257,42 @@ onUnmounted(() => {
 .csel.disabled .csel-display { cursor: not-allowed; }
 .csel-display:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .csel-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.csel-arrow { color: var(--text-muted); font-size: 12px; flex-shrink: 0; }
+.csel-arrow {
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--text-muted); font-size: 12px; flex-shrink: 0;
+  transition: transform 170ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms ease;
+}
+.csel.open .csel-arrow { transform: rotate(180deg); color: var(--accent); }
 .csel-dropdown {
   position: fixed; z-index: var(--z-select); box-sizing: border-box;
   max-height: 240px; overflow-y: auto; overscroll-behavior: contain;
   background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px;
   box-shadow: 0 12px 32px rgba(0,0,0,0.2);
+  transform-origin: top center;
+  animation: csel-reveal 150ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.csel-dropdown.above {
+  transform-origin: bottom center;
+  animation-name: csel-reveal-above;
+}
+@keyframes csel-reveal {
+  from { opacity: 0; transform: scale(0.97) translateY(-4px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+@keyframes csel-reveal-above {
+  from { opacity: 0; transform: scale(0.97) translateY(4px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+:global(:root[data-ui-motion='off']) .csel-arrow { transition: none; }
+:global(:root[data-ui-motion='off']) .csel-dropdown { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .csel-arrow { transition: none; }
+  .csel-dropdown { animation: none; }
 }
 .csel-option {
   overflow-wrap: anywhere; white-space: normal;
   padding: 8px 14px; color: var(--text-secondary); font-size: 13px;
-  cursor: pointer; transition: background 0.1s;
+  cursor: pointer; transition: background-color 110ms ease, color 110ms ease;
 }
 .csel-option:hover { background: var(--accent-dim); color: var(--accent); }
 .csel-option.active:not(.selected) { background: var(--accent-dim); color: var(--accent); }

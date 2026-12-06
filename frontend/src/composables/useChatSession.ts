@@ -1,7 +1,8 @@
 import { computed, ref, watch } from 'vue'
-import { onBackendEvent } from '../bridge.js'
+import { getBackend, onBackendEvent } from '../bridge.js'
 import { requestAction } from '../stores/widgetStore.js'
-import { applyGenerationEvent, type ChatArtifact, type GenerationRequest, type GenerationState } from '../utils/chatGeneration'
+import { applyGenerationEvent, MAX_CHAT_IMAGES, type ChatArtifact, type ChatExtraction,
+  type GenerationRequest, type GenerationState } from '../utils/chatGeneration'
 import { createRefCountedSingleton } from '../utils/refCountedSingleton'
 import { useChatPreferences } from './useChatPreferences'
 
@@ -35,6 +36,7 @@ export interface ChatMessage {
   error?: string
   structured?: boolean
   artifacts?: ChatArtifact[]
+  extractions?: ChatExtraction[]
   generationRequest?: GenerationRequest
   generation?: GenerationState
 }
@@ -73,6 +75,19 @@ function createChatSession() {
   }
 
   const active = computed(() => threads.value.find((t) => t.id === activeId.value) || null)
+  const now = ref(Date.now())
+  let clock: ReturnType<typeof setInterval> | undefined
+  watch(busyId, id => {
+    clearInterval(clock)
+    if (id) {
+      now.value = Date.now()
+      clock = setInterval(() => { now.value = Date.now() }, 1000)
+    }
+  }, { flush: 'sync' })
+  function elapsedSeconds(message: ChatMessage) {
+    const duration = Math.max(message.generation?.elapsedMs || 0, message.pending ? now.value - message.createdAt : 0)
+    return Math.floor(duration / 1000)
+  }
   /** 최근 것이 위 — 대화 탭 목록(검색 필터 전)과 도크 패널의 대화 고르기가 같은 순서를 쓴다. */
   const sortedThreads = computed(() => [...threads.value].sort((a, b) => b.updatedAt - a.updatedAt))
 
@@ -80,6 +95,8 @@ function createChatSession() {
   let saveTimer: ReturnType<typeof setTimeout> | null = null
   // 방금 파일에서 읽어 온 목록을 그대로 다시 쓰지 않게, 불러온 직후의 변경 알림 한 번은 건너뛴다
   let skipLoadedSave = false
+  let historyLoaded = false
+  let disposed = false
   function saveNow() {
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = null }
     const snapshot = threads.value.map((t) => ({
@@ -89,6 +106,7 @@ function createChatSession() {
     requestAction('chat_save', { threads: snapshot })
   }
   function scheduleSave() {
+    if (!historyLoaded) return
     if (saveTimer) clearTimeout(saveTimer)
     saveTimer = setTimeout(saveNow, 600)
   }
@@ -141,13 +159,32 @@ function createChatSession() {
   // ── 보내기 · 받기 ──
   /** 사용자 메시지를 붙이고 답을 요청한다. 스키마 검사 · 입력칸 비우기는 부르는 화면이 한다. */
   function sendMessage(thread: ChatThread, text: string, images: string[], request: GenerationRequest) {
+    if (busyId.value) return false
+    if (images.length > MAX_CHAT_IMAGES || (request.mode === 'extract_prompt' && !images.length)) {
+      requestAction('show_toast', { type: 'warning', msg: images.length
+        ? `이미지는 최대 ${MAX_CHAT_IMAGES}장까지 첨부할 수 있습니다.` : '프롬프트를 추출할 이미지를 첨부하세요.' })
+      return false
+    }
     const user: ChatMessage = { id: chatUid(), role: 'user', content: text, createdAt: Date.now() }
     user.generationRequest = { ...request, hadImage: images.length > 0 }
+    user.generationRequest.tagger ??= prefs.defaultTagger.value
+    if (request.mode === 'extract_prompt' && (request.family === 'current' || request.family === 'sdxl')) user.generationRequest.family = 'anima'
     if (images.length) user.images = [...images]
     thread.messages.push(user)
     if (!thread.title) thread.title = (text || '이미지').replace(/\s+/g, ' ').slice(0, 36)
     scheduleSave()
     ask(thread)
+    return true
+  }
+  function generateFromExtraction(message: ChatMessage, index = 0) {
+    const item = message.extractions?.[index]
+    const thread = threads.value.find(t => t.messages.some(m => m.id === message.id))
+    if (!thread || !item?.prompt || busyId.value) return false
+    return sendMessage(thread, item.prompt, [], {
+      mode: item.family === 'h3' ? 'video' : 'image', family: item.family,
+      duration: prefs.generationRequest.value.duration, denoise: prefs.generationRequest.value.denoise,
+      negativePrompt: item.negativePrompt,
+    })
   }
   function ask(thread: ChatThread, retryRequest?: GenerationRequest) {
     const requestId = chatUid()
@@ -157,19 +194,22 @@ function createChatSession() {
     const assistant: ChatMessage = { id: chatUid(), role: 'assistant', content: '', createdAt: Date.now(), pending: true, requestId, model }
     assistant.generationRequest = request
     assistant.structured = prefs.usesStructuredOutput(request)
+    if (request.mode === 'extract_prompt') assistant.generation = { kind: 'extract_prompt', phase: 'prepare', message: '모델 준비', progress: 0 }
     thread.messages.push(assistant)
     thread.model = model
     thread.updatedAt = Date.now()
     busyId.value = requestId
     notify('asked')
-    requestAction('chat_send', {
+    const payload = {
       id: requestId,
       ...prefs.requestSettings(request),
       generation: request,
       messages: thread.messages
         .filter((m) => !m.pending && !m.error)
         .map((m) => ({ role: m.role, content: m.content, images: m.images })),
-    })
+    }
+    if (request.mode === 'extract_prompt') requestAction('chat_extract_prompt', payload)
+    else requestAction('chat_send', payload)
   }
   function stop() {
     if (!busyId.value) return
@@ -192,6 +232,7 @@ function createChatSession() {
     ask(thread, request)
   }
   function findPending(requestId: string): ChatMessage | null {
+    if (!requestId || requestId !== busyId.value) return null
     for (const t of threads.value) {
       const m = t.messages.find((x) => x.requestId === requestId)
       if (m) return m
@@ -229,19 +270,27 @@ function createChatSession() {
         scheduleSave()
       }
       if (busyId.value === d.id) busyId.value = ''
-    } catch { busyId.value = '' }
+    } catch { /* a malformed packet cannot end the current request */ }
   }
   function onGeneration(json: string) {
     try {
       const event = JSON.parse(json)
       const message = findPending(event.id)
-      if (!message || !applyGenerationEvent(message, event)) return
+      if (!message) {
+        // A thread can be removed while its backend stop request is still in flight.
+        if (event.done && event.id === busyId.value) busyId.value = ''
+        return
+      }
+      if (!applyGenerationEvent(message, event)) return
       // Auto mode may route to media after sending: this is not a JSON response.
       message.structured = false
       if (event.model) message.model = String(event.model)
       const thread = threads.value.find(t => t.messages.includes(message))
       if (thread) thread.updatedAt = Date.now()
-      if (event.done && busyId.value === event.id) busyId.value = ''
+      if (event.done && busyId.value === event.id) {
+        if (message.generation && !Number.isFinite(event.elapsedMs)) message.generation.elapsedMs = Math.max(0, Date.now() - message.createdAt)
+        busyId.value = ''
+      }
       notify('stream')
       if (event.done) scheduleSave()
     } catch { /* unrelated or malformed events do not release another request */ }
@@ -252,17 +301,23 @@ function createChatSession() {
   unsubs.push(onBackendEvent('chatThreads', (json: string) => {
     try {
       const list = JSON.parse(json)
-      if (Array.isArray(list)) {
+      if (Array.isArray(list) && !historyLoaded) {
         // 파일에서 막 읽은 목록 — 이 대입으로 생기는 저장 한 번은 건너뛴다(같은 내용 재기록 방지).
         // 불러오기가 목록을 통째로 바꾸므로 그 전에 걸린 저장도 의미가 없다.
         if (saveTimer) { clearTimeout(saveTimer); saveTimer = null }
+        // The fallback thread may already contain an in-flight request when the host finishes reading history.
+        // Keep that exact message object and merge its thread before permitting whole-history saves.
+        const local = threads.value.filter(thread => thread.messages.length || thread.title)
+        const localIds = new Set(local.map(thread => thread.id))
+        historyLoaded = true
         skipLoadedSave = true
         try {
-          threads.value = list
-          if (!activeId.value) openEmptyThread()
+          threads.value = [...local, ...list.filter(thread => thread && !localIds.has(thread.id))]
+          if (!active.value) openEmptyThread()
         } finally {
           skipLoadedSave = false
         }
+        if (local.length) scheduleSave()
         return
       }
     } catch {}
@@ -273,12 +328,13 @@ function createChatSession() {
   unsubs.push(onBackendEvent('chatDone', onDone))
   unsubs.push(onBackendEvent('chatGenerationEvent', onGeneration))
   window.addEventListener('beforeunload', flushSave)
-  requestAction('chat_load')
+  getBackend().then(() => { if (!disposed && !historyLoaded) requestAction('chat_load') }).catch(() => {})
   // 백엔드가 목록을 안 돌려줘도(웹 모드·개발 서버) 빈 대화 하나는 있어야 입력이 된다
   const emptyFallback = setTimeout(() => { if (!threads.value.length) openEmptyThread() }, 1500)
 
   function dispose() {
-    clearTimeout(emptyFallback)
+    disposed = true
+    clearTimeout(emptyFallback); clearInterval(clock)
     unsubs.forEach((u) => { try { u() } catch {} })
     window.removeEventListener('beforeunload', flushSave)
     flushSave()   // 예전엔 타이머만 지워 마지막 600ms 안의 변경이 사라졌다
@@ -289,7 +345,7 @@ function createChatSession() {
     api: {
       threads, activeId, busyId, active, sortedThreads,
       onChatActivity, newThread, clearThread, removeThread,
-      sendMessage, stop, regenerate, flushSave,
+      sendMessage, stop, regenerate, flushSave, elapsedSeconds, generateFromExtraction,
     },
     dispose,
   }

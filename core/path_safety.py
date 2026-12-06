@@ -39,6 +39,7 @@ _WINDOWS_SYSTEM_DRIVE_DIRS: tuple[str, ...] = (
 _WINDOWS_SYSTEM_SHARES: frozenset[str] = frozenset({"admin$", "print$", "ipc$"})
 _DRIVE_SHARE_RE = re.compile(r"^[A-Za-z]\$$")
 _DRIVE_RE = re.compile(r"^[A-Za-z]:(?:\\|$)")
+_PERCENT_RUN = re.compile(r"(?:%[0-9A-Fa-f]{2})+")
 
 _POSIX_FORBIDDEN_ROOTS: tuple[str, ...] = (
     "/etc",
@@ -54,6 +55,14 @@ _DEFAULT_IMAGE_EXTS: frozenset[str] = frozenset({
 })
 
 
+def _decode_percent_run(match: re.Match[str]) -> str:
+    run = match.group()
+    try:
+        return unquote(run, errors="strict")
+    except UnicodeDecodeError:
+        return run
+
+
 def strip_file_url(path: str) -> str:
     """``file://`` URL 이면 스킴을 떼고 퍼센트 인코딩을 푼다. 원시 경로는 글자 그대로 둔다.
 
@@ -65,11 +74,18 @@ def strip_file_url(path: str) -> str:
     ui/generator_main._clean_path · core/editor_save(사본 레지스트리·protect_paths)도 이 함수를 쓴다.
     """
     text = str(path)
-    head = text[:8].lower()
-    for prefix in ("file:///", "file://"):
-        if head.startswith(prefix):
-            return unquote(text[len(prefix):])
-    return text
+    if text[:7].lower() != "file://":
+        return text
+    rest = text[7:]
+    if rest.startswith("/"):
+        rest = rest[1:]
+        if rest.startswith("/"):
+            rest = "//" + rest.lstrip("/")
+    elif rest[:10].lower() == "localhost/":
+        rest = rest[10:]
+    elif not re.match(r"^[A-Za-z]:", rest):
+        rest = "//" + rest
+    return _PERCENT_RUN.sub(_decode_percent_run, rest)
 
 
 def _strip_file_scheme(path: str) -> str:

@@ -9,6 +9,56 @@ from types import SimpleNamespace
 from core.chat_generation import plan_chat_generation, MediaGenerationJob
 from core.resource_coordinator import GenerationResourceCoordinator
 from core.chat_store import ChatStore
+from ui.chat_image_workflow import build_chat_image_graph
+
+
+class ChatImageGraphTests(unittest.TestCase):
+    def test_all_references_reach_the_output_and_model_matches_request(self):
+        models = {
+            'UNETLoader': ('unet_name', ['moss_image_sft_bf16.safetensors', 'qwen_image_2512_fp8.safetensors',
+                                         'qwen_image_edit_2511_bf16.safetensors']),
+            'CLIPLoader': ('clip_name', ['qwen3.5_9b_moss_image_sft_bf16.safetensors',
+                                         'qwen_2.5_vl_7b_fp8_scaled.safetensors']),
+            'VAELoader': ('vae_name', ['moss_image_vae_fp32.safetensors', 'qwen_image_vae.safetensors']),
+        }
+        info = {node: {'input': {'required': {field: [choices]}}} for node, (field, choices) in models.items()}
+        for mode, count in [('moss_t2i', 0), ('qwen_t2i', 0), ('moss_edit', 4),
+                            ('qwen_edit', 1), ('qwen_composite', 4)]:
+            with self.subTest(mode=mode):
+                names = [f'uploaded_{i}.png' for i in range(count)]
+                params = {'mode': mode, 'prompt': 'forest', 'negative': 'haze', 'seed': 123}
+                graph = build_chat_image_graph(params, names, info)['workflow']
+                reachable = set()
+                def visit(node_id):
+                    if node_id in reachable:
+                        return
+                    reachable.add(node_id)
+                    for value in graph[node_id]['inputs'].values():
+                        if isinstance(value, list):
+                            visit(value[0])
+                visit(next(k for k, n in graph.items() if n['class_type'] == 'SaveImage'))
+                self.assertEqual(reachable, set(graph))
+                self.assertEqual([n['inputs']['image'] for n in graph.values() if n['class_type'] == 'LoadImage'], names)
+                unet = next(n['inputs']['unet_name'] for n in graph.values() if n['class_type'] == 'UNETLoader')
+                self.assertTrue(unet.startswith(mode.split('_')[0]))
+                if mode.startswith('qwen'):
+                    self.assertEqual('edit' in unet, bool(count))
+                self.assertTrue(any('haze' in n['inputs'].values() for n in graph.values()))
+
+    def test_extraction_history_preserves_each_result_and_regeneration_family(self):
+        request = {'mode': 'extract_prompt', 'family': 'h3', 'extractMode': 'detailed',
+                   'tagger': 'vlm', 'hadImage': True}
+        results = [{'family': 'h3', 'prompt': p, 'negativePrompt': '', 'tagText': '',
+                    'structured': {'duration_sec': 3, 'prompt': p}} for p in ('waves', 'wind')]
+        message = {'id': 'm', 'role': 'assistant', 'generationRequest': request, 'extractions': results,
+                   'generation': {'kind': 'extract_prompt', 'phase': 'complete', 'elapsedMs': 420}}
+        with tempfile.TemporaryDirectory() as directory:
+            store = ChatStore(Path(directory) / 'threads.json')
+            store.save([{'id': 'thread', 'messages': [message]}])
+            restored = store.load()[0]['messages'][0]
+        self.assertEqual(restored['extractions'], results)
+        self.assertEqual({key: restored['generationRequest'][key] for key in request}, request)
+        self.assertEqual(restored['generation']['elapsedMs'], 420)
 
 
 class CurrentBackendTests(unittest.TestCase):

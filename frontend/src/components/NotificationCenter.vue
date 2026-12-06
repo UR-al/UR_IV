@@ -1,14 +1,14 @@
 <template>
   <!-- 알림 벨도 z-index 2003 이라 게이트를 뚫고 뜬다. 게이트 동안엔 숨긴다(showBell) —
        고를 것이 하나뿐인 화면에 눌러도 뒤가 안 보이는 버튼이 떠 있으면 안 된다. -->
-  <button v-if="showBell" class="notif-bell" @click.stop="toggleNotifPanel" title="알림 기록" aria-label="알림 기록"><Icon name="bell" /><span v-if="unread > 0" class="notif-badge">{{ unreadBadgeText(unread) }}</span>
+  <button v-if="showBell" ref="bell" class="notif-bell" @click.stop="toggleNotifPanel" title="알림 기록" aria-label="알림 기록" aria-haspopup="dialog" :aria-expanded="showNotifPanel"><Icon name="bell" /><span v-if="unread > 0" class="notif-badge">{{ unreadBadgeText(unread) }}</span>
   </button>
   <div v-if="showNotifPanel" class="notif-overlay" @click="closePanel"></div>
   <transition name="fade">
-    <div v-if="showNotifPanel" class="notif-panel" role="dialog" aria-modal="true" aria-label="알림 기록" @click.stop>
+    <div v-if="showNotifPanel" ref="panel" class="notif-panel" role="dialog" aria-modal="true" aria-label="알림 기록" tabindex="-1" @click.stop @keydown.esc.stop.prevent="closePanel">
       <div class="notif-head">
         <span>알림 기록</span>
-        <button v-if="toastHistory.length" class="notif-clear" @click="clearNotifHistory">모두 지우기</button>
+        <button v-if="toastHistory.length" class="notif-clear" @click="clearHistory">모두 지우기</button>
       </div>
       <div class="notif-list">
         <div v-for="n in toastHistory" :key="n.id" class="notif-item" :class="n.type">
@@ -24,6 +24,8 @@
 
 <script setup lang="ts">
 /** 알림 벨 + 알림 기록 패널 — 사라진 토스트를 다시 본다. 목록은 composables/useToasts.ts. */
+import { ref } from 'vue'
+import { useFocusTrap } from '../composables/useFocusTrap'
 import { useToasts } from '../composables/useToasts'
 import { useModalLayer } from '../composables/useModalLayer'
 import { relativeTimeKo, unreadBadgeText } from '../utils/relativeTime'
@@ -31,7 +33,14 @@ import { relativeTimeKo, unreadBadgeText } from '../utils/relativeTime'
 withDefaults(defineProps<{ showBell?: boolean }>(), { showBell: true })
 
 const { toastHistory, showNotifPanel, unread, toggleNotifPanel, clearNotifHistory } = useToasts()
+const bell = ref<HTMLButtonElement | null>(null)
+const panel = ref<HTMLElement | null>(null)
 function closePanel() { showNotifPanel.value = false }
+function clearHistory() {
+  panel.value?.focus()
+  clearNotifHistory()
+}
+useFocusTrap(panel, showNotifPanel, { returnFocusTo: bell })
 useModalLayer({ isOpen: () => showNotifPanel.value, close: closePanel })
 </script>
 

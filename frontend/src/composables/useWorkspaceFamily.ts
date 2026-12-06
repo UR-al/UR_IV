@@ -1,0 +1,303 @@
+import { computed, reactive, readonly, ref, watch } from 'vue'
+import { onBackendEvent } from '../bridge.js'
+import { requestAction, useWidgetStore, whenWidgetValuesLoaded } from '../stores/widgetStore.js'
+import { persistUiPrefs } from './uiPrefs'
+import { readStoredBool } from '../utils/uiPrefMirror'
+import { modelKind } from '../utils/anima38Card'
+
+export const FAMILY_IDS = ['anima', 'moss', 'krea2', 'qwen', 'sdxl'] as const
+export type WorkspaceFamily = typeof FAMILY_IDS[number]
+export const FAMILY_INFO = {
+  anima: { label: 'ANIMA', tagline: '캐릭터와 화풍을 참조해 일러스트를 생성합니다.', steps: 30, cfg: 4.5, icon: 'sparkles', modelKey: 'anima_unet' },
+  moss: { label: 'MOSS', tagline: '원본의 구도와 색을 살려 이미지를 편집합니다.', steps: 50, cfg: 3, icon: 'layers', modelKey: 'moss_unet' },
+  krea2: { label: 'KREA2', tagline: '8단계 생성과 피사체의 정체성을 유지하는 편집.', steps: 8, cfg: 1, icon: 'wand', modelKey: 'krea2_unet' },
+  qwen: { label: 'QWEN', tagline: '여러 이미지와 자연어 지시로 장면을 합성합니다.', steps: 40, cfg: 1, icon: 'cards', modelKey: 'qwen21_unet' },
+  sdxl: { label: 'SDXL · 기타', tagline: '체크포인트로 생성', steps: 30, cfg: 7, icon: 'image', modelKey: 'checkpoint' },
+} as const
+
+export interface WorkspaceAcceleration {
+  attention_mode: 'sdpa' | 'sage'
+  fp32_stream: boolean
+  spectrum: boolean
+  qwen2d_vae: boolean
+  h3_first_block_cache: boolean
+  h3_pdmd_4step: boolean
+  h3_motion_booster: boolean
+}
+const accelerationDefaults: WorkspaceAcceleration = {
+  attention_mode: 'sdpa', fp32_stream: true, spectrum: false, qwen2d_vae: true,
+  h3_first_block_cache: true, h3_pdmd_4step: false, h3_motion_booster: false,
+}
+const imageAccelerationKeys = ['attention_mode', 'fp32_stream', 'spectrum', 'qwen2d_vae'] as const
+const h3Keys = ['h3_first_block_cache', 'h3_pdmd_4step', 'h3_motion_booster'] as const
+const widgetKeys = [
+  'char_count_input', 'character_input', 'copyright_input', 'artist_input',
+  'prefix_prompt_text', 'main_prompt_text', 'suffix_prompt_text', 'exclude_prompt_local_input',
+  'neg_prompt_text', 'model_combo', 'te_main_input', 'vae_main_combo',
+  'steps_input', 'cfg_input', 'width_input', 'height_input', 'total_prompt_display',
+] as const
+type WidgetKey = typeof widgetKeys[number]
+type WidgetSnapshot = Partial<Record<WidgetKey, string>>
+export type ReferenceMethod = 'snapref' | 'siglip2' | 'i2i' | 'reference' | 'edit'
+const methods: Record<WorkspaceFamily, ReferenceMethod[]> = {
+  anima: ['snapref', 'siglip2'], moss: ['snapref', 'i2i'], krea2: ['reference', 'edit'],
+  qwen: ['reference'], sdxl: ['reference'],
+}
+interface FamilySnapshot {
+  widgets: WidgetSnapshot
+  model: string
+  clip: string
+  vae: string
+  references: string[]
+  method: ReferenceMethod
+  preserveAlpha: boolean
+  acceleration: Partial<WorkspaceAcceleration>
+}
+export interface FamilyAvailability {
+  family: string
+  available: boolean
+  checked: boolean
+  reason?: string
+  registered_features?: Record<string, boolean | null>
+}
+type Choices = Record<string, string[]>
+const storageKey = 'workspaceFamilies.v1'
+const widgets = () => useWidgetStore().widgets
+function isFamily(value: unknown): value is WorkspaceFamily {
+  return FAMILY_IDS.some(id => id === value)
+}
+function load() {
+  try { return JSON.parse(localStorage.getItem(storageKey) || '{}') || {} } catch { return {} }
+}
+const saved = load()
+function accelerationPatch(value: unknown): Partial<WorkspaceAcceleration> {
+  if (!value || typeof value !== 'object') return {}
+  const item = value as Record<string, unknown>
+  const result: Partial<WorkspaceAcceleration> = {}
+  if (item.attention_mode === 'sage' || item.attention_mode === 'sdpa') result.attention_mode = item.attention_mode
+  for (const key of ['fp32_stream', 'spectrum', 'qwen2d_vae', ...h3Keys] as const) {
+    if (typeof item[key] === 'boolean') result[key] = item[key]
+  }
+  return result
+}
+function makeSnapshot(id: WorkspaceFamily): FamilySnapshot {
+  const data = saved.families?.[id]
+  const values: WidgetSnapshot = {}
+  for (const key of widgetKeys) {
+    if (typeof data?.widgets?.[key] === 'string') values[key] = data.widgets[key]
+  }
+  return {
+    widgets: values, model: typeof data?.model === 'string' ? data.model : '',
+    clip: typeof data?.clip === 'string' ? data.clip : '', vae: typeof data?.vae === 'string' ? data.vae : '',
+    references: Array.isArray(data?.references) ? [...new Set<string>(data.references.filter((v: unknown) => typeof v === 'string' && v))].slice(0, 4) : [],
+    method: methods[id].includes(data?.method) ? data.method : methods[id][0],
+    preserveAlpha: data?.preserveAlpha !== false, acceleration: accelerationPatch(data?.acceleration),
+  }
+}
+const families = reactive(Object.fromEntries(FAMILY_IDS.map(id => [id, makeSnapshot(id)])) as Record<WorkspaceFamily, FamilySnapshot>)
+const recent = ref<WorkspaceFamily | null>(isFamily(saved.active) ? saved.active : null)
+const activeFamily = ref<WorkspaceFamily>(recent.value ?? 'sdxl')
+const current = computed(() => families[activeFamily.value])
+const policy = reactive<WorkspaceAcceleration>({ ...accelerationDefaults, ...accelerationPatch(saved.policy) })
+const acceleration = computed(() => ({ ...policy, ...current.value.acceleration }))
+const referenceImages = computed(() => current.value.references)
+const openHubOnStart = ref(readStoredBool('openHubOnStart', true))
+const availability = ref<Record<string, FamilyAvailability>>({})
+const modelChoices = ref<Choices>({})
+const backendKind = ref('')
+const clothingInstruction = ref<{ route: string; prompt: string; id: string } | null>(null)
+function applyClothingInstruction(route: string, prompt: string, id: string) {
+  const live = widgets()
+  live.main_prompt_text = prompt
+  live.total_prompt_display = prompt
+  clothingInstruction.value = { route, prompt, id }
+}
+const canUseLanpaint = computed(() => availability.value[activeFamily.value]?.registered_features?.lanpaint === true)
+
+function persist() {
+  try { localStorage.setItem(storageKey, JSON.stringify({ active: recent.value, families, policy })) } catch { /* storage disabled */ }
+}
+function capture(): WidgetSnapshot {
+  const live = widgets()
+  return Object.fromEntries(widgetKeys.filter(key => live[key] != null).map(key => [key, String(live[key])]))
+}
+function isAnimaModel(name: string) {
+  const kind = modelKind(useWidgetStore().getProperty('model_combo', 'animaKinds'), name)
+  return kind === 'v2' || kind === 'anima' || (kind === 'unknown' && /anima/i.test(name))
+}
+function legacyFamily(): WorkspaceFamily {
+  const live = widgets()
+  if (String(live.generation_family_combo).toLowerCase() === 'krea2') return 'krea2'
+  return isAnimaModel(String(live.model_combo ?? '')) ? 'anima' : 'sdxl'
+}
+function restoreCheckpoint(id: WorkspaceFamily, name?: string) {
+  const live = widgets()
+  const items = useWidgetStore().getProperty('model_combo', 'items')
+  const choices: string[] = Array.isArray(items) ? items.filter(item => typeof item === 'string') : []
+  if (name && (!choices.length || choices.includes(name))) {
+    live.model_combo = name
+    return
+  }
+  if (id !== 'anima' && id !== 'sdxl') return
+  const matches = (item: string) => id === 'anima' ? isAnimaModel(item) : !isAnimaModel(item) && !/krea.?2|moss.image|qwen.image/i.test(item)
+  const next = choices.includes(live.model_combo) && matches(live.model_combo) ? live.model_combo : choices.find(matches)
+  if (next) live.model_combo = next
+}
+function restore(id: WorkspaceFamily) {
+  const value = families[id].widgets
+  const defaults: WidgetSnapshot = {
+    steps_input: String(FAMILY_INFO[id].steps), cfg_input: String(FAMILY_INFO[id].cfg),
+    width_input: '1024', height_input: '1024',
+  }
+  const live = widgets()
+  live.generation_family_combo = id === 'krea2' ? 'Krea2' : 'Standard'
+  for (const key of widgetKeys) {
+    if (key === 'model_combo') {
+      restoreCheckpoint(id, value.model_combo)
+      continue
+    }
+    live[key] = value[key] ?? defaults[key] ?? ''
+  }
+}
+function selectFamily(id: WorkspaceFamily) {
+  if (!isFamily(id)) return
+  if (activeFamily.value !== id) {
+    families[activeFamily.value].widgets = capture()
+    activeFamily.value = id
+    restore(id)
+  }
+  recent.value = id
+  current.value.widgets = capture()
+  persist()
+  syncWorkspace()
+}
+function setAcceleration(patch: Partial<WorkspaceAcceleration>) {
+  const values = accelerationPatch(patch)
+  Object.assign(policy, values)
+  for (const family of FAMILY_IDS) {
+    for (const key of imageAccelerationKeys) if (key in values) delete families[family].acceleration[key]
+  }
+  persistUiPrefs({ workspaceAcceleration: { ...policy } })
+  persist()
+  syncWorkspace()
+}
+function setFamilyAcceleration(patch: Partial<WorkspaceAcceleration>) {
+  const values = accelerationPatch(patch)
+  Object.assign(current.value.acceleration, Object.fromEntries(imageAccelerationKeys.filter(key => values[key] !== undefined).map(key => [key, values[key]])))
+  persist()
+  syncWorkspace()
+}
+function setOpenHubOnStart(value: boolean) {
+  openHubOnStart.value = value
+  persistUiPrefs({ openHubOnStart: value })
+}
+function restoreWorkspacePrefs(prefs: Record<string, unknown>) {
+  if (typeof prefs.openHubOnStart === 'boolean') openHubOnStart.value = prefs.openHubOnStart
+  if (prefs.workspaceAcceleration) {
+    Object.assign(policy, accelerationPatch(prefs.workspaceAcceleration))
+    persist()
+    syncWorkspace()
+  }
+}
+function setReferences(paths: string[], id: WorkspaceFamily = activeFamily.value) {
+  families[id].references = [...new Set(paths.filter(Boolean))].slice(0, 4)
+  if (id === activeFamily.value && paths.length && !recent.value) recent.value = id
+  persist()
+  syncWorkspace()
+}
+function appendReferences(id: WorkspaceFamily, paths: string[], limit: number) {
+  const existing = families[id].references
+  const add = [...new Set(paths)].filter(path => path && !existing.includes(path)).slice(0, Math.max(0, limit - existing.length))
+  if (add.length) setReferences([...existing, ...add], id)
+  return add.length
+}
+function setMethod(method: ReferenceMethod) {
+  if (!methods[activeFamily.value].includes(method)) return
+  current.value.method = method
+  persist()
+  syncWorkspace()
+}
+const preserveAlpha = computed({
+  get: () => current.value.preserveAlpha,
+  set(value: boolean) { current.value.preserveAlpha = value; persist(); syncWorkspace() },
+})
+function modelField(key: 'model' | 'clip' | 'vae') {
+  return computed({
+    get: () => current.value[key],
+    set(value: string) { current.value[key] = value; persist(); syncWorkspace() },
+  })
+}
+const workspaceModel = modelField('model')
+const workspaceClip = modelField('clip')
+const workspaceVae = modelField('vae')
+function workspaceParams() {
+  const id = activeFamily.value
+  const live = widgets()
+  const method = current.value.method
+  const model = id === 'sdxl' ? live.model_combo : current.value.model
+  const preset: Record<string, string> = {}
+  if (model) preset[FAMILY_INFO[id].modelKey] = model
+  if (id !== 'sdxl') {
+    const prefix = id === 'qwen' ? 'qwen21' : id
+    if (current.value.vae) preset[prefix + '_vae'] = current.value.vae
+    if (current.value.clip) preset[prefix + '_clip'] = current.value.clip
+  }
+  return {
+    family: id, prompt: String(live.total_prompt_display || live.main_prompt_text || ''), negative_prompt: String(live.neg_prompt_text || ''),
+    steps: Number(live.steps_input || FAMILY_INFO[id].steps), cfg: Number(live.cfg_input ?? FAMILY_INFO[id].cfg),
+    width: Number(live.width_input || 1024), height: Number(live.height_input || 1024),
+    reference_images: [...referenceImages.value], preserve_alpha: preserveAlpha.value, ...acceleration.value,
+    ...(Object.keys(preset).length ? { model_preset: preset } : {}),
+    ...(id === 'anima' ? { reference_engine: method } : {}),
+    ...(id === 'moss' ? { reference_method: method, use_i2i_reference: method === 'i2i' } : {}),
+    ...(id === 'krea2' ? { reference_method: method } : {}),
+  }
+}
+function syncWorkspace() {
+  if (recent.value) requestAction('set_workspace_state', workspaceParams())
+}
+function bindWorkspace() {
+  let initialized = false
+  const stopInitial = whenWidgetValuesLoaded(() => {
+    if (recent.value) restore(recent.value)
+    else {
+      activeFamily.value = legacyFamily()
+    }
+    initialized = true
+    syncWorkspace()
+  })
+  const stopLegacy = watch(legacyFamily, family => {
+    if (initialized && !recent.value) activeFamily.value = family
+  })
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const stop = watch(capture, () => {
+    if (!initialized || !recent.value) return
+    current.value.widgets = capture()
+    persist()
+    clearTimeout(timer)
+    timer = setTimeout(syncWorkspace, 160)
+  })
+  const stopCaps = onBackendEvent('workspaceCapabilities', (json: string) => {
+    try {
+      const payload = JSON.parse(json)
+      if (Array.isArray(payload.families)) availability.value = Object.fromEntries(payload.families.filter((item: FamilyAvailability) => item?.family).map((item: FamilyAvailability) => [item.family, item]))
+      if (payload.modelChoices && typeof payload.modelChoices === 'object') modelChoices.value = payload.modelChoices
+    } catch { /* retain the last complete discovery */ }
+  })
+  const stopBackend = onBackendEvent('backendStatus', (json: string) => {
+    try { backendKind.value = JSON.parse(json)?.kind ?? '' } catch { /* keep previous backend */ }
+  })
+  requestAction('workspace_capabilities')
+  return () => { clearTimeout(timer); stopInitial(); stopLegacy(); stop(); stopCaps(); stopBackend() }
+}
+export function useWorkspaceFamily() {
+  return {
+    activeFamily: readonly(activeFamily), recent: readonly(recent), selectFamily, workspaceParams, syncWorkspace,
+    workspaceModel, workspaceClip, workspaceVae, referenceImages, setReferences, appendReferences, method: computed(() => current.value.method), setMethod,
+    preserveAlpha, acceleration, setFamilyAcceleration, globalAcceleration: computed(() => ({ ...policy })), setAcceleration,
+    h3Acceleration: computed(() => ({ ...policy })), setH3Acceleration: setAcceleration,
+    openHubOnStart: readonly(openHubOnStart), setOpenHubOnStart, restoreWorkspacePrefs,
+    availability, modelChoices, backendKind: readonly(backendKind), canUseLanpaint, bindWorkspace,
+    clothingInstruction: readonly(clothingInstruction), applyClothingInstruction,
+  }
+}

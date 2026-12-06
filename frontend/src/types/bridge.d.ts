@@ -51,7 +51,7 @@ export type ActionName =
   | 'show_prompt_history' | 'show_api_manager' | 'open_url'
   | 'import_anima_from_forge' | 'reset_anima_guidance' | 'unload_model_request' | 'show_toast'
   | 'chat_send' | 'chat_stop' | 'chat_load' | 'chat_save' | 'chat_export' | 'chat_model_info'
-  | 'chat_models'
+  | 'chat_models' | 'chat_save_api_key' | 'chat_delete_api_key' | 'chat_get_provider_status' | 'chat_extract_prompt'
   | 'memo_list' | 'memo_save' | 'memo_delete' | 'memo_sync'
   | 'get_xyz_capabilities'
   | 'sam_extra_capabilities_get'
@@ -66,6 +66,7 @@ export type ActionName =
   | 'probe_backend' | 'select_backend' | 'pick_comfy_workflow'
   | 'creator_get_state' | 'creator_select_media' | 'creator_generate' | 'creator_cancel'
   | 'creator_h3_cache_status' | 'creator_h3_cache_clear'
+  | 'creator_pack_status' | 'creator_pack_sync' | 'workspace_capabilities' | 'set_workspace_state' | 'qwen_clothing_swap_prompt'
   | 'model_download_status' | 'model_download_start' | 'model_download_cancel' | 'model_download_verify'
   | 'comic_plan' | 'comic_generate_all' | 'comic_animate_all'
   | 'comic_export_page' | 'comic_export_living' | 'comic_save'
@@ -85,7 +86,7 @@ export type BackendEvent =
   | 'upscalersReady' | 'ollamaModelsReady' | 'adetailerModelsReady'
   | 'chatToken' | 'chatDone' | 'chatThreads'
   | 'chatGenerationEvent' | 'modelDownloadEvent' | 'creatorCacheEvent' | 'chatModelInfo'
-  | 'chatModelsReady' | 'aiAssistInstructionsChanged' | 'instructionPresetsChanged'
+  | 'chatModelsReady' | 'chatProviderStatus' | 'aiAssistInstructionsChanged' | 'instructionPresetsChanged'
   | 'xyzCapabilitiesReceived' | 'xyzPlotEvent'
   | 'comfyWorkflowEvent' | 'comfyCompatibilityResult' | 'relightEvent' | 'handReconstructionEvent'
   | 'tileRepairResult'
@@ -98,6 +99,7 @@ export type BackendEvent =
   | 'backendSelectionRequired' | 'backendProbeResult' | 'backendSelected' | 'comfyWorkflowPicked'
   | 'backendStatus'
   | 'creatorStateChanged' | 'creatorProgress' | 'creatorResult' | 'creatorMediaSelected'
+  | 'creatorPackStatus' | 'workspaceCapabilities' | 'qwenClothingSwapPrompt'
   | 'comicStoryboardReady' | 'comicDocumentChanged'
   | 'loraManagerUrlReady' | 'refineResult'
   | 'samExtraCapabilities'
@@ -497,6 +499,7 @@ export interface SaveCondRulesPayload {
 }
 
 export interface GenerateI2IPayload {
+  workspace?: Record<string, unknown>
   generation_family?: 'standard' | 'krea2' | string
   image: string
   image_path: string
@@ -515,6 +518,13 @@ export interface GenerateI2IPayload {
 }
 
 export interface GenerateInpaintPayload {
+  request_id?: string
+  workspace_family?: 'anima' | 'moss' | 'krea2' | 'qwen' | 'sdxl'
+  reference_images?: string[]
+  region_boxes?: Array<{ x: number; y: number; width: number; height: number; caption: string; denoise: number }>
+  protected_boxes?: Array<{ x: number; y: number; width: number; height: number }>
+  clothing_mode?: 'off' | 'color' | 'contour'
+  lanpaint?: boolean
   image: string
   image_path: string
   mask: string
@@ -567,8 +577,40 @@ export interface ExportSearchResultsPayload {
   data: Array<Record<string, unknown>>
 }
 
+export interface ChatProviderRequest {
+  id: string
+  provider: import('../utils/chatSettings').ChatProvider
+}
+
+export interface ChatProviderStatusEvent extends ChatProviderRequest {
+  ok: boolean
+  configured: boolean
+  masked: string
+  error?: string
+}
+
+export interface ChatSendPayload extends ChatProviderRequest {
+  model: string
+  url: string
+  system: string
+  think?: boolean | string
+  options: Record<string, number>
+  schema?: object
+  generation: import('../utils/chatGeneration').GenerationRequest
+  messages: { role: 'user' | 'assistant'; content: string; images?: string[] }[]
+}
+
 /** 액션 이름 → 페이로드 타입. 여기 없는 액션은 ActionPayload 가 `object` 로 푼다. */
 export interface ActionPayloads {
+  creator_pack_status: { requestId?: string }
+  creator_pack_sync: { requestId?: string }
+  workspace_capabilities: { requestId?: string; refresh?: boolean }
+  qwen_clothing_swap_prompt: { scope: 'full' | 'top' | 'bottom'; custom_note?: string; requestId?: string }
+  chat_get_provider_status: ChatProviderRequest
+  chat_save_api_key: ChatProviderRequest & { key: string }
+  chat_delete_api_key: ChatProviderRequest
+  chat_send: ChatSendPayload
+  chat_extract_prompt: ChatSendPayload
   delete_image: { path: string; undoable?: boolean; request_id?: string }
   restore_image: { undo_token: string; request_id: string }
   show_toast: ShowToastPayload

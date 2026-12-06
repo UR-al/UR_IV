@@ -125,6 +125,7 @@ class VueBridge(QObject):
     chatThreads = pyqtSignal(str)        # JSON [threads] — 저장된 대화 목록
     chatModelInfo = pyqtSignal(str)      # capability metadata, never loads a model
     chatModelsReady = pyqtSignal(str)
+    chatProviderStatus = pyqtSignal(str)  # request id, provider, configured, masked
     # 메모(공유 메모 계약) — JSON {memos:[{id,title,text,created_at,updated_at}], sync:{available,
     # target:'forge'|'local', syncing, last_synced_at, error}}. ui/memo_actions.py 가 보낸다.
     memoState = pyqtSignal(str)
@@ -184,6 +185,9 @@ class VueBridge(QObject):
     creatorResult = pyqtSignal(str)
     creatorMediaSelected = pyqtSignal(str)
     creatorCacheEvent = pyqtSignal(str)
+    creatorPackStatus = pyqtSignal(str)
+    workspaceCapabilities = pyqtSignal(str)
+    qwenClothingSwapPrompt = pyqtSignal(str)
     comicStoryboardReady = pyqtSignal(str)
     comicDocumentChanged = pyqtSignal(str)
 
@@ -358,7 +362,10 @@ class VueBridge(QObject):
                     payload = payload_json
                 self._action_handler(action, payload)
             except Exception as e:
-                print(f"[VueBridge] Action error: {action} - {e}")
+                if action == 'chat_save_api_key':
+                    self.showNotification.emit('error', 'API 키를 저장하지 못했습니다.')
+                else:
+                    print(f"[VueBridge] Action error: {action} - {e}")
 
     @pyqtSlot(str, result=str)
     def getWidgetValue(self, widget_id: str) -> str:

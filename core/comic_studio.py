@@ -24,6 +24,7 @@ from utils.atomic_json import atomic_write_bytes
 MAX_PANELS = 6
 MAX_BUBBLES = 24
 MAX_DOCUMENT_BYTES = 5 * 1024 * 1024
+PAGE_SIZE = (1400, 2100)
 VALID_STYLES = {"manga", "anime", "webtoon", "cinematic", "painterly", "graphic novel"}
 VALID_BUBBLE_STYLES = {"speech", "thought", "narration"}
 VALID_LAYOUTS = {"auto", "grid", "vertical", "horizontal", "hero", "strip", "focus"}
@@ -75,10 +76,10 @@ class ComicBubble:
     text: str
     panel_index: int
     style: str = "speech"
-    x: float = 0.1
-    y: float = 0.08
-    width: float = 0.34
-    height: float = 0.16
+    x: float = 8.0
+    y: float = 8.0
+    width: float = 38.0
+    height: float = 18.0
 
 
 @dataclass
@@ -95,6 +96,8 @@ class ComicDocument:
     revision: int = 0
     updated_at: float = field(default_factory=time.time)
     content_hash: str = ""
+    width: int = PAGE_SIZE[0]
+    height: int = PAGE_SIZE[1]
 
     def _content_dict(self) -> Dict[str, Any]:
         bubbles_by_panel: Dict[int, List[Dict[str, Any]]] = {}
@@ -152,8 +155,8 @@ class ComicDocument:
             "layout": self.layout,
             "characterLock": self.character_lock,
             "character_lock": self.character_lock,
-            "width": 1400,
-            "height": 2100,
+            "width": self.width,
+            "height": self.height,
             "panels": panels,
             "bubbles": serialized_bubbles,
         }
@@ -206,10 +209,22 @@ def _text(value: Any, limit: int) -> str:
 
 
 def _number(value: Any, default: float, minimum: float, maximum: float) -> float:
+    # JSON hashes distinguish 38 from 38.0. Older pages wrote integer defaults.
+    if type(value) is int and minimum <= value <= maximum:
+        return value
     try:
         return min(maximum, max(minimum, float(value)))
     except (TypeError, ValueError):
         return default
+
+
+def page_dimension(value: Any, default: int) -> int:
+    """Use valid pixel dimensions from the document, with defaults for older pages."""
+    try:
+        size = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return int(size) if size.is_integer() and 320 <= size <= 8192 else default
 
 
 def _seed(value: Any) -> int:
@@ -350,6 +365,8 @@ class ComicStudio:
             scene=_text(raw.get("scene"), 12000),
             art_style=art_style if art_style in VALID_STYLES else "manga",
             layout=layout if layout in VALID_LAYOUTS else "auto",
+            width=page_dimension(raw.get("width"), PAGE_SIZE[0]),
+            height=page_dimension(raw.get("height"), PAGE_SIZE[1]),
             character_lock=_text(raw.get("character_lock", raw.get("characterLock")), 3000),
             panels=panels,
             bubbles=bubbles,
@@ -411,7 +428,7 @@ class ComicStudio:
             document = raw if isinstance(raw, ComicDocument) else self.normalize(raw)
             document.content_hash = document.compute_content_hash()
 
-            if current and current.content_hash == document.content_hash:
+            if current and current._content_dict() == document._content_dict():
                 return current
 
             expected = document.revision if expected_revision is None else _revision(expected_revision)
@@ -469,7 +486,7 @@ class ComicStudio:
             if current is None:
                 saved = self.save(candidate, expected_revision=0)
                 return ComicReconcileResult(saved, "recovered")
-            if candidate.content_hash == current.content_hash:
+            if candidate._content_dict() == current._content_dict():
                 return ComicReconcileResult(current, "current")
 
             if metadata["kind"] == "mirror":

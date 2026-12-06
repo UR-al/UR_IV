@@ -192,11 +192,13 @@ export function requestAction(action, payload = {}) {
     // 슬라이더 드래그(set_lora_stack·set_high_res_factor 가 틱마다)마다 로그를 찍었다(감사 #130).
     // 액션 기록은 Python 쪽 core.action_log 가 남긴다. 페이로드 객체를 콘솔에 넘기면 콘솔 버퍼가
     // 그 객체(update_prompt_deck·export 의 수만 행, chat_save 의 base64 이미지)를 계속 붙잡는다.
-    if (import.meta.env.DEV) console.log(`[Vue -> Python] Action: ${action}`, payload)
+    if (import.meta.env.DEV) console.log(`[Vue -> Python] Action: ${action}`)
     _backend.onAction(action, JSON.stringify(payload))
+    return true
   } else if (import.meta.env?.DEV) {
     console.warn(`[Store] requestAction('${action}') dropped: backend not connected yet`)
   }
+  return false
 }
 
 /**

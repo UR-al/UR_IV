@@ -1,3 +1,35 @@
+import { DEFAULT_OLLAMA_URL } from './ollamaPrefs'
+
+export const CHAT_PROVIDERS = [
+  { id: 'ollama', label: 'Ollama', defaultUrl: DEFAULT_OLLAMA_URL, cloud: false },
+  { id: 'lmstudio', label: 'LM Studio', defaultUrl: 'http://localhost:1234', cloud: false },
+  { id: 'openai', label: 'GPT', defaultUrl: 'https://api.openai.com/v1', cloud: true },
+  { id: 'anthropic', label: 'Claude', defaultUrl: 'https://api.anthropic.com', cloud: true },
+  { id: 'gemini', label: 'Gemini', defaultUrl: 'https://generativelanguage.googleapis.com/v1beta', cloud: true },
+] as const
+export type ChatProvider = typeof CHAT_PROVIDERS[number]['id']
+export const CHAT_TAGGERS = [
+  { id: 'pixai', label: 'PixAI v0.9' }, { id: 'caformer', label: 'CAFormer' },
+  { id: 'wd_swinv2', label: 'WD SwinV2' }, { id: 'vlm', label: '상세 VLM' },
+] as const
+export type ChatTagger = typeof CHAT_TAGGERS[number]['id']
+
+export function providerInfo(id: unknown) {
+  return CHAT_PROVIDERS.find(item => item.id === id) ?? CHAT_PROVIDERS[0]
+}
+export function normalizeTagger(id: unknown): ChatTagger {
+  return CHAT_TAGGERS.find(item => item.id === id)?.id ?? 'pixai'
+}
+
+export function validChatBaseUrl(value: unknown): value is string {
+  if (typeof value !== 'string' || !value || /\s/.test(value)) return false
+  try {
+    const url = new URL(value)
+    return ['http:', 'https:'].includes(url.protocol) && !!url.hostname &&
+      !url.username && !url.password && !url.search && !url.hash
+  } catch { return false }
+}
+
 export interface ChatModelInfo {
   architecture?: string
   parameterSize?: string

@@ -18,7 +18,7 @@ const mocks = vi.hoisted(() => {
   }
 })
 
-vi.mock('../bridge.js', () => ({ onBackendEvent: mocks.onBackendEvent }))
+vi.mock('../bridge.js', () => ({ onBackendEvent: mocks.onBackendEvent, getBackend: async () => null }))
 vi.mock('../stores/widgetStore.js', () => ({ requestAction: mocks.actionSpy }))
 
 describe('useChatSession save throttling (P-01)', () => {
@@ -72,5 +72,69 @@ describe('useChatSession save throttling (P-01)', () => {
     expect(mocks.actionSpy.mock.calls.filter(([name]) => name === 'chat_save')).toHaveLength(1)
 
     scope.stop()
+  })
+  it('keeps up to four ordered extraction results, retries with the original settings and generates from the selected card', async () => {
+    const { useChatSession } = await import('./useChatSession')
+    const scope = effectScope()
+    try {
+      const session = scope.run(useChatSession)!
+      mocks.emit('chatThreads', [])
+      const thread = session.active.value!
+      const request = { mode: 'extract_prompt', family: 'h3', tagger: 'vlm', extractMode: 'detailed',
+        duration: 5, denoise: .65 } as const
+      const images = ['a', 'b', 'c', 'd']
+      expect(session.sendMessage(thread, '', [...images, 'e'], request)).toBe(false)
+      expect(session.sendMessage(thread, '', [], request)).toBe(false)
+      expect(thread.messages).toHaveLength(0)
+      expect(session.sendMessage(thread, '', images, request)).toBe(true)
+      const id = session.busyId.value
+      expect(mocks.actionSpy).toHaveBeenCalledWith('chat_extract_prompt', expect.objectContaining({
+        messages: [{ role: 'user', content: '', images }], schema: undefined,
+        generation: expect.objectContaining({ family: 'h3', tagger: 'vlm', extractMode: 'detailed' }),
+      }))
+      mocks.emit('chatGenerationEvent', { id, phase: 'writing', kind: 'extract_prompt', elapsedMs: 1500 })
+      vi.advanceTimersByTime(2200)
+      expect(session.elapsedSeconds(thread.messages[1]!)).toBe(2)
+      session.stop()
+      expect(mocks.actionSpy).toHaveBeenCalledWith('chat_stop', { id })
+      mocks.emit('chatGenerationEvent', { id, done: true, stopped: true, ok: false, kind: 'extract_prompt',
+        results: [{ prompt: 'partial', targetFamily: 'h3' }] })
+      expect(thread.messages[1]!.extractions).toBeUndefined()
+      expect(session.busyId.value).toBe('')
+      session.regenerate()
+      const retryId = session.busyId.value
+      expect(retryId).not.toBe(id)
+      mocks.emit('chatGenerationEvent', { id: retryId, done: true, ok: true, kind: 'extract_prompt',
+        results: images.map(prompt => ({ prompt, targetFamily: 'h3', negativePrompt: 'still frame' })) })
+      const result = thread.messages[1]!
+      expect(result.extractions?.map(item => item.prompt)).toEqual(images)
+      expect(session.generateFromExtraction(result, 2)).toBe(true)
+      const sent = mocks.actionSpy.mock.calls.filter(([name]) => name === 'chat_send')
+      const payload = sent[sent.length - 1]![1]
+      expect(payload.messages[payload.messages.length - 1]).toEqual({ role: 'user', content: 'c', images: undefined })
+      expect(payload.generation).toMatchObject({ family: 'h3', mode: 'video', negativePrompt: 'still frame', hadImage: false })
+    } finally { scope.stop() }
+  })
+  it('merges a late history load with a live fallback thread before any whole-history save', async () => {
+    const { useChatSession } = await import('./useChatSession')
+    const scope = effectScope()
+    try {
+      const session = scope.run(useChatSession)!
+      vi.advanceTimersByTime(1600)
+      const local = session.active.value!
+      session.sendMessage(local, 'hello', [], { mode: 'chat', family: 'current', duration: 5, denoise: .65 })
+      const requestId = session.busyId.value
+      vi.advanceTimersByTime(1000)
+      expect(mocks.actionSpy.mock.calls.some(([name]) => name === 'chat_save')).toBe(false)
+      mocks.emit('chatThreads', [{ id: 'history', title: '이전 대화', messages: [], model: '', createdAt: 0, updatedAt: 0 }])
+      mocks.emit('chatDone', { id: requestId, ok: true, content: 'hello back' })
+      vi.advanceTimersByTime(700)
+      expect(session.active.value!.id).toBe(local.id)
+      expect(session.active.value!.messages[1]!.content).toBe('hello back')
+      expect(session.busyId.value).toBe('')
+      const writes = mocks.actionSpy.mock.calls.filter(([name]) => name === 'chat_save')
+      expect(writes).toHaveLength(1)
+      expect(writes[0]![1].threads.map((thread: { id: string }) => thread.id)).toEqual([local.id, 'history'])
+    } finally { scope.stop() }
   })
 })

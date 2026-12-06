@@ -37,6 +37,9 @@ LOCAL_APP_ONLY_MESSAGE = (
 
 #: 웹 모드(loopback 포함)에서 항상 거부하는 액션 → 사용자에게 보여 줄 이유.
 WEB_BLOCKED_ACTIONS: Mapping[str, str] = {
+    "chat_save_api_key": LOCAL_APP_ONLY_MESSAGE,
+    "chat_delete_api_key": LOCAL_APP_ONLY_MESSAGE,
+    "creator_pack_sync": LOCAL_APP_ONLY_MESSAGE,
     "show_api_manager": "웹 모드에서는 데스크톱 백엔드 관리 창을 열 수 없습니다.",
     "native_tab_switch": "웹 모드에서는 데스크톱 네이티브 탭을 열 수 없습니다.",
     # 백엔드 게이트는 웹 모드에서 열리지 않는다(generator_webui._can_use_backend_gate).

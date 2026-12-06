@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from threading import Condition, Lock, RLock
 from typing import Callable, Iterator, Optional
@@ -45,6 +45,53 @@ class ResourceState:
     owner: str = ""
     llm_unloaded: bool = False
     since: float = 0.0
+
+
+class GenerationReservation:
+    """One acquisition attempt, also recoverable if its worker dies during preparation."""
+
+    def __init__(self, coordinator, owner, unload_llm, timeout, critical_section):
+        self._coord = coordinator
+        self._owner = str(owner or "creator")[:120]
+        self._unload_llm = unload_llm
+        self._timeout = max(0.0, float(timeout))
+        self._critical_section = critical_section
+        self._acquired = False
+        self._did_unload = False
+
+    def __enter__(self) -> ResourceState:
+        coord = self._coord
+        # A QThread must not terminate between acquiring the primitive and recording
+        # ownership. Model and notification hooks can block and run outside this guard.
+        with self._critical_section():
+            if not coord._lease.acquire(timeout=self._timeout):
+                raise ResourceBusyError(coord._busy_message())
+            self._acquired = True
+        try:
+            coord._set_state("preparing", self._owner, False, self._critical_section)
+            coord._release_in_process_models(self._critical_section)
+            if self._unload_llm and coord._unload_llm is not None:
+                self._did_unload = bool(coord._unload_llm())
+                if not self._did_unload:
+                    raise ResourceTransitionError("Ollama 모델 언로드를 확인하지 못했습니다")
+            return coord._set_state("running", self._owner, self._did_unload, self._critical_section)
+        except BaseException:
+            self.release()
+            raise
+
+    def release(self) -> bool:
+        """Release only this reservation. External cleanup runs after the worker stops."""
+        if not self._acquired:
+            return False
+        self._coord._set_state("releasing", self._owner, self._did_unload, self._critical_section)
+        self._coord._set_state("idle", "", False, self._critical_section)
+        with self._critical_section():
+            self._coord._lease.release()
+            self._acquired = False
+        return True
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        self.release()
 
 
 class GenerationResourceCoordinator:
@@ -104,33 +151,15 @@ class GenerationResourceCoordinator:
         with self._state_lock:
             return self._state
 
-    @contextmanager
     def reserve(
         self,
         owner: str,
         *,
         unload_llm: bool = True,
         timeout: float = 0.0,
-    ) -> Iterator[ResourceState]:
-        owner = str(owner or "creator")[:120]
-        acquired = self._lease.acquire(timeout=max(0.0, float(timeout)))
-        if not acquired:
-            raise ResourceBusyError(self._busy_message())
-
-        did_unload = False
-        try:
-            self._set_state("preparing", owner, False)
-            self._release_in_process_models()
-            if unload_llm and self._unload_llm is not None:
-                did_unload = bool(self._unload_llm())
-                if not did_unload:
-                    raise ResourceTransitionError("Ollama 모델 언로드를 확인하지 못했습니다")
-            running = self._set_state("running", owner, did_unload)
-            yield running
-        finally:
-            self._set_state("releasing", owner, did_unload)
-            self._set_state("idle", "", False)
-            self._lease.release()
+        critical_section=nullcontext,
+    ) -> GenerationReservation:
+        return GenerationReservation(self, owner, unload_llm, timeout, critical_section)
 
     @contextmanager
     def try_hold(self, owner: str, *, timeout: float = 0.0) -> Iterator[ResourceState]:
@@ -239,8 +268,8 @@ class GenerationResourceCoordinator:
     def _busy_message(self) -> str:
         return _HOLD_BUSY_MESSAGE if self.state.phase == HOLD_PHASE else _BUSY_MESSAGE
 
-    def _release_in_process_models(self) -> None:
-        with self._state_lock:
+    def _release_in_process_models(self, critical_section) -> None:
+        with critical_section(), self._state_lock:
             hook = self._before_generation
         if hook is None:
             return
@@ -251,13 +280,14 @@ class GenerationResourceCoordinator:
             # strand the lease or fail the generation that asked for it.
             pass
 
-    def _set_state(self, phase: str, owner: str, llm_unloaded: bool) -> ResourceState:
+    def _set_state(self, phase: str, owner: str, llm_unloaded: bool, critical_section) -> ResourceState:
         state = ResourceState(phase, owner, llm_unloaded, time.time())
-        with self._state_lock:
+        with critical_section(), self._state_lock:
             self._state = state
-        if self._on_state is not None:
+            on_state = self._on_state
+        if on_state is not None:
             try:
-                self._on_state(state)
+                on_state(state)
             except Exception:
                 pass
         return state

@@ -229,6 +229,18 @@
         </div>
       </div>
     </template>
+    <div v-if="confirmation" class="editor-confirm-backdrop">
+      <section ref="confirmPanel" class="editor-confirm" role="alertdialog" aria-modal="true"
+        aria-labelledby="editor-confirm-title" aria-describedby="editor-confirm-message" tabindex="-1">
+        <h2 id="editor-confirm-title">{{ confirmation.title }}</h2>
+        <p id="editor-confirm-message">{{ confirmation.message }}</p>
+        <div class="drop-actions">
+          <button v-if="confirmation.onCancel" class="open-btn secondary" @click="dismissConfirmation">나중에</button>
+          <button class="open-btn secondary" @click="resolveConfirmation(false)">{{ confirmation.cancel }}</button>
+          <button class="open-btn" @click="resolveConfirmation(true)">{{ confirmation.accept }}</button>
+        </div>
+      </section>
+    </div>
   </div>
 </template>
 
@@ -266,11 +278,30 @@ import { acceptsTextPaste, pasteClipboardImage } from '../utils/clipboardImage'
 import { EdgeMapCache } from '../utils/edgeMap'
 import { createLatestRequest, wasAbandoned } from '../utils/bridgeRequest'
 import { appModalStack } from '../utils/modalStack'
+import { useModalLayer } from '../composables/useModalLayer'
+import { useFocusTrap } from '../composables/useFocusTrap'
+import { droppedImagePaths, importDroppedImage } from '../utils/dropPaths'
 import { useColorMatch } from '../composables/useColorMatch'
 import { useEditorMeshWarp } from '../composables/useEditorMeshWarp'
 import type { EditorAutoSaveReadyPayload, ShowToastPayload } from '../types/bridge'
 
 const isDragging = ref(false)
+const editorActive = ref(false)
+const confirmPanel = ref<HTMLElement | null>(null)
+type EditorConfirmation = {
+  title: string; message: string; accept: string; cancel: string
+  onAccept: () => void; onCancel?: () => void
+}
+const confirmation = ref<EditorConfirmation | null>(null)
+function dismissConfirmation() { confirmation.value = null }
+function resolveConfirmation(accepted: boolean) {
+  const choice = confirmation.value
+  dismissConfirmation()
+  if (accepted) choice?.onAccept()
+  else choice?.onCancel?.()
+}
+useModalLayer({ isOpen: () => !!confirmation.value, close: dismissConfirmation })
+useFocusTrap(confirmPanel, () => !!confirmation.value && editorActive.value)
 const imagePath = ref('')
 const imageDisplay = ref('')
 // 프리뷰가 살아있는 동안 캔버스는 이 base64 를 원본 위에 겹쳐 보여준다(EditorCanvas 프리뷰 레이어).
@@ -462,6 +493,7 @@ function _resetDocTransients() {
 
 function loadImage(path: string) {
   if (!path) return
+  dismissConfirmation()
   // 새 문서 — 진행 중인 저장·편집(editorProcess)의 결과가 늦게 와도 이 문서에는 적용하지 않는다
   _docGen++
   _resetDocTransients()
@@ -1146,7 +1178,9 @@ function onDrawParamsChanged(p: Partial<{ color: string; size: number; opacity: 
 
 // 앱에 색상 선택 다이얼로그가 없다(QColorDialog 미사용). 브리지 왕복 없이
 // 네이티브 컬러 입력을 띄운다. 실패하면 패널의 12색 팔레트가 그대로 대안이다.
+let closeColorPicker: (() => void) | undefined
 function pickColor(target: 'draw' | 'gradient' | 'wmText') {
+  closeColorPicker?.()
   const el = document.createElement('input')
   el.type = 'color'
   // 지금 쓰는 색에서 시작한다 — 예전엔 워터마크 글자 색을 고를 때마다 흰색부터 다시 골라야 했다
@@ -1154,16 +1188,24 @@ function pickColor(target: 'draw' | 'gradient' | 'wmText') {
     : target === 'wmText' ? wmTextColor.value : drawGradientEnd.value
   el.style.position = 'fixed'; el.style.left = '-9999px'
   document.body.appendChild(el)
+  const remove = () => {
+    clearTimeout(timeout)
+    el.remove()
+    if (closeColorPicker === remove) closeColorPicker = undefined
+  }
+  const timeout = setTimeout(remove, 120_000)
+  closeColorPicker = remove
   el.addEventListener('change', () => {
     const v = el.value
     // 패널은 drawParams 를 props 로 보므로 여기만 바꾸면 표시도 따라온다
     if (target === 'draw') { drawParams.value = { ...drawParams.value, color: v } }
     else if (target === 'gradient') { drawGradientEnd.value = v }
     else { wmTextColor.value = v }
-    el.remove()
+    remove()
   })
-  el.addEventListener('cancel', () => el.remove())
-  el.click()
+  el.addEventListener('cancel', remove, { once: true })
+  el.addEventListener('blur', remove, { once: true })
+  try { el.click() } catch { remove() }
 }
 
 // 지금 이미지를 인페인트로 넘긴다. 백엔드에 이미 send_to_inpaint 액션이 있다
@@ -1208,10 +1250,21 @@ const hasSelection = computed(() => !!selection.value)
 // 동작이므로(마스킹은 그 탭에서 한다) 이미지가 열려 있으면 충분하다.
 const canInpaint = computed(() => !!imagePath.value)
 
-function onDrop(e: DragEvent) {
+let dropSequence = 0
+async function onDrop(e: DragEvent) {
   isDragging.value = false
-  const file = e.dataTransfer?.files?.[0]
-  if (file && (file as any).path) loadImage((file as any).path.replace(/\\/g, '/'))
+  const sequence = ++dropSequence
+  const doc = _docGen
+  const { paths, unresolved } = droppedImagePaths(e.dataTransfer)
+  if (paths.length) { loadImage(paths[0]); return }
+  const file = Array.from(e.dataTransfer?.files || []).find(f => f.type.startsWith('image/') || /\.(png|jpe?g|webp|bmp)$/i.test(f.name))
+  if (!unresolved || !file) return
+  try {
+    const path = await importDroppedImage(file)
+    if (sequence === dropSequence && doc === _docGen) loadImage(path)
+  } catch (error) {
+    requestAction('show_toast', { type: 'error', msg: error instanceof Error ? error.message : '이미지를 열지 못했습니다.' })
+  }
 }
 
 function openFile() { requestAction('editor_open_file') }
@@ -1374,10 +1427,11 @@ async function pasteFromClipboard() {
 }
 
 function confirmClose() {
-  if (isDirty.value) {
-    if (!window.confirm('저장하지 않은 변경 사항이 있습니다.\n정말 닫으시겠습니까?')) return
+  if (!isDirty.value) { resetEditor(); return }
+  confirmation.value = {
+    title: '편집 닫기', message: '저장하지 않은 변경 사항을 버리고 닫을까요?',
+    accept: '버리고 닫기', cancel: '계속 편집', onAccept: resetEditor,
   }
-  resetEditor()
 }
 function resetEditor() {
   _resetDocTransients()
@@ -1406,12 +1460,22 @@ const CTRL_DOUBLE_TAP_MS = 300
 // keep-alive로 에디터 뷰가 항상 mount된 상태(탭 워밍)라도, 전역 keydown 핸들러는
 // 에디터 탭이 *활성*일 때만 동작해야 한다. (안 그러면 t2i 등에서 Ctrl+V/Z/Y/S/O를
 // 에디터가 가로채 일반 붙여넣기/실행취소가 막힘 — 워밍 도입 후 회귀)
-let _editorActive = false
-onActivated(() => { _editorActive = true })
-onDeactivated(() => { _editorActive = false })
+onActivated(() => {
+  editorActive.value = true
+  if (!recoveryChecked) {
+    recoveryChecked = true
+    void _checkAutoSaveRecovery()
+  }
+})
+onDeactivated(() => {
+  editorActive.value = false
+  closeColorPicker?.()
+  ++dropSequence
+})
 
 function onEditorKeyDown(e: KeyboardEvent) {
-  if (!_editorActive || appModalStack.isAnyOpen()) return   // 에디터 탭이 아니거나 모달이 열려 있을 땐 단축키 가로채지 않음
+  const { value: _editorActive } = editorActive
+  if (!_editorActive || appModalStack.isAnyOpen()) return
   // 격자 변형 중: Ctrl+Z = 마지막 점 이동 되돌리기, Esc = 취소, Enter = 적용
   if (handleMeshKey(e)) return
   // ── Ctrl 단독 두 번 빠르게 → 변환 reset (모자이크/그리기는 유지)
@@ -1551,7 +1615,9 @@ async function _tryAutoSave() {
  */
 function _openRecoveredWork(backend: any) {
   if (!backend?.editorRecoverAutoSave) return
+  const doc = _docGen
   backend.editorRecoverAutoSave((json: string) => {
+    if (doc !== _docGen) return
     try {
       const r = JSON.parse(json)
       if (!r.path) {
@@ -1567,21 +1633,20 @@ function _openRecoveredWork(backend: any) {
 }
 
 async function _checkAutoSaveRecovery() {
+  const doc = _docGen
   try {
     const backend: any = await getBackend()
     if (backend.editorCheckAutoSave) {
       backend.editorCheckAutoSave((json: string) => {
         try {
           const r = JSON.parse(json)
-          if (r.path && r.exists) {
-            if (window.confirm(
-              `이전 세션에 저장되지 않은 작업이 있습니다.\n` +
-              `(${r.basename || ''}, ${r.age_minutes || '?'}분 전)\n\n` +
-              `복구할까요?`
-            )) {
-              _openRecoveredWork(backend)
-            } else if (backend.editorClearAutoSave) {
-              backend.editorClearAutoSave(() => {})
+          if (r.path && r.exists && doc === _docGen && !imagePath.value) {
+            confirmation.value = {
+              title: '이전 작업 복구',
+              message: `${r.basename || '편집 중인 이미지'} · ${r.age_minutes ?? '?'}분 전 자동 저장. 작업을 다시 열까요?`,
+              accept: '복구', cancel: '복구본 삭제',
+              onAccept: () => _openRecoveredWork(backend),
+              onCancel: () => backend.editorClearAutoSave?.(() => {}),
             }
           }
         } catch {}
@@ -1603,7 +1668,6 @@ onMounted(() => {
   // 앱 시작 시 YOLO 모델 자동 감지 + 최근 파일 로드 + 크래시 복구 확인
   refreshYoloLabel()
   _loadRecentFiles()
-  _checkAutoSaveRecovery()
   document.addEventListener('keydown', onEditorKeyDown)
   // 5분마다 자동 저장 시도
   _autoSaveTimer = setInterval(_tryAutoSave, AUTO_SAVE_INTERVAL_MS)
@@ -1614,6 +1678,8 @@ onMounted(() => {
   window.addEventListener('editorSidePanelWidthChanged', _syncSidePanelWidthFromStorage)
 })
 onUnmounted(() => {
+  closeColorPicker?.()
+  ++dropSequence
   unsubs.splice(0).forEach((u) => u())
   document.removeEventListener('keydown', onEditorKeyDown)
   if (_autoSaveTimer) clearInterval(_autoSaveTimer)
@@ -1624,8 +1690,17 @@ onUnmounted(() => {
 })
 </script>
 
+<script lang="ts">
+// One recovery probe per running SPA, including when KeepAlive evicts the view.
+let recoveryChecked = false
+</script>
+
 <style scoped>
 .editor-view { width: 100%; height: 100%; display: flex; flex-direction: column; }
+.editor-confirm-backdrop { position: fixed; inset: 0; z-index: 950; display: grid; place-items: center; background: #0008; }
+.editor-confirm { max-width: min(380px, 90vw); background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border); border-radius: 14px; padding: 22px; }
+.editor-confirm h2 { margin: 0; font-size: 16px; }
+.editor-confirm p { margin: 12px 0 20px; overflow-wrap: anywhere; }
 
 /* 오른쪽 여백은 알림 종 자리다 (style.css --notif-gutter) — 이 줄은 창 오른쪽 끝까지 차서
    마지막 '닫기' 버튼이 종 밑에 깔려 눌리지 않았다 */

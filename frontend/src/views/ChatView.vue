@@ -23,9 +23,9 @@
         </div>
       </div>
       <div class="ct-foot">
-        <span class="ct-foot-label">모델 · {{ provider === 'lmstudio' ? 'LM Studio' : 'Ollama' }}</span>
-        <CustomSelect v-if="models.length" v-model="model" :options="models" placeholder="모델 선택..." @update:modelValue="saveModel" />
-        <span v-else class="ct-foot-none" :title="url">모델 없음 — 대화 설정에서 연결 확인</span>
+        <span class="ct-foot-label">모델 · {{ providerInfo.label }}</span>
+        <CustomSelect v-if="models.length" v-model="model" :options="models" :disabled="!!busyId" placeholder="모델 선택..." @update:modelValue="saveModel" />
+        <span v-else class="ct-foot-model" :class="{ 'ct-foot-none': !model }" :title="model || url">{{ model || '대화 설정에서 모델 선택' }}</span>
       </div>
     </aside>
 
@@ -39,21 +39,38 @@
           <span class="cm-sub">{{ model || '모델 없음' }}<template v-if="active?.messages.length"> · {{ active.messages.length }}개 메시지</template></span>
         </div>
         <div class="cm-tools">
-          <span class="cm-status" :class="{ busy: !!busyId, off: !models.length }">
-            <span class="dot"></span>{{ busyId ? '작업 중' : (models.length ? '준비됨' : '생성 가능 · 채팅 모델 없음') }}
+          <select v-model="provider" class="cm-provider-badge" :disabled="!!busyId" aria-label="대화 공급자 빠른 전환" @change="changeProvider">
+            <option v-for="p in CHAT_PROVIDERS" :key="p.id" :value="p.id">{{ p.label }}</option>
+          </select>
+          <span class="cm-status" :class="{ busy: !!busyId, off: !model }">
+            <span class="dot"></span>{{ busyId ? '작업 중' : (model ? '모델 선택됨' : '생성 가능 · 채팅 모델 없음') }}
           </span>
-          <button class="cm-tool" type="button" title="대화 설정 — 지침 · 답변 최대 토큰 · 문맥 창 · 온도" @click="showSystem = !showSystem" :class="{ on: showSystem }"><Icon name="settings" size="14" /></button>
+          <button class="cm-tool" type="button" title="대화 설정 — 공급자 · 모델 · 지침 · 출력" aria-controls="chat-settings" :aria-expanded="showSystem" @click="showSystem = !showSystem" :class="{ on: showSystem }"><Icon name="settings" size="14" /></button>
           <button class="cm-tool" type="button" title="Markdown 으로 내보내기" :disabled="!active?.messages.length" v-host-dialog="'chat_export'" @click="exportMarkdown"><Icon name="download" size="14" /></button>
           <button class="cm-tool" type="button" title="대화 내용 비우기" :disabled="!active?.messages.length" @click="clearMessages"><Icon name="eraser" size="14" /></button>
         </div>
       </header>
 
-      <div v-show="showSystem" class="cm-system">
+      <div id="chat-settings" v-show="showSystem" class="cm-system">
         <div class="cm-provider-row">
-          <label>대화 서버 <select v-model="provider" :disabled="!!busyId" @change="changeProvider"><option value="ollama">Ollama</option><option value="lmstudio">LM Studio</option></select></label>
-          <label>서버 주소 <input v-model.trim="url" :disabled="!!busyId" aria-label="대화 서버 주소" placeholder="http://localhost:1234" @input="markPreferencesEdited" @change="saveConnection" /></label>
+          <label>대화 공급자 <select v-model="provider" :disabled="!!busyId" @change="changeProvider"><option v-for="p in CHAT_PROVIDERS" :key="p.id" :value="p.id">{{ p.label }}</option></select></label>
+          <label>서버 주소 <input v-model.trim="url" :disabled="!!busyId" :readonly="isCloudProvider && !canManageKeys" aria-label="대화 서버 주소"
+            :placeholder="providerInfo.defaultUrl" :title="isCloudProvider && !canManageKeys ? '웹 모드는 공급자의 기본 주소를 사용합니다.' : undefined" @input="markPreferencesEdited" @change="saveConnection" /></label>
+          <label>모델 <input v-model.lazy.trim="model" list="chat-provider-models" :disabled="!!busyId" aria-label="대화 모델 이름" @input="markPreferencesEdited" @change="saveModel" /></label>
+          <datalist id="chat-provider-models"><option v-for="name in models" :key="name" :value="name"></option></datalist>
           <button type="button" :disabled="modelsLoading || !!busyId" @click="requestModels">모델 목록 새로고침</button>
         </div>
+        <label class="cm-default-tagger">기본 추출 방식 <select v-model="defaultTagger" :disabled="!!busyId" @change="saveDefaultTagger"><option v-for="t in CHAT_TAGGERS" :key="t.id" :value="t.id">{{ t.label }}</option></select></label>
+        <form v-if="isCloudProvider && showSystem" :key="provider" class="cm-provider-row cm-key-row" @submit.prevent="submitKey">
+          <label>🔒 로컬 보안 저장소 · {{ providerInfo.label }} API 키
+            <input ref="keyInput" type="password" required aria-label="공급자 API 키" autocomplete="new-password" spellcheck="false"
+              :disabled="!canManageKeys || keyPending || !!busyId" :placeholder="keyConfigured ? keyMasked || '••••••••' : 'API 키 입력'" />
+          </label>
+          <button type="submit" :disabled="!canManageKeys || keyPending || !!busyId">키 저장</button>
+          <button type="button" :disabled="!canManageKeys || !keyConfigured || keyPending || !!busyId" @click="removeKey">키 삭제</button>
+          <span role="status">{{ !canManageKeys ? '데스크톱 앱에서 키를 관리할 수 있습니다.' : keyPending ? '처리 중…' : keyConfigured ? '키 저장됨' : '저장된 키 없음' }}</span>
+          <span v-if="keyError" role="alert" class="cm-schema-error">{{ keyError }}</span>
+        </form>
         <p v-if="modelsError" class="cm-schema-error" role="alert">{{ modelsError }}</p>
         <p v-if="provider === 'lmstudio'" class="cm-settings-hint">LM Studio의 Developer에서 서버를 시작하세요 (기본 포트 1234). 주소는 /v1 포함·생략 모두 가능합니다. 인증 없는 로컬 서버 연결을 지원하며, 문맥 길이·모델 로딩 설정은 LM Studio에서 변경합니다. AI 어시스트의 Ollama 설정은 변경하지 않습니다.</p>
         <label for="chat-system-prompt">지침 — 모든 대화의 맨 앞에 붙습니다</label>
@@ -74,7 +91,7 @@
         <details class="cm-structured" :open="structuredEnabled">
           <summary>구조화된 출력 · JSON 스키마</summary>
           <label class="cm-schema-toggle"><input v-model="structuredEnabled" type="checkbox" :disabled="!!busyId" @change="saveStructured" /> JSON 스키마로 대화 응답 형식 제한</label>
-          <p class="cm-settings-hint">첨부 이미지를 보면서 JSON 형식으로 답할 수 있습니다. 이미지 인식은 비전 모델이 필요하며, 모델에 따라 스키마 지원 범위가 다릅니다. 요청 모드는 자유롭게 선택할 수 있고, 이미지·영상 생성 결과에는 JSON 스키마를 적용하지 않습니다. Ollama는 format, LM Studio는 response_format으로 전달하며, 구조를 제한해도 내용의 정확성까지 보장하지는 않습니다.</p>
+          <p class="cm-settings-hint">대화 응답에 적용할 JSON 형식을 지정하세요. 첨부 이미지 설명에는 비전 모델이 필요합니다. 프롬프트 추출은 대상 생성 모델의 전용 스키마를 사용합니다.</p>
           <label for="chat-json-schema">JSON Schema (Draft 2020-12 · 참조 없는 인라인 스키마)</label>
           <textarea id="chat-json-schema" v-model="schemaText" :disabled="!!busyId" rows="9" spellcheck="false" maxlength="128000" :aria-invalid="!!schemaError" aria-describedby="chat-schema-help" @blur="schemaAutosave.flush"></textarea>
           <p class="cm-settings-hint" role="status" aria-live="polite">{{ schemaSaveStatus }}</p>
@@ -104,7 +121,7 @@
             <span>온도 {{ chatOptions.temperature.toFixed(1) }}</span>
             <input type="range" min="0" max="2" step="0.1" v-model.number="chatOptions.temperature" aria-describedby="chat-temperature-help" @change="saveChatOptions" />
           </label>
-          <span class="cm-opt-hint">답이 중간에 끊기면 답변 최대 토큰과 문맥 창을 같이 늘리세요. 문맥 창이 클수록 VRAM 을 더 씁니다 (이미지 한 장이 수백 토큰).</span>
+          <span v-if="provider === 'ollama'" class="cm-opt-hint">답이 중간에 끊기면 답변 최대 토큰과 문맥 창을 확인하세요. 문맥 창이 클수록 VRAM을 더 사용합니다.</span>
         </div>
         <p id="chat-temperature-help" class="cm-settings-hint">온도는 표현의 다양성입니다. 낮을수록 보수적이고 반복 가능한 답, 높을수록 다양한 답을 만듭니다. 태그·사실 설명은 낮게, 아이디어 탐색은 높게 조절하세요. 정확도를 보장하는 설정은 아닙니다.</p>
         <div class="cm-model-info" aria-live="polite">
@@ -117,7 +134,7 @@
             <span>이미지 이해: {{ modelInfo.vision === true ? '지원' : modelInfo.vision === false ? '미지원' : '확인 불가' }} · 추론: {{ modelInfo.thinkingMode === 'levels' ? '강도 선택 (OFF 불가)' : modelInfo.thinkingMode === 'boolean' ? '켜기/끄기 지원' : modelInfo.thinkingMode === 'none' ? '미지원' : '확인 불가' }}<template v-if="modelInfo.contextLength"> · 모델 최대 문맥 {{ modelInfo.contextLength.toLocaleString() }} 토큰</template></span>
           </template>
           <label v-if="modelInfo?.thinkingMode === 'levels'" class="cm-thinking-level">추론 강도 <select v-model="thinkingLevel" @change="saveThinkingLevel"><option value="low">낮음 · 빠르게</option><option value="medium">중간</option><option value="high">높음 · 깊게</option></select></label>
-          <p class="cm-settings-hint">MoE는 모델 내부 구조로 자동 사용됩니다. Dense↔MoE 전환이나 전문가 수 변경은 Ollama 채팅 옵션이 아닙니다. 다른 구조를 쓰려면 모델을 선택하세요. 도구 사용은 모델 지원 여부와 별개로 이 채팅에서는 실행하지 않습니다.</p>
+          <p v-if="provider === 'ollama'" class="cm-settings-hint">MoE는 모델 내부 구조입니다. 다른 구조를 쓰려면 모델을 변경하세요.</p>
         </div>
         <details class="cm-assist-link">
           <summary>Settings와 연동된 AI 어시스트 지침 편집 · 대화에는 적용 안 됨</summary>
@@ -129,11 +146,16 @@
         <div class="cm-col">
           <!-- 빈 상태 -->
           <div v-if="!active || !active.messages.length" class="cm-hero">
-            <div class="cm-hero-mark"><Icon name="sparkles" size="22" /></div>
-            <h3>무엇을 도와드릴까요?</h3>
-            <p>로컬 모델과 대화하거나 이미지·영상을 실제로 생성합니다. 생성에는 Ollama가 필요하지 않습니다. 참조 이미지 한 장을 첨부하면 편집·이미지 기반 영상으로 이어집니다.</p>
-            <div class="cm-suggest">
-              <button v-for="s in SUGGESTIONS" :key="s" type="button" @click="draft = s; focusComposer()">{{ s }}</button>
+            <h3>무엇을 함께 만들어 볼까요?</h3>
+            <div class="cm-hero-cards">
+              <button v-for="card in HERO_CARDS" :key="card.mode" type="button" :aria-pressed="generationRequest.mode === card.mode" :disabled="!!busyId" @click="selectMode(card.mode)">
+                <Icon :name="card.icon" size="23" />
+                <strong>{{ card.label }}</strong><span>{{ card.hint }}</span>
+              </button>
+            </div>
+            <div class="cm-tagger-pills" role="group" aria-label="프롬프트 추출 방식 빠른 선택">
+              <button v-for="t in CHAT_TAGGERS" :key="t.id" type="button" :aria-pressed="generationRequest.mode === 'extract_prompt' && selectedTagger === t.id" :disabled="!!busyId"
+                @click="selectTagger(t.id)">{{ t.label }}</button>
             </div>
           </div>
 
@@ -149,12 +171,15 @@
                 <summary><Icon name="bulb" size="12" /> {{ m.pending && !m.content ? '생각하는 중…' : `생각 (${m.thinking.length}자)` }}</summary>
                 <pre>{{ m.thinking }}</pre>
               </details>
-              <pre v-if="m.role === 'assistant' && m.structured" class="msg-content msg-json">{{ m.content }}</pre>
+              <ChatExtractionCard v-if="m.role === 'assistant' && (m.generation?.kind === 'extract_prompt' || m.generationRequest?.mode === 'extract_prompt' || m.extractions?.length)"
+                :message="m" :elapsed="session.elapsedSeconds(m)" :busy="!!busyId" @cancel="stop" @copy="copyText" @generate="session.generateFromExtraction(m, $event)" />
+              <pre v-else-if="m.role === 'assistant' && m.structured" class="msg-content msg-json">{{ m.content }}</pre>
               <div v-else-if="m.role === 'assistant'" class="msg-content md" v-html="markdownOf(m)"></div>
               <div v-else class="msg-content plain">{{ m.content }}</div>
-              <div v-if="m.generation && m.pending" class="msg-generation" role="status" aria-live="polite">
+              <div v-if="m.generation && m.generation.kind !== 'extract_prompt' && m.pending" class="msg-generation" role="status" aria-live="polite">
                 <strong>{{ m.generation.kind === 'video' ? '영상 생성' : '이미지 생성' }}</strong>
                 <span>{{ m.generation.message || '생성 중' }}</span>
+                <small>경과 {{ session.elapsedSeconds(m) }}초</small>
                 <progress v-if="m.generation.progress !== undefined" max="100" :value="m.generation.progress"></progress>
               </div>
               <div v-if="m.artifacts?.length" class="msg-artifacts">
@@ -164,11 +189,11 @@
                   <img v-else :src="mediaUrl(a.path)" alt="생성 결과" @load="onMediaLoad" />
                   <figcaption><span :title="a.path">{{ a.filename || '생성 결과' }}</span>
                     <button type="button" @click="copyText(a.path)">경로 복사</button>
-                    <button v-if="a.kind === 'image'" type="button" @click="attachments = [a.path]; focusComposer()">참조로 사용</button>
+                    <button v-if="a.kind === 'image'" type="button" @click="addImagePath(a.path); focusComposer()">참조로 사용</button>
                   </figcaption>
                 </figure>
               </div>
-              <div v-if="m.pending && !m.content && !m.thinking && !m.generation" class="msg-thinking"><span></span><span></span><span></span></div>
+              <div v-if="m.pending && !m.content && !m.thinking && !m.generation && m.generationRequest?.mode !== 'extract_prompt'" class="msg-thinking"><span></span><span></span><span></span></div>
               <div v-if="m.error" class="msg-error">{{ m.error }}</div>
               <div v-else-if="m.doneReason === 'length' && !m.pending" class="msg-cut">답변 최대 토큰에 걸려 잘렸습니다 — 톱니(설정)에서 늘릴 수 있습니다</div>
               <div class="msg-actions" v-if="!m.pending">
@@ -185,36 +210,52 @@
         <button v-if="!followBottom" class="cm-jump" type="button" @click="scrollToBottom(true)" title="맨 아래로"><Icon name="arrow-down" size="14" /></button>
          <div class="cm-composer" :class="{ drag: dragOver }">
          <div class="cmp-generation-options">
-           <label>요청 <select v-model="generationRequest.mode" :disabled="!!busyId" aria-label="채팅 또는 생성 모드">
+           <label>요청 <select v-model="composerMode" :disabled="!!busyId" aria-label="채팅 또는 생성 모드">
              <option value="auto">자동</option><option value="chat">대화만</option>
              <option value="image">이미지 생성</option><option value="video">영상 · H3 기본 품질</option>
+             <option value="extract_prompt">이미지 → 프롬프트</option>
            </select></label>
            <label v-if="generationRequest.mode === 'auto' || generationRequest.mode === 'image'">이미지 모델
              <select v-model="generationRequest.family" :disabled="!!busyId" aria-label="이미지 생성 모델">
-               <option value="current">현재 선택 모델 · Anima 등</option><option value="krea2">Krea2</option>
+               <option value="current">현재 선택 모델</option>
+               <option v-for="f in IMAGE_FAMILIES" :key="f.id" :value="f.id">{{ f.label }}</option>
              </select>
            </label>
+           <template v-if="generationRequest.mode === 'extract_prompt'">
+             <label>추출 대상 <select v-model="generationRequest.family" :disabled="!!busyId" aria-label="프롬프트 추출 대상 모델">
+               <option v-for="f in EXTRACTION_FAMILIES" :key="f.id" :value="f.id">{{ f.label }}</option>
+             </select></label>
+             <label>추출 방식 <select v-model="selectedTagger" :disabled="!!busyId" aria-label="프롬프트 추출 방식">
+               <option v-for="t in CHAT_TAGGERS" :key="t.id" :value="t.id">{{ t.label }}</option>
+             </select></label>
+             <label v-if="selectedTagger !== 'vlm'">분석 <select v-model="generationRequest.extractMode" aria-label="태그 또는 태그와 이미지 분석" :disabled="!!busyId">
+               <option value="fast">빠르게 · 태그</option><option value="detailed">자세히 · 태그와 이미지</option>
+             </select></label>
+           </template>
            <label v-if="generationRequest.mode === 'video'">길이
              <select v-model.number="generationRequest.duration" :disabled="!!busyId" aria-label="영상 길이">
                <option :value="3">3초</option><option :value="5">5초</option><option :value="10">10초</option>
              </select>
            </label>
-           <label v-if="attachments.length && generationRequest.family === 'current' && generationRequest.mode !== 'video'">변화량
+           <label v-if="attachments.length && generationRequest.family === 'current' && ['auto', 'image'].includes(generationRequest.mode)">변화량
              <input v-model.number="generationRequest.denoise" type="number" min="0.01" max="1" step="0.05" :disabled="!!busyId" aria-label="이미지 편집 변화량" />
            </label>
-           <small>{{ structuredEnabled ? 'JSON 스키마: 대화·이미지 인식 응답에 적용 · 이미지·영상 생성 결과에는 미적용' : generationRequest.mode === 'chat' ? '대화 모델에 질문만 전달합니다' : '자동은 명확한 생성 요청만 실행 · 현재 모델은 T2I 설정 사용 · Krea2/H3는 ComfyUI 필요' }}</small>
+           <small v-if="generationRequest.mode === 'extract_prompt'">{{ selectedTagger === 'vlm' ? '선택한 비전 모델이 이미지를 직접 보고 프롬프트를 작성합니다.' : generationRequest.extractMode === 'detailed' ? '선택한 비전 모델이 이미지와 추출한 태그를 함께 읽습니다.' : '이미지마다 태그를 추출한 뒤 선택한 대화 모델이 프롬프트를 작성합니다.' }}</small>
+           <small v-else-if="structuredEnabled">JSON 스키마를 대화와 이미지 인식 응답에 적용합니다.</small>
          </div>
         <div v-if="attachments.length" class="cmp-attach">
           <div v-for="(a, i) in attachments" :key="i" class="cmp-thumb">
-            <img :src="imageSrc(a)" alt="" />
-            <button type="button" title="첨부 제거" @click="attachments.splice(i, 1)"><Icon name="close" size="11" /></button>
+            <img :src="imageSrc(a)" :alt="`첨부 이미지 ${i + 1}`" />
+            <button type="button" :aria-label="`이미지 ${i + 1} 첨부 제거`" title="첨부 제거" @click="attachments.splice(i, 1)"><Icon name="close" size="11" /></button>
           </div>
         </div>
         <textarea ref="composerRef" v-model="draft" class="cmp-input" rows="1" spellcheck="false"
-          placeholder="질문하거나 생성할 장면을 입력하세요 — Enter 보내기 · Shift+Enter 줄바꿈"
-          @keydown="onComposerKey" @input="autoGrow" @paste="onPaste"></textarea>
+          :placeholder="composerPlaceholder" aria-label="대화 입력"
+          @keydown="onComposerKey" @input="autoGrow" @paste="pasteImages"></textarea>
         <div class="cmp-bar">
-          <span class="cmp-hint"><Icon name="image" size="13" /> 이미지·텍스트 파일을 끌어 놓거나 붙여 넣기 · 히스토리 카드도 됩니다</span>
+          <input ref="fileInput" type="file" accept="image/*" multiple hidden @change="chooseFiles" />
+          <button type="button" class="cmp-attach-button" :disabled="attachments.length + preparingImages >= MAX_CHAT_IMAGES" @click="fileInput?.click()"><Icon name="image" size="14" /> 이미지 첨부 {{ attachments.length }}/{{ MAX_CHAT_IMAGES }}</button>
+          <span class="cmp-hint">{{ preparingImages ? '이미지 준비 중…' : '파일 끌어 놓기 · 붙여넣기' }}</span>
           <span class="cmp-spacer"></span>
           <button v-if="modelInfo?.thinkingMode === 'boolean'" type="button" class="cmp-think" :class="{ on: deepThink }" @click="toggleThink"
             :title="deepThink ? '깊은 추론 켜짐 — 답하기 전에 생각합니다 (느리고, 생각이 접힌 블록으로 보입니다)' : '깊은 추론 꺼짐 — 바로 답합니다 (빠름)'">
@@ -238,27 +279,20 @@
 </template>
 
 <script setup lang="ts">
-/**
- * 대화 탭 — 로컬 Ollama 와 스트리밍으로 대화한다.
- *
- * GemmaStudio 의 골격을 따랐다: 왼쪽에 대화 목록, 가운데에 **말풍선이 아닌 한 열**의
- * 메시지, 아래에 카드형 컴포저. 다른 점 하나 — 여기서는 이미지를 **모델에게 픽셀로**
- * 보낸다(GemmaStudio 는 OCR 글자만 보냈다). 그래서 Settings 의 추천 모델이 전부
- * 비전 모델이다.
- *
- * 대화 목록 · 보내기 · 받기 · 파일 저장은 composables/useChatSession, 서버 · 모델 · 지침 · 스키마
- * 설정은 composables/useChatPreferences 에 있다 — 우하단 도크의 작은 대화 패널
- * (components/dock/ChatMiniPanel.vue)이 같은 대화와 설정을 나눠 쓴다. 여기 남은 것은 이 화면의
- * 표시 상태(검색 · 첨부 · 스크롤 · 이름 바꾸기 · 확인 창 · 설정 패널)다.
- */
+/** 대화 탭과 도크는 세션·공급자·생성 옵션을 공유하고, 각 입력창은 자신의 초안과 첨부를 관리한다. */
 import { computed, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import { requestAction } from '../stores/widgetStore.js'
 import { vHostDialog } from '../utils/hostDialogs'
 import { mediaUrl } from '../utils/media.js'
 import { createMarkdownMemo } from '../utils/chatMarkdown'
 import { copyTextToClipboard } from '../utils/clipboard'
-import { CHAT_SYSTEM_PRESETS, selectSystemPreset } from '../utils/chatSettings'
-import { artifactMarkdown, type GenerationRequest } from '../utils/chatGeneration'
+import { CHAT_PROVIDERS, CHAT_SYSTEM_PRESETS, CHAT_TAGGERS, providerInfo as getProviderInfo, selectSystemPreset, type ChatTagger } from '../utils/chatSettings'
+import { artifactMarkdown, canSendChatInput, EXTRACTION_FAMILIES, IMAGE_FAMILIES, MAX_CHAT_IMAGES, type GenerationRequest } from '../utils/chatGeneration'
+import { droppedImagePaths } from '../utils/dropPaths'
+import { appModalStack } from '../utils/modalStack'
+import { useModalLayer } from '../composables/useModalLayer'
+import { useChatImages } from '../composables/useChatImages'
+import ChatExtractionCard from '../components/ChatExtractionCard.vue'
 import CustomSelect from '../components/CustomSelect.vue'
 import AiAssistInstructionsSettings from '../components/AiAssistInstructionsSettings.vue'
 import InstructionPresets from '../components/InstructionPresets.vue'
@@ -268,21 +302,22 @@ import { CTX_CHOICES, PREDICT_CHOICES, useChatPreferences } from '../composables
 import { useChatSession, type ChatMessage, type ChatThread } from '../composables/useChatSession'
 import type { AiAssistInstructions, InstructionPreset } from '../types/bridge'
 
-const SUGGESTIONS = [
-  '이 프롬프트를 더 자연스럽게 다듬어 줘',
-  '첨부한 이미지를 자세히 설명해 줘',
-  '이 장면에 어울리는 Danbooru 태그를 추천해 줘',
-  '눈밭에 앉아 있는 고양이 이미지 만들어줘',
-]
+const HERO_CARDS = [
+  { mode: 'image', label: '이미지 만들기', icon: 'image', hint: '장면을 묘사하거나 참조 이미지를 첨부하세요.' },
+  { mode: 'video', label: '영상 만들기', icon: 'video', hint: 'H3로 장면과 움직임을 영상에 담으세요.' },
+  { mode: 'extract_prompt', label: '이미지 → 프롬프트', icon: 'tag', hint: '이미지에서 모델에 맞는 프롬프트를 추출하세요.' },
+] as const
 
 // ── 공유 상태 — 설정 · 대화 목록 (도크 대화 패널과 같은 것) ──
 const {
-  generationRequest, models, provider, model, url, modelsError, modelsLoading,
+  generationRequest, composerMode, selectedTagger, models, provider, model, url, modelsError, modelsLoading,
   structuredEnabled, schemaText, schemaAutosave, schemaSaveError, schemaSaveStatus, schemaError,
   systemPrompt, personalSystemPrompt, modelInfo, modelInfoError, modelInfoLoading,
   thinkingLevel, chatOptions, deepThink,
   markPreferencesEdited, saveThinkingLevel, saveChatOptions, toggleThink, saveModel, saveSystemPrompt,
   schemaProblem, saveStructured, savePreferences, changeProvider, saveConnection,
+  defaultTagger, saveDefaultTagger, isCloudProvider, canManageKeys, keyConfigured, keyMasked, keyPending,
+  keyError, saveApiKey, deleteApiKey,
   requestModelInfo, requestModels,
 } = useChatPreferences()
 const session = useChatSession()
@@ -291,7 +326,10 @@ const { activeId, busyId, active, sortedThreads, stop, flushSave } = session
 // ── 이 화면의 상태 ──
 const search = ref('')
 const draft = ref('')
-const attachments = ref<string[]>([])
+const { attachments, preparingImages, addImageFiles, addImagePath, pasteImages, clearImages } = useChatImages()
+const fileInput = ref<HTMLInputElement | null>(null)
+const keyInput = ref<HTMLInputElement | null>(null)
+const providerInfo = computed(() => getProviderInfo(provider.value))
 const schemaExamplePending = ref(false)
 const systemPreset = ref('')
 const customSystemPresets = ref<InstructionPreset[]>([])
@@ -307,24 +345,56 @@ const dragOver = ref(false)
 const followBottom = ref(true)
 const renaming = ref(false)
 const renameDraft = ref('')
+let renameTargetId = ''
 const renameRef = ref<HTMLInputElement | null>(null)
 const composerRef = ref<HTMLTextAreaElement | null>(null)
 const scrollRef = ref<HTMLElement | null>(null)
 const bottomRef = ref<HTMLElement | null>(null)
+useModalLayer({ isOpen: () => !!confirmation.value, close: dismissConfirmation })
+
+function submitKey() {
+  const input = keyInput.value
+  if (!input?.value.trim()) return
+  const value = input.value.trim()
+  input.value = ''
+  saveApiKey(value)
+}
+function removeKey() {
+  if (keyInput.value) keyInput.value.value = ''
+  deleteApiKey()
+}
+function selectMode(mode: GenerationRequest['mode']) {
+  composerMode.value = mode
+  focusComposer()
+}
+function selectTagger(tagger: ChatTagger) {
+  selectMode('extract_prompt')
+  selectedTagger.value = tagger
+}
+const composerPlaceholder = computed(() => ({
+  auto: '질문하거나 생성할 장면을 입력하세요',
+  chat: '대화 모델에 보낼 메시지를 입력하세요',
+  image: '어떤 이미지를 만들까요?',
+  video: '장면과 카메라의 움직임을 묘사하세요',
+  extract_prompt: '이미지를 첨부하세요. 강조할 부분이 있다면 함께 적어 주세요.',
+})[composerMode.value])
 
 const visibleThreads = computed(() => {
   const q = search.value.trim().toLowerCase()
   const list = sortedThreads.value
   return q ? list.filter((t) => (t.title || '').toLowerCase().includes(q)) : list
 })
-const canSend = computed(() => !busyId.value && (draft.value.trim().length > 0 || attachments.value.length > 0))
+const canSend = computed(() => !!active.value && !busyId.value && !preparingImages.value &&
+  canSendChatInput(composerMode.value, draft.value, attachments.value.length))
 
 // 답의 마크다운은 메시지별로 캐시한다 — 스트리밍 중 40ms 패킷마다 화면이 다시 그려져도
 // 바뀐(스트리밍 중인) 답만 다시 렌더한다. HTML 은 여전히 renderMarkdown 만 만든다.
 const markdownOf = createMarkdownMemo()
+let chatVisible = true
 
 // 대화 목록이 알려 주는 화면 일 — 스크롤 따라가기 · 저절로 열린 빈 대화의 입력칸 포커스
 const offActivity = session.onChatActivity((kind) => {
+  if (!chatVisible) return
   if (kind === 'thread-opened') focusComposer()
   else if (kind === 'asked') { followBottom.value = true; nextTick(() => scrollToBottom(false)) }
   else if (followBottom.value) nextTick(() => scrollToBottom(false))
@@ -345,12 +415,15 @@ function clearMessages() {
 function openConfirmation(kind: 'clear' | 'delete', thread: ChatThread) {
   confirmationFocus = document.activeElement as HTMLElement | null
   confirmation.value = { kind, id: thread.id, title: thread.title }
-  nextTick(() => { confirmRef.value?.showModal(); confirmCancelRef.value?.focus() })
+  nextTick(() => { if (confirmation.value) { confirmRef.value?.showModal(); confirmCancelRef.value?.focus() } })
 }
 function dismissConfirmation() {
   confirmRef.value?.close()
   confirmation.value = null
-  nextTick(() => { if (confirmationFocus?.isConnected) confirmationFocus.focus(); else focusComposer() })
+  nextTick(() => {
+    if (!chatVisible || appModalStack.isAnyOpen()) return
+    if (confirmationFocus?.isConnected) confirmationFocus.focus(); else focusComposer()
+  })
 }
 function confirmDeletion() {
   const action = confirmation.value
@@ -375,6 +448,7 @@ function exportMarkdown() {
 }
 function startRename() {
   if (!active.value) return
+  renameTargetId = active.value.id
   renameDraft.value = active.value.title || ''
   renaming.value = true
   nextTick(() => renameRef.value?.select())
@@ -386,16 +460,17 @@ function onRenameEnter(e: KeyboardEvent) {
 function finishRename() {
   if (!renaming.value) return
   renaming.value = false
-  if (active.value) { active.value.title = renameDraft.value.trim().slice(0, 80); active.value.updatedAt = Date.now() }
+  const thread = session.threads.value.find(t => t.id === renameTargetId)
+  if (thread) { thread.title = renameDraft.value.trim().slice(0, 80); thread.updatedAt = Date.now() }
 }
 
 // ── 보내기 ──
 function send() {
   if (!canSend.value || !active.value) return
   if (!checkSchema()) return
-  session.sendMessage(active.value, draft.value.trim(), attachments.value, generationRequest.value)
+  if (!session.sendMessage(active.value, draft.value.trim(), attachments.value, generationRequest.value)) return
   draft.value = ''
-  attachments.value = []
+  clearImages()
   nextTick(autoGrow)   // v-model 이 DOM 을 비운 *뒤에* 재야 컴포저가 한 줄로 돌아온다
 }
 function regenerate() {
@@ -406,28 +481,11 @@ function isLast(m: ChatMessage) {
   return msgs[msgs.length - 1] === m
 }
 
-// ── 첨부 — 이미지는 픽셀로 보낸다. 큰 사진은 1024px 로 줄여 base64 (모델·저장 둘 다 가볍게) ──
-async function addImageFile(file: File) {
-  if (!file.type.startsWith('image/')) return
-  const dataUrl = await new Promise<string>((resolve, reject) => {
-    const r = new FileReader(); r.onload = () => resolve(String(r.result)); r.onerror = reject; r.readAsDataURL(file)
-  })
-  attachments.value.push(await downscale(dataUrl))
-}
-function downscale(dataUrl: string, max = 1024): Promise<string> {
-  return new Promise((resolve) => {
-    const img = new Image()
-    img.onload = () => {
-      const scale = Math.min(1, max / Math.max(img.width, img.height))
-      if (scale >= 1) { resolve(dataUrl); return }
-      const c = document.createElement('canvas')
-      c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale)
-      c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height)
-      resolve(c.toDataURL('image/jpeg', 0.9))
-    }
-    img.onerror = () => resolve(dataUrl)
-    img.src = dataUrl
-  })
+function chooseFiles(e: Event) {
+  const input = e.target as HTMLInputElement
+  const files = Array.from(input.files || [])
+  input.value = ''
+  void addImageFiles(files)
 }
 const TEXT_EXT = /\.(txt|md|json|ya?ml|toml|csv|py|js|ts|vue|html?|css|xml|ini|cfg|log|sh|ps1|bat)$/i
 async function addTextFile(file: File) {
@@ -437,25 +495,20 @@ async function addTextFile(file: File) {
   draft.value = (draft.value ? draft.value + '\n\n' : '') + `파일 \`${file.name}\`:\n\`\`\`${lang}\n${text}\n\`\`\`\n`
   nextTick(autoGrow)
 }
-function onDrop(e: DragEvent) {
+async function onDrop(e: DragEvent) {
   dragOver.value = false
   const files = [...(e.dataTransfer?.files || [])]
   if (files.length) {
-    files.slice(0, 8).forEach((f) => {
-      if (f.type.startsWith('image/')) addImageFile(f)
-      else if (f.type.startsWith('text/') || TEXT_EXT.test(f.name)) addTextFile(f)
-    })
+    const images = files.filter(f => f.type.startsWith('image/') || /\.(?:png|jpe?g|webp|bmp|gif|avif|tiff?)$/i.test(f.name))
+    void addImageFiles(images)
+    for (const file of files.filter(f => !images.includes(f) && (f.type.startsWith('text/') || TEXT_EXT.test(f.name))).slice(0, 8)) {
+      try { await addTextFile(file) }
+      catch { requestAction('show_toast', { type: 'error', msg: '첨부할 텍스트 파일을 읽지 못했습니다.' }) }
+    }
     return
   }
   // 히스토리·갤러리 카드는 경로 텍스트로 온다 — Python 이 파일을 읽어 base64 로 넣는다
-  const path = e.dataTransfer?.getData('text/plain') || ''
-  if (path && /[\\/]/.test(path) && attachments.value.length < 8) attachments.value.push(path.replace(/\\/g, '/'))
-}
-function onPaste(e: ClipboardEvent) {
-  const items = [...(e.clipboardData?.items || [])].filter((it) => it.type.startsWith('image/'))
-  if (!items.length) return
-  e.preventDefault()
-  items.forEach((it) => { const f = it.getAsFile(); if (f) addImageFile(f) })
+  for (const path of droppedImagePaths(e.dataTransfer).paths) addImagePath(path)
 }
 function imageSrc(v: string) { return v.startsWith('data:') ? v : mediaUrl(v) }
 
@@ -470,10 +523,10 @@ function autoGrow() {
   el.style.height = 'auto'
   el.style.height = Math.min(el.scrollHeight, 180) + 'px'
 }
-function focusComposer() { nextTick(() => composerRef.value?.focus()) }
+function focusComposer() { nextTick(() => { if (chatVisible && !appModalStack.isAnyOpen()) composerRef.value?.focus() }) }
 function onGlobalKey(e: KeyboardEvent) {
-  if (confirmation.value) return
-  if (e.ctrlKey && (e.key === 'n' || e.key === 'N') && document.querySelector('.chat-view')) { e.preventDefault(); newThread() }
+  if (!chatVisible || e.defaultPrevented || isImeComposing(e) || appModalStack.isAnyOpen()) return
+  if (e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && e.key.toLowerCase() === 'n') { e.preventDefault(); newThread() }
 }
 
 // ── 스크롤 ──
@@ -493,12 +546,16 @@ function onMediaLoad() {
 }
 function scrollToBottom(smooth: boolean) {
   const el = scrollRef.value
-  if (!el) return
+  if (!chatVisible || !el) return
   if (smooth) _settleUntil = performance.now() + 700
   el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' })
   followBottom.value = true
 }
-watch(activeId, () => { followBottom.value = true; nextTick(() => scrollToBottom(false)) })
+watch(activeId, () => {
+  finishRename()
+  followBottom.value = true
+  nextTick(() => scrollToBottom(false))
+}, { flush: 'sync' })
 // 스크롤 영역이 줄어들면(컴포저가 자람 · 설정 패널 열림 · 창 세로 축소) 맨 아래를 보고 있었으면 계속 맨 아래.
 // 위에서 줄어들 땐 scrollTop 이 그대로라 scroll 이벤트도 안 오므로, 스크롤 영역 자체를 관찰해야 한다.
 let _bottomObserver: ResizeObserver | null = null
@@ -549,15 +606,30 @@ async function copyText(text: string) {
     msg: ok ? '복사됨' : '복사하지 못했습니다. 내용을 선택하고 Ctrl+C를 눌러 주세요.' })
 }
 
-onMounted(() => {
+function activateShortcuts() {
+  chatVisible = true
   window.addEventListener('keydown', onGlobalKey)
+}
+function deactivateShortcuts() {
+  chatVisible = false
+  showThreads.value = false
+  window.removeEventListener('keydown', onGlobalKey)
+  if (keyInput.value) keyInput.value.value = ''
+  if (confirmation.value) dismissConfirmation()
+}
+onMounted(activateShortcuts)
+onActivated(() => {
+  activateShortcuts()
+  requestModels()
+  if (followBottom.value) nextTick(() => scrollToBottom(false))
+  focusComposer()
 })
-onActivated(() => { requestModels(); focusComposer() })
+onDeactivated(deactivateShortcuts)
 onDeactivated(schemaAutosave.flush)
 onDeactivated(flushSave)   // keep-alive 탭 전환 — 대기 중인 대화 저장을 미루지 않는다
 onUnmounted(() => {
   offActivity()
-  window.removeEventListener('keydown', onGlobalKey)
+  deactivateShortcuts()
   // 대기 중인 대화 저장 · 스키마 저장 flush 와 백엔드 구독 해제는 공유 상태가 마지막 사용자와 함께 한다
   // (도크 대화 패널이 아직 쓰고 있으면 살아서 계속 저장한다)
 })
@@ -569,6 +641,12 @@ onUnmounted(() => {
 .cm-provider-row label { display: flex; flex: 1 1 180px; min-width: 0; flex-direction: column; gap: 4px; }
 .cm-provider-row input, .cm-provider-row select { min-width: 0; width: 100%; box-sizing: border-box; }
 .cm-provider-row input, .cm-provider-row select, .cm-provider-row button, .cm-structured button { padding: 7px 9px; color: var(--text-primary); background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-base); font: inherit; font-size: 12px; }
+.cm-key-row { padding: 8px 0; }
+.cm-key-row span { align-self: center; font-size: var(--fs-label); color: var(--text-secondary); }
+.cm-key-row .cm-schema-error { color: var(--state-alert-fg); }
+.cm-default-tagger { display: flex; align-items: center; gap: 8px; }
+.cm-default-tagger select { padding: 4px 6px; color: var(--text-primary); background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-base); }
+.cm-provider-badge { max-width: 135px; padding: 4px 6px; border: 1px solid var(--border); border-radius: var(--radius-pill); color: var(--text-primary); background: var(--bg-input); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
 .cm-structured, .cm-assist-link { border-top: 1px solid var(--border); padding: 10px 0; min-width: 0; color: var(--text-primary); }
 .cm-structured summary, .cm-assist-link summary { cursor: pointer; font-size: 12px; line-height: 1.7; }
 .cm-schema-toggle { display: flex; align-items: center; gap: 8px; margin: 12px 0; }
@@ -597,16 +675,17 @@ onUnmounted(() => {
 .ct-del:hover { background: rgba(248,113,113,.12); color: var(--state-alert-fg); }
 .ct-foot { padding: 10px 12px 12px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; }
 .ct-foot-label { font-size: var(--fs-label); font-weight: var(--fw-medium); color: var(--text-muted); }
-.ct-foot-none { font-size: var(--fs-label); color: var(--state-alert-fg); }
+.ct-foot-model { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-meta); color: var(--text-primary); }
+.ct-foot-none { font-size: var(--fs-label); color: var(--text-muted); }
 
 /* ── 대화 본문 ── */
-.chat-main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+.chat-main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; container-type: inline-size; }
 /* 오른쪽 여백은 알림 종 자리다 (style.css --notif-gutter) */
 .cm-head { height: 52px; flex-shrink: 0; display: flex; align-items: center; gap: 12px; padding: 0 var(--notif-gutter) 0 20px; border-bottom: 1px solid var(--border); }
 .cm-title-wrap { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .cm-title { margin: 0; font-size: 14px; font-weight: var(--fw-bold); color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: text; }
 .cm-rename { font: inherit; font-size: 14px; font-weight: var(--fw-bold); color: var(--text-primary); background: var(--bg-input); border: 1px solid var(--accent); border-radius: 4px; padding: 2px 6px; outline: 0; }
-.cm-sub { font-size: var(--fs-label); color: var(--text-muted); }
+.cm-sub { font-size: var(--fs-label); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cm-tools { display: flex; align-items: center; gap: 6px; }
 .cm-status { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: var(--radius-pill); background: var(--bg-button); color: var(--text-secondary); font-size: var(--fs-label); }
 .cm-status .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--state-ok-fg); }
@@ -649,13 +728,19 @@ onUnmounted(() => {
 .cm-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 20px 20px 24px; }
 .cm-col { width: min(790px, 100%); margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
 
-.cm-hero { margin: 60px auto 0; max-width: 560px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; }
-.cm-hero-mark { width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 12px; background: var(--accent-dim); color: var(--accent); }
-.cm-hero h3 { margin: 4px 0 0; font-size: 18px; font-weight: var(--fw-bold); color: var(--text-primary); }
-.cm-hero p { margin: 0; color: var(--text-muted); font-size: var(--fs-body); line-height: 1.6; }
-.cm-suggest { margin-top: 10px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-.cm-suggest button { padding: 8px 12px; border-radius: var(--radius-pill); border: 1px solid var(--border); background: var(--bg-card); color: var(--text-secondary); font-size: var(--fs-meta); cursor: pointer; }
-.cm-suggest button:hover { border-color: var(--accent); color: var(--text-primary); }
+.cm-hero { width: 100%; max-width: 710px; margin: clamp(12px, 7vh, 68px) auto 0; display: grid; gap: 18px; }
+.cm-hero h3 { margin: 0 0 6px; font-size: clamp(21px, 2.4vw, 32px); line-height: 1.3; font-weight: var(--fw-bold); color: var(--text-primary); letter-spacing: -.045em; }
+.cm-hero-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 146px), 1fr)); gap: 10px; }
+.cm-hero-cards button { display: grid; align-content: start; justify-items: start; gap: 7px; text-align: left; padding: 18px 15px; background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border); border-radius: var(--radius-card); font: inherit; cursor: pointer; }
+.cm-hero-cards .icon { margin-bottom: 9px; color: var(--accent); }
+.cm-hero-cards strong { font-size: 15px; }
+.cm-hero-cards span { color: var(--text-secondary); font-size: var(--fs-meta); line-height: 1.5; }
+.cm-tagger-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.cm-tagger-pills button, .cmp-attach-button { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: var(--radius-pill); border: 1px solid var(--border); color: var(--text-secondary); background: var(--bg-card); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
+.cm-hero button:hover, .cm-hero button[aria-pressed="true"], .cmp-attach-button:hover { border-color: var(--accent); }
+.cm-hero button[aria-pressed="true"] { background: var(--accent-dim); }
+.cmp-attach-button:disabled, .cm-hero button:disabled { opacity: .5; cursor: default; }
+.cm-hero button:focus-visible, .cmp-attach-button:focus-visible, .cm-provider-badge:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .msg { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 12px; }
 .msg-avatar { width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border-radius: 8px; font-size: 11px; font-weight: var(--fw-bold); background: var(--bg-button); color: var(--text-secondary); }
@@ -749,5 +834,18 @@ onUnmounted(() => {
   .cmp-generation-options select { max-width: 185px; }
   .msg { grid-template-columns: 24px minmax(0, 1fr); gap: 8px; }
   .msg-avatar { width: 24px; height: 24px; }
+}
+@container (max-width: 540px) {
+  .cm-head { gap: 6px; }
+  .cm-status, .cmp-hint { display: none; }
+  .cm-provider-badge { max-width: 95px; }
+}
+@container (max-width: 430px) {
+  .cm-hero { margin-top: 6px; gap: 12px; }
+  .cm-hero-cards { grid-template-columns: 1fr; gap: 6px; }
+  .cm-hero-cards button { grid-template-columns: 26px 1fr; column-gap: 10px; row-gap: 2px; padding: 10px 12px; }
+  .cm-hero-cards .icon { grid-row: span 2; align-self: center; margin: 0; }
+  .cm-tools { gap: 3px; }
+  .cmp-bar { flex-wrap: wrap; gap: 4px; }
 }
 </style>

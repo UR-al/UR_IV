@@ -984,6 +984,31 @@ class GenerationApiHttpTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(interrupted["cancelled"], 0)
 
+    def test_a1111_parameters_omit_nested_images_but_backend_receives_them(self):
+        image = _image_b64()
+        params = {"init_images": [image], "Mask": image, "cfg": 0, "units": [
+            {"Image": image, "input_IMAGE": image, "strength": 0.5},
+            {"images": {"Krea2_Reference_Image": image, "ControlNet_Input_Images": [image]}},
+        ]}
+        status, body, _ = self._request("POST", "/sdapi/v1/img2img", params)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["parameters"], {"cfg": 0, "units": [{"strength": 0.5}, {"images": {}}]})
+        sent = self.backend.calls[-1][2]
+        self.assertEqual(sent["units"], params["units"])
+        self.assertEqual(sent["cfg_scale"], 0)
+        self.assertNotIn("cfg", sent)
+
+    def test_api_cfg_precedence_depends_on_target_backend(self):
+        for engine, sent in (
+            ("webui", {"cfg_scale": 6}),
+            ("comfyui", {"cfg": 2, "cfg_scale": 6}),
+        ):
+            with self.subTest(engine=engine):
+                self.backend.engine = engine
+                status, body, _ = self._request("POST", "/sdapi/v1/txt2img", {"cfg": 2, "cfg_scale": 6})
+                self.assertEqual(status, 200, body)
+                self.assertEqual(self.backend.calls[-1][2], sent)
+
     def test_delete_cancels_a_queued_job(self):
         entered = threading.Event()
         release = threading.Event()

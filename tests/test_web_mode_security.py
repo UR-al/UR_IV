@@ -326,7 +326,8 @@ class TestWebModeSecurity(unittest.TestCase):
         bridge._web_clients_are_remote = lambda: False   # loopback 웹 모드도 마찬가지
         reached = []
         bridge.set_action_handler(lambda action, payload: reached.append(action))
-        for action in ("select_backend", "probe_backend", "pick_comfy_workflow", "open_url", "show_api_manager"):
+        for action in ("select_backend", "probe_backend", "pick_comfy_workflow", "open_url", "show_api_manager",
+                       "chat_save_api_key", "chat_delete_api_key"):
             bridge.onAction(action, json.dumps({"url": "http://127.0.0.1:9", "type": "webui"}))
         self.assertEqual(reached, [])
         # 평범한 액션은 그대로 핸들러에 간다.

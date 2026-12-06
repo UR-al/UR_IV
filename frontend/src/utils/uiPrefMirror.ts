@@ -70,6 +70,7 @@ export const PREF_MIRRORS: readonly PrefMirror[] = [
   { pref: 'forgeSaveOutputs', storageKey: 'forgeSaveOutputs', encode: bool },
   { pref: 'comfySam3KeepInRam', storageKey: 'comfySam3KeepInRam', encode: bool },
   { pref: 'autoNlGen', storageKey: 'autoNlGen', encode: bool },
+  { pref: 'openHubOnStart', storageKey: 'openHubOnStart', encode: bool },
   { pref: 'highResEnabled', storageKey: 'highRes.enabled', encode: bool },
   { pref: 'highResFactor', storageKey: 'highRes.factor', encode: numberIn(1, 4) },
   { pref: 'ratingFilter', storageKey: 'ratingFilter', encode: jsonArray(4) },

@@ -31,6 +31,38 @@
       <div class="settings-content">
         <div v-if="currentTab === 'models'" data-settings-tab="models" class="section-fade">
           <ModelDownloadsSettings />
+          <section class="glass-card mt-16">
+            <h3>ComfyUI 모델 가속 · 정밀도 정책</h3>
+            <div class="toggle-grid">
+              <div class="toggle-row">
+                <label for="workspace-attention">어텐션 모드</label>
+                <select id="workspace-attention" class="policy-select" :value="acceleration.attention_mode"
+                  @change="setAcceleration({ attention_mode: ($event.target as HTMLSelectElement).value === 'sage' ? 'sage' : 'sdpa' })">
+                  <option value="sdpa">SDPA 무손실 (기본)</option>
+                  <option value="sage">SageAttention (Opt-in, 품질 저하 주의)</option>
+                </select>
+              </div>
+              <div v-for="option in accelerationSwitches" :key="option.key" class="toggle-row">
+                <span>{{ option.label }}</span>
+                <ToggleSwitch :model-value="acceleration[option.key]" :aria-label="option.label"
+                  @update:model-value="setAcceleration({ [option.key]: $event })" />
+              </div>
+              <div class="toggle-row">
+                <span>앱 시작 시 모델 허브 먼저 열기</span>
+                <ToggleSwitch :model-value="openHubOnStart" aria-label="앱 시작 시 모델 허브 먼저 열기"
+                  @update:model-value="setOpenHubOnStart" />
+              </div>
+            </div>
+          </section>
+          <section class="glass-card mt-16">
+            <h3>확장 노드 팩 (ur_iv_creator_pack)</h3>
+            <div class="info-row">
+              <span class="desc" role="status">{{ creatorPackMessage }}</span>
+              <button class="btn-pill compact" :disabled="creatorPackBusy" @click="requestCreatorPack(false)">상태 새로고침</button>
+              <button v-if="!generationApiWebMode" class="btn-pill compact" data-setting-label :disabled="creatorPackBusy || !creatorPackCanSync"
+                @click="requestCreatorPack(true)">데스크톱 동기화</button>
+            </div>
+          </section>
           <H3CacheSettings />
           <SpectrumSettings />
           <ComfyCompatibilitySettings @open-runtime="openComfyRecipeRuntime" />
@@ -791,7 +823,7 @@
                 @dragstart="dragStart(i)" @dragover.prevent @drop="dragDrop(i)"
               >
                 <span class="handle">⠿</span>
-                <span class="name">{{ tab }}</span>
+                <span class="name">{{ tabLabels[tab] ?? tab }}</span>
               </div>
             </div>
             <div class="btn-row-2 mt-16">
@@ -806,9 +838,11 @@
           <div class="glass-card">
             <label>프리셋</label>
             <p class="theme-note">고르면 바로 적용됩니다. 미리보기는 아래에서 직접 바꾼 색까지 반영한 실제 모습입니다.</p>
+
+            <div class="theme-group-title">기본 프리셋</div>
             <div class="theme-preset-grid">
               <button
-                v-for="card in themePresetCards" :key="card.id" type="button"
+                v-for="card in flatThemePresetCards" :key="card.id" type="button"
                 class="theme-preset" :class="{ selected: card.id === themePreset }"
                 :aria-pressed="card.id === themePreset"
                 @click="selectThemePreset(card.id)"
@@ -838,6 +872,90 @@
                   <Icon v-if="card.id === themePreset" name="check" size="13" />
                 </span>
               </button>
+            </div>
+
+            <div class="theme-group-title mt-16">아트워크 테마</div>
+            <p class="theme-note">전용 일러스트 배경과 초경량 2D 환경 입자가 어우러지는 6종 테마입니다.</p>
+            <div class="theme-preset-grid">
+              <button
+                v-for="card in artworkThemePresetCards" :key="card.id" type="button"
+                class="theme-preset theme-preset-artwork" :class="{ selected: card.id === themePreset }"
+                :aria-pressed="card.id === themePreset"
+                @click="selectThemePreset(card.id)"
+              >
+                <span
+                  class="theme-preview theme-preview-art"
+                  :style="{
+                    backgroundColor: card.colors['bg-primary'],
+                    backgroundImage: card.artworkUrl ? `url(${card.artworkUrl})` : undefined,
+                    borderColor: card.colors.border,
+                  }"
+                >
+                  <span class="theme-preview-art-scrim" :class="card.colors.mode === 'light' ? 'light' : 'dark'">
+                    <span class="theme-preview-bar" :style="{ background: card.colors['bg-secondary'], borderColor: card.colors.rule }">
+                      <span class="theme-preview-dot" :style="{ background: card.colors.accent }"></span>
+                      <span class="theme-preview-line" :style="{ background: card.colors['text-muted'] }"></span>
+                      <span class="theme-preview-mode" :style="{ color: card.colors['text-muted'] }">{{ card.colors.mode === 'light' ? '라이트' : '다크' }}</span>
+                    </span>
+                    <span class="theme-preview-body">
+                      <span class="theme-preview-card" :style="{ background: card.colors['bg-card'], borderColor: card.colors.border }">
+                        <span class="theme-preview-line wide" :style="{ background: card.colors['text-primary'] }"></span>
+                        <span class="theme-preview-line" :style="{ background: card.colors['text-secondary'] }"></span>
+                        <span class="theme-preview-btn" :style="{ background: card.colors['accent-fill'], color: card.colors['on-accent'] }">Aa</span>
+                      </span>
+                      <span class="theme-preview-states">
+                        <span :style="{ background: card.colors['state-info'] }"></span>
+                        <span :style="{ background: card.colors['state-ok'] }"></span>
+                        <span :style="{ background: card.colors['state-alert'] }"></span>
+                        <span :style="{ background: card.colors['state-warn'] }"></span>
+                      </span>
+                    </span>
+                  </span>
+                </span>
+                <span class="theme-preset-name">
+                  <span>{{ card.label }}</span>
+                  <Icon v-if="card.id === themePreset" name="check" size="13" />
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <div class="glass-card mt-16">
+            <div class="theme-card-head">
+              <label>배경 및 모션</label>
+              <span class="icon-animation-stage">{{ isCurrentArtworkTheme ? '아트워크 테마 적용 중' : '기본 플랫 테마' }}</span>
+            </div>
+            <p class="theme-note">
+              아트워크 배경, 배경 입자 애니메이션, UI 마이크로 애니메이션을 각각 독립적으로 켜고 끌 수 있습니다.
+            </p>
+            <div class="toggle-grid mt-12">
+              <div class="toggle-row">
+                <span>아트워크 배경
+                  <small class="hint-inline">아트워크 테마 선택 시 왼쪽 레일과 작업 공간 뒤에 테마 일러스트를 표시합니다. 끄면 팔레트 색상만 깔끔하게 유지합니다.</small>
+                </span>
+                <ToggleSwitch
+                  :model-value="themeArtworkEnabled"
+                  @update:model-value="setThemeArtworkEnabled($event)"
+                />
+              </div>
+              <div class="toggle-row">
+                <span>배경 움직임 (생성 중 자동 일시정지)
+                  <small class="hint-inline">별빛·반딧불·꽃잎 등 초경량 2D 캔버스 배경 효과를 재생합니다. 이미지 생성 중이거나 창이 가려지면 자동으로 일시정지됩니다 (VRAM 0).</small>
+                </span>
+                <ToggleSwitch
+                  :model-value="themeBgAnimationEnabled"
+                  @update:model-value="setThemeBgAnimationEnabled($event)"
+                />
+              </div>
+              <div class="toggle-row">
+                <span>UI 마이크로 애니메이션
+                  <small class="hint-inline">드롭다운 열림, 버튼 촉각 피드백, 패널 펼침 전환을 적용합니다. 시스템 동작 줄이기 설정을 존중합니다.</small>
+                </span>
+                <ToggleSwitch
+                  :model-value="themeUiMotionEnabled"
+                  @update:model-value="setThemeUiMotionEnabled($event)"
+                />
+              </div>
             </div>
           </div>
 
@@ -926,7 +1044,7 @@
             <div class="shortcut-grid">
               <div class="s-row"><span>파일 열기</span><kbd>Ctrl + O</kbd></div>
               <div class="s-row"><span>클립보드 붙여넣기</span><kbd>Ctrl + V</kbd></div>
-              <div class="s-row"><span>저장 (원본 덮어쓰기)</span><kbd>Ctrl + S</kbd></div>
+              <div class="s-row"><span>편집 사본 저장 (원본 보존)</span><kbd>Ctrl + S</kbd></div>
               <div class="s-row"><span>다른 이름으로 저장</span><kbd>Ctrl + Shift + S</kbd></div>
               <div class="s-row"><span>편집 Undo</span><kbd>Ctrl + Z</kbd></div>
               <div class="s-row"><span>편집 Redo</span><kbd>Ctrl + Y</kbd></div>
@@ -1123,6 +1241,9 @@
 <script setup lang="ts">
 import { ref, reactive, computed, nextTick, onMounted, onUnmounted, onActivated, onDeactivated, watch } from 'vue'
 import { useTabDefaultsEditor } from '../composables/useTabDefaultsEditor'
+import { useWorkspaceFamily } from '../composables/useWorkspaceFamily'
+import { createLatestRequest, wasAbandoned } from '../utils/bridgeRequest'
+import { routes } from '../router.js'
 import { searchSettings, type SettingSearchEntry } from '../utils/settingsSearch'
 import { requestAction, useWidgetStore } from '../stores/widgetStore.js'
 import { vHostDialog } from '../utils/hostDialogs'
@@ -1147,7 +1268,15 @@ import ComfyCompatibilitySettings from '../components/ComfyCompatibilitySettings
 import ComfyWorkflowControls from '../components/ComfyWorkflowControls.vue'
 import AiAssistInstructionsSettings from '../components/AiAssistInstructionsSettings.vue'
 import { DEFAULT_PRESET, EDITABLE_KEYS, PRESETS, PRESET_IDS, type EditableKey } from '../theme/presets'
-import { getThemeState, reconcileTheme, resolveTheme, setTheme } from '../theme/applyTheme'
+import {
+  getThemeState,
+  isArtworkPreset,
+  reconcileTheme,
+  resolveTheme,
+  setTheme,
+  type ThemePersistPayload,
+} from '../theme/applyTheme'
+import { getArtworkUrl } from '../theme/artworkAssets'
 import {
   DEFAULT_ICON_ANIMATION_STYLE,
   ICON_ANIMATION_OPTIONS,
@@ -1280,7 +1409,7 @@ const subTabs: SubTab[] = [
   { id: 'forge',     label: 'Forge',      icon: 'package', keywords: 'forge neo checkpoint model lora vae te text encoder 경로 폴더 모델 로라 sam-extra 옵션 설정 덮어쓰기 override 상주 resident fp32 캐시 dedup separable sparse dave' },
   { id: 'prompt',    label: '로직',       icon: 'pencil', keywords: 'logic 로직 프롬프트 와일드카드 wildcard 제외 exclude 조건부' },
   { id: 'tabs',      label: '워크스페이스', icon: 'layers', keywords: 'workspace 워크스페이스 탭 순서 tab order layout' },
-  { id: 'theme',     label: '테마',       icon: 'palette', keywords: 'theme 테마 색 컬러 다크 라이트 강조색 accent color dark light icon 아이콘 animation 애니메이션 claude 클로드 gpt' },
+  { id: 'theme',     label: '테마',       icon: 'palette', keywords: 'theme 테마 색 컬러 다크 라이트 강조색 accent color dark light icon 아이콘 animation 애니메이션 claude 클로드 gpt 아트워크 배경 모션 코스모스 보태니컬 어비설 엠버 와시 글레이셔 cosmos botanical abyssal ember washi glacier artwork motion' },
   { id: 'shortcuts', label: '단축키',     icon: 'keyboard', keywords: 'hotkeys shortcuts 단축키 키보드 ctrl shift z y s g' },
   { id: 'guard',     label: '가드',       icon: 'shield', keywords: 'anima guard 가드 자동 해상도 제한 최대 면적 픽셀 긴 변 resolution cap vram oom' },
   { id: 'defaults',  label: '기본값',     icon: 'sliders', keywords: 'defaults 기본값 t2i i2i inpaint 해상도 steps cfg sampler 시드 denoising editor 에디터 브러시 yolo 스냅' },
@@ -1288,6 +1417,44 @@ const subTabs: SubTab[] = [
   { id: 'ollama',    label: 'AI 어시스트', icon: 'sparkles', keywords: 'ollama ai assist 어시스트 자동완성 번역 사용자 지침 공통 태그 확장 추천 자연어 캡션 영문 장면 창의 네거티브 자동 변환' },
 ]
 const currentTab = ref('general')
+const { globalAcceleration: acceleration, setAcceleration, openHubOnStart, setOpenHubOnStart } = useWorkspaceFamily()
+const accelerationSwitches = [
+  { key: 'fp32_stream', label: 'MOSS FP32 Stream' },
+  { key: 'spectrum', label: 'Spectrum 가속 (Opt-in)' },
+  { key: 'qwen2d_vae', label: 'Anima Qwen2D VAE' },
+  { key: 'h3_first_block_cache', label: 'H3 FirstBlockCache' },
+  { key: 'h3_pdmd_4step', label: 'H3 PDMD 4-step' },
+  { key: 'h3_motion_booster', label: 'H3 MotionBooster V2' },
+] as const
+const creatorPackStates: Record<string, string> = {
+  no_comfy_root: '설정된 로컬 ComfyUI 폴더가 없습니다.',
+  missing: '미설치', unowned_conflict: '같은 이름의 사용자 설치 폴더가 있습니다.',
+  up_to_date: '최신 버전', outdated: '업데이트 가능', tampered: '설치 파일 변경됨',
+}
+const creatorPackMessage = ref('상태 확인 대기')
+const creatorPackBusy = ref(false)
+const creatorPackCanSync = ref(false)
+const packRequest = createLatestRequest<{
+  requestId: string; status?: string; installedVersion?: string; restartRequired?: boolean; canSync?: boolean; error?: string
+}>({ prefix: 'creator-pack', timeoutMs: 30000 })
+async function requestCreatorPack(sync: boolean) {
+  if (creatorPackBusy.value || (sync && (generationApiWebMode || !creatorPackCanSync.value))) return
+  creatorPackBusy.value = true
+  creatorPackMessage.value = sync ? '동기화 중…' : '상태 확인 중…'
+  const ticket = packRequest.begin()
+  if (sync) requestAction('creator_pack_sync', { requestId: ticket.id })
+  else requestAction('creator_pack_status', { requestId: ticket.id })
+  const result = await ticket.done
+  if (wasAbandoned(ticket.outcome())) return
+  creatorPackBusy.value = false
+  creatorPackCanSync.value = result?.canSync === true
+  creatorPackMessage.value = result ? (result.error || [
+    creatorPackStates[result.status || ''] || '상태를 확인할 수 없습니다.',
+    result.installedVersion && `v${result.installedVersion}`,
+    result.restartRequired && 'ComfyUI를 재시작하면 변경 사항이 적용됩니다.',
+  ].filter(Boolean).join(' · ')) : '응답이 없습니다. 연결을 확인한 뒤 상태를 새로고침하세요.'
+}
+watch(currentTab, tab => { if (tab === 'models') requestCreatorPack(false) })
 const settingsSearch = ref('')
 const searchInputRef = ref<HTMLInputElement | null>(null)
 const settingsBodyRef = ref<HTMLElement | null>(null)
@@ -1320,19 +1487,24 @@ function indexSettingLabels() {
   for (const section of settingsBodyRef.value?.querySelectorAll<HTMLElement>('[data-settings-tab]') || []) {
     const tab = section.dataset.settingsTab || ''
     const seen = new Set<string>()
-    const labels = section.querySelectorAll<HTMLElement>('label, h2, h3, strong, .toggle-row > span, .def-field > span, .desc, .s-row > span, .field-label, .runtime-meta > span')
+    const labels = section.querySelectorAll<HTMLElement>('label, h2, h3, strong, [data-setting-label], .toggle-row > span, .def-field > span, .desc, .s-row > span, .field-label, .runtime-meta > span')
     for (const element of labels) {
       const title = (element.textContent || '').replace(/\s+/g, ' ').trim()
       if (!title || title.length > 160 || seen.has(title)) continue
       seen.add(title)
       const id = `${tab}-${entries.length}`
-      entries.push({ id, tab, title, keywords: subTabs.find(t => t.id === tab)?.label })
+      entries.push({ id, tab, title, keywords: title === '어텐션 모드' ? 'attention SDPA 무손실 SageAttention 품질' : subTabs.find(t => t.id === tab)?.label })
       settingElements.set(id, element)
     }
   }
   // The download panel is deliberately lazy so searching never queries disks.
-  for (const title of ['기능별 모델 다운로드', 'H3 인코딩 캐시', '최대 용량 (GB)', '최대 항목 수', '캐시 비우기', 'Spectrum 가속 · 실험 기능', 'ComfyUI 호환 조합 안내', 'ComfyUI 워크플로 도구']) {
-    if (!entries.some(entry => entry.tab === 'models' && entry.title === title)) entries.push({ id: `models-${title}`, tab: 'models', title })
+  for (const title of ['기능별 모델 다운로드', 'H3 인코딩 캐시', '최대 용량 (GB)', '최대 항목 수', '캐시 비우기',
+    'Spectrum 가속 · 실험 기능', 'ComfyUI 호환 조합 안내', 'ComfyUI 워크플로 도구', 'ComfyUI 모델 가속 · 정밀도 정책',
+    '어텐션 모드', ...accelerationSwitches.map(o => o.label),
+    '앱 시작 시 모델 허브 먼저 열기', '확장 노드 팩 (ur_iv_creator_pack)', '데스크톱 동기화']) {
+    if (!entries.some(entry => entry.tab === 'models' && entry.title === title)) entries.push({
+      id: `models-${title}`, tab: 'models', title, keywords: title === '어텐션 모드' ? 'attention SDPA 무손실 SageAttention 품질' : undefined,
+    })
   }
   settingEntries.value = entries
 }
@@ -1372,7 +1544,9 @@ watch(settingsSearch, query => {
   const first = settingMatches.value[0]
   if (first) void revealSetting(first)
 })
+let stopCreatorPack: (() => void) | undefined
 onMounted(() => {
+  stopCreatorPack = onBackendEvent('creatorPackStatus', (json: string) => packRequest.receive(json))
   indexSettingLabels()
   connectSettingsObserver()
 })
@@ -1384,6 +1558,8 @@ onDeactivated(() => {
   disconnectSettingsObserver()
 })
 onUnmounted(() => {
+  packRequest.cancel()
+  stopCreatorPack?.()
   disconnectSettingsObserver()
   if (_ollamaBusyTimer) { clearTimeout(_ollamaBusyTimer); _ollamaBusyTimer = null }
 })
@@ -1923,7 +2099,7 @@ function applyUiPrefs(prefs: any) {
   if (typeof prefs.animaGuardEnabled === 'boolean') animaGuardEnabled.value = prefs.animaGuardEnabled
   animaGuardMaxAreaSide.value = normalizeGuardDimension(prefs.animaGuardMaxAreaSide, 1536)
   animaGuardMaxSide.value = normalizeGuardDimension(prefs.animaGuardMaxSide, 2048)
-  if (mirrored.has('tabOrder')) tabOrder.value = [...prefs.tabOrder]
+  if (mirrored.has('tabOrder')) tabOrder.value = completeTabOrder(prefs.tabOrder)
   // Ollama 설정 복원
   if (mirrored.has('ollamaUrl')) ollamaUrl.value = prefs.ollamaUrl
   if (mirrored.has('ollamaModel')) ollamaModel.value = prefs.ollamaModel
@@ -2616,11 +2792,17 @@ onActivated(() => {
   void initialiseAppUpdates(false)
 })
 
-const defaultOrder = ['T2I','I2I','Inpaint','Event Gen','Search','Batch / Upscale','Gallery','XYZ Plot','PNG Info','Favorites','Settings']
+// NavRail 은 route.meta.title 을 저장 키로 쓴다. 이전 버전에 저장된 순서에는 새 탭을 덧붙인다.
+const defaultOrder = routes.map(route => route.meta.title)
+const tabLabels: Record<string, string> = { Creator: 'Creator Studio', 대화: '대화 (Chat)' }
+function completeTabOrder(saved: unknown): string[] {
+  const previous = Array.isArray(saved) ? saved.filter((item): item is string => typeof item === 'string') : []
+  return [...new Set([...previous, ...defaultOrder])]
+}
 function _loadTabOrder() {
   try {
     const saved = JSON.parse(window.localStorage.getItem('tabOrder') || '[]')
-    if (saved.length > 0) return saved
+    return completeTabOrder(saved)
   } catch {}
   return [...defaultOrder]
 }
@@ -2655,17 +2837,25 @@ const resetTabOrder = () => {
 // 하고, 계산·적용·영속은 전부 theme/applyTheme.ts 에 맡긴다.
 const themePreset = ref(getThemeState().preset)
 const themeOverrides = ref<Record<string, string>>(getThemeState().overrides)
+const themeArtworkEnabled = ref<boolean>(getThemeState().artworkEnabled)
+const themeBgAnimationEnabled = ref<boolean>(getThemeState().bgAnimationEnabled)
+const themeUiMotionEnabled = ref<boolean>(getThemeState().uiMotionEnabled)
 
 /** setTheme 이 걸러낸 결과를 되읽는다 — 화면이 실제 적용값과 어긋나지 않게. */
 function syncThemeState() {
   const state = getThemeState()
   themePreset.value = state.preset
   themeOverrides.value = state.overrides
+  themeArtworkEnabled.value = state.artworkEnabled
+  themeBgAnimationEnabled.value = state.bgAnimationEnabled
+  themeUiMotionEnabled.value = state.uiMotionEnabled
 }
 
-function persistTheme(payload: { theme: string; themeOverrides: Record<string, string> }) {
+function persistTheme(payload: ThemePersistPayload) {
   requestAction('save_ui_prefs', payload)
 }
+
+const isCurrentArtworkTheme = computed(() => isArtworkPreset(themePreset.value))
 
 /** 현재 최종 색 — ColorField 의 대비 계산 배경도 여기서 꺼낸다. */
 const themeColors = computed(() => resolveTheme(themePreset.value, themeOverrides.value))
@@ -2673,12 +2863,19 @@ const themeColors = computed(() => resolveTheme(themePreset.value, themeOverride
 // 프리셋 카드 미리보기는 **덮어쓰기를 반영한** 색으로 그린다. 프리셋 원본 색만
 // 보여 주면 "고르면 이렇게 된다" 는 약속이 거짓말이 된다.
 const themePresetCards = computed(() =>
-  PRESET_IDS.map(id => ({
-    id,
-    label: PRESETS[id].label || id,
-    colors: resolveTheme(id, themeOverrides.value),
-  })),
+  PRESET_IDS.map(id => {
+    const surface = PRESETS[id].surface || 'flat'
+    return {
+      id,
+      label: PRESETS[id].label || id,
+      surface,
+      artworkUrl: getArtworkUrl(surface),
+      colors: resolveTheme(id, themeOverrides.value),
+    }
+  }),
 )
+const flatThemePresetCards = computed(() => themePresetCards.value.filter(card => card.surface === 'flat'))
+const artworkThemePresetCards = computed(() => themePresetCards.value.filter(card => card.surface !== 'flat'))
 
 interface ThemeColorField {
   key: EditableKey
@@ -2713,6 +2910,18 @@ function themeColor(key: EditableKey): string {
 function selectThemePreset(id: string) {
   // 덮어쓰기는 일부러 유지한다 — 고른 강조색이 프리셋 전환으로 사라지면 놀란다.
   setTheme({ preset: id }, persistTheme)
+  syncThemeState()
+}
+function setThemeArtworkEnabled(value: boolean) {
+  setTheme({ artworkEnabled: value }, persistTheme)
+  syncThemeState()
+}
+function setThemeBgAnimationEnabled(value: boolean) {
+  setTheme({ bgAnimationEnabled: value }, persistTheme)
+  syncThemeState()
+}
+function setThemeUiMotionEnabled(value: boolean) {
+  setTheme({ uiMotionEnabled: value }, persistTheme)
   syncThemeState()
 }
 function setThemeColor(key: EditableKey, value: string) {
@@ -2940,6 +3149,7 @@ function handleOllamaModels(json: string) {
 </script>
 
 <style scoped>
+.policy-select { max-width: 60%; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; color: var(--text-primary); background: var(--bg-input); }
 .settings-workspace { height: 100%; display: flex; background: var(--bg-primary); }
 
 /* Navigation */
@@ -3394,7 +3604,13 @@ function handleOllamaModels(json: string) {
 .icon-animation-selected { font-size: var(--fs-label); font-weight: var(--fw-bold); }
 .icon-animation-option strong { font-size: var(--fs-body); font-weight: var(--fw-bold); }
 .icon-animation-option small { color: var(--text-muted); font-size: var(--fs-label); line-height: 1.45; }
-.theme-preset-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+.theme-preset-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+.theme-group-title {
+  margin-top: 14px;
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-bold);
+}
 .theme-preset {
   min-width: 0; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-base);
   background: var(--bg-input); cursor: pointer; transition: var(--transition);
@@ -3411,6 +3627,34 @@ function handleOllamaModels(json: string) {
 /* 미리보기 안쪽은 토큰이 아니라 **그 프리셋의 색**을 인라인으로 받는다 —
    토큰을 쓰면 어떤 카드든 지금 테마 색으로 보여서 미리보기가 거짓말이 된다. */
 .theme-preview { display: block; overflow: hidden; height: 92px; border: 1px solid; border-radius: 6px; }
+.theme-preview-art {
+  background-size: cover;
+  background-position: left center;
+  background-repeat: no-repeat;
+  position: relative;
+}
+.theme-preview-art-scrim {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+}
+.theme-preview-art-scrim.dark {
+  background: linear-gradient(90deg, rgba(6, 8, 16, 0.1) 0%, rgba(6, 8, 16, 0.45) 45%, rgba(6, 8, 16, 0.72) 100%);
+}
+.theme-preview-art-scrim.light {
+  background: linear-gradient(90deg, rgba(248, 248, 250, 0.08) 0%, rgba(248, 248, 250, 0.45) 48%, rgba(248, 248, 250, 0.72) 100%);
+}
+.theme-preview-art .theme-preview-bar,
+.theme-preview-art .theme-preview-card {
+  opacity: 0.9;
+}
+.theme-preview-mode {
+  margin-left: auto;
+  font-size: 9px;
+  font-weight: var(--fw-medium);
+  flex-shrink: 0;
+}
 .theme-preview-bar { display: flex; align-items: center; gap: 5px; height: 16px; padding: 0 6px; border-bottom: 1px solid; }
 .theme-preview-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
 .theme-preview-line { display: block; width: 60%; height: 3px; border-radius: 2px; opacity: .8; }

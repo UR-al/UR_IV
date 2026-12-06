@@ -76,6 +76,20 @@ function callSlot(fn: (...args: any[]) => void, ...args: unknown[]): Promise<str
   return new Promise(resolve => fn(...args, (result: string) => resolve(result)))
 }
 
+/** Keep the encoded file intact, including PNG alpha and metadata. */
+export async function storeImageBlob(blob: Blob, mime = blob.type): Promise<PasteOutcome> {
+  if (!CLIPBOARD_IMAGE_TYPES.includes(mime.toLowerCase())) {
+    return { kind: 'warning', msg: 'PNG, JPEG, BMP 또는 WebP 파일을 선택하세요.' }
+  }
+  if (blob.size > 64 * 1024 * 1024) return { kind: 'error', msg: '이미지는 최대 64 MB까지 열 수 있습니다.' }
+  const backend = await getBackend()
+  if (typeof backend?.editorPasteImage !== 'function') {
+    return { kind: 'error', msg: '이 연결에서는 이미지 파일을 가져올 수 없습니다.' }
+  }
+  const data = bytesToBase64(new Uint8Array(await blob.arrayBuffer()))
+  return parsePasteResponse(await callSlot(backend.editorPasteImage.bind(backend), data, mime))
+}
+
 function isDesktopHost(): boolean {
   return typeof window !== 'undefined' && !!(window as any).qt?.webChannelTransport
 }
@@ -96,12 +110,7 @@ export async function pasteClipboardImage(): Promise<PasteOutcome> {
     if ('unsupported' in pick) {
       return { kind: 'warning', msg: `지원 안 하는 이미지 포맷: ${pick.unsupported} (PNG/JPG/BMP/WEBP만 가능)` }
     }
-    if (typeof backend?.editorPasteImage !== 'function') {
-      return { kind: 'error', msg: '이 연결에서는 붙여넣기를 쓸 수 없습니다' }
-    }
-    const blob = await item.getType(pick.type)
-    const b64 = bytesToBase64(new Uint8Array(await blob.arrayBuffer()))
-    return parsePasteResponse(await callSlot(backend.editorPasteImage.bind(backend), b64, pick.type))
+    return storeImageBlob(await item.getType(pick.type), pick.type)
   }
   return { kind: 'info', msg: NO_CLIPBOARD_IMAGE }
 }

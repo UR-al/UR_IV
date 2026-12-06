@@ -6,6 +6,14 @@
       <span v-if="!collapsed" class="brand-name">AI STUDIO PRO</span>
     </div>
 
+    <button type="button" class="nav hub-link" :class="{ on: currentTab === 'hub' }"
+      :aria-current="currentTab === 'hub' ? 'page' : undefined" :aria-label="'모델 허브 · ' + FAMILY_INFO[activeFamily].label"
+      @click="router.push('/hub')" @pointerenter="showTip('모델 허브 · ' + FAMILY_INFO[activeFamily].label, $event)" @pointerleave="hideTip">
+      <span class="ico"><Icon name="grid" size="17" /></span>
+      <span v-if="!collapsed" class="t">모델 허브</span>
+      <span v-if="!collapsed" class="family-pill">{{ FAMILY_INFO[activeFamily].label }}</span>
+    </button>
+
     <div class="rail-scroll">
       <template v-for="group in groups" :key="group.id">
         <!-- 접히면 묶음 라벨을 읽을 자리가 없다 — 대신 선으로 경계만 남긴다.
@@ -107,6 +115,7 @@
  */
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
+import { FAMILY_INFO, useWorkspaceFamily } from '../composables/useWorkspaceFamily'
 import { routes } from '../router.js'
 import { requestAction, state } from '../stores/widgetStore.js'
 import { sectionsFor, type NavSection } from '../utils/navSections'
@@ -157,6 +166,7 @@ const GROUPED_NAMES = new Set(GROUPS.flatMap((g) => g.names))
 
 const router = useRouter()
 const route = useRoute()
+const { activeFamily } = useWorkspaceFamily()
 
 const allTabs: RailTab[] = [
   ...routes.map((r: any) => ({
@@ -400,6 +410,8 @@ onUnmounted(() => {
 /* 활성 행이 '한 단 올라온 면'을 독점한다 — 호버는 글자 밝기만 올린다.
    둘 다 면을 쓰면 지나가는 손이 활성 탭처럼 보인다. */
 .nav:hover { color: var(--text-primary); }
+.hub-link { flex-shrink: 0; }
+.family-pill { color: var(--accent); background: var(--accent-dim); border-radius: 12px; padding: 1px 6px; font-size: var(--fs-label); }
 .nav:hover .ico { color: var(--text-secondary); }
 .nav.on {
   background: var(--bg-button);

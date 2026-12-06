@@ -179,8 +179,13 @@ describe('dev mock transport', () => {
     // 화면들의 `if (backend.requestX)` 가드가 목 모드를 건너뛸 수 있게 조회 슬롯은 없다
     expect(backend.requestGalleryImages).toBeUndefined()
 
+    const onAction = vi.spyOn(backend._rawBackend, 'onAction')
     requestAction('sync_queue_state')
-    expect(console.log).toHaveBeenCalledWith('[mock] action sync_queue_state', expect.anything())
+    expect(onAction).toHaveBeenCalledWith('sync_queue_state', '{}')
+    expect(console.log).toHaveBeenCalledWith('[mock] action sync_queue_state')
+    const secret = 'private-test-credential'
+    requestAction('chat_save_api_key', { provider: 'openai', id: 'key-request', key: secret })
+    expect(JSON.stringify(vi.mocked(console.log).mock.calls)).not.toContain(secret)
   })
 })
 
