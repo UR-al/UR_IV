@@ -240,9 +240,15 @@ def _too_large(path) -> bool:
         return False
 
 
-def _prune_thumbs(thumb_dir: Path) -> None:
-    """Keep at most ``MAX_THUMB_FILES`` cached webps in ``thumb_dir``, removing oldest mtime first."""
+def _prune_thumbs(thumb_dir: Path, keep: Path | None = None) -> None:
+    """Keep at most ``MAX_THUMB_FILES`` cached webps in ``thumb_dir``, removing oldest mtime first.
+
+    ``keep`` (the thumbnail created for the active request) is never unlinked so
+    callers reading it immediately after creation cannot hit FileNotFoundError
+    under mtime ties, clock skew, or ``MAX_THUMB_FILES == 0``.
+    """
     limit = max(0, int(MAX_THUMB_FILES))
+    keep_key = os.path.normcase(os.path.abspath(str(keep))) if keep is not None else None
     try:
         entries = []
         with os.scandir(thumb_dir) as it:
@@ -256,17 +262,24 @@ def _prune_thumbs(thumb_dir: Path) -> None:
                     continue
     except OSError:
         return
-    if len(entries) <= limit:
+    to_remove = len(entries) - limit
+    if to_remove <= 0:
         return
     entries.sort(key=lambda pair: pair[0])
-    for _mtime, path in entries[:len(entries) - limit]:
+    removed = 0
+    for _mtime, path in entries:
+        if removed >= to_remove:
+            break
+        if keep_key is not None and os.path.normcase(os.path.abspath(path)) == keep_key:
+            continue
         try:
             os.unlink(path)
+            removed += 1
         except OSError:
             continue
 
 
-def _maybe_prune_thumbs(thumb_dir: Path) -> None:
+def _maybe_prune_thumbs(thumb_dir: Path, keep: Path | None = None) -> None:
     step = 1 if MAX_THUMB_FILES < _THUMB_PRUNE_INTERVAL else _THUMB_PRUNE_INTERVAL
     key = str(thumb_dir)
     with _THUMB_LOCK:
@@ -275,7 +288,7 @@ def _maybe_prune_thumbs(thumb_dir: Path) -> None:
             _THUMB_WRITES[key] = count
             return
         _THUMB_WRITES[key] = 0
-    _prune_thumbs(thumb_dir)
+    _prune_thumbs(thumb_dir, keep=keep)
 
 
 def _thumb_path(ctx: _Context, src: Path, crop, max_pixels=None):
@@ -288,7 +301,7 @@ def _thumb_path(ctx: _Context, src: Path, crop, max_pixels=None):
     existed = dst.is_file()
     out = lora_samples.make_thumb(Path(src), dst, size, crop, max_pixels)
     if not existed and out.is_file():
-        _maybe_prune_thumbs(thumb_dir)
+        _maybe_prune_thumbs(thumb_dir, keep=out)
     return out
 
 

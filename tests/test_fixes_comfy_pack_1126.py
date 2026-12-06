@@ -376,6 +376,24 @@ class P03PerformanceTests(unittest.TestCase):
                 for keep in created[2:]:
                     self.assertIn(keep, remaining)
 
+            # C7: Pruning never deletes the newly created thumbnail even if MAX_THUMB_FILES == 0
+            # or if other cached thumbnails have newer timestamps (clock skew / mtime tie).
+            with mock.patch.object(lora_routes, "MAX_THUMB_FILES", 0):
+                src_zero = _png(self.root / "imgs" / "zero_limit.png", size=(32, 32))
+                out_zero = lora_routes._thumb_path(ctx, src_zero, None)
+                self.assertTrue(out_zero.is_file())
+                self.assertGreater(len(out_zero.read_bytes()), 0)
+
+            with mock.patch.object(lora_routes, "MAX_THUMB_FILES", 2):
+                future = 2_000_000_000
+                for old_p in thumbs_dir.glob("*.webp"):
+                    os.utime(old_p, (future, future))
+                for idx in range(2):
+                    src_f = _png(self.root / "imgs" / f"skew_{idx}.png", size=(32, 32))
+                    out_f = lora_routes._thumb_path(ctx, src_f, None)
+                    self.assertTrue(out_f.is_file())
+                    self.assertGreater(len(out_f.read_bytes()), 0)
+
 
 class M05LoraAtomicTests(unittest.TestCase):
     def test_atomic_path_replaces_on_success_and_cleans_on_error(self):
