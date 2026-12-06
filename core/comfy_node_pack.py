@@ -140,7 +140,21 @@ PACK_ID = "ai_studio_forge_parity"
 # 1.24.0: ForgeNeoDoraInferenceMode merges several LoRAs on one weight order-free by default (multi_lora): each from the
 # same W0, W0 + sum s_f (W_f - W0), so the load order no longer matters and a later DoRA no longer replaces an earlier
 # one's magnitude; "sequential (Forge/Comfy)" keeps ComfyUI's order.
-PACK_VERSION = "1.24.0"
+# 1.25.0: routed-lokr: AIStudioRoutedLora keeps the trigger weights as written under a cap (norm_mode l2 / l1 / off,
+# norm_limit), (@artist:0.5) = that artist at 0.5, shared_mode auto / fixed_1 / manual also moves the DoRA magnitude
+# toward the base weight, and triggers holding brackets (@na-eun \(x\)) are read (routed_lokr_weights.py); the LoRA
+# stack keeps the 1.23.1 rule. Same (unreleased) 1.25.0: AIStudioLoraStack caps plain LoRAs tagged mix=<group> together
+# (optional inputs mix_norm l2 / l1 / off, mix_limit; ratios kept; studio_lora_tags.cap_mix_groups); tags without mix=
+# and graphs without the inputs are unchanged, so the compiler needs no gate.
+# 1.26.0: AIStudioLoraStack mix= groups (studio_lora_mix.py), all off by default: mix_equalize matches the members'
+# ||dW|| (geometric-mean reference), mix_emphasis turns (@trigger:w) in the prompt into that LoRA's share (the token
+# goes on as the plain trigger), mix_fit scales a group under mix_limit up to it; order equalize -> emphasis -> cap;
+# AIStudioSaveForge writes the steps as "LoRA mix" in the parameters.
+# 1.27.0: the studio's 카메라 card (studio_camera.py / camera_plan.js): a 3D widget, presets and four axes turn into
+# weighted camera tags in the format the bsk Anima camera LoRA was trained on, in front of the prompt or after it, plus
+# that LoRA's tag (its own switch; tags only on 3.8B); Anima only, off by default; a regenerate or an X/Y/Z cell runs
+# with the card off (the words are already in the prompt); the parameters get a "Camera" key.
+PACK_VERSION = "1.27.0"
 OWNER_ID = "ai-studio-pro.bundled-comfy-nodes"
 OWNER_MARKER = ".aistudio-owned.json"
 

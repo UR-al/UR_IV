@@ -247,7 +247,7 @@ class TestBundledComfyNodePack(unittest.TestCase):
         self.assertEqual(PACK_VERSION, bundled_pack.__version__)
 
     def test_adherence_release_is_1_17_0(self):
-        self.assertEqual(bundled_pack.__version__, "1.24.0")
+        self.assertEqual(bundled_pack.__version__, "1.27.0")
         root = Path(__file__).resolve().parent.parent
         source = (root / "core" / "comfy_node_pack.py").read_text(encoding="utf-8")
         self.assertIn("# 1.17.0: the studio's prompt adherence controls", source)
@@ -258,9 +258,48 @@ class TestBundledComfyNodePack(unittest.TestCase):
                      "`lora_ctl`", "`ext_cfg_schedule`", "`ext_emphasis`"):
             self.assertIn(text, changes)
 
+    def test_camera_card_release_is_1_27_0(self):
+        """1.27.0 = the studio's 카메라 card: weighted camera tags in the bsk camera LoRA's format, its LoRA switch."""
+        self.assertEqual(PACK_VERSION, "1.27.0")
+        root = Path(__file__).resolve().parent.parent
+        source = (root / "core" / "comfy_node_pack.py").read_text(encoding="utf-8")
+        self.assertIn("# 1.27.0: the studio's 카메라 card (studio_camera.py / camera_plan.js)", source)
+        readme = (root / "comfy_custom_nodes" / "ai_studio_forge_parity" / "README.md").read_text(encoding="utf-8")
+        self.assertLess(readme.index("## 1.27.0 changes"), readme.index("## 1.26.0 changes"))
+        changes = " ".join(readme.split("## 1.27.0 changes", 1)[1].split("\n## ", 1)[0].split())
+        for text in ("`camera_plan.js`", "`studio_camera.py`", "`camera_widget.js`", "`camera_view.js`", "`Camera`",
+                     "`anima_npu_lora_bsk_co-00001160`", "정면"):
+            with self.subTest(readme=text):
+                self.assertIn(text, changes)
+
+    def test_lora_mix_release_is_1_26_0(self):
+        """1.26.0 = mix= groups: ||dW|| matching, (@trigger:w) emphasis as a share, fit to the cap, a LoRA mix infotext."""
+        root = Path(__file__).resolve().parent.parent
+        source = (root / "core" / "comfy_node_pack.py").read_text(encoding="utf-8")
+        self.assertIn("# 1.26.0: AIStudioLoraStack mix= groups (studio_lora_mix.py)", source)
+        readme = (root / "comfy_custom_nodes" / "ai_studio_forge_parity" / "README.md").read_text(encoding="utf-8")
+        self.assertLess(readme.index("## 1.26.0 changes"), readme.index("## 1.25.0 changes"))
+        changes = " ".join(readme.split("## 1.26.0 changes", 1)[1].split("\n## ", 1)[0].split())
+        for text in ("`studio_lora_mix.py`", "`mix_equalize`", "`mix_emphasis`", "`mix_fit`", "`trigger=@이름`",
+                     "`lora_index.trigger_of`", "`LoRA mix`", "`AIStudioSaveForge`", "`file_delta_norm`"):
+            with self.subTest(readme=text):
+                self.assertIn(text, changes)
+
+    def test_routed_cap_release_is_1_25_0(self):
+        """1.25.0 = AIStudioRoutedLora: trigger weights as written under a cap, the shared factor moves the magnitude."""
+        root = Path(__file__).resolve().parent.parent
+        source = (root / "core" / "comfy_node_pack.py").read_text(encoding="utf-8")
+        self.assertIn("# 1.25.0: routed-lokr: AIStudioRoutedLora keeps the trigger weights as written under a cap", source)
+        readme = (root / "comfy_custom_nodes" / "ai_studio_forge_parity" / "README.md").read_text(encoding="utf-8")
+        self.assertLess(readme.index("## 1.25.0 changes"), readme.index("## 1.24.0 changes"))
+        changes = " ".join(readme.split("## 1.25.0 changes", 1)[1].split("\n## ", 1)[0].split())
+        for text in ("`AIStudioRoutedLora`", "`norm_mode`", "`norm_limit`", "`shared_mode`", "`routed_lokr_weights.py`",
+                     "`route_prompt(normalize=False)`", "`AIStudioLoraStack`", "`selection`"):
+            with self.subTest(readme=text):
+                self.assertIn(text, changes)
+
     def test_dora_order_free_release_is_1_24_0(self):
         """1.24.0 = ForgeNeoDoraInferenceMode merges several LoRAs on one weight order-free (each from W0) by default."""
-        self.assertEqual(PACK_VERSION, "1.24.0")
         root = Path(__file__).resolve().parent.parent
         source = (root / "core" / "comfy_node_pack.py").read_text(encoding="utf-8")
         self.assertIn("# 1.24.0: ForgeNeoDoraInferenceMode merges several LoRAs on one weight order-free", source)

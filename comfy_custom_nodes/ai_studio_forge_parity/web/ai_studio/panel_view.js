@@ -3,6 +3,7 @@
 // Pure ES module: nothing runs at import (ComfyUI also loads this file as an extension).
 import { dropBlockedExt, extMemory, renderExtensions } from "./ext_view.js";
 import { nodeInstalled, referenceBlock, renderReference } from "./reference_view.js";
+import { cameraBlock, cameraLoraMissing, renderCamera } from "./camera_view.js";
 import { createAutocomplete } from "./studio_autocomplete.js";
 import { addSession, listedStem, replaceRow, rowFace } from "./lora_rows.js";
 import { hiresCard, hiresSizeText, postCard } from "./post_view.js";
@@ -196,7 +197,10 @@ export class PanelView {
     if (this.widget) this.widget.value = JSON.stringify(this.state);
     this.ctx.changed?.();
     if (rerender) this.render();
-    else this.sizeText?.replaceChildren(hiresSizeText(this.state)); // no redraw: it would take the focus from the size boxes
+    else {
+      this.sizeText?.replaceChildren(hiresSizeText(this.state)); // no redraw: it would take the focus from the size boxes
+      this.extMemory.cameraRefresh?.(); // the camera card's prompt line follows the prompt boxes and the LoRA card
+    }
   }
 
   /** The complete panel state; the i2i image is the LoadImage node's value (the mask editor writes there). */
@@ -214,6 +218,8 @@ export class PanelView {
     }
     if (this.inpaintBlock()) state.i2i.inpaint_area = "whole";
     if (referenceBlock(this.family, state.reference.method, this.ctx.hasRole)) state.reference.on = false;
+    if (cameraBlock(this.family)) state.camera.on = false;
+    if (cameraLoraMissing(state.camera.lora, this.choices.loras)) state.camera.lora.on = false; // tags only, as the card says
     // 2인 needs the second picture role (the panel shows 1인 there): run, prompt and infotext all read 1인
     if (this.ctx.hasRole && !this.ctx.hasRole("reference_image_2")) state.reference.characters = "one";
     dropBlockedExt(state.ext, this.ctx.hasRole, this.family);
@@ -607,7 +613,7 @@ export class PanelView {
       memory: this.extMemory,
       rerender: () => this.scheduleRender(),
       family: this.family,
-      leading: renderReference(s, {
+      leading: [renderReference(s, {
         set: (mutate, rerender) => this.set(mutate, rerender),
         hasRole: this.ctx.hasRole,
         family: this.family,
@@ -618,7 +624,16 @@ export class PanelView {
         image: this.ctx.reference,
         image2: this.ctx.reference2,
         image3: this.ctx.reference3,
-      }),
+      }), renderCamera(s, {
+        set: (mutate, rerender) => this.set(mutate, rerender),
+        family: this.family,
+        memory: this.extMemory,
+        rerender: () => this.scheduleRender(),
+        loras: this.choices.loras || [],
+        refreshLoras: () => this.refreshLoras(),
+        loraCtlBlocked: Boolean(this.loraCtlBlock()), // an old graph has no LoRA control: nothing holds the camera LoRA back
+        runState: () => this.getState(), // the card's prompt line: exactly what a run sends
+      })],
     });
   }
 

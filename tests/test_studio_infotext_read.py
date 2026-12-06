@@ -164,5 +164,16 @@ class RouteTests(unittest.TestCase):
             self.assertEqual(studio_routes.handle_infotext_parse(body)[0], 400, body)
 
 
+class CameraCardReadTests(unittest.TestCase):
+    def test_settings_switch_the_camera_card_off(self):
+        """Pack 1.27.0: the read prompt already holds the camera words (and its LoRA tag), so 설정 가져오기 turns the
+        panel's card off instead of adding them a second time."""
+        camera = {"on": True, "lora": {"on": True, "name": "cam", "strength": 0.8}}
+        settings = _built(camera=camera)["settings"]
+        self.assertEqual(settings["camera"], {"on": False})
+        self.assertTrue(settings["prompt"].startswith("(from front:5.00), (medium shot:3.00), "))
+        self.assertEqual(parse_infotext("x" + chr(10) + "Steps: 20, Seed: 1")["settings"]["camera"], {"on": False})
+
+
 if __name__ == "__main__":
     unittest.main()

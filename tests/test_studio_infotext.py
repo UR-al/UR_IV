@@ -236,5 +236,21 @@ class StudioToolsTests(unittest.TestCase):
         self.assertIn('Template: "__a__, x", Negative Template: __b__', line)
 
 
+
+class CameraCardTests(unittest.TestCase):
+    """Pack 1.27.0: the camera card's settings as the studio's own ``Camera`` key, written only when its words ran."""
+    CAMERA = {"on": True, "azimuth": 0.25, "elevation": 0.3, "distance": -0.3, "lora": {"on": True, "name": "cam", "strength": 0.8}}
+
+    def test_camera_key_when_the_card_ran(self):
+        text = studio_infotext.build_infotext(_state(camera=self.CAMERA), seed=1)
+        self.assertIn(f"{studio_infotext.CAMERA_KEY}: x 0.25 y 0.3 z -0.3 roll 0 w 5/5/5 front lora on", text)
+        self.assertTrue(text.startswith("(from front:2.50), (from left:2.50), (high angle:1.50), (from above:1.50), "))
+
+    def test_no_camera_key_when_off_or_on_moss(self):
+        for changes in ({"camera": {**self.CAMERA, "on": False}}, {"camera": self.CAMERA, "unet": "moss_image.safetensors"}):
+            with self.subTest(changes=changes):
+                self.assertNotIn("Camera:", studio_infotext.build_infotext(_state(**changes), seed=1))
+
+
 if __name__ == "__main__":
     unittest.main()

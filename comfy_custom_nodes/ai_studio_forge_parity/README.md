@@ -66,9 +66,12 @@ inspector recognises them.
   after the LoRA loaders; see "1.9.0 changes")
 - `AIStudioLoraStack` (Anima studio: strips Forge `<lora:name:strength>` tags from the positive/negative prompts and
   applies them to MODEL and CLIP through `ForgeNeoAnimaLoraLoader`; a LoRA file it cannot find is skipped with one
-  warning line; a routed-lokr file is applied natively, see "1.22.0 changes")
+  warning line; a routed-lokr file is applied natively, see "1.22.0 changes"; LoRAs tagged `mix=<group>` share a
+  strength cap, `mix_norm` / `mix_limit`, see "1.25.0 changes"; `mix_equalize` / `mix_emphasis` / `mix_fit`, see
+  "1.26.0 changes")
 - `AIStudioRoutedLora` (one routed-lokr file: shared adapter + the expert picked by its trigger word in `text`, an expert
-  index or an era position; returns the text without the trigger, pack 1.22.0+)
+  index or an era position; returns the text without the trigger, pack 1.22.0+; trigger weights under a cap, see
+  "1.25.0 changes")
 - `AIStudioSaveForge` (Anima studio: saves PNGs with a Forge-style `parameters` chunk built from the studio state
   (`Steps, Sampler, Schedule type, CFG scale, Shift, Seed, Size, Model, VAE`, plus `Denoising strength` and the `Hires …`
   keys when they apply) next to ComfyUI's `prompt` / `workflow` chunks, so the app's PNG Info and Forge read the files)
@@ -106,6 +109,90 @@ When the app generates from an ANIMA custom workflow it keeps
 model chain as they are (they already handle the 28/40/52-block layouts) and
 remaps only a core `LoraLoader` to `ForgeNeoAnimaLoraLoader`. Other LoRA nodes
 (including core `LoraLoaderModelOnly`) are rejected before queueing.
+
+## 1.27.0 changes
+
+- 스튜디오 패널 확장기능 묶음의 레퍼런스 카드 바로 아래에 **카메라** 카드를 더했다(`camera_view.js`, 입체 위젯
+  `camera_widget.js`). 한 장마다 원하는 각도를 정확히 잡는 용도다. 기본은 꺼짐이라 이전 패널·워크플로는 그대로 돈다.
+  - 위젯: 바닥 원 위의 캐릭터와 카메라. 캐릭터의 **정면**이 바닥의 큰 화살표("정면")·얼굴(눈·코)·가슴 표시로 보이고, 보는
+    방향에서 등이 보이면 얼굴 대신 뒤통수 색이 된다. 왼쪽 드래그 = 방위·높이, 휠 = 거리, Shift+휠 = 롤, 오른쪽 드래그 = 보는
+    방향만(저장 안 함), "시점 초기화". 포인터·휠은 ComfyUI 캔버스로 새지 않는다.
+  - 프리셋 8개(정면·왼쪽·오른쪽·뒤·위에서·아래에서·클로즈업·전신), X 방위·Y 높이·Z 거리·롤 슬라이더와 숫자 칸(-1..1),
+    접힌 "가중치"(방위·높이·거리 0.1..10, "가중치 없이" = 괄호 없이 태그만), 넣는 곳 앞/뒤, 태그 미리보기와 실제 프롬프트 한 줄.
+- 태그(`studio_camera.py` ↔ `camera_plan.js`, golden `camera_tags`·`camera_normalize` 로 글자까지 묶음): bsk Anima 카메라 LoRA
+  (`anima_npu_lora_bsk_co-00001160`, 권장 강도 0.8)가 학습한 형식 `(from front:4.04), (high angle:1.50), (from above:1.50),`
+  에 맞춰 규칙을 새로 썼다(AGPL 카메라 노드 코드는 가져오지 않음). 방위는 앞·뒤·왼쪽·오른쪽 비율로 가중치를 나누고(정수리·발밑
+  가까이선 줄임), 높이·거리는 구간 단어, |롤| ≥ 0.15 면 `dutch angle`. 0.2 아래 가중치는 뺀다. 프롬프트에 이미 있는 단어는
+  다시 넣지 않는다.
+- 카메라 LoRA: 카드 안에 따로 켬/끔(끄면 태그만), 파일·강도. 처음 켤 때 목록에서 `bsk`·`camera` 이름 파일을 고른다. 태그는
+  목록 LoRA 태그 뒤에 붙고, 프롬프트나 켠 목록 LoRA 에 같은 파일이 있으면 넣지 않는다. 목록을 받았는데 파일이 없으면 실행엔
+  태그만 들어간다("없음" 표시). 3.8B 체크포인트엔 LoRA 를 넣지 않는다(2.9B 용). LoRA 카드의 Base 먼저 %·교차 어텐션 제외는
+  다른 LoRA 처럼 카메라 LoRA 에도 걸리고, 켜져 있으면 카드에 안내가 뜬다.
+- Anima 만: MOSS·Krea2 에선 스위치가 막히고 실행에서 꺼진다.
+- 안전장치: 같은 시드·갤러리 후처리를 PNG 기록으로 다시 뽑을 땐 카드를 끈다(태그가 이미 프롬프트에 있음; 세션 기록은 자기
+  카드를 가져옴). X/Y/Z 는 굳힌 프롬프트에 태그·LoRA 를 한 번 넣고 칸은 카드를 끈 채 돈다. 설정 가져오기도 카드를 끈다.
+- 파라미터(infotext)에 스튜디오 키 `Camera` 를 쓴다(카드가 실제로 태그를 넣었을 때만), 예: `Camera: x 0.25 y 0.3 z -0.3 roll 0 w 5/5/5 front lora on`.
+
+## 1.26.0 changes
+
+- `AIStudioLoraStack` 의 `mix=` 묶음에 세 단계를 더했다(`studio_lora_mix.py`). 새 선택 입력은 1.25.0 입력(`mix_norm`,
+  `mix_limit`) 뒤에 붙고 기본은 모두 꺼짐이라, 끄면 1.25.0 과 결과가 같다. 켜면 묶음마다 이 순서로 계산한다.
+  1. `mix_equalize`(세기 맞추기): 각 LoRA 강도(UNet·TE)에 `기준 / ||dW_i||` 를 곱한다. 기준은 묶음의 `||dW||` 기하평균이라
+     묶음 전체 크기는 거의 그대로다. `||dW||` 는 강도 1 에서 모듈별 방향 변화 `dW` 의 프로베니우스 노름을 모두 합친 것
+     (alpha/scale 반영, DoRA 크기 변화는 뺌) — `_chains/20261130_f8_check/f8_approx.py` 의 값과 같다(E 5.922, T 5.192,
+     N 3.480, 로찬 10.366 을 소수 여섯째 자리까지 다시 냄). LoKr 는 `||w1||·||w2||`, LoRA 는 r×r 그램 행렬로 계산하고
+     파일(경로·크기·mtime)마다 캐시한다(`file_delta_norm`). 읽을 수 없는 파일은 1 로 둔다.
+  2. `mix_emphasis`(강조 → 비중): 프롬프트의 `(@트리거:w)` 가 그 LoRA 강도에 `w` 를 곱하고, 그 토큰은 가중치 없는 트리거로
+     되돌린다(트리거 단어는 남기고 가중치만 LoRA 로 옮겨 두 번 걸리지 않게). 트리거는 태그 옵션 `trigger=@이름`
+     (예: `<lora:작가A:te=0:unet=1:mix=style:trigger=@enaa97>`), 없으면 `lora_index.trigger_of`(보드 런 트리거 → 학습 태그 중
+     첫 `@` 태그). 이미 스택에 `mix=` 로 올린 LoRA 만 대상이고 트리거로 LoRA 를 불러오지는 않는다. `t`·`(t)` 는 1,
+     `(t:0)` 은 그 LoRA 를 0 으로. 쉼표로 나뉜 단어면 어느 줄이든, `|||` 옆이어도 읽고, `\(`·`(` 표기는 같은 트리거로 본다.
+  3. 상한(`mix_norm`/`mix_limit`, 1.25.0). `mix_fit`(항상 상한에 맞춤)을 켜면 상한보다 작은 묶음도 `상한/크기` 로 키워서,
+     강조가 언제나 비중으로만 작동한다(예: 둘이 0.3 씩이면 l2 에서 각 0.707).
+  - 4명 각 1, A 만 `(@A:1.3)`: l2 상한 1 에서 A 0.50→0.60, 나머지 0.50→0.46 / l1 에서 A 0.25→0.30, 나머지 0.25→0.23.
+  - routed 파일은 `mix=` 를 붙여도 상한만 같이 받고 세기 맞추기·강조는 받지 않는다(자기 트리거 가중치를 쓴다).
+- 각 LoRA 의 쓴 강도 → 최종 강도와 단계별 배율을 콘솔에 한 줄씩 남기고, `AIStudioSaveForge` 가 infotext 에 `LoRA mix` 로
+  적는다(예: `style: 작가A 1->0.600 (emphasis @A x1.3, cap x0.462); ...`). 새 단계가 켜졌거나 상한이 강도를 바꿨을 때만
+  적는다. 저장 노드는 같은 실행의 API 프롬프트에서 자기 이미지가 거쳐 온 스택만 찾아, 그 위젯 값으로 스택이 남긴 줄을
+  꺼낸다(스택 노드가 캐시돼도 맞음). 갤러리 후처리처럼 스택을 거치지 않은 저장, 프롬프트가 다른 노드에서 연결돼 오는
+  스택에는 적지 않는다. 저장 노드는 숨은 입력 `unique_id` 를 새로 받는다.
+- `studio_lora_tags.cap_mix_groups(..., fit=)`.
+
+## 1.25.0 changes
+
+- `AIStudioRoutedLora`: 트리거 가중치를 그 작가 전문가의 세기로 쓴다 — `@A` = 학습 그대로, `(@A:0.5)` = 그 작가 LoRA 를
+  0.5 로 쓴 것과 같음. 새 선택 입력 셋(옛 위젯 뒤에 붙여 저장된 워크플로의 위젯 순서는 그대로):
+  - `norm_mode` (`l2` 기본 / `l1` / `off`) + `norm_limit` (기본 1, 0.05~4): 상한이다. 쓴 가중치의 L2 노름 `sqrt(sum w^2)`
+    (또는 합 `sum w`)이 `norm_limit` 이하면 쓴 그대로, 넘으면 비율을 지키며 줄인다(키우지는 않음). 상한 1 에서
+    `(@A:1.5), @B` 는 l2 `0.83 / 0.55`, l1 `0.6 / 0.4`; 넷을 다 1로 쓰면 l2 각 0.5, l1 각 0.25; 혼자 쓴 `(@A:1.5)` 도
+    1.0 으로 깎인다(1.5 로 쓰려면 상한을 올리거나 `off`). 강조 지수(`w^p`)는 두지 않았다.
+  - `shared_mode` (`auto` 기본 / `fixed_1` / `manual`): 공통 어댑터 배율 a. `auto` = 트리거를 안 쓰면 1(공통만),
+    쓴 트리거가 전부 0 이하면 0(LoRA 끔 — 모델을 패치하지 않고 그대로 돌려줌), 그 밖엔 `min(1, sum c)`. `manual` 은
+    `shared_strength`. a 는 공통 가지(`a*dW_shared`)와 함께 DoRA 크기도 베이스 쪽으로 옮긴다:
+    `m = ||W0||_row + a*(dora_scale - ||W0||_row) + sum c_e/max(1, sum c) * expert_dora_delta[e]` (최소 1e-6). 합이 1을
+    넘는 섞기(l2·off)에서도 크기는 학습된 전문가 크기들 사이에 머문다. 트리거 하나를 1로 쓰면 예전과 똑같은 식이다.
+  - `selection` 출력은 한 줄 요약: `trigger | l2<=1.0 | shared=1.00 | @A:1.50->0.83, @B:1.00->0.55`
+    (상한에 걸린 작가는 `쓴 값->실제 값`), 트리거 없음은 `shared only (no trigger)`, 전부 0 이하는 `disabled (all <= 0)`.
+  - 트리거 글자는 학습기(`parse_caption_trigger`)처럼 첫 `|||` 앞에서만 지운다 — 생성 프롬프트에 `|||` 를 안 쓰면 전부
+    앞부분이라 어디에 쓰든 지워지고, `|||` 를 쓰면 그 뒤는 쓴 그대로 둔다(스택은 1.22.0 대로 어디서나 지움).
+- 괄호가 든 트리거(`@na-eun \(ejdbvaaqup08jfy\)`)의 `(트리거:1.2)` 를 읽는다(`routed_lokr_weights.split_trigger_token`:
+  `\` 이스케이프를 건너뛰는 괄호 깊이 검사, 가중치는 맨 끝 `:` 뒤의 유한한 숫자). `\(` 와 `(` 는 같은 트리거로 맞춘다.
+  `(@A:abc)`·`(@A:nan)` 은 트리거로 읽지 않는다. 파일에 없는 `@단어`(베이스 작가 태그)는 그대로 둔다. 이름 전체가
+  괄호인 트리거(`(style)`)는 토큰 전체를 먼저 맞춰 본다. 표기 경고(`unrecognized_triggers`)는 `-`·`.` 를 단어의 일부로
+  봐서 `@na` 가 있어도 `@na-eun` 에는 경고하지 않는다. 0 으로 끈 트리거는 `Route.expert` 와 섞기 경고에 넣지 않는다.
+- 파일 메타의 구분자가 `|||` 가 아니면 트리거 지우기(노드·스택·부정 프롬프트)도 그 구분자를 쓴다(전에는 늘 `|||`).
+  상한 계산은 가장 큰 가중치로 나눈 단위에서 해 터무니없이 큰 값(`1e200`)에도 넘치지 않는다.
+- 순수 함수는 `routed_lokr_weights.py`(`cap_weights`, `resolve_weights`, `describe_resolved`)로 떼었고
+  `route_prompt(normalize=False)` 가 쓴 가중치를 그대로 준다. `AIStudioLoraStack` 의 `<lora:routed파일:...>` 는 1.23.1
+  규칙(가중치를 합 1로 맞춤, `shared=` 는 공통 가지만)을 그대로 쓰고, 프로세스마다 한 번 콘솔에 이 노드를 쓰라고 알린다.
+- `AIStudioLoraStack`: 일반 LoRA 도 그림체 묶음에 강도 상한을 건다(12-01, 베이스 모델이 작가 태그 여럿을 섞는 방식처럼).
+  - 같이 섞을 LoRA 에 `mix=<묶음>` 을 붙인다. 예: `<lora:작가A:te=0:unet=1:mix=style> <lora:작가B:te=0:unet=0.6:mix=style>`
+  - 새 선택 입력 `mix_norm`(l2 = √Σw², l1 = Σw, off = 쓴 그대로, 기본 l2)과 `mix_limit`(기본 1 = LoRA 하나를 1로
+    건 크기).
+  - 묶음 크기가 상한을 넘을 때만 묶음 전체의 UNet·TE 강도에 `상한/크기` 를 곱한다. 비율은 쓴 그대로 남는다.
+  - `mix=` 가 없는 LoRA(디테일·참조 어댑터 등)는 건드리지 않는다. 그래서 기존 프롬프트의 결과는 같다.
+  - 묶음이 여럿이면 따로 계산하고, 묶음 이름은 대소문자를 가리지 않는다. 줄인 묶음은 콘솔에 한 줄씩 남긴다.
+  - 순수 함수는 `studio_lora_tags.cap_mix_groups` 다. routed 파일도 `mix=` 를 붙이면 그 태그 강도가 같이 계산된다.
 
 ## 1.24.0 changes
 

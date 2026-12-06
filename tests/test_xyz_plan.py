@@ -71,6 +71,17 @@ class PromptSearchReplaceTests(unittest.TestCase):
         one = _plan({**state, "reference": {**reference, "characters": "one"}}, _axes(("cfg", "1, 2")))
         self.assertEqual(_cell(one).state["reference"]["pair"]["left_text"], "a witch girl")  # no pair ran: kept
 
+    def test_camera_card_words_are_baked_once(self):
+        # pack 1.27.0: the base bakes the camera card's words and LoRA tag; the cells run with the card off
+        camera = {"on": True, "lora": {"on": True, "name": "cam", "strength": 0.8}}
+        plan = _plan({"prompt": "smile", "unet": "anima-2.9b.safetensors", "camera": camera},
+                     _axes(("prompt_sr", "smile, grin")))
+        self.assertEqual(plan.errors, [])
+        self.assertEqual(effective_prompt(_cell(plan, 1).state),
+                         "(from front:5.00), (medium shot:3.00), grin <lora:cam:0.8>")
+        for cell in plan.cells:
+            self.assertIs(cell.state["camera"]["on"], False)
+
     def test_sr_replaces_in_negative_too(self):
         plan = _plan({"prompt": "red hair", "negative": "red eyes"}, _axes(("prompt_sr", "red, blue")))
         self.assertEqual(_cell(plan, 1).state["prompt"], "blue hair")

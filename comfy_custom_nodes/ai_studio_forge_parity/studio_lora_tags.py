@@ -102,6 +102,55 @@ def collapse_duplicates(tags: Iterable[LoraTag]) -> list[LoraTag]:
     return list(merged.values())
 
 
+MIX_OPTION = "mix"
+MIX_NORMS = ("l2", "l1", "off")
+
+
+def mix_group(tag: LoraTag) -> Optional[str]:
+    """The ``mix=<group>`` a tag joins (case-insensitive), or None."""
+    value = tag.option(MIX_OPTION)
+    if value is None:
+        return None
+    value = value.strip().casefold()
+    return value or None
+
+
+def cap_mix_groups(tags: Iterable[LoraTag], norm: str = "l2", limit: float = 1.0, *, fit: bool = False
+                   ) -> tuple[list[LoraTag], list[tuple[str, int, float, float]]]:
+    """Cap each ``mix=<group>`` group of LoRAs like a base model blends artist tags (pack 1.25.0).
+
+    The group's size is the norm of its UNet strengths (``l2`` = sqrt(sum w^2), ``l1`` = sum |w|).  Above ``limit``
+    every member's strengths (UNet and text encoder) are multiplied by ``limit / size``, so the ratios stay as
+    written; at or under the cap, and for tags without ``mix=``, nothing changes.  ``fit`` (1.26.0) also scales a group
+    under the cap up to it (``limit / size`` whenever the size is above 0).  ``off`` leaves every tag alone.
+    Returns the tags in their order and one note ``(group, members, size, factor)`` per group."""
+    mode = str(norm or "off").strip().lower()
+    if mode not in MIX_NORMS:
+        raise ValueError(f"mix norm {norm!r}: expected one of {', '.join(MIX_NORMS)}")
+    out = list(tags)
+    if mode == "off":
+        return out, []
+    cap = float(limit)
+    if not math.isfinite(cap) or cap <= 0.0:
+        raise ValueError(f"mix limit {limit!r}: expected a number above 0")
+    groups: dict[str, list[int]] = {}
+    for index, tag in enumerate(out):
+        group = mix_group(tag)
+        if group is not None:
+            groups.setdefault(group, []).append(index)
+    notes = []
+    for group, members in groups.items():
+        weights = [out[i].strength_model for i in members]
+        size = math.sqrt(sum(w * w for w in weights)) if mode == "l2" else sum(abs(w) for w in weights)
+        factor = cap / size if (size > cap or (fit and size > 0.0)) else 1.0
+        if factor != 1.0:
+            for i in members:
+                tag = out[i]
+                out[i] = LoraTag(tag.name, tag.strength_model * factor, tag.strength_clip * factor, tag.options)
+        notes.append((group, len(members), size, factor))
+    return out, notes
+
+
 def _strip_extension(path: str) -> str:
     lowered = path.lower()
     for extension in _LORA_EXTENSIONS:
@@ -133,4 +182,5 @@ def resolve_lora_name(name: str, available: Iterable[str]) -> Optional[str]:
     return None
 
 
-__all__ = ["LoraTag", "parse_lora_tags", "collapse_duplicates", "resolve_lora_name"]
+__all__ = ["LoraTag", "parse_lora_tags", "collapse_duplicates", "resolve_lora_name", "MIX_NORMS", "mix_group",
+           "cap_mix_groups"]

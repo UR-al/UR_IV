@@ -68,6 +68,59 @@ class LoraStackTests(unittest.TestCase):
             self.assertEqual(node.apply("M", "C", "x", ""), ("M", "C", "x", ""))
         self.assertEqual(node._loader.calls, [])
 
+    def test_mix_group_is_capped_before_loading(self):
+        files = ("a.safetensors", "b.safetensors", "c.safetensors")
+        node = studio_nodes.AIStudioLoraStack()
+        node._loader = _FakeLoader()
+        with mock.patch.dict(sys.modules, {"folder_paths": _folder_paths(files)}):
+            with self.assertLogs("ai_studio_forge_parity", level="INFO") as logs:
+                result = node.apply("M", "C", "<lora:a:1:mix=style> <lora:b:1:mix=style> <lora:c:0.5> x", "")
+        k = 1.0 / 2 ** 0.5
+        self.assertEqual([call[0] for call in node._loader.calls], list(files))
+        for call, want in zip(node._loader.calls, (k, k, 0.5)):
+            self.assertAlmostEqual(call[1], want)
+            self.assertAlmostEqual(call[2], want)
+        self.assertEqual(result[2], "x")
+        self.assertTrue(any("mix=style" in line for line in logs.output))
+        # off: as written
+        node._loader = _FakeLoader()
+        with mock.patch.dict(sys.modules, {"folder_paths": _folder_paths(files)}):
+            node.apply("M", "C", "<lora:a:1:mix=style> <lora:b:1:mix=style>", "", mix_norm="off")
+        self.assertEqual(node._loader.calls, [("a.safetensors", 1.0, 1.0), ("b.safetensors", 1.0, 1.0)])
+
+    def test_mix_emphasis_moves_shares_and_leaves_a_line_for_the_save_node(self):
+        import tempfile
+        from pathlib import Path
+
+        from comfy_custom_nodes.ai_studio_forge_parity import studio_lora_mix
+
+        with tempfile.TemporaryDirectory() as tmp:
+            files = ("a.safetensors", "b.safetensors")
+            for name in files:
+                (Path(tmp) / name).write_bytes(b"x")                     # not routed (no routed-lokr header)
+            folder = SimpleNamespace(get_filename_list=lambda kind: list(files) if kind == "loras" else [],
+                                     get_full_path=lambda kind, name: str(Path(tmp) / name))
+            positive = "<lora:a:1:mix=s:trigger=@A> <lora:b:1:mix=s:trigger=@B> (@A:1.3), 1girl"
+            widgets = {"positive": positive, "negative": "", "mix_norm": "l2", "mix_limit": 1.0,
+                       "mix_emphasis": True}
+            node = studio_nodes.AIStudioLoraStack()
+            node._loader = _FakeLoader()
+            with mock.patch.dict(sys.modules, {"folder_paths": folder}), \
+                    mock.patch.object(studio_lora_mix, "_INFO", studio_lora_mix.OrderedDict()):
+                result = node.apply("M", "C", positive, "", mix_emphasis=True)
+                graph = {"9": {"class_type": "AIStudioLoraStack", "inputs": {"model": ["1", 0], **widgets}}}
+                line = studio_lora_mix.infotext_for(graph)
+                node._loader = _FakeLoader()
+                plain = node.apply("M", "C", positive, "")                   # emphasis off: 1.25.0
+        size = (1.3 ** 2 + 1.0) ** 0.5
+        self.assertEqual([c[0] for c in node._loader.calls], list(files))
+        self.assertEqual(result[2], "@A, 1girl")                             # the weight moved into the LoRA
+        self.assertIn(f"s: a 1->{1.3 / size:.3f} (emphasis @A x1.3, cap x{1 / size:.3f})", line)
+        self.assertIn(f"s: b 1->{1 / size:.3f} (cap x{1 / size:.3f})", line)
+        self.assertEqual(plain[2], "(@A:1.3), 1girl")
+        k = 1 / 2 ** 0.5
+        self.assertEqual([(c[0], round(c[1], 6)) for c in node._loader.calls], [(f, round(k, 6)) for f in files])
+
     def test_loader_instance_is_cached_on_the_node(self):
         node = studio_nodes.AIStudioLoraStack()
         first = node._get_loader()
@@ -78,6 +131,13 @@ class LoraStackTests(unittest.TestCase):
         cls = studio_nodes.AIStudioLoraStack
         required = cls.INPUT_TYPES()["required"]
         self.assertEqual(list(required), ["model", "clip", "positive", "negative"])
+        optional = cls.INPUT_TYPES()["optional"]
+        self.assertEqual(list(optional), ["mix_norm", "mix_limit",     # 1.25.0; old graphs without them keep l2 / 1.0
+                                          "mix_equalize", "mix_emphasis", "mix_fit"])   # 1.26.0, all off by default
+        for name in ("mix_equalize", "mix_emphasis", "mix_fit"):
+            self.assertEqual(optional[name], ("BOOLEAN", {**optional[name][1], "default": False}))
+        self.assertEqual((optional["mix_norm"][0], optional["mix_norm"][1]["default"]), (["l2", "l1", "off"], "l2"))
+        self.assertEqual(optional["mix_limit"][1]["default"], 1.0)
         self.assertEqual(cls.RETURN_TYPES, ("MODEL", "CLIP", "STRING", "STRING"))
         self.assertIn("AIStudioLoraStack", studio_nodes.NODE_CLASS_MAPPINGS)
         self.assertIn("AIStudioLoraStack", studio_nodes.NODE_DISPLAY_NAME_MAPPINGS)

@@ -11,6 +11,7 @@ from unittest import mock
 
 from comfy_custom_nodes.ai_studio_forge_parity import routed_lokr as rl
 from comfy_custom_nodes.ai_studio_forge_parity import routed_lokr_nodes as rln
+from comfy_custom_nodes.ai_studio_forge_parity import routed_lokr_weights as rlw
 from comfy_custom_nodes.ai_studio_forge_parity import studio_lora_tags as slt
 from comfy_custom_nodes.ai_studio_forge_parity import studio_nodes
 from tests._optional_deps import load_torch, requires_torch
@@ -389,6 +390,19 @@ class StackRoutingTests(unittest.TestCase):
             _calls, result = self._run("<lora:routed:1> otera_ki, 1boy", tmp, negative="otera_ku, lowres")
         self.assertEqual(result[3], "lowres")
 
+    def setUp(self):
+        patcher = mock.patch.object(studio_nodes, "_STACK_ROUTING_NOTED", [True])   # the console note is tested below
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_the_stack_keeps_the_old_rule_and_says_so_once(self):
+        with mock.patch.object(studio_nodes, "_STACK_ROUTING_NOTED", []):
+            with tempfile.TemporaryDirectory() as tmp:
+                with self.assertLogs("ai_studio_forge_parity", level="WARNING") as logs:
+                    self._run("<lora:routed:1> otera_ki, 1boy", tmp)
+                    self._run("<lora:routed:1> otera_ki, 1boy", tmp)
+        self.assertEqual(sum("keeps the old rule" in line for line in logs.output), 1)
+
 
 class StripHelpersTests(unittest.TestCase):
     def test_strip_triggers_any_line_and_after_separator(self):
@@ -554,6 +568,413 @@ class ApplyRoutedTests(unittest.TestCase):
         torch.testing.assert_close(out, want, rtol=1e-6, atol=1e-6)
         same = adapter.calculate_weight(w0.clone(), "k", 0.0, 1.0, None, None, torch.float32)
         self.assertTrue(torch.equal(same, w0))
+
+    def test_stack_and_node_parts_share_one_adapter_and_survive_a_rebuild(self):
+        torch = load_torch()
+        golden = _golden()
+        model, lora = self._model(2)
+        with mock.patch.dict(sys.modules, {"comfy.lora": lora}):
+            one = rln.apply_routed(model, self.tensors, self.spec, ((1, 1.0),), 0.5, first=False)
+            two = rln.apply_routed(one, self.tensors, self.spec, ((2, 0.5),), 1.0, shared_scale=0.5,
+                                   magnitude=(0.5, 1.0))
+        adapter = two.patches["diffusion_model.blocks.0.q.weight"][0][1]
+        self.assertEqual([len(p) for p in adapter.weights], [4, 5])
+        w0 = torch.tensor(golden["bases"]["m_full"]["values"], dtype=torch.float32).to(torch.bfloat16)
+        out = adapter.calculate_weight(w0.clone(), "k", 1.0, 1.0, None, None, torch.float32)
+        p4, p5 = adapter.weights
+        want = w0.float() + 0.5 * rl.effective_delta(w0, *p4[1:], torch) \
+            + rl.effective_delta(w0, *p5[1:4], torch, shared_magnitude=0.5, magnitude_factor=1.0)
+        torch.testing.assert_close(out, want, rtol=1e-6, atol=1e-6)
+        rebuilt = type(adapter)(adapter.loaded_keys, adapter.weights)         # LowVramPatch / prefetch rebuild
+        torch.testing.assert_close(rebuilt.calculate_weight(w0.clone(), "k", 1.0, 1.0, None, None, torch.float32), out,
+                                   rtol=0, atol=0)
+
+    def test_the_node_magnitude_rule_rides_in_the_part(self):
+        torch = load_torch()
+        golden = _golden()
+        model, lora = self._model(2)
+        with mock.patch.dict(sys.modules, {"comfy.lora": lora}):
+            patched = rln.apply_routed(model, self.tensors, self.spec, ((1, 0.5),), 1.0, shared_scale=0.5,
+                                       magnitude=(0.5, 1.0))
+        adapter = patched.patches["diffusion_model.blocks.0.q.weight"][0][1]
+        part = adapter.weights[0]
+        self.assertEqual(len(part), 5)
+        self.assertEqual(part[4], (0.5, 1.0))
+        w0 = torch.tensor(golden["bases"]["m_full"]["values"], dtype=torch.float32).to(torch.bfloat16)
+        out = adapter.calculate_weight(w0.clone(), "k", 1.0, 1.0, None, None, torch.float32)
+        want = w0.float() + rl.effective_delta(w0, part[1], part[2], part[3], torch, shared_magnitude=0.5,
+                                               magnitude_factor=1.0)
+        torch.testing.assert_close(out, want, rtol=1e-6, atol=1e-6)
+
+
+# ----------------------------------------------------------------------------------------------- 1.25.0 node rules
+
+_BRACKET = "@na-eun \\(ejdbvaaqup08jfy\\)"
+
+
+def _artist_meta(triggers=("@A", "@B", "@C", "@D", _BRACKET), **overrides):
+    knots = [{"display": i + 1, "expert": i, "label": t, "trigger": t, "axis": "style"} for i, t in enumerate(triggers)]
+    return _ototo_meta(triggers=list(triggers), knots=knots, artist="mix", **overrides)
+
+
+class TriggerTokenTests(unittest.TestCase):
+    def test_token_forms(self):
+        cases = {
+            "@A": ("@A", None), " @A ": ("@A", None), "(@A)": ("@A", None), "(@A:1.2)": ("@A", 1.2),
+            "( @A : 1.2 )": ("@A", 1.2), "(@A:.5)": ("@A", 0.5), "(@A:+1.2)": ("@A", 1.2), "(@A:-0.5)": ("@A", -0.5),
+            "(@A:abc)": ("@A:abc", None), "(@A:nan)": ("@A:nan", None), "(@A:inf)": ("@A:inf", None),
+            "(@A:1.2) x": ("(@A:1.2) x", None), "(@A) (@B)": ("(@A) (@B)", None),
+            "(@artist (a:b):1.2)": ("@artist (a:b)", 1.2), "((@A:1.2))": ("(@A:1.2)", None),
+        }
+        for token, want in cases.items():
+            with self.subTest(token=token):
+                self.assertEqual(rlw.split_trigger_token(token), want)
+
+    def test_triggers_holding_brackets(self):
+        plain = "@na-eun (ejdbvaaqup08jfy)"
+        for stored in (_BRACKET, plain):
+            lookup = rlw.trigger_lookup([stored, "@A"])
+            for token, weight in ((_BRACKET, 1.0), (plain, 1.0), (f"({_BRACKET})", 1.0), (f"({_BRACKET}:1.2)", 1.2),
+                                  (f"({plain}:0.5)", 0.5), (f"( {_BRACKET} : 2 )", 2.0)):
+                with self.subTest(stored=stored, token=token):
+                    self.assertEqual(rlw.match_token(token, lookup), (stored, weight))
+            self.assertIsNone(rlw.match_token("@na-eun", lookup))
+            self.assertIsNone(rlw.match_token("(@na-eun:1.2)", lookup))
+
+    def test_a_trigger_that_is_itself_in_brackets(self):
+        lookup = rlw.trigger_lookup(["(style)", "@A"])
+        self.assertEqual(rlw.match_token("(style)", lookup), ("(style)", 1.0))
+        self.assertEqual(rlw.match_token("((style):1.2)", lookup), ("(style)", 1.2))
+        self.assertEqual(rlw.match_token("(@A)", lookup), ("@A", 1.0))
+
+    def test_escaped_and_plain_spellings_of_one_trigger_are_refused(self):
+        with self.assertRaises(rl.RoutedLokrError):
+            rl.parse_spec(_artist_meta(triggers=(_BRACKET, "@na-eun (ejdbvaaqup08jfy)", "@C", "@D")))
+
+
+class NodePromptTests(unittest.TestCase):
+    """route_prompt(normalize=False): the weights as written for the node; the stack's default still sums to 1."""
+
+    def setUp(self):
+        self.spec = rl.parse_spec(_artist_meta())
+
+    def route(self, prompt, **kw):
+        route = rl.route_prompt(prompt, self.spec, normalize=False, **kw)
+        return [(e, round(w, 6)) for e, w in route.weights], route.matched, route.text
+
+    def test_bracket_trigger_weight_and_removal(self):
+        self.assertEqual(self.route(f"({_BRACKET}:1.2), 1girl"), ([(4, 1.2)], True, "1girl"))
+        self.assertEqual(self.route(f"1girl, {_BRACKET}, smile"), ([(4, 1.0)], True, "1girl, smile"))
+        self.assertEqual(self.route("(@na-eun (ejdbvaaqup08jfy):0.5), 1girl"), ([(4, 0.5)], True, "1girl"))
+        stack = rl.route_prompt(f"({_BRACKET}:1.2), 1girl", self.spec)
+        self.assertEqual((stack.weights, stack.text), (((4, 1.0),), "1girl"))
+        self.assertEqual(rl.unrecognized_triggers(f"({_BRACKET}:1.2), 1girl", self.spec), [])
+        self.assertEqual(rl.unrecognized_triggers("[@na-eun (ejdbvaaqup08jfy)], 1girl", self.spec), [_BRACKET])
+
+    def test_weights_as_written(self):
+        self.assertEqual(self.route("(@A:1.5), @B, 1girl"), ([(0, 1.5), (1, 1.0)], True, "1girl"))
+        self.assertEqual(self.route("(@A:0.3), (@B:0.2)"), ([(0, 0.3), (1, 0.2)], True, ""))
+        self.assertEqual(self.route("@A, @B, @C, @D, 1girl"), ([(0, 1.0), (1, 1.0), (2, 1.0), (3, 1.0)], True, "1girl"))
+
+    def test_repeats_zero_negative_and_order(self):
+        for prompt in ("(@A:0.6), (@A:1.2)", "(@A:1.2), (@A:0.6)", "(@A:1.2), (@A:0)", "(@A:0), (@A:1.2)"):
+            with self.subTest(prompt=prompt):
+                self.assertEqual(self.route(prompt + ", x"), ([(0, 1.2)], True, "x"))
+        self.assertEqual(self.route("(@A:0), 1girl"), ([], True, "1girl"))
+        self.assertEqual(self.route("(@A:-0.5), 1girl"), ([], True, "1girl"))
+        route = rl.route_prompt("(@A:0), (@B:1.0), 1girl", self.spec, normalize=False)
+        self.assertEqual((route.expert, route.weights), (1, ((1, 1.0),)))          # the expert that is on, not @A
+
+    def test_unrecognized_warning_word_edges(self):
+        spec = rl.parse_spec(_artist_meta(triggers=("@na", "@B")))
+        for prompt in ("@na-eun, 1girl", "1girl, @na.v2", "@nab"):
+            with self.subTest(prompt=prompt):
+                self.assertEqual(rl.unrecognized_triggers(prompt, spec), [])
+        for prompt in ("@NA, 1girl", "@na BREAK, 1girl", "[@na], x", "1girl ||| @na", "x:@na"):
+            with self.subTest(prompt=prompt):
+                self.assertEqual(rl.unrecognized_triggers(prompt, spec), ["@na"])
+
+    def test_no_trigger_unknown_words_and_bad_numbers_keep_the_text(self):
+        for prompt in ("1girl, smile", "@base_artist, (@base_artist:1.3), 1girl", "(@A:abc), (@A:nan), (@A:inf), x", ""):
+            with self.subTest(prompt=prompt):
+                self.assertEqual(self.route(prompt), ([], False, prompt))
+
+    def test_separator_and_strip_off(self):
+        self.assertEqual(self.route("(@A:0.5), x ||| @B"), ([(0, 0.5)], True, "x ||| @B"))
+        self.assertEqual(self.route("x ||| (@B:2)"), ([], False, "x ||| (@B:2)"))
+        spec = rl.parse_spec(_artist_meta(strip_trigger=False))
+        route = rl.route_prompt("(@A:0.5), 1girl", spec, normalize=False)
+        self.assertEqual((route.weights, route.text), (((0, 0.5),), "(@A:0.5), 1girl"))
+
+
+class CapTests(unittest.TestCase):
+    """resolve_weights: the cap table of the 11-30 spec (norm_limit 1 unless noted)."""
+
+    def coefs(self, weights, mode, limit=1.0, matched=True):
+        got = rlw.resolve_weights(weights, matched=matched, norm_mode=mode, norm_limit=limit)
+        return [round(c, 3) for _e, c in got.coefs], round(got.shared, 3), round(got.magnitude_factor, 6)
+
+    def test_table(self):
+        rows = [   # weights, l2, l1, off
+            ([1.0], [1.0], [1.0], [1.0]),
+            ([0.5], [0.5], [0.5], [0.5]),
+            ([1.5], [1.0], [1.0], [1.5]),
+            ([1.5, 1.0], [0.832, 0.555], [0.6, 0.4], [1.5, 1.0]),
+            ([1.0] * 4, [0.5] * 4, [0.25] * 4, [1.0] * 4),
+            ([0.3, 0.2], [0.3, 0.2], [0.3, 0.2], [0.3, 0.2]),
+            ([], [], [], []),
+        ]
+        for weights, *wants in rows:
+            pairs = list(enumerate(weights))
+            for mode, want in zip(("l2", "l1", "off"), wants):
+                with self.subTest(weights=weights, mode=mode):
+                    self.assertEqual(self.coefs(pairs, mode)[0], want)
+
+    def test_a_higher_limit(self):
+        self.assertEqual(self.coefs([(0, 1.5)], "l2", 1.5)[0], [1.5])
+        self.assertEqual(self.coefs(list(enumerate([1.0] * 4)), "l2", 1.5)[0], [0.75] * 4)
+        self.assertEqual(self.coefs(list(enumerate([1.0] * 4)), "l1", 2.0)[0], [0.5] * 4)
+        capped = rlw.resolve_weights([(0, 1.5), (1, 1.0)], matched=True, norm_mode="l2", norm_limit=1.0)
+        self.assertTrue(capped.capped)
+        self.assertAlmostEqual(capped.coefs[0][1] / capped.coefs[1][1], 1.5)        # the ratio is kept
+
+    def test_huge_weights_do_not_overflow(self):
+        self.assertEqual(rlw.cap_weights([(0, 1e200)], "l2", 1.0), (((0, 1.0),), True))
+        coefs, capped = rlw.cap_weights([(0, 1e308), (1, 1e308)], "l1", 1.0)
+        self.assertTrue(capped)
+        self.assertEqual([round(c, 6) for _e, c in coefs], [0.5, 0.5])
+        coefs, _ = rlw.cap_weights([(0, 1e200), (1, 1.0)], "l2", 1.0)
+        self.assertEqual([round(c, 6) for _e, c in coefs], [1.0, 0.0])
+        self.assertFalse(rlw.resolve_weights([(0, 1e200)], matched=True).off)
+
+    def test_automatic_shared_strength(self):
+        self.assertEqual(self.coefs([], "l2", matched=False)[1:], (1.0, 1.0))          # no trigger: shared only
+        off = rlw.resolve_weights([], matched=True, norm_mode="l2")
+        self.assertEqual((off.coefs, off.shared, off.off), ((), 0.0, True))           # (@A:0): the LoRA is off
+        self.assertEqual(self.coefs([(0, 0.5)], "l2")[1], 0.5)
+        self.assertEqual(self.coefs([(0, 0.3), (1, 0.2)], "l2")[1], 0.5)
+        self.assertEqual(self.coefs(list(enumerate([1.0] * 4)), "l2")[1], 1.0)         # sum 2 > 1
+
+    def test_fixed_and_manual_shared_strength(self):
+        for weights, matched in (([(0, 0.5)], True), ([], True), ([], False)):
+            with self.subTest(weights=weights, matched=matched):
+                fixed = rlw.resolve_weights(weights, matched=matched, shared_mode="fixed_1")
+                self.assertEqual(fixed.shared, 1.0)
+                manual = rlw.resolve_weights(weights, matched=matched, shared_mode="manual", shared_strength=0.3)
+                self.assertEqual(manual.shared, 0.3)
+        self.assertFalse(rlw.resolve_weights([], matched=True, shared_mode="fixed_1").off)
+
+    def test_magnitude_factor_keeps_the_magnitude_mix_at_most_one(self):
+        for weights, mode, total in (([(0, 0.5)], "l2", 0.5), ([(0, 0.3), (1, 0.2)], "l1", 0.5),
+                                     (list(enumerate([1.0] * 4)), "l2", 1.0), (list(enumerate([1.0] * 4)), "off", 1.0),
+                                     ([(0, 1.5), (1, 1.0)], "l2", 1.0)):
+            with self.subTest(weights=weights, mode=mode):
+                got = rlw.resolve_weights(weights, matched=True, norm_mode=mode)
+                self.assertAlmostEqual(sum(c * got.magnitude_factor for _e, c in got.coefs), total)
+
+    def test_bad_settings(self):
+        for kw in ({"norm_mode": "softmax"}, {"norm_limit": 0.0}, {"norm_limit": float("nan")}, {"shared_mode": "half"},
+                   {"shared_mode": "manual", "shared_strength": -1.0}):
+            with self.subTest(kw=kw):
+                with self.assertRaises(ValueError):
+                    rlw.resolve_weights([(0, 1.0)], matched=True, **kw)
+
+    def test_selection_line(self):
+        triggers = ("@A", "@B")
+
+        def line(weights, matched=True, mode="l2", source="trigger", **kw):
+            got = rlw.resolve_weights(weights, matched=matched, norm_mode=mode, **kw)
+            return rlw.describe_resolved(triggers, source, weights, got, matched=matched, norm_mode=mode, norm_limit=1.0)
+
+        self.assertEqual(line([(0, 1.5), (1, 1.0)]), "trigger | l2<=1.0 | shared=1.00 | @A:1.50->0.83, @B:1.00->0.55")
+        self.assertEqual(line([(0, 1.001)]), "trigger | l2<=1.0 | shared=1.00 | @A:1.00")   # no arrow between equal numbers
+        self.assertEqual(line([(0, 0.3), (1, 0.2)], mode="off"), "trigger | off | shared=0.50 | @A:0.30, @B:0.20")
+        self.assertEqual(line([], matched=False), "shared only (no trigger) | shared=1.00")
+        self.assertEqual(line([], matched=False, source="shared only"), "shared only | shared=1.00")
+        self.assertEqual(line([]), "disabled (all <= 0) | shared=0.00")
+        self.assertEqual(line([], shared_mode="fixed_1"), "no expert (all <= 0) | shared=1.00")
+
+
+@requires_torch
+class NodeMagnitudeTests(unittest.TestCase):
+    """effective_delta with the node's magnitude rule, on small fp32 tensors (4x4, LoRA rank 2)."""
+
+    def setUp(self):
+        torch = self.torch = load_torch()
+        gen = torch.Generator().manual_seed(7)
+
+        def lora():
+            return ("lora", 1.0, (torch.randn(4, 2, generator=gen) * 0.2,), (torch.randn(2, 4, generator=gen) * 0.2,))
+
+        self.w0 = torch.randn(4, 4, generator=gen)
+        self.shared = lora()
+        self.experts = [lora() for _ in range(4)]
+        base = torch.linalg.vector_norm(self.w0, dim=1, keepdim=True)
+        self.m_s = base * 1.1
+        self.rows = [base * (0.05 * (i + 1)) * (-1) ** i for i in range(4)]
+
+    def delta(self, coefs, alpha=1.0, factor=1.0, shared_magnitude="alpha"):
+        shared = (self.shared[0], self.shared[1] * alpha, *self.shared[2:])
+        experts = [(c, self.experts[e], self.rows[e]) for e, c in coefs]
+        mag = alpha if shared_magnitude == "alpha" else shared_magnitude
+        return rl.effective_delta(self.w0, shared, experts, self.m_s, self.torch, shared_magnitude=mag,
+                                  magnitude_factor=factor)
+
+    def norms(self, delta):
+        return self.torch.linalg.vector_norm(self.w0 + delta, dim=1, keepdim=True)
+
+    def test_one_trigger_at_one_is_the_trained_formula(self):
+        torch = self.torch
+        got = self.delta([(0, 1.0)])
+        old = rl.effective_delta(self.w0, self.shared, [(1.0, self.experts[0], self.rows[0])], self.m_s, torch)
+        torch.testing.assert_close(got, old, rtol=0, atol=0)
+        v = self.w0 + rl.branch_delta(self.shared, (4, 4), torch, "cpu") + rl.branch_delta(self.experts[0], (4, 4), torch, "cpu")
+        want = v * ((self.m_s + self.rows[0]) / (torch.linalg.vector_norm(v, dim=1, keepdim=True) + torch.finfo(torch.float32).eps)) - self.w0
+        torch.testing.assert_close(got, want, rtol=1e-6, atol=1e-6)
+
+    def test_nothing_selected_and_no_shared_is_the_base_weight(self):
+        self.torch.testing.assert_close(self.delta([], alpha=0.0), self.torch.zeros(4, 4), rtol=0, atol=1e-5)
+
+    def test_half_strength_moves_the_magnitude_half_way(self):
+        torch = self.torch
+        base = torch.linalg.vector_norm(self.w0, dim=1, keepdim=True)
+        want = base + 0.5 * (self.m_s - base) + 0.5 * self.rows[0]
+        torch.testing.assert_close(self.norms(self.delta([(0, 0.5)], alpha=0.5)), want, rtol=1e-5, atol=1e-5)
+        manual = self.delta([(0, 0.5)], alpha=0.0)                          # manual shared 0: base norm + experts
+        torch.testing.assert_close(self.norms(manual), base + 0.5 * self.rows[0], rtol=1e-5, atol=1e-5)
+
+    def test_blends_over_one_keep_the_magnitude_between_the_experts(self):
+        torch = self.torch
+        trained = torch.cat([self.m_s + r for r in self.rows], dim=1)
+        low, high = trained.min(dim=1, keepdim=True).values, trained.max(dim=1, keepdim=True).values
+        for mode in ("l2", "off"):
+            got = rlw.resolve_weights(list(enumerate([1.0] * 4)), matched=True, norm_mode=mode)
+            with self.subTest(mode=mode):
+                norms = self.norms(self.delta(got.coefs, alpha=got.shared, factor=got.magnitude_factor))
+                self.assertTrue(bool(((norms >= low - 1e-5) & (norms <= high + 1e-5)).all()))
+                self.assertTrue(bool((norms >= rl.MIN_MAGNITUDE).all()))
+
+    def test_magnitude_never_goes_below_the_floor(self):
+        torch = self.torch
+        self.rows = [-(self.m_s * 3) for _ in self.rows]
+        delta = self.delta([(0, 1.0)])
+        torch.testing.assert_close(self.norms(delta), torch.full((4, 1), rl.MIN_MAGNITUDE), rtol=0, atol=5e-7)   # fp32 of W0 + dW
+        v = self.w0 + rl.branch_delta(self.shared, (4, 4), torch, "cpu") + rl.branch_delta(self.experts[0], (4, 4), torch, "cpu")
+        self.assertTrue(bool((torch.sign(self.w0 + delta) == torch.sign(v)).all()))       # no sign flip
+
+
+class NodeRouteTests(unittest.TestCase):
+    """route_and_apply with norm_mode (the node): coefficients, shared factor, magnitude rule and the selection line."""
+
+    def setUp(self):
+        self.spec = rl.parse_spec(_ototo_meta())
+        self.files = _FakeSpecFiles(self.spec)
+        self.calls = []
+
+        def fake_apply(model, tensors, spec, weights, strength, metadata=None, first=True, shared_scale=1.0,
+                       magnitude=None):
+            self.calls.append(([(e, round(c, 4)) for e, c in weights], round(shared_scale, 4),
+                               None if magnitude is None else tuple(round(v, 4) for v in magnitude)))
+            return f"{model}+routed"
+
+        patcher = mock.patch.object(rln, "apply_routed", side_effect=fake_apply)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def run_node(self, text, **kw):
+        kw.setdefault("norm_mode", "l2")
+        return rln.route_and_apply("M", "x.safetensors", text, 1.0, files=self.files, **kw)
+
+    def test_one_weighted_trigger_is_that_strength(self):
+        result = self.run_node("(otera_ki:0.5), 1boy")
+        self.assertEqual(self.calls, [([(1, 0.5)], 0.5, (0.5, 1.0))])
+        self.assertEqual((result.model, result.text), ("M+routed", "1boy"))
+        self.assertIn("shared=0.50", result.description)
+
+    def test_a_trigger_at_one_is_the_trained_file(self):
+        self.run_node("otera_ki, 1boy")
+        self.assertEqual(self.calls, [([(1, 1.0)], 1.0, None)])
+
+    def test_blend_over_the_cap(self):
+        with self.assertLogs("ai_studio_forge_parity", level="WARNING"):
+            result = self.run_node("(otera_ka:1.5), otera_ki, 1boy")
+        self.assertEqual(self.calls, [([(0, 0.8321), (1, 0.5547)], 1.0, (1.0, round(1 / (0.83205 + 0.5547), 4)))])
+        self.assertIn("otera_ka:1.50->0.83", result.description)
+
+    def test_all_zero_turns_the_lora_off_and_no_trigger_is_shared_only(self):
+        result = self.run_node("(otera_ka:0), 1boy")
+        self.assertEqual((self.calls, result.model, result.text), ([], "M", "1boy"))
+        self.assertTrue(result.description.startswith("disabled"))
+        self.run_node("1boy")
+        self.assertEqual(self.calls, [([], 1.0, None)])
+
+    def test_explicit_selections(self):
+        self.run_node("1boy", position=2.5)
+        self.run_node("1boy", expert=-1)
+        self.run_node("1boy", expert=3, norm_limit=0.5)
+        self.assertEqual(self.calls, [([(1, 0.5), (2, 0.5)], 1.0, None), ([], 1.0, None), ([(3, 0.5)], 0.5, (0.5, 1.0))])
+
+    def test_text_after_the_separator_stays_as_written_like_the_trainer(self):
+        with self.assertLogs("ai_studio_forge_parity", level="WARNING") as logs:     # written where it routes nothing
+            result = self.run_node("(otera_ka:0.5), x ||| otera_ki, y")
+            self.assertEqual((self.calls[0][0], result.text), ([(0, 0.5)], "x ||| otera_ki, y"))
+            result = self.run_node("x ||| (otera_ki:2)")
+            self.assertEqual(result.text, "x ||| (otera_ki:2)")
+        self.assertTrue(all("otera_ki" in line for line in logs.output if "does not select" in line))
+        self.assertEqual(self.run_node("1boy, otera_ki\notera_ki, smile").text, "1boy\nsmile")
+
+    def test_the_files_own_separator(self):
+        spec = rl.parse_spec(_ototo_meta(separator=":::"))
+        files = _FakeSpecFiles(spec)
+        node = rln.route_and_apply("M", "x.safetensors", "1boy, (otera_ka:0.5) ::: caption", 1.0, files=files,
+                                   norm_mode="l2")
+        self.assertEqual(node.text, "1boy ::: caption")
+        with mock.patch.object(rln, "apply_routed", side_effect=lambda model, *a, **k: model),                 self.assertLogs("ai_studio_forge_parity", level="WARNING"):
+            stack = rln.route_and_apply("M", "x.safetensors", "1boy, otera_ka ::: caption, otera_ki", 1.0, files=files)
+        self.assertEqual(stack.text, "1boy ::: caption")                                # the stack strips both sides
+
+    def test_strip_off_keeps_the_text(self):
+        files = _FakeSpecFiles(rl.parse_spec(_ototo_meta(strip_trigger=False)))
+        result = rln.route_and_apply("M", "x.safetensors", "(otera_ka:0.5), 1boy", 1.0, files=files, norm_mode="l2")
+        self.assertEqual((self.calls, result.text), ([([(0, 0.5)], 0.5, (0.5, 1.0))], "(otera_ka:0.5), 1boy"))
+
+    def test_manual_shared_zero_without_a_trigger_applies_nothing(self):
+        result = self.run_node("1boy", shared_mode="manual", shared_strength=0.0)
+        self.assertEqual((self.calls, result.model), ([], "M"))
+
+    def test_shared_modes(self):
+        self.run_node("(otera_ki:0.5), 1boy", shared_mode="fixed_1")
+        self.run_node("(otera_ki:0.5), 1boy", shared_mode="manual", shared_strength=0.25)
+        self.assertEqual(self.calls, [([(1, 0.5)], 1.0, None), ([(1, 0.5)], 0.25, (0.25, 1.0))])
+
+    def test_the_node_passes_its_widgets(self):
+        seen = {}
+
+        def fake_route(model, path, text, strength, **kw):
+            seen.update(kw)
+            return rln.RoutedResult(model, text, "sel")
+
+        node = rln.AIStudioRoutedLora()
+        with mock.patch.object(rln, "lora_path", return_value="x.safetensors"), \
+                mock.patch.object(rln, "routed_spec", return_value=self.spec), \
+                mock.patch.object(rln, "route_and_apply", side_effect=fake_route):
+            node.apply("M", "x", 1.0, "trigger in text", 0, 1.0, "otera_ki", 0.7, "l1", 1.5, "manual")
+            self.assertEqual(seen, {"norm_mode": "l1", "norm_limit": 1.5, "shared_mode": "manual", "shared_strength": 0.7})
+            seen.clear()
+            node.apply("M", "x", 1.0, "trigger in text", 0, 1.0, "otera_ki")          # an old workflow: defaults
+            self.assertEqual(seen, {"norm_mode": "l2", "norm_limit": 1.0, "shared_mode": "auto", "shared_strength": 1.0})
+
+    def test_new_widgets_come_after_the_old_ones(self):
+        types = rln.AIStudioRoutedLora.INPUT_TYPES()
+        self.assertEqual(list(types["required"]), ["model", "lora_name", "strength", "mode", "expert_index",
+                                                   "era_position", "text"])
+        self.assertEqual(list(types["optional"]), ["shared_strength", "norm_mode", "norm_limit", "shared_mode"])
+        self.assertEqual(types["optional"]["norm_mode"][0], ["l2", "l1", "off"])
+        self.assertEqual(types["optional"]["shared_mode"][0], ["auto", "fixed_1", "manual"])
+        limit = types["optional"]["norm_limit"][1]
+        self.assertEqual((limit["default"], limit["min"], limit["max"], limit["step"]), (1.0, 0.05, 4.0, 0.05))
+        strength = types["required"]["strength"][1]
+        self.assertEqual((strength["min"], strength["max"]), (-4.0, 4.0))
 
 
 if __name__ == "__main__":
