@@ -47,9 +47,9 @@
           <label class="mt-6" for="inpaint-clothing">의상·윤곽 원본 보존</label>
           <select id="inpaint-clothing" v-model="clothingMode"><option value="off">끄기</option><option value="color">색상 · Lab 크로마</option><option value="contour">윤곽 · GrabCut</option></select>
           <label class="mt-6"><input v-model="lanpaint" type="checkbox" :disabled="!canUseLanpaint" /> LanPaint v2.1</label>
-          <small v-if="!canUseLanpaint">연결된 ComfyUI에서 샘플러를 확인한 후 사용할 수 있습니다.</small>
-          <small v-if="activeFamily === 'qwen'">원본은 &lt;image1&gt;입니다. 추가 참조는 &lt;image2&gt;에서 &lt;image4&gt;까지 지정할 수 있습니다.</small>
-          <small v-if="referenceError" role="alert">{{ referenceError }}</small>
+          <small v-if="!canUseLanpaint" class="inpaint-note">연결된 ComfyUI에서 샘플러를 확인한 후 사용할 수 있습니다.</small>
+          <small v-if="activeFamily === 'qwen'" class="inpaint-note">원본은 &lt;image1&gt;입니다. 추가 참조는 &lt;image2&gt;에서 &lt;image4&gt;까지 지정할 수 있습니다.</small>
+          <small v-if="referenceError" class="inpaint-note" role="alert">{{ referenceError }}</small>
         </div>
 
         <!-- 고른 도구의 이름 — 아이콘만 있는 툴바를 보완한다 -->
@@ -979,6 +979,7 @@ onUnmounted(() => {
 .slider-row input[type="range"] { flex: 1; accent-color: var(--accent); }
 .slider-val { font-size: var(--fs-label); color: var(--accent); min-width: 36px; text-align: right; font-family: monospace; }
 .mt-6 { margin-top: 6px; }
+.inpaint-note { display: block; margin-top: 4px; color: var(--text-muted); line-height: 1.45; }
 .seed-row { display: flex; gap: 4px; align-items: center; }
 .seed-input { flex: 1; min-width: 0; }
 .act-btn.seed-btn { flex: 0 0 32px; padding: 0; display: flex; align-items: center; justify-content: center; }

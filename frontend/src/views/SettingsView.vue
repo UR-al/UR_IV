@@ -3549,12 +3549,13 @@ function handleOllamaModels(json: string) {
 
 .toggle-grid { display: flex; flex-direction: column; gap: 8px; }
 .toggle-row {
-  display: flex; justify-content: space-between; align-items: center;
+  display: flex; justify-content: space-between; align-items: center; gap: 16px;
   padding: 12px 16px; background: var(--bg-input); border-radius: var(--radius-base);
   cursor: pointer; transition: var(--transition);
 }
 .toggle-row:hover { background: var(--bg-button); }
-.toggle-row span { font-size: 13px; font-weight: var(--fw-bold); color: var(--text-secondary); }
+.toggle-row > span { flex: 1; min-width: 0; font-size: 13px; font-weight: var(--fw-bold); color: var(--text-secondary); }
+.toggle-row :deep(.tsw) { flex-shrink: 0; }
 /* 체크박스 → 토글 스위치.
    켜짐 표시는 '면'이 아니라 표시등이라 어두운 채움(--state-ok)이 아닌 -fg 를 쓴다
    (ToggleSwitch.vue 와 같은 이유 — 초록 틴트 트랙 위에서 채움색 노브는 대비가 죽는다). */

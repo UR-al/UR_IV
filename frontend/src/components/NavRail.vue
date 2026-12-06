@@ -11,7 +11,7 @@
       @click="router.push('/hub')" @pointerenter="showTip('모델 허브 · ' + FAMILY_INFO[activeFamily].label, $event)" @pointerleave="hideTip">
       <span class="ico"><Icon name="grid" size="17" /></span>
       <span v-if="!collapsed" class="t">모델 허브</span>
-      <span v-if="!collapsed" class="family-pill">{{ FAMILY_INFO[activeFamily].label }}</span>
+      <span v-if="!collapsed" class="family-pill">{{ activeFamily === 'sdxl' ? 'SDXL' : FAMILY_INFO[activeFamily].label }}</span>
     </button>
 
     <div class="rail-scroll">
