@@ -52,6 +52,7 @@ LYCORIS = "LyCORIS fp32 (as trained)"
 FORGE_FP32 = "Forge/Comfy fp32"
 STOCK = "Forge/Comfy (stock)"
 DORA_OFF = "DoRA off (no magnitude)"
+SEQUENTIAL = "sequential (Forge/Comfy)"
 OUT, IN, RANK, ALPHA = 24, 16, 4, 2.0
 KINDS = ("lora", "locon", "lokr", "loha", "glora")
 ADAPTER_MODULES = ("base", "lora", "lokr", "loha", "glora", "oft", "boft")
@@ -175,8 +176,8 @@ class DoraModeOnRealComfyTests(unittest.TestCase):
         module, name = key.rsplit(".", 1)
         return getattr(getattr(model, module), name)
 
-    def _mode(self, patcher, label):
-        (out,) = self.node.patch(patcher, True, label)
+    def _mode(self, patcher, label, multi=None):
+        (out,) = self.node.patch(patcher, True, label, *(() if multi is None else (multi,)))
         return out
 
     def _assert_lycoris(self, got, expected):
@@ -324,6 +325,7 @@ class DoraModeOnRealComfyTests(unittest.TestCase):
         self.assertTrue(torch.equal(model.a.weight, w0))
 
     def test_stacked_loras_merge_in_order_and_a_later_lora_stays_stock(self):
+        """``sequential (Forge/Comfy)``: ComfyUI's order, each LoRA onto the previous result."""
         model = self._model(seed=7)
         w0 = model.a.weight.detach().clone()
         first, d1, m1 = self._file("lokr", w0, True, seed=71, prefix="x")
@@ -332,7 +334,7 @@ class DoraModeOnRealComfyTests(unittest.TestCase):
         plain, d3, _ = self._file("lora", w0, True, seed=73, dora=False, prefix="z")
         stock = self._patcher(model, (first, {"x": "a.weight"}, 0.8), (second, {"y": "a.weight"}, 0.6),
                               (plain, {"z": "a.weight"}, 0.7))
-        lyco = self._mode(stock, LYCORIS)
+        lyco = self._mode(stock, LYCORIS, SEQUENTIAL)
         self.assertIs(lyco.patches["a.weight"][2], stock.patches["a.weight"][2])   # the plain LoRA's tuple
         later_file, d4, m4 = self._file("lora", w0, True, seed=74, prefix="w")
         later = lyco.clone()
@@ -342,6 +344,54 @@ class DoraModeOnRealComfyTests(unittest.TestCase):
         self._assert_lycoris(self._merged(lyco, "a.weight"), expected)
         with_later = oracle.comfy_formula_fp32(torch, expected, d4, m4, True)   # stock, in fp32 on CPU
         torch.testing.assert_close(self._merged(later, "a.weight"), with_later, rtol=1e-5, atol=1e-7)
+
+    def test_stacked_loras_merge_order_free_by_default_also_through_lowvram_patch(self):
+        """Pack 1.24.0: the default merges the stacked LoRAs from the same W0 (``W0 + sum s_f (W_f - W0)``),
+        whatever their order, on the full load and through LowVramPatch (``prepare`` rebuilds the group and its
+        members); a LoRA added after the node stays stock."""
+        model = self._model(seed=8)
+        w0 = model.a.weight.detach().clone()
+        first, d1, m1 = self._file("lokr", w0, True, seed=81, prefix="x")
+        second, d2, m2 = self._file("lora", w0, False, seed=82, prefix="y")
+        plain, d3, _ = self._file("lora", w0, True, seed=83, dora=False, prefix="z")
+        files = [(first, {"x": "a.weight"}, 0.8), (second, {"y": "a.weight"}, 0.6), (plain, {"z": "a.weight"}, 0.7)]
+        free = self._mode(self._patcher(model, *files), LYCORIS)
+        reverse = self._mode(self._patcher(model, *files[::-1]), LYCORIS)
+        self.assertEqual(len(free.patches["a.weight"]), 1)
+        group = free.patches["a.weight"][0][1]
+        self.assertIsInstance(group, self.wa.WeightAdapterBase)
+        expected = w0 + ((oracle.lycoris_merge(torch, w0, d1, m1, True) - w0) * 0.8
+                         + (oracle.lycoris_merge(torch, w0, d2, m2, False) - w0) * 0.6 + d3 * 0.7)
+        merged = self._merged(free, "a.weight")
+        torch.testing.assert_close(merged, expected, rtol=1e-6, atol=1e-8)
+        torch.testing.assert_close(self._merged(reverse, "a.weight"), merged, rtol=1e-6, atol=1e-8)
+        for prepare in (False, True):
+            with self.subTest(prepare=prepare):
+                patch = self.patcher_module.LowVramPatch("a.weight", free.patches)
+                if prepare:   # comfy/lora.py prefetch_prepared_value walks the group's member tuples
+                    prepared = patch.prepare(None, None, copy=False)
+                    self.assertIsNot(prepared[0][1], group)
+                    self.assertIs(type(prepared[0][1]), type(group))
+                    self.assertEqual([type(m[1]) for m in prepared[0][1].weights], [type(m[1]) for m in group.weights])
+                weight = w0.to(torch.bfloat16)
+                out = patch(weight)
+                self.assertIs(out, weight)
+                self.assertTrue(torch.equal(out, self._merged_bf16(free, w0)))
+        later_file, d4, m4 = self._file("lora", w0, True, seed=84, prefix="w")
+        later = free.clone()
+        later.add_patches(self.lora.load_lora(later_file, {"w": "a.weight"}), 1.0)
+        self.assertIs(type(later.patches["a.weight"][1][1]), self.wa.LoRAAdapter)
+        with_later = oracle.comfy_formula_fp32(torch, merged, d4, m4, True)   # stock, in fp32 on CPU
+        torch.testing.assert_close(self._merged(later, "a.weight"), with_later, rtol=1e-5, atol=1e-7)
+        sequential = self._mode(free, LYCORIS, SEQUENTIAL)                   # back to ComfyUI's order
+        self.assertEqual(len(sequential.patches["a.weight"]), 3)
+        self.assertFalse(torch.allclose(self._merged(sequential, "a.weight"), merged, rtol=1e-4, atol=1e-6))
+
+    def _merged_bf16(self, patcher, w0):
+        """The group's merge of a bf16 weight (LowVramPatch's dtype), from the same bits, rounded once."""
+        weight = w0.to(torch.bfloat16)
+        patches = patcher.patches["a.weight"]
+        return self.lora.calculate_weight(patches, weight.to(torch.float32), "a.weight").to(torch.bfloat16)
 
     def test_an_oom_inside_comfys_adapter_empties_the_cache_and_merges_the_stock_way(self):
         """Review F2: ComfyUI's LoRAAdapter builds the full ``dW`` (``torch.mm``) inside its own try/except, which logs

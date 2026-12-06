@@ -47,6 +47,14 @@ return value ComfyUI drops) and LowVramPatch (the result goes straight into the 
 weight's dtype. A failure merges that patch the stock way; an OOM empties the cache first, and so does a ``dW`` that
 ComfyUI's adapter never produced (the adapters log and swallow their own errors, OOM included).
 
+Several LoRAs on one weight (pack 1.24.0): ComfyUI hands each patch the weight the previous one returned, so a
+DoRA patch normalises ``W_prev + dW`` and at strength 1 replaces the magnitude of the LoRAs before it - the result
+depends on the load order. In the fp32 modes the node's default (``multi_lora`` "order-free (each from W0)")
+replaces every run of two or more LoRA patches on one weight that holds a DoRA patch with one group patch
+(``group_class``, ``merge_group``): ``W0 + sum s_f (W_f - W0)``, each ``W_f`` from the same ``W0``; "sequential
+(Forge/Comfy)" keeps ComfyUI's order. Patches with an offset, a function or a strength_model, GLoRA and other patch
+kinds are not grouped and split the runs.
+
 Console: the node logs one line when it runs (ComfyUI then caches its output). Its clone also carries an
 ``OUTER_SAMPLE`` wrapper (``WRAPPER_KEY``) that starts a fresh account for each sampling run of that MODEL (sam-extra
 resets its counters per generation, ``take_counters``) and logs at its end the DoRA patches merged in that run and the
@@ -101,10 +109,26 @@ _MODE_SUMMARY = {
     MODE_NO_MAGNITUDE: "magnitude off (W0 + s*a*dW, ComfyUI's non-DoRA merge)",
 }
 
-# Class attributes of the mode subclasses (``mode_class``).
+# Several LoRAs on one weight (pack 1.24.0). ComfyUI's ``calculate_weight`` hands each patch the weight the previous
+# one returned, so a DoRA patch normalises ``W_prev + dW`` and, at strength 1, replaces the magnitude of the LoRAs
+# before it: the result depends on the load order (11-29: in a 0.5 + 0.5 mix the LoRA loaded last got half the
+# magnitude). ``order_free`` merges a run of such patches from the same ``W0``: ``W0 + sum s_f (W_f - W0)``.
+MULTI_ORDER_FREE = "order_free"
+MULTI_SEQUENTIAL = "sequential"
+MULTI_LABELS = {
+    MULTI_ORDER_FREE: "order-free (each from W0)",
+    MULTI_SEQUENTIAL: "sequential (Forge/Comfy)",
+}
+MULTI_CHOICES = tuple(MULTI_LABELS.values())
+DEFAULT_MULTI = MULTI_ORDER_FREE
+MULTI_BY_LABEL = {label: key for key, label in MULTI_LABELS.items()}
+GROUP_MODES = ("lycoris", "forge_fp32")   # the fp32 DoRA modes; DoRA off and stock add plain deltas anyway
+
+# Class attributes of the mode subclasses (``mode_class``) and of the order-free group (``group_class``).
 MODE_ATTR = "_ai_studio_dora_mode"
 STOCK_ATTR = "_ai_studio_dora_stock_class"
 SPEC_ATTR = "_ai_studio_dora_spec"
+GROUP_ATTR = "_ai_studio_dora_group"
 
 # ModelPatcher.add_wrapper_with_key key of the node's OUTER_SAMPLE wrapper (the per-run account and report), and
 # comfy.patcher_extension.WrappersMP.OUTER_SAMPLE's value outside ComfyUI.
@@ -149,6 +173,16 @@ def mode_key(value: Any) -> str:
     raise ValueError(f"{FEATURE}: unknown mode {value!r} (choices: {', '.join(MODE_CHOICES)})")
 
 
+def multi_key(value: Any) -> str:
+    """The key of a ``multi_lora`` COMBO label (or of a key). Unknown values raise ValueError."""
+    text = str(value if value is not None else "").strip()
+    if text in MULTI_BY_LABEL:
+        return MULTI_BY_LABEL[text]
+    if text in MULTI_LABELS:
+        return text
+    raise ValueError(f"{FEATURE}: unknown multi-LoRA merge {value!r} (choices: {', '.join(MULTI_CHOICES)})")
+
+
 def merge_stats() -> dict[str, int]:
     return dict(_STATS)
 
@@ -176,15 +210,15 @@ class RunAccount:
         self.merges[mode] += 1
         self.patches.setdefault(mode, set()).add((str(key), id(getattr(adapter, "loaded_keys", adapter))))
 
-    def fell_back(self, mode: str, key: Any, kind: str, detail: str) -> None:
+    def fell_back(self, mode: str, key: Any, kind: str, detail: str, fallback: str = "merged the stock way") -> None:
         _STATS["fallbacks"] += 1
         self.fallbacks[mode] += 1
         self.first_cause.setdefault(mode, f"{kind}: {detail} ({key})")
         if (mode, kind) in self.logged:
             return
         self.logged.add((mode, kind))
-        LOGGER.error("%s %s: %s: %s (%s) - merged the stock way; more of this kind are only counted until the "
-                     "sampling run ends", LOG_PREFIX, MODE_LABELS.get(mode, mode), kind, detail, key)
+        LOGGER.error("%s %s: %s: %s (%s) - %s; more of this kind are only counted until the sampling run ends",
+                     LOG_PREFIX, MODE_LABELS.get(mode, mode), kind, detail, key, fallback)
 
     def report(self) -> list[tuple[int, str]]:
         """``(logging level, line)`` per mode that merged or fell back since the reset."""
@@ -446,6 +480,244 @@ def mode_class(stock: type, spec: AdapterSpec, mode: str) -> type:
     return cached
 
 
+# ── several LoRAs on one weight, order-free (pack 1.24.0) ──────────────────────────────────────────────
+
+class _DoraGroupMixin:
+    """A run of LoRA patches on one weight merged from the same ``W0`` (``group_class``). ``weights`` holds the
+    members' own patch tuples ``(strength, adapter, strength_model, offset, function)``: ComfyUI's LowVramPatch
+    rebuild (``prefetch_prepared_value``: ``type(v)(v.loaded_keys, weights)``, walking tuples and rebuilding the
+    adapters in them) keeps the group, its members and their mode classes."""
+
+    name = "dora_order_free"
+
+    def __init__(self, loaded_keys, weights):
+        self.loaded_keys = loaded_keys
+        self.weights = weights
+
+    def calculate_shape(self, key):
+        return None
+
+    def calculate_weight(self, weight, key, strength, strength_model, offset, function,
+                         intermediate_dtype=None, original_weight=None):
+        return merge_group(self, weight, key, strength, strength_model, offset, function,
+                           intermediate_dtype, original_weight)
+
+
+_GROUP_CLASSES: dict[type, type] = {}
+
+
+def _adapter_base(cls: type) -> type:
+    """ComfyUI's ``WeightAdapterBase`` from an adapter class' MRO (``comfy.lora.calculate_weight`` dispatches on
+    it); ``object`` for stand-ins without one."""
+    return next((c for c in cls.__mro__ if c.__name__ == "WeightAdapterBase"), object)
+
+
+def group_class(base: type) -> type:
+    """The order-free group class on ComfyUI's adapter base ``base`` (one class per base)."""
+    cached = _GROUP_CLASSES.get(base)
+    if cached is None:
+        bases = (_DoraGroupMixin,) if base is object else (_DoraGroupMixin, base)
+        cached = type("DoraOrderFreeGroup", bases, {GROUP_ATTR: True, "__module__": __name__})
+        _GROUP_CLASSES[base] = cached
+    return cached
+
+
+def _is_group(value) -> bool:
+    return bool(type(value).__dict__.get(GROUP_ATTR, False))
+
+
+def is_group_patch(patch) -> bool:
+    """Is ``patch`` (an entry of a MODEL's patch list) an order-free group?"""
+    return isinstance(patch, tuple) and len(patch) >= 2 and _is_group(patch[1])
+
+
+def _is_dora_member(patch) -> bool:
+    cls = type(patch[1]) if isinstance(patch, tuple) and len(patch) >= 2 else None
+    return cls is not None and cls.__dict__.get(STOCK_ATTR) is not None and cls.__dict__.get(MODE_ATTR) in GROUP_MODES
+
+
+def _group_patch(members: tuple) -> tuple:
+    """A new group patch tuple of ``members`` (patch tuples)."""
+    loaded = set()
+    for patch in members:
+        loaded.update(getattr(patch[1], "loaded_keys", None) or ())
+    return (1.0, group_class(_adapter_base(type(members[0][1])))(loaded, members), 1.0, None, None)
+
+
+def _flatten(items) -> tuple[dict, list]:
+    """(earlier groups by their members' ids, ``items`` with every group patch replaced by its member tuples)."""
+    known: dict = {}
+    flat: list = []
+    for patch in items:
+        if is_group_patch(patch):
+            members = tuple(patch[1].weights)
+            known[tuple(id(member) for member in members)] = patch
+            flat.extend(members)
+        else:
+            flat.append(patch)
+    return known, flat
+
+
+def flat_patches(patches: Mapping[str, Any]) -> dict:
+    """A MODEL's patch lists with every order-free group taken apart into its member tuples (new lists; other values
+    as they are). Positions in these lists are the LoRA control's spans (``studio_adherence.lora_spans``)."""
+    return {key: _flatten(items)[1] if isinstance(items, list) else items for key, items in patches.items()}
+
+
+def regroup_without(items: list, removed) -> list:
+    """``items`` (one key's patch list) without the entries at ``removed`` positions of its flattened list: a group
+    keeps the members that stay (itself when none goes, a new group of two or more with a DoRA patch, else the
+    members as they are)."""
+    removed = set(removed)
+    out: list = []
+    position = 0
+    for patch in items:
+        if is_group_patch(patch):
+            members = tuple(patch[1].weights)
+            kept = tuple(m for i, m in enumerate(members) if position + i not in removed)
+            position += len(members)
+            if len(kept) == len(members):
+                out.append(patch)
+            elif len(kept) >= 2 and any(_is_dora_member(m) for m in kept):
+                out.append(_group_patch(kept))
+            else:
+                out.extend(kept)
+        else:
+            if position not in removed:
+                out.append(patch)
+            position += 1
+    return out
+
+
+def remove_spans(patches: Mapping[str, Any], spans: Mapping[str, tuple[int, int]]) -> dict:
+    """``patches`` without the ``spans`` entries (positions in the flattened lists, ``flat_patches``), groups kept
+    for the rest; a key left with nothing is dropped (``studio_adherence.without_spans`` with groups)."""
+    out = {}
+    for key, items in patches.items():
+        items = list(items)
+        if key in spans:
+            start, end = spans[key]
+            items = regroup_without(items, range(start, end))
+        if items:
+            out[key] = items
+    return out
+
+
+def merge_group(group, weight, key, strength, strength_model, offset, function,
+                intermediate_dtype=None, original_weight=None):
+    """``calculate_weight`` of an order-free group: ``W0 + sum s_f (W_f - W0)`` in fp32, every member's merge from
+    the ``W0`` ComfyUI hands the group (DoRA members: ``decompose`` at strength 1, ``(W_dora - W0) * s``; plain
+    members: ``s * a*dW``), then the single patch's return rule. At most four fp32 copies of the layer at a time
+    (``W0``, the sum, one member's ``dW``/merge and ComfyUI's intermediate for it). A failure merges the members one
+    after another the way they would without the group (each DoRA member in its mode, with its own fallback)."""
+    import torch
+
+    f32 = torch.float32
+    if intermediate_dtype is None:
+        intermediate_dtype = f32
+    members = tuple(group.weights)
+    modes = [type(m[1]).__dict__[MODE_ATTR] for m in members if type(m[1]).__dict__.get(STOCK_ATTR) is not None]
+    mode = modes[0] if modes else MODE_LYCORIS
+    failure: tuple[str, str] | None = None
+    out = w0 = total = part = None
+    merged = []
+    try:
+        w0 = weight.to(f32)  # read only: the same tensor when the weight is fp32
+        for member in members:
+            share, adapter = float(member[0]), member[1]
+            cls = type(adapter)
+            if cls.__dict__.get(STOCK_ATTR) is not None:
+                spec = cls.__dict__[SPEC_ATTR]
+                part = decompose(adapter.weights[spec.dora_index], weight,
+                                 fp32_delta(without_dora(adapter), weight, key, original_weight), 1.0, _identity,
+                                 lycoris=(cls.__dict__[MODE_ATTR] == MODE_LYCORIS), inplace=False, w0=w0)
+                part.sub_(w0)
+                merged.append((cls.__dict__[MODE_ATTR], adapter))
+            else:
+                part = fp32_delta(adapter, weight, key, original_weight)
+            part.mul_(share)
+            total = part if total is None else total.add_(part)
+            del part
+        out = total.add_(w0)
+    except MissingDelta as exc:
+        failure = ("possible OOM", str(exc))
+    except Exception as exc:
+        failure = ("OOM" if _is_oom(exc) else type(exc).__name__, f"{type(exc).__name__}: {exc}")
+    w0 = total = part = None   # the partial sum and member merge go before the cache flush and the fallback
+    if failure is None:
+        for member_mode, adapter in merged:
+            RUN.merged(member_mode, key, adapter)
+        if _can_return_fp32(weight, intermediate_dtype):
+            return out
+        weight.copy_(out)
+        return weight
+    out = None
+    kind, detail = failure
+    if kind in ("OOM", "possible OOM"):
+        _soft_empty_cache()
+    RUN.fell_back(mode, key, kind, detail, fallback="merged its LoRAs one after another (ComfyUI's order)")
+    for member in members:
+        member_function = member[4] if member[4] is not None else _identity
+        weight = member[1].calculate_weight(weight, key, member[0], member[2], member[3], member_function,
+                                            intermediate_dtype, original_weight)
+    return weight
+
+
+def _groupable(patch, specs) -> tuple[bool, bool]:
+    """(may join an order-free run, is a DoRA patch): a plain patch tuple without offset, function or
+    strength_model whose adapter is a DoRA patch in an fp32 mode or a supported adapter without ``dora_scale``;
+    not GLoRA (its ``dW`` reads the weight) and not a LoRA with ``reshape_weight``."""
+    if not isinstance(patch, tuple) or len(patch) != 5:
+        return False, False
+    _, value, strength_model, offset, function = patch
+    if offset is not None or function is not None or strength_model != 1.0:
+        return False, False
+    cls = type(value)
+    if cls.__dict__.get(STOCK_ATTR) is not None:
+        return cls.__dict__[MODE_ATTR] in GROUP_MODES and not cls.__dict__[SPEC_ATTR].reads_weight, True
+    known = specs.get(cls)
+    weights = _weights(value)
+    if known is None or weights is None:
+        return False, False
+    _name, spec, supported = known
+    if not supported or spec.reads_weight:
+        return False, False
+    if len(weights) > spec.dora_index and weights[spec.dora_index] is not None:
+        return False, False   # a DoRA patch left stock
+    if spec.reshape_index is not None and len(weights) > spec.reshape_index and weights[spec.reshape_index] is not None:
+        return False, False
+    return True, False
+
+
+def _group_runs(items: list, specs, known: dict) -> tuple[list, int]:
+    """``items`` with every run of two or more groupable patches holding a DoRA patch made one group patch (the
+    earlier group tuple again when its members are the same tuples). Returns the list and the number of groups."""
+    out: list = []
+    run: list = []
+    groups = 0
+
+    def flush():
+        nonlocal groups
+        if len(run) >= 2 and any(is_dora for _, is_dora in run):
+            members = tuple(patch for patch, _ in run)
+            earlier = known.get(tuple(id(patch) for patch in members))
+            out.append(earlier if earlier is not None else _group_patch(members))
+            groups += 1
+        else:
+            out.extend(patch for patch, _ in run)
+        run.clear()
+
+    for patch in items:
+        eligible, is_dora = _groupable(patch, specs)
+        if eligible:
+            run.append((patch, is_dora))
+        else:
+            flush()
+            out.append(patch)
+    flush()
+    return out, groups
+
+
 # ── the patches of a MODEL ─────────────────────────────────────────────────────────────────────────────
 
 def adapter_specs(module: Any = None) -> dict[type, tuple[str, AdapterSpec, bool]]:
@@ -466,6 +738,7 @@ class Rewrite(NamedTuple):
     dora: Counter          # DoRA patches that follow the mode, by adapter name
     stock: Counter         # DoRA patches left stock, by reason
     changed: int           # patch tuples replaced
+    grouped: int = 0       # order-free groups in the new lists
 
 
 def _weights(adapter) -> Any:
@@ -473,12 +746,16 @@ def _weights(adapter) -> Any:
     return weights if isinstance(weights, (tuple, list)) else None
 
 
-def _convert(value, mode: str, specs, dora: Counter, stock: Counter):
+def _convert(value, mode: str, specs, dora: Counter, stock: Counter, multi: str = MULTI_SEQUENTIAL):
     """The patch value for ``mode`` (``value`` itself when nothing changes)."""
     if isinstance(value, list) and value and isinstance(value[0], tuple) and len(value[0]) == 2:
-        # a model-merge entry: [(weight, convert_func), patch tuples...]
-        inner = [_convert_patch(patch, mode, specs, dora, stock) for patch in value[1:]]
-        if all(new is old for new, old in zip(inner, value[1:])):
+        # a model-merge entry: [(weight, convert_func), patch tuples...] (``get_key_patches`` of the other MODEL,
+        # whose lists may hold order-free groups)
+        known, flat = _flatten(value[1:])
+        inner = [_convert_patch(patch, mode, specs, dora, stock, multi) for patch in flat]
+        if multi == MULTI_ORDER_FREE and mode in GROUP_MODES:
+            inner, _ = _group_runs(inner, specs, known)
+        if len(inner) == len(value) - 1 and all(new is old for new, old in zip(inner, value[1:])):
             return value
         return [value[0], *inner]
     cls = type(value)
@@ -509,32 +786,41 @@ def _convert(value, mode: str, specs, dora: Counter, stock: Counter):
     return mode_class(cls, spec, mode)(value.loaded_keys, weights)
 
 
-def _convert_patch(patch, mode, specs, dora, stock):
+def _convert_patch(patch, mode, specs, dora, stock, multi=MULTI_SEQUENTIAL):
     if not isinstance(patch, tuple) or len(patch) < 2:
         return patch
-    value = _convert(patch[1], mode, specs, dora, stock)
+    value = _convert(patch[1], mode, specs, dora, stock, multi)
     if value is patch[1]:
         return patch
     return (patch[0], value, *patch[2:])
 
 
-def rewrite_patches(patches: Mapping[str, list], mode: str, specs) -> Rewrite:
-    """New patch lists for ``mode``; the given lists, tuples and adapters are not changed."""
+def rewrite_patches(patches: Mapping[str, list], mode: str, specs, multi: str = MULTI_SEQUENTIAL) -> Rewrite:
+    """New patch lists for ``mode``; the given lists, tuples and adapters are not changed. Order-free groups are
+    taken apart first (their members are the original patch tuples) and, with ``multi`` order-free in an fp32 mode,
+    made again from every run of two or more LoRA patches holding a DoRA patch."""
     if mode not in MODES:
         raise ValueError(f"{FEATURE}: unknown mode {mode!r}")
+    if multi not in MULTI_LABELS:
+        raise ValueError(f"{FEATURE}: unknown multi-LoRA merge {multi!r}")
     dora: Counter = Counter()
     stock: Counter = Counter()
     changes = {}
-    changed = 0
+    changed = grouped = 0
     for key, items in patches.items():
         if not isinstance(items, list):
             continue
-        converted = [_convert_patch(patch, mode, specs, dora, stock) for patch in items]
-        replaced = sum(1 for new, old in zip(converted, items) if new is not old)
-        if replaced:
+        known, flat = _flatten(items)
+        converted = [_convert_patch(patch, mode, specs, dora, stock, multi) for patch in flat]
+        if multi == MULTI_ORDER_FREE and mode in GROUP_MODES:
+            converted, groups = _group_runs(converted, specs, known)
+            grouped += groups
+        old = {id(patch) for patch in items}
+        fresh = sum(1 for patch in converted if id(patch) not in old)
+        if fresh or len(converted) != len(items):
             changes[key] = converted
-            changed += replaced
-    return Rewrite(changes, dora, stock, changed)
+            changed += max(fresh, 1)
+    return Rewrite(changes, dora, stock, changed, grouped)
 
 
 def _counts(counter: Counter) -> str:
@@ -562,16 +848,19 @@ def _set_run_wrapper(patched: Any, mode: str) -> bool:
     return True
 
 
-def apply_dora_mode(model: Any, mode: str, *, specs=None) -> Any:
+def apply_dora_mode(model: Any, mode: str, *, multi: str = DEFAULT_MULTI, specs=None) -> Any:
     """``model`` with every DoRA patch already on it merged in ``mode`` (a clone with a new ``patches_uuid``), or
-    ``model`` itself when nothing changes. Patches added to the result later (LoRA loaders after the node) stay
-    stock."""
+    ``model`` itself when nothing changes. ``multi``: several LoRAs on one weight order-free (each from ``W0``,
+    the default) or one after another (ComfyUI's order). Patches added to the result later (LoRA loaders after the
+    node) stay stock."""
     if mode not in MODES:
         raise ValueError(f"{FEATURE}: unknown mode {mode!r}")
+    if multi not in MULTI_LABELS:
+        raise ValueError(f"{FEATURE}: unknown multi-LoRA merge {multi!r}")
     patches = getattr(model, "patches", None)
     if not isinstance(patches, dict):
         raise RuntimeError(f"{FEATURE} requires a ComfyUI MODEL input.")
-    plan = rewrite_patches(patches, mode, adapter_specs() if specs is None else specs)
+    plan = rewrite_patches(patches, mode, adapter_specs() if specs is None else specs, multi=multi)
     total = sum(plan.dora.values())
     left = f"; left stock: {_counts(plan.stock)}" if plan.stock else ""
     if not total:
@@ -588,14 +877,19 @@ def apply_dora_mode(model: Any, mode: str, *, specs=None) -> Any:
     patched.patches_uuid = uuid.uuid4()
     _set_run_wrapper(patched, mode)
     RUN.reset()
-    LOGGER.info("%s %s: %d DoRA patches merge with %s (%s)%s. LoRAs added after this node are not affected.",
-                LOG_PREFIX, MODE_LABELS[mode], total, _MODE_SUMMARY[mode], _counts(plan.dora), left)
+    weights = sum(1 for items in patched.patches.values() if isinstance(items, list)
+                  and any(isinstance(p, tuple) and len(p) >= 2 and _is_group(p[1]) for p in items))
+    several = f"; {weights} weights with several LoRAs merge {MULTI_LABELS[MULTI_ORDER_FREE]}" if weights else ""
+    LOGGER.info("%s %s: %d DoRA patches merge with %s (%s)%s%s. LoRAs added after this node are not affected.",
+                LOG_PREFIX, MODE_LABELS[mode], total, _MODE_SUMMARY[mode], _counts(plan.dora), several, left)
     return patched
 
 
 __all__ = [
     "AdapterSpec",
     "DEFAULT_MODE",
+    "DEFAULT_MULTI",
+    "GROUP_ATTR",
     "FEATURE",
     "LOG_PREFIX",
     "MODES",
@@ -607,6 +901,10 @@ __all__ = [
     "MODE_LABELS",
     "MODE_LYCORIS",
     "MODE_NO_MAGNITUDE",
+    "MULTI_CHOICES",
+    "MULTI_LABELS",
+    "MULTI_ORDER_FREE",
+    "MULTI_SEQUENTIAL",
     "MissingDelta",
     "RUN",
     "Rewrite",
@@ -619,11 +917,18 @@ __all__ = [
     "apply_dora_mode",
     "decompose",
     "dora_outer_sample_wrapper",
+    "flat_patches",
     "fp32_delta",
+    "group_class",
+    "is_group_patch",
     "merge_dora_patch",
+    "merge_group",
     "merge_stats",
     "mode_class",
     "mode_key",
+    "multi_key",
+    "regroup_without",
+    "remove_spans",
     "rewrite_patches",
     "without_dora",
 ]

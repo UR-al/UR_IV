@@ -17,6 +17,8 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from .anima_lora import PreparedAnimaLora, prepare_anima_lora_for_model
+from .moss_lora_layout import is_moss_model, prepare_moss_lora
+from .routed_lokr import RoutedLokrError, is_routed_metadata
 from .compat import filename_choices, folder_paths_module, node_result, provider_class
 
 
@@ -381,6 +383,14 @@ def prepare_selected_lora(
 
     loader = cache if cache is not None else AnimaLoraStateCache()
     raw_state, metadata = loader.load(str(lora_name))
+    if is_routed_metadata(metadata if isinstance(metadata, dict) else None):
+        # Its keys (<m>.shared.*, <m>.experts.<e>.*) are not a plain LoRA: ComfyUI would load none of them and the
+        # image would silently have no LoRA.  The routed loader picks the expert from the prompt's trigger.
+        raise RoutedLokrError(
+            f"{lora_name} is a routed-lokr file (shared + per-era experts): load it with 'AI Studio LoRA Stack' "
+            "(<lora:...> tag + trigger in the prompt) or the 'AI Studio Routed LoRA' node — "
+            "routed 파일은 AI Studio LoRA Stack 이나 Routed LoRA 노드로 거세요"
+        )
     prepared = prepare_anima_lora_for_model(raw_state, model)
     if prepared.report.changed:
         LOGGER.info(
@@ -417,6 +427,8 @@ def load_lora_for_models(
         _comfy_lora, state_dict, _model_map, _clip_map = (
             _prepare_comfy_lora_payload(model, clip, state_dict)
         )
+    elif is_moss_model(model):
+        state_dict = prepare_moss_lora(model, clip, state_dict, lora_name)
     comfy_sd = importlib.import_module("comfy.sd")
     result = comfy_sd.load_lora_for_models(
         model,

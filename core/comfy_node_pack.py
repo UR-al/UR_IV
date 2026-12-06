@@ -9,12 +9,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import shutil
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+_logger = logging.getLogger(__name__)
 
 
 PACK_ID = "ai_studio_forge_parity"
@@ -88,7 +91,70 @@ PACK_ID = "ai_studio_forge_parity"
 # ComfyUI classes, with a new patches_uuid and an OUTER_SAMPLE wrapper that reports each sampling run; no ComfyUI
 # function is patched. Adapted from sam-extra's own ``decompose`` under its author's MIT grant (the LyCORIS mode takes
 # LyCORIS' own operations, bit for bit with its training merge). The compiler emits no new node, so it needs no gate.
-PACK_VERSION = "1.9.0"
+# 1.10.0: the Anima studio (custom workflows only; the compiler emits none of it): eight AIStudio* nodes (LoRA tags,
+# Forge-info save, upscale, Forge prompt syntax, the panel / result / X/Y/Z UI nodes, a lazy two-way switch), an
+# optional forge_noise input on ForgeNeoKSamplerCNS / ForgeNeoHiresFix, the web extension under web/ai_studio (.js/.css
+# now installed and fingerprinted, js_tests/ never), HTTP routes under /aistudio/studio, the X/Y/Z grid (Roboto legend
+# font, .ttf installed; the prompt tag list tags/danbooru_tags.csv, .csv installed), SAM3.1 multiplex files in the SAM3 picker, and example_workflows/AI Studio Anima.json.
+# 1.11.0: the studio picks its model family from the checkpoint name (Anima, MOSS-Image, Krea2): TE type, default
+# settings, extensions per family; four AIStudio* nodes (a text encoder loader, and three over optional packs: MOSS fp32
+# stream, Anima and Krea2 references; web/ai_studio/reference_view.js); ForgeNeoModelSamplingShift keeps a flux-type
+# predictor (Krea2); moss_lora_layout.py.
+# 1.12.0: the studio's EXIF panel (AIStudioExifView, web/ai_studio/exif_view.js + studio_exif.js), 갤러리 자동 비우기 and
+# 걸린 시간 in the result column.
+# 1.13.0: the studio's post-processing settings (studio_post_schema.py, web/ai_studio/post_view.js + studio_post.js): SAM3 in
+# full, Hires' own CFG / Shift / scheduler / size / VAE / prompts, Extras' Scale to, second upscaler, colour correction and
+# tiles (studio_upscale.py); a SAM3 file in the transformers layout is refused, an empty mask is told.
+# 1.14.0: the X/Y/Z plot's LoRA axis (xyz_lora.py, web/ai_studio/xyz_lora_view.js): other LoRAs in the place of one tag, with
+# their triggers and epoch ranges; the prompt card's sections, joined in the app's order (studio_state.assembled_prompt).
+# 1.15.0: the studio picks its attention (AIStudioAttention), inpaints only the masked area (the detailer as the inpaint_detailer
+# role, a lazy switch keeps the main sampler out), plots any extension setting (xyz_axes.EXT_AXES) and draws wildcards
+# (studio_wildcards.py); NegPiP runs on MOSS too.
+# 1.16.0: the studio's EXIF panel pulls an image's settings back into the panels (web/ai_studio/studio_settings.js,
+# studio_infotext_read.py), and the gallery keeps its scroll.
+# 1.17.0: the studio's prompt adherence controls (studio_adherence.py, studio_adherence_nodes.py): LoRA Base 먼저 (the main
+# sampler's first steps without the LoRAs), LoRA 교차 어텐션 제외, CFG 스케줄 and 단어 주목, each with an X/Y/Z axis.
+# 1.18.0: SnapRef v2a stable: its node fits 2.9B itself (the original file, no __40b copy), a third reference picture
+# (reference_image_3) and the multi-picture layout (separate / stitch).
+# 1.19.0: the studio's LoRA picker (search, artist folder tree, run cards, epoch chips with training-sample previews, XYZ).
+# 1.20.0: the studio's 스텝 row switches: MOSS-Image's official layer skip (block 22 in the uncond pass, on AIStudioMossStream)
+# and on/off for the 선행 고정 / 후행 고정 prompt boxes.
+# 1.21.0: the studio's prompt-box presets (studio_presets.py, preset_routes.py, web/ai_studio/preset_*.js: a box's name opens
+# its quick list, "프리셋 관리…" the preset window), the X/Y/Z value boxes as blocks (xyz_chips.js for list axes, xyz_blocks.js
+# for Prompt S/R / Prompt order: one text block a value, commas included), sampler / scheduler lists with similar names
+# together (studio_choices_order.py), ←/→ in the gallery, and panels that keep their scroll when redrawn.
+# 1.21.1: the studio's LoRA picker reads a model folder above the algorithm folders (D:\LoRA\ANIMA\LoKr\<group>\<run>, 11-16):
+# the runs of one group are separate cards again (not one card with every epoch repeated) and the run key is
+# model/algo/group/run (lora_index.parse_lora_path and web/ai_studio/lora_names.js parseLoraPath, golden lora_names_golden.json);
+# a manifest line to a folder that is gone no longer hides the run's training samples (lora_samples.run_dirs).
+# Picker follow-ups: tree by model/algo folder, family from the model folder, search without the model folder, label suffixes.
+# 1.22.0: routed-lokr native LoRA without baking (routed_lokr.py, routed_lokr_nodes.py): AIStudioLoraStack applies a
+# routed file's shared adapter + the expert its trigger word asks for (the trigger is removed before encoding), <lora:..:era=p>
+# for an era position between experts, and the AIStudioRoutedLora node for other graphs; weights are computed in fp32 at load.
+# 1.23.0: SnapRef v2s in the studio's reference card (studio_reference_pair.py, snapref_style.py, web/ai_studio/reference_plan.js,
+# reference_pair_view.js, reference_style_view.js): 2인 = left and right pictures stitched into one reference with the prompt's
+# count tag and left / right clauses; 그림체 (v2s) = up to three art style pictures (SnapRef mode "style", balanced sizes),
+# used only while no character picture is set; AIStudioAnimaReference checks the file's modes in its header.
+# 1.23.1: routed-lokr: several trigger words blend their experts (coefficients = the weights scaled to sum to 1,
+# `(trigger:w)` gives a weight) instead of an error; one trigger is still that expert.
+# 1.24.0: ForgeNeoDoraInferenceMode merges several LoRAs on one weight order-free by default (multi_lora): each from the
+# same W0, W0 + sum s_f (W_f - W0), so the load order no longer matters and a later DoRA no longer replaces an earlier
+# one's magnitude; "sequential (Forge/Comfy)" keeps ComfyUI's order.
+# 1.25.0: routed-lokr: AIStudioRoutedLora keeps the trigger weights as written under a cap (norm_mode l2 / l1 / off,
+# norm_limit), (@artist:0.5) = that artist at 0.5, shared_mode auto / fixed_1 / manual also moves the DoRA magnitude
+# toward the base weight, and triggers holding brackets (@na-eun \(x\)) are read (routed_lokr_weights.py); the LoRA
+# stack keeps the 1.23.1 rule. Same (unreleased) 1.25.0: AIStudioLoraStack caps plain LoRAs tagged mix=<group> together
+# (optional inputs mix_norm l2 / l1 / off, mix_limit; ratios kept; studio_lora_tags.cap_mix_groups); tags without mix=
+# and graphs without the inputs are unchanged, so the compiler needs no gate.
+# 1.26.0: AIStudioLoraStack mix= groups (studio_lora_mix.py), all off by default: mix_equalize matches the members'
+# ||dW|| (geometric-mean reference), mix_emphasis turns (@trigger:w) in the prompt into that LoRA's share (the token
+# goes on as the plain trigger), mix_fit scales a group under mix_limit up to it; order equalize -> emphasis -> cap;
+# AIStudioSaveForge writes the steps as "LoRA mix" in the parameters.
+# 1.27.0: the studio's 카메라 card (studio_camera.py / camera_plan.js): a 3D widget, presets and four axes turn into
+# weighted camera tags in the format the bsk Anima camera LoRA was trained on, in front of the prompt or after it, plus
+# that LoRA's tag (its own switch; tags only on 3.8B); Anima only, off by default; a regenerate or an X/Y/Z cell runs
+# with the card off (the words are already in the prompt); the parameters get a "Camera" key.
+PACK_VERSION = "1.27.0"
 OWNER_ID = "ai-studio-pro.bundled-comfy-nodes"
 OWNER_MARKER = ".aistudio-owned.json"
 
@@ -96,8 +162,18 @@ OWNER_MARKER = ".aistudio-owned.json"
 # and licenses too) versus what ComfyUI actually imports or reads at runtime.
 # .safetensors: the Colorcraft basis vectors under vendor/ (1.7.0) are read at run
 # time, so a vectors-only change must change the fingerprint and ask for a restart.
-_PACK_SUFFIXES = frozenset({".py", ".json", ".md", ".txt", ".safetensors"})
+# .js/.css (web/ai_studio): ComfyUI serves them from disk, so a change refreshes the
+# install (fingerprinted) but needs only a browser reload, not a restart.
+# .ttf (fonts/): the X/Y/Z grid legend font is read when a grid is drawn (never imported), so like
+# .js/.css a change refreshes the install without a restart.
+# .csv (tags/): the studio's prompt autocomplete list is read on the first /tags request (never imported), so it
+# too refreshes the install without a restart.
+_PACK_SUFFIXES = frozenset({".py", ".json", ".md", ".txt", ".safetensors", ".js", ".css", ".ttf", ".csv"})
 _RUNTIME_SUFFIXES = frozenset({".py", ".json", ".safetensors"})
+# Repo-only folders: never copied into ComfyUI nor fingerprinted.  js_tests/ holds the
+# pack's node:test files and their golden .json fixture (a copied .json would count as a
+# runtime file and ask for a restart whenever a fixture changed).
+_DEV_ONLY_DIRS = frozenset({"js_tests"})
 
 
 class ComfyNodePackError(RuntimeError):
@@ -134,6 +210,7 @@ def pack_files(source: Path | str, *, runtime_only: bool = False) -> list[Path]:
             for path in source_path.rglob("*")
             if path.is_file()
             and "__pycache__" not in path.parts
+            and not _DEV_ONLY_DIRS.intersection(path.relative_to(source_path).parts)
             and path.name != OWNER_MARKER
             and path.suffix.casefold() in suffixes
         ),
@@ -243,6 +320,11 @@ def install_bundled_node_pack(
         or _installed_runtime_fingerprint(target) != runtime_fingerprint
     )
 
+    # Clean up stale backup directories left behind by previous locked installs.
+    for stale in root.glob(f".{PACK_ID}.backup-*"):
+        if stale.is_dir():
+            shutil.rmtree(stale, ignore_errors=True)
+
     suffix = uuid.uuid4().hex[:10]
     staging = root / f".{PACK_ID}.staging-{suffix}"
     backup = root / f".{PACK_ID}.backup-{suffix}"
@@ -250,7 +332,7 @@ def install_bundled_node_pack(
         shutil.copytree(
             source_path,
             staging,
-            ignore=shutil.ignore_patterns("__pycache__", "*.pyc", OWNER_MARKER),
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc", OWNER_MARKER, *_DEV_ONLY_DIRS),
         )
         marker = {
             "owner": OWNER_ID,
@@ -272,7 +354,10 @@ def install_bundled_node_pack(
                 os.replace(backup, target)
             raise
         if backup.exists():
-            shutil.rmtree(backup)
+            try:
+                shutil.rmtree(backup)
+            except OSError as exc:
+                _logger.warning("이전 노드 팩 백업 폴더 정리 실패(설치 완료): %s (%s)", backup, exc)
     finally:
         if staging.exists():
             shutil.rmtree(staging, ignore_errors=True)
