@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { deflateSync } from "node:zlib";
 
 import { NOTICES, RunController, adherenceWarnings } from "../web/ai_studio/run_controller.js";
-import { DEFAULT_STATE, PICK_NOTICES, stageModes, withDefaults } from "../web/ai_studio/studio_logic.js";
+import { DEFAULT_STATE, PICK_NOTICES, effectivePrompt, postRunState, stageModes, withDefaults } from "../web/ai_studio/studio_logic.js";
 import { readPngText, withExtraParams } from "../web/ai_studio/studio_pnginfo.js";
 import { ROLES } from "../web/ai_studio/studio_roles.js";
 
@@ -1092,4 +1092,31 @@ test("an art style reference finds its v2s file in the LoRA list the controller 
   assert.equal(refusal(["snapref_v2a.safetensors"]), PICK_NOTICES.referenceStyleFile);
   assert.equal(refusal(["snapref_v2a.safetensors", "snapref_v2s_pre1.safetensors"]), "");
   assert.equal(setup({ loras: ["x.safetensors"] }).controller.options().loras[0], "x.safetensors");
+});
+
+// ------------------------------------------------------------------------------------------- 카메라 카드 (pack 1.27.0)
+
+const CAMERA_ON = { on: true, lora: { on: true, name: "", strength: 0.8 } };
+const CAMERA_WORDS = "(from front:5.00), (medium shot:3.00),";
+
+test("a gallery run of a PNG record leaves the camera card off: its words are already in the record's prompt", () => {
+  const panel = { ...PICKS, prompt: "now", camera: CAMERA_ON };
+  const fromPng = postRunState({ ...PICKS, prompt: `${CAMERA_WORDS} 1girl`, seed: 3 }, panel, "upscale");
+  assert.equal(fromPng.camera.on, false);
+  assert.equal(effectivePrompt(fromPng), `${CAMERA_WORDS} 1girl`); // once
+  const session = postRunState({ ...PICKS, prompt: "1girl", camera: CAMERA_ON, seed: 3 }, panel, null);
+  assert.equal(session.camera.on, true); // a session record keeps its own card: its prompt is still unbaked
+  assert.equal(effectivePrompt(session), `${CAMERA_WORDS} 1girl`);
+});
+
+test("same seed does not add the panel's camera words to a PNG record's prompt", async () => {
+  const panel = { ...PICKS, prompt: "now", camera: CAMERA_ON };
+  const { api, controller } = setup({ state: panel, parameters: (image) => (image.filename === "info.png" ? golden.infotext.text : null) });
+  await controller.sameSeed({ image: ref("info.png"), record: null });
+  assert.ok(!api.queued[0].data.output[ROLE_IDS.lora_stack].inputs.positive.includes("from front"));
+  finishCell(api, "p0", "x.png");
+  await controller.whenIdle();
+  const state = withDefaults({ ...PICKS, prompt: "from the session", seed: 9, camera: CAMERA_ON });
+  await controller.sameSeed({ image: ref("s.png"), record: { state, seed: 10 } });
+  assert.equal(api.queued[1].data.output[ROLE_IDS.lora_stack].inputs.positive, `${CAMERA_WORDS} from the session`);
 });

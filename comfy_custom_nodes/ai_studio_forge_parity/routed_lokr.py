@@ -16,7 +16,9 @@ The effective weight follows the trainer's lossless bake (``routed_lokr_export.p
 
 Expert selection ``c``: none (shared only), one expert (``c = 1``), an era position ``p`` between the era knots
 (linearly between the two neighbouring experts), or several trigger words blended with coefficients summing to 1.  Style experts (``axis == "style"``, e.g. sketch) are selected by
-trigger only and never interpolated.
+trigger only and never interpolated.  The ``AIStudioRoutedLora`` node (1.25.0) instead keeps the trigger weights as
+written under a cap, scales the shared adapter by ``a`` and takes the magnitude as
+``||W0|| + a * (dora_scale - ||W0||) + sum_e c_e / max(1, sum c) * expert_dora_delta[e]`` (``routed_lokr_weights``).
 
 No torch or ComfyUI import at module level (the app's tests import the pack); math functions take ``torch``.
 The math is the LyCORIS DoRA formula as used by the trainer, written from the formula (no LyCORIS code copied).
@@ -29,6 +31,8 @@ import re
 import struct
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping, Optional, Sequence
+
+from .routed_lokr_weights import canonical_trigger, match_token, trigger_lookup
 
 FORMAT = "routed-lokr-native"
 ALGO = "routed-lokr"
@@ -115,7 +119,8 @@ def parse_spec(meta: Mapping[str, Any]) -> RoutedSpec:
     if dora_mode not in ("per_expert", "shared", "none"):
         raise RoutedLokrError(f"unsupported dora_mode {dora_mode!r}")
     triggers = tuple(str(t) for t in (cfg.get("triggers") or ()))
-    if not triggers or any(not t or t != t.strip() for t in triggers) or len(set(triggers)) != len(triggers):
+    if not triggers or any(not t or t != t.strip() for t in triggers) or len(set(triggers)) != len(triggers) \
+            or len({canonical_trigger(t) for t in triggers}) != len(triggers):     # "\(" and "(" read the same
         raise RoutedLokrError(f"routed-lokr triggers must be distinct non-empty words, got {list(triggers)}")
     knots_raw = cfg.get("knots") or [{"expert": i, "trigger": t, "label": t, "axis": "era"} for i, t in enumerate(triggers)]
     knots = []
@@ -158,24 +163,22 @@ def read_safetensors_metadata(path: str) -> dict:
 @dataclass(frozen=True)
 class Route:
     expert: int                 # -1 = shared only; with several triggers the first one's expert
-    trigger: Optional[str]      # the trigger(s) found, comma-joined
+    trigger: Optional[str]      # the trigger(s) found, comma-joined (also ones weighted <= 0); None = none written
     text: str                   # the prompt with the triggers removed (when the file strips triggers)
-    weights: tuple[tuple[int, float], ...] = ()   # ((expert, coefficient), ...) summing to 1; () = shared only
+    # ((expert, coefficient), ...): summing to 1 by default, the weights as written (> 0) with normalize=False;
+    # () = shared only
+    weights: tuple[tuple[int, float], ...] = ()
 
-
-_WEIGHTED_RE = re.compile(r"^\(\s*([^():]+?)\s*(?::\s*([-+]?(?:\d+\.?\d*|\.\d+))\s*)?\)$")
+    @property
+    def matched(self) -> bool:
+        """A trigger of the file was written (even when every weight is <= 0)."""
+        return self.trigger is not None
 
 
 def _token_trigger(token: str, triggers: Iterable[str]) -> Optional[tuple[str, float]]:
-    """``(trigger, weight)`` when ``token`` is a trigger written as ``t``, ``(t)`` or ``(t:w)``, else None."""
-    names = set(triggers)
-    text = token.strip()
-    if text in names:
-        return text, 1.0
-    match = _WEIGHTED_RE.match(text)
-    if match and match.group(1) in names:
-        return match.group(1), (float(match.group(2)) if match.group(2) is not None else 1.0)
-    return None
+    """``(trigger, weight)`` when ``token`` is a trigger written as ``t``, ``(t)`` or ``(t:w)``, else None.  The
+    trigger may hold brackets (``@na-eun \\(x\\)``; ``\\(`` and ``(`` match each other), see ``routed_lokr_weights``."""
+    return match_token(token, trigger_lookup(triggers))
 
 
 def _strip_token(line: str, trigger: str) -> Optional[str]:
@@ -194,14 +197,15 @@ def _strip_token(line: str, trigger: str) -> Optional[str]:
     return ",".join(kept)
 
 
-def route_prompt(prompt: str, spec: RoutedSpec) -> Route:
+def route_prompt(prompt: str, spec: RoutedSpec, *, normalize: bool = True) -> Route:
     """The experts a prompt asks for and the prompt without the triggers.
 
     Like training, only the part before the first separator (``|||``) is searched and a trigger is a whole
     comma-separated token (on any line), case-sensitive; ``(trigger:w)`` / ``(trigger)`` give it a weight (default 1).
     One trigger: that expert, as trained.  Several different triggers (era or style alike): a blend whose
     coefficients are the weights scaled to sum to 1 (``otera_ka, otera_ku`` = half and half) — a mix training never
-    saw.  The same trigger repeated counts once (its largest weight); weights <= 0 drop that trigger.  No trigger:
+    saw.  ``normalize=False`` returns the weights as written instead (the node caps them, ``routed_lokr_weights``).
+    The same trigger repeated counts once (its largest weight); weights <= 0 drop that trigger.  No trigger:
     shared adapter only.  Removing the triggers keeps everything else as written (a line holding only triggers
     disappears).
     """
@@ -213,21 +217,22 @@ def route_prompt(prompt: str, spec: RoutedSpec) -> Route:
     else:
         head, tail, has_sep = text, "", False
     trig_index = {t: i for i, t in enumerate(spec.triggers)}
+    lookup = trigger_lookup(spec.triggers)
     lines = head.splitlines(keepends=True)
     found: dict[str, float] = {}
     for line in lines:
         for seg in line.split(","):
-            hit = _token_trigger(seg, spec.triggers)
+            hit = match_token(seg, lookup)
             if hit is not None:
                 name, weight = hit
                 found[name] = max(found.get(name, weight), weight)
     if not found:
         return Route(-1, None, text)
     positive = {name: w for name, w in found.items() if w > 0}
-    total = sum(positive.values())
+    total = sum(positive.values()) if normalize else 1.0
     weights = tuple(sorted(((trig_index[n], w / total) for n, w in positive.items()), key=lambda ew: ew[0])) if total else ()
-    first = next(iter(found))
-    expert = trig_index[first] if weights else -1
+    first = next((n for n, w in found.items() if w > 0), None)       # the first trigger that selects an expert
+    expert = trig_index[first] if weights and first is not None else -1
     label = ", ".join(found)
     if not spec.strip_trigger:
         return Route(expert, label, text, weights)
@@ -260,10 +265,17 @@ def unrecognized_triggers(prompt: str, spec: RoutedSpec) -> list[str]:
     separator): they go to the text encoder as plain words and pick no expert."""
     text = str(prompt or "")
     route_head = text.split(spec.separator, 1)[0] if spec.separator else text
+    lookup = trigger_lookup(spec.triggers)
     read = {hit[0] for line in route_head.splitlines() for seg in line.split(",")
-            if (hit := _token_trigger(seg, spec.triggers)) is not None}
-    lowered = text.casefold()
-    return [t for t in spec.triggers if t not in read and re.search(r"(?<![0-9a-z_])" + re.escape(t.casefold()) + r"(?![0-9a-z_])", lowered)]
+            if (hit := match_token(seg, lookup)) is not None}
+    lowered = canonical_trigger(text).casefold()
+    edge = r"\s,()\[\]{}:|"                 # what can sit next to a misspelt trigger; "-" / "." are part of a word
+
+    def written(trigger: str) -> bool:
+        word = re.escape(canonical_trigger(trigger).casefold())
+        return re.search(rf"(?<![^{edge}])" + word + rf"(?![^{edge}])", lowered) is not None
+
+    return [t for t in spec.triggers if t not in read and written(t)]
 
 
 def _strip_in_line(body: str, trigger: str, separator: str) -> Optional[str]:
@@ -418,8 +430,16 @@ def branch_delta(branch: tuple, shape: Sequence[int], torch, device) -> Any:
     return kron.reshape(out_dim, in_dim) * scale
 
 
-def effective_delta(w0, shared: tuple, experts: Sequence[tuple], dora_scale, torch) -> Any:
-    """fp32 ``W' - W0`` for one module.  ``experts`` = ``((coef, branch, dora_delta_row_or_None), ...)``."""
+MIN_MAGNITUDE = 1e-6
+
+
+def effective_delta(w0, shared: tuple, experts: Sequence[tuple], dora_scale, torch, *,
+                    shared_magnitude: Optional[float] = None, magnitude_factor: float = 1.0) -> Any:
+    """fp32 ``W' - W0`` for one module.  ``experts`` = ``((coef, branch, dora_delta_row_or_None), ...)``.
+
+    The DoRA magnitude is ``base + sum coef * magnitude_factor * row`` (at least ``MIN_MAGNITUDE``), ``base`` =
+    ``dora_scale`` (the trained shared magnitude), or with ``shared_magnitude`` = a the base row norm moved a of the
+    way to it, ``||W0|| + a * (dora_scale - ||W0||)`` (a = 0: the base weight's own norm)."""
     device = w0.device
     w0f = w0.to(dtype=torch.float32)
     shape = tuple(w0f.shape)
@@ -429,9 +449,13 @@ def effective_delta(w0, shared: tuple, experts: Sequence[tuple], dora_scale, tor
     if dora_scale is None:
         return delta
     magnitude = dora_scale.to(device=device, dtype=torch.float32).clone()
+    if shared_magnitude is not None and float(shared_magnitude) != 1.0:
+        base = torch.linalg.vector_norm(w0f, dim=1, keepdim=True)
+        magnitude = base + float(shared_magnitude) * (magnitude - base)
     for coef, _branch, row in experts:
         if row is not None:
-            magnitude = magnitude + float(coef) * row.to(device=device, dtype=torch.float32)
+            magnitude = magnitude + (float(coef) * float(magnitude_factor)) * row.to(device=device, dtype=torch.float32)
+    magnitude = torch.clamp(magnitude, min=MIN_MAGNITUDE)
     combined = w0f + delta
     denom = torch.linalg.vector_norm(combined, dim=1, keepdim=True) + torch.finfo(torch.float32).eps
     return combined * (magnitude / denom) - w0f

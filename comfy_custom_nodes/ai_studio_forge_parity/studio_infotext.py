@@ -12,6 +12,7 @@ import json
 import re
 
 from .studio_adherence import CROSS_ATTN_OFF
+from .studio_camera import camera_infotext, camera_runs
 from .studio_choices import unet_family
 from .studio_state import (MOSS_SKIP_LAYER, effective_attention, effective_cross_attn, effective_layer_skip, effective_negative,
                            effective_prompt, generation_size, lora_split_steps, size_grid)
@@ -209,6 +210,7 @@ LORA_BASE_KEY = "LoRA base first"
 LORA_CROSS_ATTN_KEY = "LoRA cross-attn"
 CFG_SCHEDULE_KEY = "CFG schedule"
 WORD_EMPHASIS_KEY = "Word emphasis"
+CAMERA_KEY = "Camera"  # pack 1.27.0: the camera card's settings, written when its words ran (the prompt holds them)
 
 
 def _adherence_params(state: dict) -> dict[str, str]:
@@ -268,6 +270,8 @@ def build_infotext(state: dict, *, seed: int, extra: dict[str, str] | None = Non
     if effective_layer_skip(state):
         params[MOSS_LAYER_SKIP_KEY] = str(MOSS_SKIP_LAYER)
     params.update(_adherence_params(state))
+    if camera_runs(state.get("camera"), state.get("unet") or ""):
+        params[CAMERA_KEY] = camera_infotext(state["camera"])
     if state.get("prompt_template"):  # the keys Dynamic Prompts writes
         params["Template"] = state["prompt_template"]
     if state.get("negative_template"):

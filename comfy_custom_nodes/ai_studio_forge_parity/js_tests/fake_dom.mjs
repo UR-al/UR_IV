@@ -10,6 +10,7 @@ export class FakeElement {
     this.style = {};
     this.attrs = {};
     this.listeners = {};
+    this.listenerOptions = {}; // type -> the addEventListener options, in order (e.g. a wheel listener's {passive: false})
     this.className = "";
     this.value = "";
     this.hidden = false;
@@ -67,7 +68,12 @@ export class FakeElement {
   setAttribute(name, value) { this.attrs[name] = String(value); }
   getAttribute(name) { return this.attrs[name] ?? null; }
   removeAttribute(name) { delete this.attrs[name]; }
-  addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+  addEventListener(type, fn, options) {
+    (this.listeners[type] ||= []).push(fn);
+    (this.listenerOptions[type] ||= []).push(options);
+  }
+  setPointerCapture(id) { this.capturedPointer = id; }
+  releasePointerCapture(id) { if (this.capturedPointer === id) this.capturedPointer = null; }
   /** Runs the listeners with an event object; returns it (`defaultPrevented`, `stopped`). */
   fire(type, extra = {}) {
     const event = {
@@ -126,6 +132,8 @@ export function installFakeDom() {
   const body = mount(new FakeElement("body"));
   globalThis.document = {
     createElement: (tag) => (tag === "template" ? fakeTemplate() : new FakeElement(tag)),
+    /** An SVG element: a plain fake element that remembers its namespace (`namespaceURI`). */
+    createElementNS: (namespace, tag) => Object.assign(new FakeElement(tag), { namespaceURI: namespace }),
     activeElement: null,
     body,
     querySelector: (selector) => body.querySelector(selector),

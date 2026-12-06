@@ -196,6 +196,23 @@
         "position": "aligned (trained)"
       }
     },
+    "camera": {
+      "on": false,
+      "azimuth": 0.0,
+      "elevation": 0.0,
+      "distance": 0.0,
+      "roll": 0.0,
+      "weights": true,
+      "w_azimuth": 5.0,
+      "w_elevation": 5.0,
+      "w_distance": 5.0,
+      "position": "front",
+      "lora": {
+        "on": true,
+        "name": "",
+        "strength": 0.8
+      }
+    },
     "ext": {
       "guidance": {
         "on": false,
@@ -1429,6 +1446,236 @@
         }
       },
       "expected": "2girls, the girl on the left is a witch girl, the girl on the right is a magical girl, smile, park"
+    },
+    {
+      "state": {
+        "prompt": "1girl",
+        "unet": "anima-preview.safetensors",
+        "camera": {
+          "on": false,
+          "lora": {
+            "on": true,
+            "name": "cam",
+            "strength": 0.8
+          }
+        }
+      },
+      "expected": "1girl"
+    },
+    {
+      "state": {
+        "prompt": "1girl",
+        "unet": "anima-preview.safetensors",
+        "camera": {
+          "on": true,
+          "lora": {
+            "on": true,
+            "name": "cam",
+            "strength": 0.8
+          }
+        }
+      },
+      "expected": "(from front:5.00), (medium shot:3.00), 1girl <lora:cam:0.8>"
+    },
+    {
+      "state": {
+        "prompt": "1girl",
+        "unet": "anima-preview.safetensors",
+        "loras": [
+          {
+            "on": true,
+            "name": "style",
+            "strength": 1.0
+          }
+        ],
+        "camera": {
+          "on": true,
+          "position": "back",
+          "lora": {
+            "on": true,
+            "name": "cam",
+            "strength": 0.8
+          }
+        }
+      },
+      "expected": "1girl, (from front:5.00), (medium shot:3.00), <lora:style:1> <lora:cam:0.8>"
+    },
+    {
+      "state": {
+        "prompt": "1girl",
+        "unet": "anima-preview.safetensors",
+        "camera": {
+          "on": true,
+          "weights": false,
+          "azimuth": 0.5,
+          "elevation": 0.3,
+          "lora": {
+            "on": true,
+            "name": "",
+            "strength": 0.8
+          }
+        }
+      },
+      "expected": "from left, high angle, from above, 1girl"
+    },
+    {
+      "state": {
+        "prompt": "1girl",
+        "unet": "anima-preview.safetensors",
+        "camera": {
+          "on": true,
+          "lora": {
+            "on": false,
+            "name": "cam",
+            "strength": 0.8
+          }
+        }
+      },
+      "expected": "(from front:5.00), (medium shot:3.00), 1girl"
+    },
+    {
+      "state": {
+        "prompt": "1girl",
+        "unet": "anima-preview.safetensors",
+        "loras": [
+          {
+            "on": true,
+            "name": "cam",
+            "strength": 0.5
+          }
+        ],
+        "camera": {
+          "on": true,
+          "lora": {
+            "on": true,
+            "name": "cam",
+            "strength": 0.8
+          }
+        }
+      },
+      "expected": "(from front:5.00), (medium shot:3.00), 1girl <lora:cam:0.5>"
+    },
+    {
+      "state": {
+        "prompt": "1girl <lora:cam:0.6>",
+        "unet": "anima-preview.safetensors",
+        "camera": {
+          "on": true,
+          "lora": {
+            "on": true,
+            "name": "cam",
+            "strength": 0.8
+          }
+        }
+      },
+      "expected": "(from front:5.00), (medium shot:3.00), 1girl <lora:cam:0.6>"
+    },
+    {
+      "state": {
+        "prompt": "1girl",
+        "unet": "anima-preview.safetensors",
+        "loras": [
+          {
+            "on": false,
+            "name": "cam",
+            "strength": 0.5
+          }
+        ],
+        "camera": {
+          "on": true,
+          "lora": {
+            "on": true,
+            "name": "cam",
+            "strength": 0.8
+          }
+        }
+      },
+      "expected": "(from front:5.00), (medium shot:3.00), 1girl <lora:cam:0.8>"
+    },
+    {
+      "state": {
+        "prompt": "1girl",
+        "unet": "moss_image.safetensors",
+        "camera": {
+          "on": true,
+          "lora": {
+            "on": true,
+            "name": "cam",
+            "strength": 0.8
+          }
+        }
+      },
+      "expected": "1girl"
+    },
+    {
+      "state": {
+        "prompt": "1girl",
+        "unet": "anima_3.8b.safetensors",
+        "camera": {
+          "on": true,
+          "lora": {
+            "on": true,
+            "name": "cam",
+            "strength": 0.8
+          }
+        }
+      },
+      "expected": "(from front:5.00), (medium shot:3.00), 1girl"
+    },
+    {
+      "state": {
+        "prompt": "smile, park",
+        "unet": "anima-2.9b.safetensors",
+        "reference": {
+          "on": true,
+          "characters": "two",
+          "image": "left.png",
+          "image_right": "right.png",
+          "pair": {
+            "left_text": "a witch girl",
+            "right_text": "a magical girl"
+          }
+        },
+        "camera": {
+          "on": true,
+          "lora": {
+            "on": true,
+            "name": "",
+            "strength": 0.8
+          }
+        }
+      },
+      "expected": "(from front:5.00), (medium shot:3.00), the girl on the left is a witch girl, the girl on the right is a magical girl, smile, park"
+    },
+    {
+      "state": {
+        "prompt": "from front, 1girl",
+        "unet": "anima-preview.safetensors",
+        "camera": {
+          "on": true,
+          "lora": {
+            "on": true,
+            "name": "",
+            "strength": 0.8
+          }
+        }
+      },
+      "expected": "(medium shot:3.00), from front, 1girl"
+    },
+    {
+      "state": {
+        "prompt": "",
+        "unet": "anima-preview.safetensors",
+        "camera": {
+          "on": true,
+          "lora": {
+            "on": true,
+            "name": "cam",
+            "strength": 0.8
+          }
+        }
+      },
+      "expected": "(from front:5.00), (medium shot:3.00), <lora:cam:0.8>"
     }
   ],
   "effective_negative": [
@@ -3721,6 +3968,397 @@
           "grounding_px": 768,
           "boost": 1.0,
           "position": "aligned (trained)"
+        }
+      }
+    }
+  ],
+  "camera_tags": [
+    {
+      "camera": {
+        "on": true
+      },
+      "expected": "(from front:5.00), (medium shot:3.00),"
+    },
+    {
+      "camera": {
+        "on": true,
+        "azimuth": 0.5
+      },
+      "expected": "(from left:5.00), (medium shot:3.00),"
+    },
+    {
+      "camera": {
+        "on": true,
+        "azimuth": -0.5
+      },
+      "expected": "(from right:5.00), (medium shot:3.00),"
+    },
+    {
+      "camera": {
+        "on": true,
+        "azimuth": 1.0
+      },
+      "expected": "(from behind:5.00), (medium shot:3.00),"
+    },
+    {
+      "camera": {
+        "on": true,
+        "azimuth": -1.0
+      },
+      "expected": "(from behind:5.00), (medium shot:3.00),"
+    },
+    {
+      "camera": {
+        "on": true,
+        "azimuth": 0.25
+      },
+      "expected": "(from front:2.50), (from left:2.50), (medium shot:3.00),"
+    },
+    {
+      "camera": {
+        "on": true,
+        "azimuth": -0.75
+      },
+      "expected": "(from behind:2.50), (from right:2.50), (medium shot:3.00),"
+    },
+    {
+      "camera": {
+        "on": true,
+        "elevation": 0.3
+      },
+      "expected": "(from front:5.00), (high angle:1.50), (from above:1.50), (medium shot:3.00),"
+    },
+    {
+      "camera": {
+        "on": true,
+        "elevation": 0.8
+      },
+      "expected": "(from front:5.00), (directly above:4.00), (from above:4.00), (aerial view:4.00), (medium shot:3.00),"
+    },
+    {
+      "camera": {
+        "on": true,
+        "elevation": -0.5
+      },
+      "expected": "(from front:5.00), (low angle:2.50), (from below:2.50), (medium shot:3.00),"
+    },
+    {
+      "camera": {
+        "on": true,
+        "elevation": -0.9
+      },
+      "expected": "(from front:5.00), (directly below:4.50), (medium shot:3.00),"
+    },
+    {
+      "camera": {
+        "on": true,
+        "elevation": 0.1
+      },
+      "expected": "(from front:5.00), (eye-level:0.50), (medium shot:3.00),"
+    },
+    {
+      "camera": {
+        "on": true,
+        "elevation": 0.03
+      },
+      "expected": "(from front:5.00), (medium shot:3.00),"
+    },
+    {
+      "camera": {
+        "on": true,
+        "elevation": 1.0
+      },
+      "expected": "(directly above:5.00), (from above:5.00), (aerial view:5.00), (medium shot:3.00),"
+    },
+    {
+      "camera": {
+        "on": true,
+        "elevation": 0.95
+      },
+      "expected": "(from front:2.50), (directly above:4.75), (from above:4.75), (aerial view:4.75), (medium shot:3.00),"
+    },
+    {
+      "camera": {
+        "on": true,
+        "elevation": -1.0
+      },
+      "expected": "(directly below:5.00), (medium shot:3.00),"
+    },
+    {
+      "camera": {
+        "on": true,
+        "distance": 0.8
+      },
+      "expected": "(from front:5.00), (extreme close-up:2.33),"
+    },
+    {
+      "camera": {
+        "on": true,
+        "distance": 0.5
+      },
+      "expected": "(from front:5.00), (close-up:3.40),"
+    },
+    {
+      "camera": {
+        "on": true,
+        "distance": -0.45
+      },
+      "expected": "(from front:5.00), (full body:3.00),"
+    },
+    {
+      "camera": {
+        "on": true,
+        "distance": -0.9
+      },
+      "expected": "(from front:5.00), (wide shot:3.67),"
+    },
+    {
+      "camera": {
+        "on": true,
+        "distance": 1.0
+      },
+      "expected": "(from front:5.00), (extreme close-up:5.00),"
+    },
+    {
+      "camera": {
+        "on": true,
+        "distance": -1.0
+      },
+      "expected": "(from front:5.00), (wide shot:5.00),"
+    },
+    {
+      "camera": {
+        "on": true,
+        "roll": 0.15
+      },
+      "expected": "(from front:5.00), (medium shot:3.00), (dutch angle:1.00),"
+    },
+    {
+      "camera": {
+        "on": true,
+        "roll": -0.5
+      },
+      "expected": "(from front:5.00), (medium shot:3.00), (dutch angle:1.00),"
+    },
+    {
+      "camera": {
+        "on": true,
+        "roll": 0.14
+      },
+      "expected": "(from front:5.00), (medium shot:3.00),"
+    },
+    {
+      "camera": {
+        "on": true,
+        "w_azimuth": 20
+      },
+      "expected": "(from front:10.00), (medium shot:3.00),"
+    },
+    {
+      "camera": {
+        "on": true,
+        "w_azimuth": 0.01,
+        "w_elevation": 0.01,
+        "w_distance": 0.01,
+        "elevation": 0.5
+      },
+      "expected": "(medium shot:1.00),"
+    },
+    {
+      "camera": {
+        "on": true,
+        "elevation": 0.25,
+        "w_elevation": 4.5
+      },
+      "expected": "(from front:5.00), (high angle:1.13), (from above:1.13), (medium shot:3.00),"
+    },
+    {
+      "camera": {
+        "on": true,
+        "w_distance": 2.25
+      },
+      "expected": "(from front:5.00), (medium shot:1.63),"
+    },
+    {
+      "camera": {
+        "on": true,
+        "azimuth": 0.37,
+        "elevation": -0.33,
+        "distance": 0.61,
+        "roll": 0.2
+      },
+      "expected": "(from front:1.51), (from left:3.49), (low angle:1.65), (from below:1.65), (close-up:4.28), (dutch angle:1.00),"
+    },
+    {
+      "camera": {
+        "on": true,
+        "weights": false,
+        "azimuth": 0.25,
+        "elevation": 0.3
+      },
+      "expected": "from front, from left, high angle, from above,"
+    },
+    {
+      "camera": {
+        "on": true,
+        "weights": false
+      },
+      "expected": "from front,"
+    },
+    {
+      "camera": {
+        "on": true,
+        "weights": false,
+        "roll": 0.5
+      },
+      "expected": "from front, dutch angle,"
+    },
+    {
+      "camera": {
+        "on": true,
+        "weights": false,
+        "azimuth": 0.5,
+        "elevation": -0.8,
+        "distance": -0.9
+      },
+      "expected": "from left, directly below, wide shot,"
+    },
+    {
+      "camera": {
+        "on": true,
+        "weights": false,
+        "elevation": 1.0
+      },
+      "expected": "directly above, from above, aerial view,"
+    }
+  ],
+  "camera_normalize": [
+    {
+      "camera": {},
+      "expected": {
+        "on": false,
+        "azimuth": 0.0,
+        "elevation": 0.0,
+        "distance": 0.0,
+        "roll": 0.0,
+        "weights": true,
+        "w_azimuth": 5.0,
+        "w_elevation": 5.0,
+        "w_distance": 5.0,
+        "position": "front",
+        "lora": {
+          "on": true,
+          "name": "",
+          "strength": 0.8
+        }
+      }
+    },
+    {
+      "camera": null,
+      "expected": {
+        "on": false,
+        "azimuth": 0.0,
+        "elevation": 0.0,
+        "distance": 0.0,
+        "roll": 0.0,
+        "weights": true,
+        "w_azimuth": 5.0,
+        "w_elevation": 5.0,
+        "w_distance": 5.0,
+        "position": "front",
+        "lora": {
+          "on": true,
+          "name": "",
+          "strength": 0.8
+        }
+      }
+    },
+    {
+      "camera": {
+        "on": true,
+        "azimuth": "0.5",
+        "elevation": 3,
+        "distance": true,
+        "roll": -2,
+        "weights": "no",
+        "w_azimuth": 0,
+        "w_elevation": 20,
+        "position": "side",
+        "extra": 1,
+        "lora": {
+          "on": "yes",
+          "name": 5,
+          "strength": "1.5"
+        }
+      },
+      "expected": {
+        "on": true,
+        "azimuth": 0.5,
+        "elevation": 1.0,
+        "distance": 0.0,
+        "roll": -1.0,
+        "weights": true,
+        "w_azimuth": 0.1,
+        "w_elevation": 10.0,
+        "w_distance": 5.0,
+        "position": "front",
+        "lora": {
+          "on": true,
+          "name": "",
+          "strength": 1.5
+        }
+      }
+    },
+    {
+      "camera": {
+        "lora": null,
+        "position": "back",
+        "weights": false,
+        "distance": " -0.25 "
+      },
+      "expected": {
+        "on": false,
+        "azimuth": 0.0,
+        "elevation": 0.0,
+        "distance": -0.25,
+        "roll": 0.0,
+        "weights": false,
+        "w_azimuth": 5.0,
+        "w_elevation": 5.0,
+        "w_distance": 5.0,
+        "position": "back",
+        "lora": {
+          "on": true,
+          "name": "",
+          "strength": 0.8
+        }
+      }
+    },
+    {
+      "camera": {
+        "azimuth": "inf",
+        "elevation": "1e-1",
+        "lora": {
+          "on": false,
+          "name": "cam",
+          "strength": 30
+        }
+      },
+      "expected": {
+        "on": false,
+        "azimuth": 0.0,
+        "elevation": 0.1,
+        "distance": 0.0,
+        "roll": 0.0,
+        "weights": true,
+        "w_azimuth": 5.0,
+        "w_elevation": 5.0,
+        "w_distance": 5.0,
+        "position": "front",
+        "lora": {
+          "on": false,
+          "name": "cam",
+          "strength": 10.0
         }
       }
     }

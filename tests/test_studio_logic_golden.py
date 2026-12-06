@@ -56,6 +56,17 @@ class StudioLogicGoldenTests(unittest.TestCase):
         case = self.golden["infotext"]
         self.assertEqual(build_infotext(normalize_state(case["state"]), seed=case["seed"]), case["text"])
 
+    def test_camera_cases(self):
+        """1.27.0 camera card: the tags and the normalizer, the same text as web/ai_studio/camera_plan.js."""
+        from comfy_custom_nodes.ai_studio_forge_parity.studio_camera import camera_tags, normalize_camera
+
+        for case in self.golden["camera_tags"]:
+            with self.subTest(camera=case["camera"]):
+                self.assertEqual(camera_tags(normalize_camera(case["camera"])), case["expected"])
+        for case in self.golden["camera_normalize"]:
+            with self.subTest(camera=case["camera"]):
+                self.assertEqual(normalize_camera(case["camera"]), case["expected"])
+
 
 if __name__ == "__main__":
     unittest.main()

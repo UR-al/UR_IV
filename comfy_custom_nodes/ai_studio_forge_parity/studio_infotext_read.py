@@ -135,6 +135,9 @@ def parse_infotext(text) -> dict | None:
     settings["lora_base"] = min(LORA_BASE_MAX, max(0, base)) if base is not None else 0
     cross = params.get(LORA_CROSS_ATTN_KEY)
     settings["lora_cross_attn"] = cross if cross in CROSS_ATTN_MODES else CROSS_ATTN_OFF
+    # The prompt already holds the camera card's words and LoRA tag (pack 1.27.0): the panel's card goes off, or they
+    # would be added a second time.
+    settings["camera"] = {"on": False}
     # So does MOSS's layer skip; on another family the panel's switch means nothing and stays.
     if unet_family(params.get("Model", "")) == "moss":
         settings["moss_layer_skip"] = MOSS_LAYER_SKIP_KEY in params

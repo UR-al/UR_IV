@@ -53,6 +53,66 @@ class CollapseDuplicatesTests(unittest.TestCase):
         self.assertEqual(_as_tuples(merged), [("a", 0.8, 0.8), ("b", 0.5, 0.5)])
 
 
+class CapMixGroupsTests(unittest.TestCase):
+    """mix=<group>: a strength cap shared by a group of LoRAs, ratios kept (pack 1.25.0, base-model-like blending)."""
+
+    def _tags(self, prompt):
+        tags, _ = slt.parse_lora_tags(prompt)
+        return slt.collapse_duplicates(tags)
+
+    def test_l2_cap_scales_the_group_and_keeps_ratios(self):
+        tags = self._tags("<lora:a:1:mix=style> <lora:b:1:mix=style> <lora:c:0.5> x")
+        out, notes = slt.cap_mix_groups(tags, "l2", 1.0)
+        k = 1.0 / 2 ** 0.5
+        self.assertEqual([t.name for t in out], ["a", "b", "c"])
+        for got, want in zip(_as_tuples(out), [("a", k, k), ("b", k, k), ("c", 0.5, 0.5)]):
+            self.assertEqual(got[0], want[0])
+            self.assertAlmostEqual(got[1], want[1])
+            self.assertAlmostEqual(got[2], want[2])
+        self.assertEqual(len(notes), 1)
+        group, members, size, factor = notes[0]
+        self.assertEqual((group, members), ("style", 2))
+        self.assertAlmostEqual(size, 2 ** 0.5)
+        self.assertAlmostEqual(factor, k)
+
+    def test_uneven_weights_keep_their_ratio_and_te_follows(self):
+        tags = self._tags("<lora:a:te=0:unet=1.2:mix=style> <lora:b:te=0:unet=0.4:mix=style> <lora:c:te=0:unet=0.4:mix=style>")
+        out, _ = slt.cap_mix_groups(tags, "l2", 1.0)
+        unet = [t.strength_model for t in out]
+        self.assertAlmostEqual(sum(w * w for w in unet) ** 0.5, 1.0)
+        self.assertAlmostEqual(unet[0] / unet[1], 3.0)
+        self.assertEqual([t.strength_clip for t in out], [0.0, 0.0, 0.0])
+
+    def test_l1_and_under_the_cap(self):
+        tags = self._tags("<lora:a:0.6:mix=Style> <lora:b:0.6:mix=style>")
+        out, notes = slt.cap_mix_groups(tags, "l1", 1.0)            # sum 1.2 > 1 -> x 1/1.2; group name is case-blind
+        self.assertAlmostEqual(out[0].strength_model + out[1].strength_model, 1.0)
+        self.assertEqual(notes[0][:2], ("style", 2))
+        out, notes = slt.cap_mix_groups(tags, "l2", 1.0)            # sqrt(0.72) ~ 0.85 <= 1: unchanged
+        self.assertEqual(_as_tuples(out), _as_tuples(tags))
+        self.assertEqual(notes[0][3], 1.0)
+
+    def test_groups_are_capped_separately_and_off_changes_nothing(self):
+        tags = self._tags("<lora:a:1:mix=g1> <lora:b:1:mix=g1> <lora:c:2:mix=g2> <lora:d:1>")
+        out, notes = slt.cap_mix_groups(tags, "l2", 1.0)
+        self.assertAlmostEqual(out[2].strength_model, 1.0)          # one LoRA alone at 2 -> capped to 1
+        self.assertAlmostEqual(out[0].strength_model, 1.0 / 2 ** 0.5)
+        self.assertEqual(out[3].strength_model, 1.0)                  # no mix=: never touched
+        self.assertEqual({n[0] for n in notes}, {"g1", "g2"})
+        out, notes = slt.cap_mix_groups(tags, "off", 1.0)
+        self.assertEqual((_as_tuples(out), notes), (_as_tuples(tags), []))
+
+    def test_empty_group_and_bad_arguments(self):
+        tags = self._tags("<lora:a:2:mix=> <lora:b:2:mix= >")
+        out, notes = slt.cap_mix_groups(tags, "l2", 1.0)
+        self.assertEqual((_as_tuples(out), notes), (_as_tuples(tags), []))   # empty mix= joins no group
+        with self.assertRaisesRegex(ValueError, "mix norm"):
+            slt.cap_mix_groups(tags, "max", 1.0)
+        for bad in (0.0, -1.0, float("nan"), float("inf")):
+            with self.assertRaisesRegex(ValueError, "mix limit"):
+                slt.cap_mix_groups(tags, "l2", bad)
+
+
 class ResolveLoraNameTests(unittest.TestCase):
     FILES = ["other.safetensors", "sub/Meow.safetensors", "enaa97 V2.safetensors", "dir\win.pt", "x/y/deep.ckpt"]
 

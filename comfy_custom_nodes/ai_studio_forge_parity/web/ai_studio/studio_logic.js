@@ -6,6 +6,7 @@ import { EXT_DEFAULTS, EXT_ROLES, extCnsInputs, extInputs, extModes, extNeedsSam
 import { postDefaults, postInputs } from "./studio_post.js";
 import { DEFAULT_PAIR, REFERENCE_CHARACTERS, STYLE_SLOTS, normalizePair, snaprefPlan, withPair } from "./reference_plan.js";
 import { ROLES } from "./studio_roles.js";
+import { CAMERA_DEFAULT, cameraLora, normalizeCamera, withCamera } from "./camera_plan.js";
 
 export const DORA_MODES = Object.freeze([
   "LyCORIS fp32 (as trained)",
@@ -123,6 +124,7 @@ export const DEFAULT_STATE = deepFreeze({
     ref_adapter: { file: "", strength: 1.0, guidance: 4.5, correction: "apg", ref_end: 1.0 },
     krea2: { file: "", strength: 1.0, grounding_px: 768, boost: 1.0, position: KREA2_POSITIONS[0] },
   },
+  camera: CAMERA_DEFAULT, // pack 1.27.0 camera card (camera_plan.js): off by default, an older panel runs as it did
   ext: EXT_DEFAULTS, // the table in ext_schema.js: one {on, fields...} per extension
   // What a run's wildcards were written as (studio_wildcards.py): the saved info, never the panel's boxes.
   prompt_template: "",
@@ -200,6 +202,7 @@ export function withDefaults(state) {
     else if (key === "loras") out.loras = Array.isArray(value) ? value.filter(isObject).map(normalizeLora) : [];
     else if (key === "ext") out.ext = normalizeExt(value);
     else if (key === "reference") out.reference = normalizeReference(value);
+    else if (key === "camera") out.camera = normalizeCamera(value);
     else if (key === "lora_base") out.lora_base = loraBase(value);
     else if (key === "lora_cross_attn") out.lora_cross_attn = CROSS_ATTN_MODES.includes(value) ? value : CROSS_ATTN_MODES[0];
     else if (SWITCHES.has(key)) out[key] = typeof value === "boolean" ? value : DEFAULT_STATE[key];
@@ -249,14 +252,18 @@ export function addPromptTrigger(state, trigger) {
 
 /**
  * studio_state.effective_prompt: the assembled prompt plus `<lora:name:strength>` for enabled list LoRAs not already tagged (R3).
- * A 2인 SnapRef run gets its pair's count tag and left / right clauses in front (reference_plan.withPair).
+ * A 2인 SnapRef run gets its pair's count tag and left / right clauses in front (reference_plan.withPair); the camera card
+ * (pack 1.27.0) puts its tags in front of all that or after it, and its LoRA's tag last (camera_plan.js), unless the
+ * prompt or an enabled list LoRA already has that file.
  */
 export function effectivePrompt(state) {
-  const prompt = withPair(assembledPrompt(state), state.reference, modelFamily(state.unet));
+  const paired = withPair(assembledPrompt(state), state.reference, modelFamily(state.unet));
+  const prompt = withCamera(paired, state.camera, state.unet);
   const tagged = new Set([...prompt.matchAll(/<lora:([^:>]*)[:>]/g)].map((match) => match[1]));
-  const tags = (state.loras || [])
-    .filter((item) => item.on && item.name && !tagged.has(item.name))
-    .map((item) => `<lora:${item.name}:${formatG(item.strength)}>`);
+  const items = (state.loras || []).filter((item) => item.on && item.name && !tagged.has(item.name));
+  const tags = items.map((item) => `<lora:${item.name}:${formatG(item.strength)}>`);
+  const camera = cameraLora(state.camera, state.unet, new Set([...tagged, ...items.map((item) => item.name)]));
+  if (camera) tags.push(`<lora:${camera.name}:${formatG(camera.strength)}>`);
   return [...(prompt ? [prompt] : []), ...tags].join(" ");
 }
 
@@ -833,7 +840,10 @@ export function postRunState(record, currentState, action) {
   const current = withDefaults(currentState);
   const generation = { ...(isObject(record) ? record : {}) };
   for (const section of Object.values(POST_SECTIONS)) delete generation[section];
-  const merged = withDefaults({ ...current, loras: [], ...EMPTY_PROMPT_BOXES, ...BOX_SWITCHES_ON, ...generation });
+  // A record without its own camera card (PNG parameters, a record from before 1.27.0) has the card's words in its prompt
+  // already: the panel's card stays off. A session record brings its own card with its unbaked prompt.
+  const camera = { ...current.camera, on: false };
+  const merged = withDefaults({ ...current, loras: [], ...EMPTY_PROMPT_BOXES, ...BOX_SWITCHES_ON, camera, ...generation });
   for (const section of Object.values(POST_SECTIONS)) {
     merged[section] = { ...current[section], on: POST_SECTIONS[action] === section };
   }

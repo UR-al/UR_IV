@@ -10,12 +10,24 @@ import logging
 from . import studio_upscale
 from .compat import filename_choices, invoke_provider
 from .studio_infotext import build_infotext
-from .studio_lora_tags import collapse_duplicates, parse_lora_tags, resolve_lora_name
+from .studio_lora_mix import INFOTEXT_KEY, board_root, file_trigger, infotext_for, plan_mix, remember, stack_key
+from .studio_lora_tags import MIX_NORMS, collapse_duplicates, parse_lora_tags, resolve_lora_name
 from .studio_prompt_schedule import schedule_prompt
 from .studio_state import inpaint_by_detailer, normalize_state
 
 CATEGORY = "AI Studio/Studio"
 LOGGER = logging.getLogger("ai_studio_forge_parity")
+_STACK_ROUTING_NOTED = []        # one console note per process (pack 1.25.0)
+
+
+def _note_stack_routing_once() -> None:
+    """The LoRA stack keeps the 1.23.1 routed rule; say once where the capped weights live."""
+    if _STACK_ROUTING_NOTED:
+        return
+    _STACK_ROUTING_NOTED.append(True)
+    LOGGER.warning("routed-lokr in the LoRA stack keeps the old rule (trigger weights scaled to sum to 1, the shared "
+                   "adapter as trained); the weight cap (norm_mode / norm_limit) and the automatic shared strength "
+                   "are in the 'AI Studio Routed LoRA' node")
 
 
 def _available_loras() -> list[str]:
@@ -39,14 +51,37 @@ class AIStudioLoraStack:
                 "clip": ("CLIP",),
                 "positive": ("STRING", {"multiline": True, "default": ""}),
                 "negative": ("STRING", {"multiline": True, "default": ""}),
-            }
+            },
+            "optional": {
+                "mix_norm": (list(MIX_NORMS), {
+                    "default": "l2",
+                    "tooltip": "Cap for LoRAs tagged mix=<group> (e.g. <lora:artist:te=0:unet=1:mix=style>), like a base "
+                               "model blending artist tags: l2 = sqrt(sum w^2), l1 = sum w, off = as written. Above "
+                               "mix_limit every member is scaled down, ratios kept. Tags without mix= are never touched."}),
+                "mix_limit": ("FLOAT", {"default": 1.0, "min": 0.05, "max": 4.0, "step": 0.05,
+                                        "tooltip": "The cap for mix_norm (1 = one LoRA at full strength)"}),
+                # 1.26.0, after the 1.25.0 inputs (saved graphs keep their widget order); all off = 1.25.0
+                "mix_equalize": ("BOOLEAN", {"default": False, "tooltip": (
+                    "Match the mix= LoRAs' sizes first: each one's strengths x (group geometric mean of ||dW|| / its "
+                    "own ||dW||), ||dW|| = the LoRA's weight change at strength 1 (DoRA magnitude left out)")}),
+                "mix_emphasis": ("BOOLEAN", {"default": False, "tooltip": (
+                    "(@trigger:w) in the prompt multiplies that mix= LoRA's strengths by w, so a heavier artist takes "
+                    "a bigger share of the cap; the token goes on as the plain trigger (weight 1). The trigger is the "
+                    "tag's trigger=@name, else the board run / first @ training tag. No LoRA is loaded from a trigger")}),
+                "mix_fit": ("BOOLEAN", {"default": False, "tooltip": (
+                    "Always fit each mix= group to mix_limit: a group under the cap is scaled up to it too, so an "
+                    "emphasis only moves shares")}),
+            },
         }
 
     RETURN_TYPES = ("MODEL", "CLIP", "STRING", "STRING")
     RETURN_NAMES = ("model", "clip", "positive", "negative")
     FUNCTION = "apply"
     CATEGORY = CATEGORY
-    DESCRIPTION = "Applies <lora:name:strength> tags from the prompts (Forge rules) and returns the cleaned prompts."
+    DESCRIPTION = ("Applies <lora:name:strength> tags from the prompts (Forge rules) and returns the cleaned prompts. "
+                   "LoRAs tagged mix=<group> share a strength cap (mix_norm / mix_limit, ratios kept); optionally "
+                   "matched by ||dW|| (mix_equalize), weighted by (@trigger:w) (mix_emphasis) and fitted to the cap "
+                   "(mix_fit), in that order.")
 
     def _get_loader(self):
         # One loader per node object: its state cache survives between runs of the same queue.
@@ -95,17 +130,57 @@ class AIStudioLoraStack:
                 kwargs["shared_scale"] = float(shared)
             except ValueError as exc:
                 raise RoutedLokrError(f"<lora:{tag.name}:...:shared={shared}> needs a number (e.g. shared=0.5)") from exc
+        _note_stack_routing_once()
         result = route_and_apply(model, path, positive_text, tag.strength_model, position=position,
                                  route_text=route_text, first=False, **kwargs)
         return result.model, result.text
 
-    def apply(self, model, clip, positive, negative):
+    def _locate(self, available):
+        """``tag -> (file list entry, full path, is routed)`` for the mix steps (None when the file is not there)."""
+        import os
+
+        from .compat import folder_paths_module
+
+        def locate(tag):
+            file_name = resolve_lora_name(tag.name, available)
+            if file_name is None:
+                return None
+            path = folder_paths_module().get_full_path("loras", file_name)
+            if not path or not os.path.isfile(str(path)):
+                return None
+            return file_name, str(path), self._routed_path(file_name) is not None
+
+        return locate
+
+    def apply(self, model, clip, positive, negative, mix_norm="l2", mix_limit=1.0, mix_equalize=False,
+              mix_emphasis=False, mix_fit=False):
+        key = stack_key({"positive": positive, "negative": negative, "mix_norm": mix_norm, "mix_limit": mix_limit,
+                         "mix_equalize": mix_equalize, "mix_emphasis": mix_emphasis, "mix_fit": mix_fit})
+        info = ""
         tags, (positive_text, negative_text) = parse_lora_tags(positive, negative)
         if tags:
             available = _available_loras()
             route_text = positive_text            # every routed file routes on the prompt as written
             resolved = []
-            for tag in collapse_duplicates(tags):
+            board: list = []
+
+            def trigger(file_name, path):
+                if not board:
+                    board.append(board_root())
+                return file_trigger(file_name, path, board[0])
+
+            plan = plan_mix(collapse_duplicates(tags), positive_text, norm=mix_norm, limit=mix_limit, fit=bool(mix_fit),
+                            emphasis=bool(mix_emphasis), equalize=bool(mix_equalize), locate=self._locate(available),
+                            trigger_of=trigger)
+            positive_text = plan.prompt
+            for group, members, size, factor in plan.groups:
+                LOGGER.info("LoRA mix=%s: %d LoRA(s), %s %.3f, limit %.3f -> x%.3f", group, members, mix_norm, size,
+                            float(mix_limit), factor)
+            if plan.changed:
+                for line in plan.lines():
+                    LOGGER.info("LoRA mix=%s", line)
+            info = plan.infotext()
+            for tag in plan.tags:
                 file_name = resolve_lora_name(tag.name, available)
                 if file_name is None:
                     LOGGER.warning("LoRA not found, skipped: %s", tag.name)
@@ -120,13 +195,15 @@ class AIStudioLoraStack:
                     from .routed_lokr_nodes import routed_spec
 
                     model, positive_text = self._apply_routed(model, routed_path, tag, positive_text, route_text)
-                    negative_text = strip_triggers(negative_text, routed_spec(routed_path).triggers)
+                    spec = routed_spec(routed_path)
+                    negative_text = strip_triggers(negative_text, spec.triggers, spec.separator)
             for tag, file_name, routed_path in resolved:
                 if routed_path is not None:
                     continue
                 model, clip = self._get_loader().load_lora(
                     model, clip, file_name, tag.strength_model, tag.strength_clip
                 )
+        remember(key, info)                        # for AIStudioSaveForge's infotext (this node may be cached)
         return (model, clip, positive_text, negative_text)
 
 
@@ -159,7 +236,7 @@ class AIStudioSaveForge:
                 "seed": ("INT", {"default": 0, "min": 0, "max": 2**63 - 1}),
                 "filename_prefix": ("STRING", {"default": "AIStudio/anima"}),
             },
-            "hidden": {"prompt": "PROMPT", "extra_pnginfo": "EXTRA_PNGINFO"},
+            "hidden": {"prompt": "PROMPT", "extra_pnginfo": "EXTRA_PNGINFO", "unique_id": "UNIQUE_ID"},
         }
 
     RETURN_TYPES = ()
@@ -168,7 +245,7 @@ class AIStudioSaveForge:
     CATEGORY = CATEGORY
     DESCRIPTION = "Saves images as PNG with Forge-style generation info (parameters) plus the ComfyUI workflow."
 
-    def save(self, images, studio_state, seed, filename_prefix, prompt=None, extra_pnginfo=None):
+    def save(self, images, studio_state, seed, filename_prefix, prompt=None, extra_pnginfo=None, unique_id=None):
         from PIL import PngImagePlugin
 
         from .compat import folder_paths_module
@@ -182,10 +259,12 @@ class AIStudioSaveForge:
             filename_prefix, folder_paths.get_output_directory(), images[0].shape[1], images[0].shape[0]
         )
         results = []
+        mix = infotext_for(prompt, unique_id)      # the mix= steps of the LoRA stack these images come from
+        extra = {INFOTEXT_KEY: mix} if mix else None
         for batch_index, image in enumerate(images):
             pnginfo = PngImagePlugin.PngInfo()
             image_seed = int(seed) + batch_index if per_image else int(seed)
-            pnginfo.add_text("parameters", build_infotext(state, seed=image_seed))
+            pnginfo.add_text("parameters", build_infotext(state, seed=image_seed, extra=extra))
             if prompt is not None:
                 pnginfo.add_text("prompt", json.dumps(prompt))
             for key, value in (extra_pnginfo or {}).items():

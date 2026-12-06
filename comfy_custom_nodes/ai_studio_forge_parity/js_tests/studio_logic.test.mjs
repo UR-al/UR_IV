@@ -1214,3 +1214,13 @@ test("a gallery run keeps the record's boxes in, whatever the panel's switches s
   const record = { prompt: "1boy", prompt_prefix: "best", prompt_suffix: "highres", prompt_prefix_on: false };
   assert.equal(effectivePrompt(postRunState(record, { prompt: "now" }, "upscale")), "1boy, highres"); // and its own switches
 });
+
+test("camera card tags and normalizer match Python (golden, pack 1.27.0)", async () => {
+  const { cameraTags, normalizeCamera } = await import("../web/ai_studio/camera_plan.js");
+  for (const { camera, expected } of golden.camera_tags) {
+    assert.equal(cameraTags(normalizeCamera(camera)), expected, JSON.stringify(camera));
+  }
+  for (const { camera, expected } of golden.camera_normalize) {
+    assert.deepEqual(normalizeCamera(camera), expected, JSON.stringify(camera));
+  }
+});

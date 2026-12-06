@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 
 from .studio_adherence import CROSS_ATTN_MODES, CROSS_ATTN_OFF, LORA_BASE_MAX, base_steps
+from .studio_camera import CAMERA_DEFAULT, camera_lora_tag, normalize_camera, with_camera
 from .studio_post_schema import POST_SCHEMA, post_defaults
 from .studio_reference_pair import PAIR_KINDS, REFERENCE_CHARACTERS, pair_runs, pair_text, with_pair
 
@@ -115,6 +116,8 @@ DEFAULT_STATE: dict = {
                         "ref_end": 1.0},
         "krea2": {"file": "", "strength": 1.0, "grounding_px": 768, "boost": 1.0, "position": KREA2_POSITIONS[0]},
     },
+    # pack 1.27.0 camera card (studio_camera.py): off by default, so a panel saved before it runs as it did
+    "camera": {**CAMERA_DEFAULT, "lora": dict(CAMERA_DEFAULT["lora"])},
     "ext": {item["key"]: {"on": False, **{field["key"]: field["default"] for field in item["fields"]}}
             for item in EXT_SCHEMA["extensions"]},
     # What a run's wildcards were written as (studio_wildcards.py): the saved info, never the panel's boxes.
@@ -372,6 +375,7 @@ def normalize_state(raw: object) -> dict:
             "inpaint_fill": lambda v, df: _enum(v, df, "inpaint_fill"),
         }),
         "reference": _reference(raw.get("reference")),
+        "camera": normalize_camera(raw.get("camera")),
         "ext": _ext(raw.get("ext")),
         "prompt_template": _str(raw.get("prompt_template"), d["prompt_template"]),
         "negative_template": _str(raw.get("negative_template"), d["negative_template"]),
@@ -471,12 +475,15 @@ def without_pair_words(state: dict) -> dict:
 
 def effective_prompt(state: dict) -> str:
     """The assembled prompt plus ``<lora:name:strength>`` tags for enabled list LoRAs not already tagged in it. A 2인
-    SnapRef run gets its pair's count tag and left / right clauses in front (``studio_reference_pair.with_pair``)."""
-    prompt = with_pair(assembled_prompt(state), state.get("reference"), _family_by_name(state.get("unet", "")))
+    SnapRef run gets its pair's count tag and left / right clauses in front (``studio_reference_pair.with_pair``); the
+    camera card (pack 1.27.0) puts its tags in front of all that or after it, and its LoRA's tag last
+    (``studio_camera``), unless the prompt or an enabled list LoRA already has that file."""
+    unet = state.get("unet", "")
+    prompt = with_pair(assembled_prompt(state), state.get("reference"), _family_by_name(unet))
+    prompt = with_camera(prompt, state.get("camera"), unet)
     tagged = set(_LORA_TAG.findall(prompt))
-    tags = [
-        f"<lora:{item['name']}:{item['strength']:g}>"
-        for item in state.get("loras") or []
-        if item.get("on") and item.get("name") and item["name"] not in tagged
-    ]
-    return " ".join(([prompt] if prompt else []) + tags)
+    items = [item for item in state.get("loras") or []
+             if item.get("on") and item.get("name") and item["name"] not in tagged]
+    tags = [f"<lora:{item['name']}:{item['strength']:g}>" for item in items]
+    camera_tag = camera_lora_tag(state.get("camera"), unet, tagged | {item["name"] for item in items})
+    return " ".join(([prompt] if prompt else []) + tags + ([camera_tag] if camera_tag else []))

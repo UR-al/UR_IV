@@ -99,6 +99,28 @@ class SaveForgeTests(unittest.TestCase):
                 self._save(_images(2), studio_state=_state_json(forge_like=forge_like), filename_prefix=f"AIStudio/{stem}")
                 self.assertEqual(self._seeds(2, stem), [42, 42])
 
+    def test_the_lora_stacks_mix_line_goes_into_the_parameters(self):
+        from comfy_custom_nodes.ai_studio_forge_parity import studio_lora_mix
+
+        inputs = {"model": ["1", 0], "clip": ["2", 0], "positive": "<lora:a:1:mix=s> x", "negative": "",
+                  "mix_norm": "l2", "mix_limit": 1.0, "mix_fit": True}
+        graph = {"3": {"class_type": "AIStudioLoraStack", "inputs": inputs},
+                 "4": {"class_type": "KSampler", "inputs": {"model": ["3", 0]}},
+                 "5": {"class_type": "AIStudioSaveForge", "inputs": {"images": ["4", 0]}},
+                 "6": {"class_type": "LoadImage", "inputs": {"image": "old.png"}},
+                 "7": {"class_type": "AIStudioSaveForge", "inputs": {"images": ["6", 0]}}}
+        with mock.patch.object(studio_lora_mix, "_INFO", studio_lora_mix.OrderedDict()):
+            studio_lora_mix.remember(studio_lora_mix.stack_key(inputs), "s: a 0.5->1.000 (cap x2.000)")
+            self._save(_images(), prompt=graph, unique_id="5", filename_prefix="AIStudio/mix")
+            self._save(_images(), prompt=graph, unique_id="7", filename_prefix="AIStudio/post")   # not from the stack
+            self._save(_images(), prompt={"3": {"class_type": "AIStudioLoraStack", "inputs": {**inputs, "mix_fit": False}}},
+                       filename_prefix="AIStudio/plain")
+        with Image.open(self.root / "AIStudio" / "mix_00001_.png") as image:
+            self.assertIn('LoRA mix: "s: a 0.5->1.000 (cap x2.000)"', image.info["parameters"].splitlines()[-1])
+        for stem in ("plain", "post"):
+            with Image.open(self.root / "AIStudio" / f"{stem}_00001_.png") as image:
+                self.assertNotIn("LoRA mix", image.info["parameters"])
+
     def test_app_reader_reads_our_parameters(self):
         from core.image_metadata import read_metadata_for_ui
 
@@ -132,7 +154,8 @@ class SaveForgeTests(unittest.TestCase):
         spec = cls.INPUT_TYPES()
         self.assertEqual(list(spec["required"]), ["images", "studio_state", "seed", "filename_prefix"])
         self.assertEqual(spec["required"]["filename_prefix"][1]["default"], "AIStudio/anima")
-        self.assertEqual(spec["hidden"], {"prompt": "PROMPT", "extra_pnginfo": "EXTRA_PNGINFO"})
+        self.assertEqual(spec["hidden"], {"prompt": "PROMPT", "extra_pnginfo": "EXTRA_PNGINFO",
+                                          "unique_id": "UNIQUE_ID"})          # 1.26.0: whose LoRA mix line to write
         self.assertEqual(cls.RETURN_TYPES, ())
 
 
