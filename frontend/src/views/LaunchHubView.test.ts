@@ -17,6 +17,7 @@ it('enters all five workspaces and keeps live node availability distinct from th
   const component = compileSfc(source, 'launch-hub', {
     'vue-router': { useRouter: () => ({ push }) },
     '../composables/useWorkspaceFamily': { FAMILY_INFO, useWorkspaceFamily: () => ({ recent, selectFamily, availability }) },
+    '../theme/hubArtworks': { getHubCardArtworkUrl: (id: string) => `/hub/${id}.webp` },
     '../stores/widgetStore.js': { requestAction: action },
   })
   const view = mountFake(component)

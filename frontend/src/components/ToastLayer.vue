@@ -18,9 +18,20 @@
 
 <script setup lang="ts">
 /** 전역 토스트 스택 — 목록은 composables/useToasts.ts(모듈 싱글턴). App.vue 가 한 번 놓는다. */
+import { watch } from 'vue'
 import { useToasts } from '../composables/useToasts'
+import { emitThemeFx } from '../theme/themeFxParticles'
 
 const { toasts, removeToast, clearAllToasts } = useToasts()
+let lastToastId = 0
+watch(
+  () => toasts.value[toasts.value.length - 1],
+  (latest) => {
+    if (!latest || latest.id === lastToastId) return
+    lastToastId = latest.id
+    if (latest.type === 'success') emitThemeFx('toast')
+  },
+)
 </script>
 
 <style scoped>

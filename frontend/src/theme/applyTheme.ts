@@ -13,6 +13,7 @@
  */
 
 import { PRESETS, DEFAULT_PRESET, EDITABLE_KEYS, type ThemeColors } from './presets'
+import { getArtworkUrl } from './artworkAssets'
 
 const STORAGE_PRESET = 'theme.preset'
 const STORAGE_OVERRIDES = 'theme.overrides'
@@ -294,6 +295,8 @@ export function applyColors(colors: ThemeColors, options?: ApplyColorsOptions): 
   root.setAttribute('data-artwork', artworkOn ? 'on' : 'off')
   root.setAttribute('data-bg-anim', bgAnimOn ? 'on' : 'off')
   root.setAttribute('data-ui-motion', uiMotionOn ? 'on' : 'off')
+  const artworkUrl = artworkOn ? getArtworkUrl(surface) : null
+  root.style.setProperty('--theme-artwork-url', artworkUrl ? `url("${artworkUrl}")` : 'none')
   root.style.colorScheme = mode
 }
 

@@ -2,6 +2,10 @@
   <div class="app-container">
     <!-- 아트워크 테마 6종의 배경 일러스트 + 초경량 2D 캔버스 환경 입자 (생성 중 자동 일시정지) -->
     <AmbientBackdrop :paused="isGenerating" />
+    <!-- 테마별 고유 화면 코너 장식 · 질감 오버레이 (중앙 캔버스 방해 없음) -->
+    <ThemeOrnamentLayer />
+    <!-- 테마별 클릭 · 생성 완료 · 알림 입자 버스트 오버레이 (유휴 시 CPU 0%, 생성 중 자동 일시정지) -->
+    <ThemeFxOverlay :paused="isGenerating" />
 
     <!-- 시작 백엔드 게이트 — 앱 전체를 덮는 불투명 화면(z-index 900 > 레일 100).
          예전의 별도 QDialog 를 대신하므로, 시작할 때 사용자가 보는 창은 하나뿐이다.
@@ -395,6 +399,9 @@ import NavRail from './components/NavRail.vue'
 const props = defineProps<{ launchWorkspace?: boolean }>()
 const { activeFamily, recent, bindWorkspace, openHubOnStart, restoreWorkspacePrefs, workspaceParams } = useWorkspaceFamily()
 import AmbientBackdrop from './components/AmbientBackdrop.vue'
+import ThemeOrnamentLayer from './components/ThemeOrnamentLayer.vue'
+import ThemeFxOverlay from './components/ThemeFxOverlay.vue'
+import { emitThemeFx } from './theme/themeFxParticles'
 import BackendGate from './components/BackendGate.vue'
 import { viewMode, setViewMode } from './composables/useViewMode'
 import QuickDock from './components/dock/QuickDock.vue'
@@ -1047,6 +1054,7 @@ onMounted(async () => {
       isGenerating.value = false
       livePreview.value = ''
       genEta.value = ''
+      emitThemeFx('celebrate')
       status.value = ''
       // History에서 옛 이미지를 보던 중(브라우징)이면 뷰를 뺏지 않음 — '최신'(또는
       // 미선택)을 보고 있을 때만 새 이미지로 따라간다. 새 이미지는 History 맨 앞에
