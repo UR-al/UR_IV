@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
+import { relativeLuminance } from './applyTheme'
 import { ARTWORK_SURFACE_IDS } from './artworkAssets'
+import { PRESETS } from './presets'
 import type { Canvas2DLike } from './ambientParticles'
 import {
   createThemeFxState,
@@ -81,5 +83,44 @@ describe('themeFxParticles 클릭·생성 완료 시그니처 이펙트 엔진',
     spawnCelebrationBurst(celeb, 'washi', 1440, 900, rng)
     expect(celeb.particles.length).toBeGreaterThan(16)
     expect(celeb.rings.length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('강조색이 없거나 프리셋 자기 강조색이면 테마 시그니처 버스트 색 그대로다', () => {
+    for (const surface of ARTWORK_SURFACE_IDS) {
+      const a = createThemeFxState()
+      const b = createThemeFxState()
+      spawnClickBurst(a, surface, 300, 200, seededRng(4), 1)
+      spawnClickBurst(b, surface, 300, 200, seededRng(4), 1, PRESETS[surface].accent)
+      expect(b.particles.map(p => p.hue), surface).toEqual(a.particles.map(p => p.hue))
+      expect(b.rings.map(r => r.hue), surface).toEqual(a.rings.map(r => r.hue))
+    }
+  })
+
+  it('강조색 덮어쓰기를 클릭·축하 버스트 입자와 링이 따라간다', () => {
+    for (const surface of ARTWORK_SURFACE_IDS) {
+      const base = createThemeFxState()
+      const red = createThemeFxState()
+      spawnClickBurst(base, surface, 300, 200, seededRng(4), 1)
+      spawnClickBurst(red, surface, 300, 200, seededRng(4), 1, '#FF3B3B')
+      const baseHues = new Set(base.particles.map(p => p.hue))
+      const changed = red.particles.filter(p => !baseHues.has(p.hue)).length
+      expect(changed / red.particles.length, surface).toBeGreaterThan(0.6)
+      expect(red.rings[0].hue, surface).not.toBe(base.rings[0].hue)
+
+      const party = createThemeFxState()
+      spawnCelebrationBurst(party, surface, 1440, 900, seededRng(9), '#FF3B3B')
+      const partyBase = createThemeFxState()
+      spawnCelebrationBurst(partyBase, surface, 1440, 900, seededRng(9))
+      expect(party.particles.map(p => p.hue), surface).not.toEqual(partyBase.particles.map(p => p.hue))
+    }
+  })
+
+  it('라이트 테마 버스트는 밝은 강조색을 받아도 종이 배경 위에서 보이게 어둡다', () => {
+    for (const surface of ['washi', 'glacier'] as const) {
+      const state = createThemeFxState()
+      spawnClickBurst(state, surface, 300, 200, seededRng(6), 1, '#FFE08A')
+      const main = state.particles.filter(p => p.kind !== 'gold')
+      for (const p of main) expect(relativeLuminance(p.hue), `${surface} ${p.hue}`).toBeLessThan(0.45)
+    }
   })
 })

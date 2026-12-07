@@ -36,11 +36,13 @@ import {
 import { getArtworkUrl, isArtworkSurface, type ArtworkSurfaceId } from '../theme/artworkAssets'
 import {
   createAmbientScene,
+  recolorAmbientScene,
   renderAmbientScene,
   resizeAmbientScene,
   stepAmbientScene,
   type AmbientScene,
 } from '../theme/ambientParticles'
+import { particleAccentFromState } from '../theme/particleColor'
 
 const props = withDefaults(defineProps<{
   /** 생성 중 등 GPU/CPU 우선 작업 동안 애니메이션을 즉시 일시정지한다. */
@@ -59,6 +61,11 @@ const activeSurface = computed<ArtworkSurfaceId | null>(() => {
   return isArtworkSurface(surface) ? surface : null
 })
 
+/** 사용자 강조색 덮어쓰기(프리셋 자기 강조색과 같으면 null) — 바뀌면 입자 팔레트를 다시 만든다. */
+const particleAccent = computed<string | null>(() => (
+  activeSurface.value ? particleAccentFromState(themeState.value) : null
+))
+
 const hasSurface = computed(() => activeSurface.value !== null)
 const artworkUrl = computed(() => getArtworkUrl(activeSurface.value))
 const showArtwork = computed(() => Boolean(activeSurface.value && themeState.value.artworkEnabled && artworkUrl.value))
@@ -76,8 +83,12 @@ const shouldRunLoop = computed(() => Boolean(
   !documentHidden.value,
 ))
 
-// 초경량 30fps 상한 (VRAM 0, CPU < 1%)
-const FRAME_INTERVAL_MS = 33
+// 60fps 상한 — QtWebEngine 은 모니터가 165 Hz 여도 60 Hz 로 그린다(12-07 실측: rAF 16.7 ms).
+// 예전 30fps(33 ms)는 같은 화면의 CSS 애니메이션(60 Hz) 옆에서 입자가 한 칸씩 툭툭 건너뛰어 보였다.
+// rAF 간격은 16.5~16.8 ms 로 흔들리므로 문턱을 한 프레임보다 조금 낮게 둔다 — 아니면 16.5 ms
+// 프레임마다 한 번씩 건너뛰어 오히려 끊긴다. 165 Hz 브라우저(개발 서버)에서는 3프레임마다(≈55fps) 돈다.
+const AMBIENT_FRAME_INTERVAL_MS = 1000 / 60
+const FRAME_STEP_THRESHOLD_MS = AMBIENT_FRAME_INTERVAL_MS - 2.5
 const MAX_DPR = 1.5
 
 let scene: AmbientScene | null = null
@@ -125,9 +136,15 @@ function ensureScene(): boolean {
   }
   const metrics = syncCanvasSize()
   if (!metrics) return false
+  const accent = particleAccent.value
   if (!scene || scene.surface !== surface) {
-    scene = createAmbientScene(surface, metrics.width, metrics.height)
-  } else if (scene.width !== metrics.width || scene.height !== metrics.height) {
+    scene = createAmbientScene(surface, metrics.width, metrics.height, Math.random, accent)
+    return true
+  }
+  // 강조색만 바뀌면 장면을 새로 섞지 않고 제자리에서 색만 바꾼다 — 색 선택기를 끌 때
+  // 입자가 매 입력마다 새 무작위 자리로 튀지 않게 한다.
+  if (scene.accent !== accent) recolorAmbientScene(scene, accent)
+  if (scene.width !== metrics.width || scene.height !== metrics.height) {
     resizeAmbientScene(scene, metrics.width, metrics.height)
   }
   return true
@@ -154,7 +171,7 @@ function tick(now: number) {
     drawCurrentScene()
   } else {
     const elapsed = now - lastTimestamp
-    if (elapsed >= FRAME_INTERVAL_MS) {
+    if (elapsed >= FRAME_STEP_THRESHOLD_MS) {
       lastTimestamp = now
       stepAmbientScene(scene, elapsed / 1000)
       drawCurrentScene()
@@ -203,6 +220,15 @@ function onWindowResize() {
 
 watch([activeSurface, showCanvas, shouldRunLoop], () => {
   syncLoop()
+})
+
+// 테마(서피스)가 바뀌면 장면을 새로 만들고, 강조색만 바뀌면 제자리 재채색한 뒤 한 프레임 그린다.
+// 생성 중(paused)이라 루프가 멈춰 있어도 옛 테마 프레임이 남지 않게 한다.
+watch([activeSurface, particleAccent], () => {
+  if (!showCanvas.value) return
+  void nextTick(() => {
+    if (ensureScene()) drawCurrentScene()
+  })
 })
 
 onMounted(() => {
@@ -283,7 +309,7 @@ onUnmounted(() => {
   width: 100%;
   height: 100%;
   display: block;
-  opacity: 0.92;
+  opacity: 1;
   transition: opacity 220ms ease;
 }
 

@@ -13,6 +13,7 @@
  */
 import type { ArtworkSurfaceId } from './artworkAssets'
 import type { Canvas2DLike, RngFn } from './ambientParticles'
+import { deriveAccentPalette, mixHex, resolveParticleAccent } from './particleColor'
 
 export type FxParticleKind = 'sparkle' | 'firefly' | 'bubble' | 'spark' | 'petal' | 'gold' | 'crystal'
 
@@ -99,14 +100,18 @@ export function spawnClickBurst(
   y: number,
   rng: RngFn = Math.random,
   scale = 1,
+  accent?: string | null,
 ): void {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return
   const s = Math.max(0.6, Math.min(2, scale))
+  const customAccent = resolveParticleAccent(surface, accent)
 
   if (surface === 'cosmos') {
-    const palette = ['#C7B3FF', '#A88BFF', '#F4EEFF', '#99B8FF']
+    const palette = customAccent
+      ? deriveAccentPalette(customAccent, 'dark', [0, -10, 14, 20], [0.06, 0, 0.16, 0.02])
+      : ['#C7B3FF', '#A88BFF', '#F4EEFF', '#99B8FF']
     const count = Math.round(10 * s)
-    pushRing(state, { x, y, radius: 6, maxRadius: 48 * s, life: 0, maxLife: 0.55, lineWidth: 1.5, hue: '#B89EFF' })
+    pushRing(state, { x, y, radius: 6, maxRadius: 48 * s, life: 0, maxLife: 0.55, lineWidth: 1.5, hue: palette[0] })
     for (let i = 0; i < count; i++) {
       const theta = (TWO_PI * i) / count + range(rng, -0.25, 0.25)
       const spd = range(rng, 58, 155) * s
@@ -128,9 +133,11 @@ export function spawnClickBurst(
       })
     }
   } else if (surface === 'botanical') {
-    const palette = ['#F4CA64', '#E2B44C', '#FBF0B2', '#9AE2A0']
+    const palette = customAccent
+      ? deriveAccentPalette(customAccent, 'dark', [0, -10, 10, 24], [0.04, -0.02, 0.14, 0.02])
+      : ['#F4CA64', '#E2B44C', '#FBF0B2', '#9AE2A0']
     const count = Math.round(9 * s)
-    pushRing(state, { x, y, radius: 5, maxRadius: 44 * s, life: 0, maxLife: 0.65, lineWidth: 1.4, hue: '#E2B44C' })
+    pushRing(state, { x, y, radius: 5, maxRadius: 44 * s, life: 0, maxLife: 0.65, lineWidth: 1.4, hue: palette[1] })
     for (let i = 0; i < count; i++) {
       const theta = range(rng, 0, TWO_PI)
       const spd = range(rng, 32, 96) * s
@@ -152,10 +159,12 @@ export function spawnClickBurst(
       })
     }
   } else if (surface === 'abyssal') {
-    const palette = ['#4ADEE8', '#9BF5FC', '#6CC2FA', '#D6FCFF']
+    const palette = customAccent
+      ? deriveAccentPalette(customAccent, 'dark', [0, 8, -12, 14], [0, 0.12, 0.04, 0.18])
+      : ['#4ADEE8', '#9BF5FC', '#6CC2FA', '#D6FCFF']
     const count = Math.round(8 * s)
-    pushRing(state, { x, y, radius: 6, maxRadius: 56 * s, life: 0, maxLife: 0.68, lineWidth: 1.6, hue: '#4ADEE8' })
-    pushRing(state, { x, y, radius: 2, maxRadius: 34 * s, life: 0, maxLife: 0.48, lineWidth: 1.1, hue: '#A8F6FF' })
+    pushRing(state, { x, y, radius: 6, maxRadius: 56 * s, life: 0, maxLife: 0.68, lineWidth: 1.6, hue: palette[0] })
+    pushRing(state, { x, y, radius: 2, maxRadius: 34 * s, life: 0, maxLife: 0.48, lineWidth: 1.1, hue: palette[1] })
     for (let i = 0; i < count; i++) {
       const theta = range(rng, -Math.PI, 0)
       const spd = range(rng, 35, 95) * s
@@ -177,9 +186,11 @@ export function spawnClickBurst(
       })
     }
   } else if (surface === 'ember') {
-    const palette = ['#F08B62', '#F8C55A', '#FF7648', '#FFE4A0']
+    const palette = customAccent
+      ? deriveAccentPalette(customAccent, 'dark', [0, 12, -12, 18], [0.02, 0.1, -0.02, 0.16])
+      : ['#F08B62', '#F8C55A', '#FF7648', '#FFE4A0']
     const count = Math.round(12 * s)
-    pushRing(state, { x, y, radius: 4, maxRadius: 42 * s, life: 0, maxLife: 0.48, lineWidth: 1.5, hue: '#F08B62' })
+    pushRing(state, { x, y, radius: 4, maxRadius: 42 * s, life: 0, maxLife: 0.48, lineWidth: 1.5, hue: palette[0] })
     for (let i = 0; i < count; i++) {
       const theta = range(rng, -Math.PI * 0.92, -Math.PI * 0.08)
       const spd = range(rng, 75, 185) * s
@@ -201,11 +212,15 @@ export function spawnClickBurst(
       })
     }
   } else if (surface === 'washi') {
-    const petalPalette = ['#D17A8C', '#E4A8B4', '#B8546B', '#F0C2CB']
-    const goldPalette = ['#C8A046', '#DFBE64', '#B4882E']
+    const petalPalette = customAccent
+      ? deriveAccentPalette(customAccent, 'light', [0, 8, -10, 14], [0, 0.1, -0.06, 0.14])
+      : ['#C24D66', '#D97B8E', '#9B324D', '#E69AA8']
+    const goldPalette = customAccent
+      ? [mixHex('#BA8D2C', customAccent, 0.35), mixHex('#CFA442', customAccent, 0.25), mixHex('#9E731D', customAccent, 0.4)]
+      : ['#BA8D2C', '#CFA442', '#9E731D']
     const petals = Math.round(8 * s)
     const golds = Math.round(4 * s)
-    pushRing(state, { x, y, radius: 5, maxRadius: 42 * s, life: 0, maxLife: 0.58, lineWidth: 1.2, hue: '#C8A046' })
+    pushRing(state, { x, y, radius: 5, maxRadius: 42 * s, life: 0, maxLife: 0.58, lineWidth: 1.3, hue: customAccent ? petalPalette[0] : '#BA8D2C' })
     for (let i = 0; i < petals; i++) {
       const theta = range(rng, -Math.PI * 0.95, 0.35)
       const spd = range(rng, 42, 118) * s
@@ -217,7 +232,7 @@ export function spawnClickBurst(
         vy: Math.sin(theta) * spd,
         gravity: 48,
         drag: 2.2,
-        size: range(rng, 4.2, 6.8),
+        size: range(rng, 4.4, 7.0),
         life: 0,
         maxLife: range(rng, 0.72, 1.15),
         angle: range(rng, 0, TWO_PI),
@@ -237,7 +252,7 @@ export function spawnClickBurst(
         vy: Math.sin(theta) * spd,
         gravity: 22,
         drag: 2.5,
-        size: range(rng, 1.8, 3.2),
+        size: range(rng, 2.0, 3.4),
         life: 0,
         maxLife: range(rng, 0.58, 0.92),
         angle: range(rng, 0, TWO_PI),
@@ -247,9 +262,11 @@ export function spawnClickBurst(
       })
     }
   } else if (surface === 'glacier') {
-    const palette = ['#255FA6', '#5FA2E6', '#8CCDF6', '#3A79C8']
+    const palette = customAccent
+      ? deriveAccentPalette(customAccent, 'light', [0, 10, -12, -4], [-0.04, 0.04, 0.1, -0.08])
+      : ['#1E5499', '#2F72C4', '#4B95E0', '#255FA6']
     const count = Math.round(10 * s)
-    pushRing(state, { x, y, radius: 5, maxRadius: 50 * s, life: 0, maxLife: 0.56, lineWidth: 1.4, hue: '#5FA2E6' })
+    pushRing(state, { x, y, radius: 5, maxRadius: 50 * s, life: 0, maxLife: 0.56, lineWidth: 1.5, hue: palette[1] })
     for (let i = 0; i < count; i++) {
       const theta = (TWO_PI * i) / count + range(rng, -0.2, 0.2)
       const spd = range(rng, 48, 132) * s
@@ -261,7 +278,7 @@ export function spawnClickBurst(
         vy: Math.sin(theta) * spd,
         gravity: 24,
         drag: 2.6,
-        size: range(rng, 3.6, 6.6),
+        size: range(rng, 4.0, 7.0),
         life: 0,
         maxLife: range(rng, 0.58, 0.92),
         angle: range(rng, 0, TWO_PI),
@@ -280,11 +297,12 @@ export function spawnCelebrationBurst(
   width: number,
   height: number,
   rng: RngFn = Math.random,
+  accent?: string | null,
 ): void {
   const w = Math.max(320, width)
   const h = Math.max(240, height)
-  spawnClickBurst(state, surface, w * 0.5, Math.min(86, h * 0.12), rng, 1.45)
-  spawnClickBurst(state, surface, w - 92, Math.min(104, h * 0.14), rng, 1.15)
+  spawnClickBurst(state, surface, w * 0.5, Math.min(86, h * 0.12), rng, 1.45, accent)
+  spawnClickBurst(state, surface, w - 92, Math.min(104, h * 0.14), rng, 1.15, accent)
 }
 
 export function stepThemeFx(state: ThemeFxState, dtSec: number): void {
@@ -428,7 +446,7 @@ export function renderThemeFx(ctx: Canvas2DLike, state: ThemeFxState, width: num
       ctx.rotate(p.angle)
       const r = p.size
       ctx.strokeStyle = p.hue
-      ctx.lineWidth = 1.05
+      ctx.lineWidth = 1.25
       ctx.lineCap = 'round'
       ctx.beginPath()
       for (let spoke = 0; spoke < 3; spoke++) {

@@ -142,8 +142,15 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.launch-hub { width: 100%; height: 100%; overflow: auto; color: var(--text-primary); }
-.hub-content { max-width: 1080px; margin: 0 auto; padding: clamp(24px, 4.5vw, 56px) clamp(18px, 4vw, 56px) 76px; }
+/* 허브 영역(.launch-hub = 레일 오른쪽)을 크기 컨테이너로 두고, 큰 화면 규칙은 아래 @container hub 에 모은다.
+   세로 가운데: 세로 flex 의 위아래 빈 칸(::before/::after)이 남는 높이를 반씩 나눠 갖되, 위 칸은 허브 높이가
+   880 을 넘는 만큼까지만 커진다. 1440x900(허브 높이 872) 이하는 위 칸이 0 이라 지금처럼 위에서 시작하고,
+   높이가 늘면 끊김 없이 내려와 가운데에 닿는다. 높이만 보므로 레일 접기·펴기(폭만 바뀜)로 블록이 튀지 않고,
+   넘치면 두 칸이 0 이 되어 위가 잘리지 않고 위에서부터 스크롤된다. */
+.launch-hub { width: 100%; height: 100%; overflow: auto; color: var(--text-primary); container: hub / size; display: flex; flex-direction: column; }
+.launch-hub::before, .launch-hub::after { content: ''; flex: 1 1 0; }
+.launch-hub::before { max-height: max(0px, 100% - 880px); }
+.hub-content { width: 100%; flex-shrink: 0; max-width: 1080px; margin: 0 auto; padding: clamp(24px, 4.5vw, 56px) clamp(18px, 4vw, 56px) 76px; }
 header, .card-top, .model-eyebrow, .card-foot, .foot-right, .secondary button, .refresh-nodes { display: flex; align-items: center; gap: 8px; }
 header, .card-top, .card-foot { justify-content: space-between; }
 header { margin-bottom: 22px; flex-wrap: wrap; }
@@ -372,6 +379,66 @@ button { color: inherit; font: inherit; cursor: pointer; text-align: left; }
 .secondary button:hover .sec-chevron { transform: translateX(3px); opacity: 1; }
 
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ── 큰 화면(허브 영역 폭 1500px 이상) ─────────────────────────────────────────
+   1440x900 이하(허브 폭 ≈1244, 레일 접어도 ≈1388)는 이 블록이 안 걸려 위 규칙 그대로다.
+   --hub-g = 늘어날 몫(0~860px). 폭 1500 을 넘는 만큼, 단 높이 900 을 넘는 만큼의 2.5배까지만 —
+   낮고 넓은 창에서 카드가 세로로 넘치지 않게 한다. 모든 크기는 '지금 값 + g × 비율' 이라
+   경계(폭 1500)에서 이어지고, 2560x1440 전체 화면(g≈819)에서 본문 폭 ≈1650 · 카드 ≈ 1.6배가 된다.
+   카드는 aspect-ratio 로 지금 비율(476:225)을 지켜 납작해지지 않고 높이도 같이 큰다.
+   min-height:auto 는 내용이 그 높이보다 길면(테마 글꼴·줄바꿈) 카드가 늘게 한다 — 기본 214px 가 남으면
+   aspect-ratio 가 높이를 고정해 내용이 아래 여백·테두리를 넘는다. */
+@container hub (min-width: 1500px) {
+  .hub-content {
+    --hub-g: clamp(0px, min(100cqw - 1500px, (100cqh - 900px) * 2.5), 860px);
+    max-width: calc(1080px + var(--hub-g) * 0.7);
+    padding-inline: calc(56px + var(--hub-g) * 0.03);
+    padding-top: calc(56px + var(--hub-g) * 0.03);
+  }
+  header { margin-bottom: calc(22px + var(--hub-g) * 0.016); }
+  .hub-heading { gap: calc(5px + var(--hub-g) * 0.004); }
+  h1 { font-size: calc(34px + var(--hub-g) * 0.016); }
+  .hub-sub { font-size: calc(var(--fs-meta) + var(--hub-g) * 0.003); }
+  .refresh-nodes {
+    font-size: calc(var(--fs-body) + var(--hub-g) * 0.003);
+    padding: calc(8px + var(--hub-g) * 0.004) calc(13px + var(--hub-g) * 0.006);
+  }
+  .refresh-nodes :deep(.icon) { width: calc(15px + var(--hub-g) * 0.004); height: calc(15px + var(--hub-g) * 0.004); }
+
+  .family-grid { gap: calc(16px + var(--hub-g) * 0.01); }
+  .family-card {
+    aspect-ratio: 476 / 225;
+    min-height: auto;
+    gap: calc(6px + var(--hub-g) * 0.005);
+    padding: calc(26px + var(--hub-g) * 0.016) calc(26px + var(--hub-g) * 0.016) calc(18px + var(--hub-g) * 0.012);
+  }
+  .model-icon { padding: calc(6px + var(--hub-g) * 0.004); border-radius: calc(7px + var(--hub-g) * 0.003); }
+  .model-icon :deep(.icon) { width: calc(17px + var(--hub-g) * 0.01); height: calc(17px + var(--hub-g) * 0.01); }
+  .eyebrow-code { font-size: calc(var(--fs-label) + var(--hub-g) * 0.004); }
+  .family-label { margin-top: calc(8px + var(--hub-g) * 0.008); font-size: calc(28px + var(--hub-g) * 0.014); }
+  .tagline { font-size: calc(var(--fs-body) + var(--hub-g) * 0.005); }
+  .card-foot {
+    margin-top: calc(14px + var(--hub-g) * 0.01);
+    padding-top: calc(10px + var(--hub-g) * 0.006);
+    font-size: calc(var(--fs-label) + var(--hub-g) * 0.004);
+  }
+  .recent, .node-state {
+    font-size: calc(var(--fs-label) + var(--hub-g) * 0.004);
+    padding: calc(2px + var(--hub-g) * 0.002) calc(8px + var(--hub-g) * 0.004);
+  }
+  .enter-arrow :deep(.icon) { width: calc(14px + var(--hub-g) * 0.006); height: calc(14px + var(--hub-g) * 0.006); }
+
+  .secondary { gap: calc(12px + var(--hub-g) * 0.01); margin-top: calc(16px + var(--hub-g) * 0.01); }
+  .secondary button {
+    gap: calc(8px + var(--hub-g) * 0.006);
+    padding: calc(14px + var(--hub-g) * 0.012) calc(16px + var(--hub-g) * 0.016);
+  }
+  .sec-icon { width: calc(32px + var(--hub-g) * 0.014); height: calc(32px + var(--hub-g) * 0.014); }
+  .sec-icon :deep(.icon) { width: calc(17px + var(--hub-g) * 0.008); height: calc(17px + var(--hub-g) * 0.008); }
+  .secondary strong { font-size: calc(var(--fs-body) + var(--hub-g) * 0.005); }
+  .secondary small { font-size: calc(var(--fs-label) + var(--hub-g) * 0.004); }
+  .sec-chevron { width: calc(14px + var(--hub-g) * 0.006); height: calc(14px + var(--hub-g) * 0.006); }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .family-card, .card-bg, .sec-bg, .secondary button, .refresh-nodes { transition: none !important; }

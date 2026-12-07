@@ -4,14 +4,29 @@ import source from './AmbientBackdrop.vue?raw'
 import * as applyTheme from '../theme/applyTheme'
 import * as artworkAssets from '../theme/artworkAssets'
 import * as ambientParticles from '../theme/ambientParticles'
+import * as particleColor from '../theme/particleColor'
 import { compileSfc } from '../testing/compileSfc'
 import { byClass, mountFake, type Mounted } from '../testing/fakeDomRenderer'
+
+const createSceneSpy = vi.fn(ambientParticles.createAmbientScene)
+const recolorSceneSpy = vi.fn(ambientParticles.recolorAmbientScene)
 
 const AmbientBackdrop = compileSfc(source, 'ambient-backdrop-test', {
   '../theme/applyTheme': applyTheme,
   '../theme/artworkAssets': artworkAssets,
-  '../theme/ambientParticles': ambientParticles,
+  '../theme/ambientParticles': {
+    ...ambientParticles,
+    createAmbientScene: createSceneSpy,
+    recolorAmbientScene: recolorSceneSpy,
+  },
+  '../theme/particleColor': particleColor,
 })
+
+/** 마지막 호출 인자 (tsconfig lib 이 ES2022 `Array.at` 을 모른다). */
+function lastCall<T extends unknown[]>(spy: { mock: { calls: T[] } }): T {
+  const calls = spy.mock.calls
+  return calls[calls.length - 1]
+}
 
 let mounted: Mounted | null = null
 let rafQueue: Array<{ id: number; cb: (ts: number) => void }> = []
@@ -21,7 +36,9 @@ let docListeners: Record<string, Array<() => void>> = {}
 let mockDocHidden = false
 let mockReducedMotion = false
 
-function setupEnv(initialPreset = 'default') {
+function setupEnv(initialPreset = 'default', overrides: Record<string, string> = {}) {
+  createSceneSpy.mockClear()
+  recolorSceneSpy.mockClear()
   rafQueue = []
   nextRafId = 1
   docListeners = {}
@@ -30,6 +47,7 @@ function setupEnv(initialPreset = 'default') {
 
   const storage = new Map<string, string>([
     ['theme.preset', initialPreset],
+    ['theme.overrides', JSON.stringify(overrides)],
     ['theme.artworkEnabled', 'true'],
     ['theme.bgAnimationEnabled', 'true'],
     ['theme.uiMotionEnabled', 'true'],
@@ -154,6 +172,25 @@ describe('AmbientBackdrop 컴포넌트', () => {
     expect(rafQueue.length).toBeGreaterThan(0)
   })
 
+  it('60fps 로 돈다 — 16.5 ms 로 흔들린 프레임도 건너뛰지 않고, 165 Hz 의 6 ms 프레임은 건너뛴다', async () => {
+    setupEnv('cosmos')
+    mounted = mountFake(AmbientBackdrop, { paused: false })
+    const ctx = attachMockCanvasContext(mounted.root)
+    await Vue.nextTick()
+    await Vue.nextTick()
+    expect(ctx).not.toBeNull()
+
+    const run = (t: number) => { const next = rafQueue.shift()!; next.cb(t) }
+    run(1000) // 첫 틱: 기준 시각만 잡고 그린다
+    const drawsAfterFirst = ctx!.clearRect.mock.calls.length
+    run(1016.5) // QtWebEngine rAF 흔들림(16.5 ms) — 반드시 한 걸음 나아간다
+    expect(ctx!.clearRect.mock.calls.length).toBe(drawsAfterFirst + 1)
+    run(1022.5) // 6 ms 뒤(165 Hz) — 60fps 상한이라 건너뛴다
+    expect(ctx!.clearRect.mock.calls.length).toBe(drawsAfterFirst + 1)
+    run(1033.2) // 앞 걸음에서 16.7 ms — 다시 나아간다
+    expect(ctx!.clearRect.mock.calls.length).toBe(drawsAfterFirst + 2)
+  })
+
   it('document.hidden 이 true 가 되면 rAF 를 즉시 정지하고, artworkEnabled/bgAnimationEnabled 를 독립 제어한다', async () => {
     setupEnv('botanical')
     mounted = mountFake(AmbientBackdrop, { paused: false })
@@ -166,7 +203,7 @@ describe('AmbientBackdrop 컴포넌트', () => {
     expect(ctx).not.toBeNull()
     expect(rafQueue.length).toBeGreaterThan(0)
 
-    // 실제 틱 2회 진행 확인 (33ms 프레임 스로틀 통과)
+    // 실제 틱 2회 진행 확인 (60fps 프레임 스로틀 통과)
     const firstTick = rafQueue.shift()!
     firstTick.cb(100)
     const secondTick = rafQueue.shift()!
@@ -208,6 +245,73 @@ describe('AmbientBackdrop 컴포넌트', () => {
 
     expect(byClass(mounted.root, 'ambient-art')).toHaveLength(1)
     expect(byClass(mounted.root, 'ambient-canvas')).toHaveLength(0)
+    expect(rafQueue).toHaveLength(0)
+  })
+
+  it('테마(서피스)를 바꾸면 새로고침 없이 새 서피스 팔레트로 장면을 다시 만든다', async () => {
+    setupEnv('cosmos')
+    mounted = mountFake(AmbientBackdrop, { paused: false })
+    attachMockCanvasContext(mounted.root)
+    await Vue.nextTick()
+    await Vue.nextTick()
+    expect(createSceneSpy).toHaveBeenCalledTimes(1)
+    expect(createSceneSpy.mock.calls[0][0]).toBe('cosmos')
+    expect(createSceneSpy.mock.calls[0][4]).toBeNull()
+
+    applyTheme.setTheme({ preset: 'glacier' })
+    await Vue.nextTick()
+    await Vue.nextTick()
+    const last = lastCall(createSceneSpy)
+    expect(last[0]).toBe('glacier')
+    expect(byClass(mounted.root, 'ambient-backdrop')[0].props['data-ambient-surface']).toBe('glacier')
+  })
+
+  it('강조색만 바뀌면(같은 서피스) 장면을 새로 섞지 않고 입자 자리는 그대로 둔 채 색만 바꾸고, 프리셋 색으로 되돌리면 시그니처 팔레트로 돌아간다', async () => {
+    setupEnv('cosmos', { accent: '#3ddc84' })
+    mounted = mountFake(AmbientBackdrop, { paused: false })
+    attachMockCanvasContext(mounted.root)
+    await Vue.nextTick()
+    await Vue.nextTick()
+    expect(createSceneSpy).toHaveBeenCalledTimes(1)
+    expect(lastCall(createSceneSpy)[4]).toBe('#3DDC84')
+    const scene = createSceneSpy.mock.results[0].value as ambientParticles.AmbientScene
+    const positions = scene.particles.map(p => [p.x, p.y, p.phase])
+    const greenHues = scene.particles.map(p => p.hue)
+
+    // 색 선택기를 끄는 것처럼 여러 번 연달아 바꿔도 장면은 한 번도 새로 만들지 않는다.
+    for (const accent of ['#FF5A5A', '#FF6A5A', '#FF7A5A']) {
+      applyTheme.setTheme({ overrides: { accent } })
+      await Vue.nextTick()
+      await Vue.nextTick()
+    }
+    expect(createSceneSpy).toHaveBeenCalledTimes(1)
+    expect(recolorSceneSpy).toHaveBeenCalledTimes(3)
+    expect(scene.accent).toBe('#FF7A5A')
+    expect(scene.particles.map(p => [p.x, p.y, p.phase])).toEqual(positions)
+    expect(scene.particles.map(p => p.hue)).not.toEqual(greenHues)
+
+    applyTheme.setTheme({ overrides: {} })
+    await Vue.nextTick()
+    await Vue.nextTick()
+    expect(createSceneSpy).toHaveBeenCalledTimes(1)
+    expect(scene.accent).toBeNull()
+    expect(scene.particles.map(p => [p.x, p.y, p.phase])).toEqual(positions)
+    expect(scene.particles.every(p => p.hue.startsWith('#'))).toBe(true)
+  })
+
+  it('생성 중(paused)에 테마를 바꿔도 루프는 멈춘 채 새 테마 장면을 한 프레임 그려 둔다', async () => {
+    setupEnv('ember')
+    mounted = mountFake(AmbientBackdrop, { paused: true })
+    const ctx = attachMockCanvasContext(mounted.root)
+    await Vue.nextTick()
+    await Vue.nextTick()
+    expect(rafQueue).toHaveLength(0)
+
+    applyTheme.setTheme({ preset: 'washi' })
+    await Vue.nextTick()
+    await Vue.nextTick()
+    expect(lastCall(createSceneSpy)[0]).toBe('washi')
+    expect(ctx!.clearRect).toHaveBeenCalled()
     expect(rafQueue).toHaveLength(0)
   })
 })

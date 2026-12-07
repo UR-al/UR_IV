@@ -2490,15 +2490,23 @@ class GeneratorMainUI(
             self._vram_poll_inflight = False
 
     def closeEvent(self, event):
-        from PyQt6.QtWidgets import QMessageBox as _QMB
-        msg = _QMB(self)
-        msg.setWindowTitle("AI Studio Pro")
-        msg.setText("앱을 종료하시겠습니까?")
-        msg.setInformativeText("설정이 자동 저장됩니다.")
-        msg.setStandardButtons(_QMB.StandardButton.Yes | _QMB.StandardButton.No)
-        msg.setDefaultButton(_QMB.StandardButton.No)
-        # Inherit the main window's live theme instead of overriding it with dark colors.
-        if msg.exec() == _QMB.StandardButton.Yes:
+        """창 닫기 → 테마 색으로 그린 종료 확인(ui/native_dialogs.ExitConfirmDialog).
+
+        예전 QMessageBox 는 영어 Yes/No 회색 버튼에 시스템 제목 줄이라 테마가 안 먹은 창처럼 보였다.
+        확인 창은 열 때마다 지금 테마 관리자(설정에서 바꾼 테마·강조색이 save_ui_prefs →
+        _apply_theme_prefs 로 이미 반영돼 있다)를 읽는다. Vue 가 멈춰 있어도 떠야 하므로 순수 Qt 다.
+        확인 창이 떠 있는 동안 다시 닫기 요청이 오면(트레이 · 콘솔 중단 등) 창을 하나 더 띄우지 않는다.
+        """
+        if getattr(self, '_exit_confirm_open', False):
+            event.ignore()
+            return
+        from ui.native_dialogs import confirm_app_exit
+        self._exit_confirm_open = True
+        try:
+            confirmed = confirm_app_exit(self)
+        finally:
+            self._exit_confirm_open = False
+        if confirmed:
             self._quit_app()
         else:
             event.ignore()

@@ -1,13 +1,13 @@
 <template>
   <nav
     class="nav-rail"
-    :class="{ collapsed, 'workspace-arc': isWorkspaceArc && !collapsed }"
+    :class="{ collapsed, 'workspace-arc': isWorkspaceArc && !collapsed, 'is-collapse-animating': collapseAnimating }"
     :data-rail-mode="isWorkspaceArc ? 'workspace' : 'global'"
     aria-label="탭 내비게이션"
   >
     <!-- ══ STATE 2: 모델 작업공간 — 좌측 상하 관통 대곡선 아크 작업 레일 ══ -->
     <template v-if="isWorkspaceArc && !collapsed">
-      <svg class="rail-grand-arc" viewBox="0 0 244 820" preserveAspectRatio="none" aria-hidden="true">
+      <svg ref="arcSvgRef" class="rail-grand-arc" viewBox="0 0 244 820" preserveAspectRatio="none" aria-hidden="true">
         <defs>
           <radialGradient id="urArcActiveGlow" cx="50%" cy="50%" r="50%">
             <stop offset="0%" class="arc-glow-start" />
@@ -18,7 +18,7 @@
         <path :d="GRAND_ARC_INNER_PATH" fill="none" class="arc-inner-stroke" stroke-width="0.95" stroke-dasharray="3 6" />
         <path :d="GRAND_ARC_PATH" fill="none" class="arc-primary-stroke" stroke-width="1.5" />
         <circle :cx="activeArcPoint.x" :cy="activeArcPoint.y" r="38" fill="url(#urArcActiveGlow)" />
-        <g v-if="activeSurface === 'botanical'" class="arc-vine-leaves" stroke-width="0.95">
+        <g v-if="activeSurface === 'botanical'" class="arc-vine-leaves" stroke-width="0.95" :transform="`translate(${ARC_SHIFT_X} 0)`">
           <path d="M22,78 C12,72 12,60 24,62 C27,68 26,74 22,78 Z" />
           <path d="M50,318 C40,312 40,300 52,303 C54,309 53,315 50,318 Z" />
           <path d="M38,592 C28,588 28,576 40,578 C43,584 42,590 38,592 Z" />
@@ -45,13 +45,15 @@
         </button>
       </div>
 
-      <div class="arc-list" role="list" aria-label="모델 작업 선택지">
+      <div ref="arcListRef" class="arc-list" role="list" aria-label="모델 작업 선택지"
+        :style="{ '--arc-x-max': `${arcPeakPx}px` }" @scroll.passive="scheduleArcMeasure">
         <div
           v-for="(entry, idx) in arcEntries"
           :key="entry.key"
           class="arc-slot"
           role="listitem"
-          :style="{ '--arc-x': `${entry.leftPx}px` }"
+          :data-arc-key="entry.key"
+          :style="{ '--arc-x': `${entry.leftPx}px`, '--arc-wrap': `${entry.wrapPx}px` }"
         >
           <button
             type="button"
@@ -253,6 +255,10 @@ import { sectionsFor, type NavSection } from '../utils/navSections'
 import { viewMode, setViewMode } from '../composables/useViewMode'
 import { getSurfaceForPreset, getThemeState, subscribeTheme, type ThemeState } from '../theme/applyTheme'
 import { approxTokens } from '../utils/promptTokens'
+import {
+  ARC_NODE_TS, ARC_SHIFT_X, ARC_Y0, ARC_Y2, ESTIMATED_ARC_PEAK_OFFSET, GRAND_ARC_INNER_PATH, GRAND_ARC_PATH,
+  arcNodeOffset, arcPeakOffset, estimatedArcOffset, nextArcWrapBounds, quadArcX, roundPx, screenToArcView,
+} from './navRailArc'
 
 interface RailTab {
   /** route name, 또는 네이티브 탭 id */
@@ -329,18 +335,26 @@ const workspaceChipLabel = computed(() => {
   return activeFamily.value === 'sdxl' ? 'SDXL' : FAMILY_INFO[activeFamily.value].label
 })
 
-// ── 좌측 상하 관통 대곡선 아크 기하 ────────────────────────────────────────
-const ARC_X0 = -14
-const ARC_CX = 108
-const ARC_X2 = -14
-const GRAND_ARC_PATH = `M${ARC_X0},-10 Q${ARC_CX},410 ${ARC_X2},830`
-const GRAND_ARC_INNER_PATH = `M${ARC_X0 - 8},-10 Q${ARC_CX - 10},410 ${ARC_X2 - 8},830`
-const ARC_NODE_TS = [0.13, 0.255, 0.38, 0.505, 0.63, 0.755, 0.875]
-
-function quadArcX(t: number): number {
-  const mt = 1 - t
-  return mt * mt * ARC_X0 + 2 * mt * t * ARC_CX + t * t * ARC_X2
-}
+// ── 좌측 상하 관통 대곡선 아크 기하 (순수 계산은 navRailArc.ts) ─────────────────
+// 노드 가로 위치는 실제로 놓인 y 에서 곡선 x 를 풀어 정한다(실측 전엔 설계 t 로 어림).
+const arcSvgRef = ref<SVGSVGElement | null>(null)
+const arcListRef = ref<HTMLElement | null>(null)
+const measuredArcX = ref<Record<string, number>>({})
+const measuredActivePoint = ref<{ x: number; y: number } | null>(null)
+/** 곡선 최댓값 자리의 이동량 — 하위 칩 줄바꿈 폭에 쓴다(노드 위치와 무관해야 순환이 안 생긴다). */
+const measuredArcPeak = ref<number | null>(null)
+const arcPeakPx = computed(() => measuredArcPeak.value ?? roundPx(ESTIMATED_ARC_PEAK_OFFSET))
+/**
+ * 슬롯별 칩 줄바꿈 상한(--arc-wrap). 아직 없으면 곡선 최댓값으로 줄인다(항상 클립 안).
+ * nextArcWrapBounds 로 커지기만 하므로 칩 줄 수 ↔ 노드 위치 순환이 생기지 않는다.
+ * 레이아웃을 바꾸는 값이라 ResizeObserver 콜백·스크롤에서는 바로 쓰지 않고 다음 프레임에 적용한다
+ * (콜백 안에서 슬롯 크기를 바꾸면 'ResizeObserver loop' 경고가 난다). 항목 구성이 바뀐 직후의 첫 측정
+ * (watch flush:'post' — 렌더 뒤·페인트 전)만 바로 적용해 첫 프레임부터 새 상한으로 그린다.
+ */
+const arcWrapBounds = ref<Record<string, number>>({})
+let arcWrapSizeKey = ''
+let pendingArcWrap: Record<string, number> | null = null
+let arcWrapFrame = 0
 
 interface ArcEntry {
   key: string
@@ -350,6 +364,8 @@ interface ArcEntry {
   isTools?: boolean
   active: boolean
   leftPx: number
+  /** 칩 줄바꿈에 쓰는 이동량 상한(px) — 노드 실측 이동량(leftPx)과 따로 움직인다. */
+  wrapPx: number
   t: number
 }
 
@@ -380,20 +396,141 @@ const arcEntries = computed<ArcEntry[]>(() => {
       tab,
       isTools: def.isTools,
       active,
-      leftPx: Number(Math.max(8, quadArcX(t) - 14).toFixed(1)),
+      leftPx: measuredArcX.value[def.key] ?? roundPx(estimatedArcOffset(t)),
+      wrapPx: arcWrapBounds.value[def.key] ?? arcPeakPx.value,
       t,
     }
   })
 })
 
 const activeArcPoint = computed(() => {
+  if (measuredActivePoint.value) return measuredActivePoint.value
   const found = arcEntries.value.find((e) => e.active) || arcEntries.value[0]
-  const t = found?.t ?? 0.13
+  const t = found?.t ?? ARC_NODE_TS[0]
   return {
-    x: Number(quadArcX(t).toFixed(1)),
-    y: Number((t * 820).toFixed(1)),
+    x: roundPx(quadArcX(t)),
+    y: roundPx(ARC_Y0 + t * (ARC_Y2 - ARC_Y0)),
   }
 })
+
+/** 레이아웃이 끝난 뒤 각 노드의 실제 y 로 곡선 x 를 구한다 — ResizeObserver/스크롤에서 프레임당 한 번. */
+function measureArc(applyWrapNow = false) {
+  const list = arcListRef.value
+  const svg = arcSvgRef.value
+  const rail = svg?.parentElement
+  if (!list || !svg || !rail || typeof list.getBoundingClientRect !== 'function') return
+  // 곡선 SVG 는 레일의 padding box 를 inset:0 으로 덮는다. SVG 자신의 rect 는 등장 애니메이션
+  // (translate)이 섞이므로 변형 없는 레일 상자에서 같은 사각형을 만든다.
+  const railRect = rail.getBoundingClientRect()
+  const svgRect = {
+    left: railRect.left + rail.clientLeft,
+    top: railRect.top + rail.clientTop,
+    width: rail.clientWidth,
+    height: rail.clientHeight,
+  }
+  if (!svgRect.width || !svgRect.height) return
+  const listRect = list.getBoundingClientRect()
+  const cs = window.getComputedStyle(list)
+  const clipLeft = listRect.left + (parseFloat(cs.borderLeftWidth) || 0)
+  const contentLeft = clipLeft + (parseFloat(cs.paddingLeft) || 0)
+  const peak = roundPx(arcPeakOffset(svgRect, contentLeft))
+  if (peak !== measuredArcPeak.value) measuredArcPeak.value = peak
+  const next: Record<string, number> = {}
+  let active: { x: number; y: number } | null = null
+  list.querySelectorAll<HTMLElement>('.arc-slot').forEach((slot) => {
+    const key = slot.dataset.arcKey
+    const node = slot.querySelector<HTMLElement>('.arc-node')
+    if (!key || !node) return
+    const nr = node.getBoundingClientRect()
+    const cy = nr.top + nr.height / 2
+    const offset = roundPx(arcNodeOffset(cy, svgRect, contentLeft, clipLeft))
+    next[key] = offset
+    if (slot.querySelector('.arc-item.active')) {
+      const p = screenToArcView(contentLeft + offset, cy, svgRect)
+      active = { x: roundPx(p.x), y: roundPx(p.y) }
+    }
+  })
+  const prev = measuredArcX.value
+  const keys = Object.keys(next)
+  if (keys.length !== Object.keys(prev).length || keys.some((k) => prev[k] !== next[k])) measuredArcX.value = next
+  const a = active as { x: number; y: number } | null
+  const pa = measuredActivePoint.value
+  if (!a || !pa || a.x !== pa.x || a.y !== pa.y) measuredActivePoint.value = a
+
+  // 칩 줄바꿈 상한 — 레일 크기가 그대로면 이어서(커지기만), 바뀌었으면 새로 시작한다.
+  const sizeKey = `${roundPx(svgRect.width)}x${roundPx(svgRect.height)}|${roundPx(contentLeft - svgRect.left)}`
+  const base = sizeKey === arcWrapSizeKey ? (pendingArcWrap ?? arcWrapBounds.value) : {}
+  arcWrapSizeKey = sizeKey
+  const wrap = nextArcWrapBounds(base, next, peak)
+  if (applyWrapNow) {
+    cancelArcWrapFrame()
+    if (!sameNumbers(wrap, arcWrapBounds.value)) arcWrapBounds.value = wrap
+  } else if (!sameNumbers(wrap, pendingArcWrap ?? arcWrapBounds.value)) {
+    queueArcWrap(wrap)
+  }
+}
+
+function sameNumbers(a: Record<string, number>, b: Record<string, number>): boolean {
+  const ka = Object.keys(a)
+  return ka.length === Object.keys(b).length && ka.every((k) => a[k] === b[k])
+}
+
+function queueArcWrap(wrap: Record<string, number>) {
+  pendingArcWrap = wrap
+  if (typeof requestAnimationFrame !== 'function') { arcWrapBounds.value = wrap; pendingArcWrap = null; return }
+  if (arcWrapFrame) return
+  arcWrapFrame = requestAnimationFrame(() => {
+    arcWrapFrame = 0
+    if (pendingArcWrap) arcWrapBounds.value = pendingArcWrap
+    pendingArcWrap = null
+  })
+}
+
+function cancelArcWrapFrame() {
+  if (arcWrapFrame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(arcWrapFrame)
+  arcWrapFrame = 0
+  pendingArcWrap = null
+}
+
+/**
+ * 항목 구성이 바뀌면(활성 항목·칩 서랍) 커지기만 하던 상한을 새로 시작한다 — 이전 구성의 최댓값을
+ * 끌고 가면 칩이 다시 필요 이상으로 줄바꿈된다. 지금 그려진 값은 다음 측정이 덮을 때까지 둔다.
+ */
+function resetArcWrap() {
+  cancelArcWrapFrame()
+  arcWrapSizeKey = ''
+}
+
+let arcRo: ResizeObserver | null = null
+let arcFrame = 0
+function scheduleArcMeasure() {
+  if (arcFrame || typeof requestAnimationFrame !== 'function') return
+  arcFrame = requestAnimationFrame(() => { arcFrame = 0; measureArc() })
+}
+function detachArcObserver() {
+  arcRo?.disconnect()
+  arcRo = null
+  if (arcFrame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(arcFrame)
+  arcFrame = 0
+  resetArcWrap()
+}
+function attachArcObserver() {
+  detachArcObserver()
+  const list = arcListRef.value
+  const svg = arcSvgRef.value
+  if (!list || !svg) { measuredArcX.value = {}; measuredActivePoint.value = null; arcWrapBounds.value = {}; return }
+  measureArc(true)
+  if (typeof ResizeObserver === 'undefined') return
+  // 결과 통지는 레이아웃 직후·페인트 전에 온다 — 여기서 재면 첫 프레임부터 곡선 위에 그려진다.
+  arcRo = new ResizeObserver(() => measureArc())
+  arcRo.observe(svg)
+  arcRo.observe(list)
+  list.querySelectorAll('.arc-slot').forEach((slot) => arcRo?.observe(slot))
+}
+watch([arcListRef, arcSvgRef], attachArcObserver, { flush: 'post' })
+// 활성 항목·하위 칩이 바뀌면 슬롯 수·높이가 달라진다 — 새 슬롯도 관찰 대상에 넣는다.
+watch(() => arcEntries.value.map((e) => `${e.key}:${e.active}`).join('|') + `|${currentTab.value}|${toolsExpanded.value}`,
+  () => { if (arcListRef.value) attachArcObserver() }, { flush: 'post' })
 
 function onArcEntryClick(entry: ArcEntry) {
   if (entry.isTools) {
@@ -531,7 +668,16 @@ const collapsed = ref(readCollapsed())
 function readCollapsed(): boolean {
   try { return window.localStorage.getItem(COLLAPSE_KEY) === '1' } catch { return false }
 }
+// 폭 애니메이션은 사용자가 직접 접고 펼 때만 쓴다. 허브 ↔ 작업공간 모드 전환(196 ↔ 244 px)에
+// 폭 전환을 걸면 매 프레임 본문 전체가 다시 배치돼(허브 카드 크기·위치, 유기 테두리 재생성)
+// 진입이 뚝뚝 끊겨 보였다 — 그 전환은 한 번에 바꾸고 움직임은 transform/opacity 로만 낸다.
+const COLLAPSE_ANIM_MS = 260
+const collapseAnimating = ref(false)
+let collapseAnimTimer: ReturnType<typeof setTimeout> | null = null
 function toggleCollapsed() {
+  collapseAnimating.value = true
+  if (collapseAnimTimer) clearTimeout(collapseAnimTimer)
+  collapseAnimTimer = setTimeout(() => { collapseAnimating.value = false; collapseAnimTimer = null }, COLLAPSE_ANIM_MS)
   collapsed.value = !collapsed.value
   hideTip()
   try { window.localStorage.setItem(COLLAPSE_KEY, collapsed.value ? '1' : '0') } catch {}
@@ -561,6 +707,9 @@ onUnmounted(() => {
   window.removeEventListener('storage', _onStorageEvent)
   window.removeEventListener('tabOrderChanged', _onTabOrderChange)
   window.removeEventListener('navRailNavigate', _onNavigate)
+  detachArcObserver()
+  if (collapseAnimTimer) clearTimeout(collapseAnimTimer)
+  collapseAnimTimer = null
 })
 </script>
 
@@ -576,6 +725,10 @@ onUnmounted(() => {
   border-right: 1px solid var(--rule);
   z-index: 100;
   overflow: hidden;
+}
+/* 폭은 접기/펼치기 때만 움직인다(위 스크립트 주석). 모드 전환은 한 프레임에 끝나고,
+   아크 쪽 움직임은 아래 ur-rail-arc-* (transform/opacity) 가 낸다. */
+.nav-rail.is-collapse-animating {
   transition: width 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .nav-rail.collapsed { width: 52px; }
@@ -592,6 +745,42 @@ onUnmounted(() => {
   height: 100%;
   pointer-events: none;
   z-index: 0;
+}
+/* 아크 모드로 들어올 때: 곡선이 왼쪽에서 쓸려 들어오고(opacity) 항목이 함께 붙는다.
+   예전 폭 전환(0.2s)과 같은 곡선·길이. 레이아웃은 건드리지 않는다(translate/opacity 만).
+   곡선과 항목의 이동 거리는 같아야 한다 — 다르면 등장 중 노드가 그려진 곡선에서 벗어난다.
+   항목은 opacity 를 쓰지 않는다 — 불투명도 애니메이션 중엔 pill 의 backdrop-filter 가
+   비추는 배경이 바뀌어 끝날 때 한 번 번쩍인다. */
+.nav-rail.workspace-arc .rail-grand-arc {
+  animation: ur-rail-arc-sweep 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.nav-rail.workspace-arc .arc-header,
+.nav-rail.workspace-arc .arc-slot {
+  animation: ur-rail-arc-follow 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes ur-rail-arc-sweep {
+  from { opacity: 0; translate: -10px 0; }
+  to { opacity: 1; translate: 0 0; }
+}
+@keyframes ur-rail-arc-follow {
+  from { translate: -10px 0; }
+  to { translate: 0 0; }
+}
+:root[data-ui-motion='off'] .nav-rail .rail-grand-arc,
+:root[data-ui-motion='off'] .nav-rail .arc-header,
+:root[data-ui-motion='off'] .nav-rail .arc-slot,
+:root[data-ui-motion='off'] .nav-rail.is-collapse-animating {
+  animation: none;
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-rail.workspace-arc .rail-grand-arc,
+  .nav-rail.workspace-arc .arc-header,
+  .nav-rail.workspace-arc .arc-slot,
+  .nav-rail.is-collapse-animating {
+    animation: none;
+    transition: none;
+  }
 }
 .arc-ribbon {
   stroke: var(--accent);
@@ -663,6 +852,9 @@ onUnmounted(() => {
   cursor: pointer;
 }
 
+/* 목록은 세로 스크롤러라 가로가 잘린다(overflow-x: hidden). 클립 가장자리를 레일 왼쪽 끝까지
+   넓히고(margin-left: -14px) 같은 만큼 패딩으로 되돌려 내용 위치는 그대로 둔다 — 곡선 두 끝 노드의
+   링·광채가 목록 가장자리에서 세로로 잘리지 않는다. 노드 x 는 navRailArc.ts 가 이 내용 상자 기준으로 푼다. */
 .arc-list {
   position: relative;
   z-index: 2;
@@ -673,7 +865,8 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 20px 0 14px;
+  margin-left: -14px;
+  padding: 20px 0 14px 14px;
 }
 .arc-slot {
   position: relative;
@@ -821,7 +1014,11 @@ onUnmounted(() => {
 .arc-sub-drawer {
   margin-left: 24px;
   margin-top: 5px;
-  max-width: calc(214px - var(--arc-x, 0px));
+  /* 슬롯은 transform 으로만 --arc-x 만큼 밀리므로 줄바꿈 폭을 줄여야 칩이 목록 클립
+     (overflow-x: hidden) 오른쪽 끝에서 세로로 잘리지 않는다. 100% = 슬롯(목록 내용 상자) 폭.
+     슬롯 자신의 --arc-x 로 줄이면 칩 줄 수 ↔ 노드 위치가 서로를 바꾸며 끝없이 진동한다.
+     --arc-wrap 은 커지기만 하는 슬롯별 상한(nextArcWrapBounds), 없으면 곡선 최댓값(--arc-x-max). */
+  max-width: calc(100% - 24px - var(--arc-wrap, var(--arc-x-max, 49px)));
   display: flex;
   flex-wrap: wrap;
   gap: 4px;

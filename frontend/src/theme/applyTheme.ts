@@ -329,6 +329,17 @@ function readBoolPref(key: string, fallback: boolean): boolean {
   return fallback
 }
 
+function sanitizeOverrides(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object') return {}
+  const record = raw as Record<string, unknown>
+  const clean: Record<string, string> = {}
+  for (const key of EDITABLE_KEYS) {
+    const value = record[key]
+    if (isValidHex(value)) clean[key] = normalizeHex(value)
+  }
+  return clean
+}
+
 function readStored(): ThemeState {
   let preset = DEFAULT_PRESET
   let overrides: Record<string, string> = {}
@@ -337,8 +348,7 @@ function readStored(): ThemeState {
     if (saved && PRESETS[saved]) preset = saved
     const raw = window.localStorage.getItem(STORAGE_OVERRIDES)
     if (raw) {
-      const parsed = JSON.parse(raw)
-      if (parsed && typeof parsed === 'object') overrides = parsed
+      overrides = sanitizeOverrides(JSON.parse(raw))
     }
   } catch {
     /* 사생활 모드 등 — 기본값으로 간다 */
@@ -460,12 +470,7 @@ export function setTheme(
 ): ThemeColors {
   if (next.preset && PRESETS[next.preset]) current.preset = next.preset
   if (next.overrides) {
-    const clean: Record<string, string> = {}
-    for (const key of EDITABLE_KEYS) {
-      const value = next.overrides[key]
-      if (isValidHex(value)) clean[key] = normalizeHex(value)
-    }
-    current.overrides = clean
+    current.overrides = sanitizeOverrides(next.overrides)
   }
   if (typeof next.artworkEnabled === 'boolean') current.artworkEnabled = next.artworkEnabled
   if (typeof next.bgAnimationEnabled === 'boolean') current.bgAnimationEnabled = next.bgAnimationEnabled
@@ -515,11 +520,7 @@ export function reconcileTheme(prefs: {
   }
 
   const nextPreset = preset ?? current.preset
-  const nextOverrides: Record<string, string> = {}
-  for (const key of EDITABLE_KEYS) {
-    const value = (overrides ?? current.overrides)[key]
-    if (isValidHex(value)) nextOverrides[key] = normalizeHex(value)
-  }
+  const nextOverrides = sanitizeOverrides(overrides ?? current.overrides)
   const nextArtwork = artworkEnabled ?? current.artworkEnabled
   const nextBgAnim = bgAnimationEnabled ?? current.bgAnimationEnabled
   const nextUiMotion = uiMotionEnabled ?? current.uiMotionEnabled

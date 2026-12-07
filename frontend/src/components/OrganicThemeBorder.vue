@@ -5,6 +5,7 @@
     class="organic-theme-border"
     :class="{ 'is-inside': insetMode === 'inside' }"
     :viewBox="`0 0 ${size.w} ${size.h}`"
+    preserveAspectRatio="none"
     aria-hidden="true"
   >
     <path
@@ -60,6 +61,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { getSurfaceForPreset, getThemeState, subscribeTheme, type ThemeState } from '../theme/applyTheme'
 import { isArtworkSurface, type ArtworkSurfaceId } from '../theme/artworkAssets'
 import { buildOrganicBorderSpec, type OrganicBorderVariant } from '../theme/organicBorder'
+import { borderSizeFromHost, createSettledSizer, type SettledSizer } from '../theme/organicBorderSizer'
 
 const props = withDefaults(defineProps<{
   variant?: OrganicBorderVariant
@@ -76,6 +78,7 @@ const themeState = ref<ThemeState>(getThemeState())
 const size = ref({ w: 320, h: 180 })
 let unsubTheme: (() => void) | null = null
 let ro: ResizeObserver | null = null
+let sizer: SettledSizer | null = null
 
 const visibleSurface = computed<ArtworkSurfaceId | null>(() => {
   if (!themeState.value.artworkEnabled) return null
@@ -88,26 +91,31 @@ const spec = computed(() => {
   return buildOrganicBorderSpec(visibleSurface.value, size.value.w, size.value.h, props.variant, props.seed)
 })
 
-function measure() {
+// 레이아웃 크기(transform 제외)를 읽는다. 크기가 바뀌는 동안엔 경로를 다시 만들지 않고
+// 마지막 모양을 늘려 쓰다가(preserveAspectRatio="none") 멎으면 한 번 정확히 다시 그린다 —
+// 규칙은 theme/organicBorderSizer.ts.
+function readHostSize() {
   const host = svgRef.value?.parentElement
-  if (!host || typeof host.getBoundingClientRect !== 'function') return
-  const rect = host.getBoundingClientRect()
-  const delta = props.insetMode === 'inside' ? -2 : 4
-  const w = Math.max(40, Math.round(rect.width + delta))
-  const h = Math.max(40, Math.round(rect.height + delta))
-  if (w !== size.value.w || h !== size.value.h) {
-    size.value = { w, h }
-  }
+  if (!host || !host.isConnected) return null
+  return borderSizeFromHost(host.offsetWidth, host.offsetHeight, props.insetMode)
+}
+
+function detachObserver() {
+  ro?.disconnect()
+  ro = null
+  sizer?.dispose()
+  sizer = null
 }
 
 function attachObserver() {
-  ro?.disconnect()
-  ro = null
+  detachObserver()
   const host = svgRef.value?.parentElement
   if (!host) return
-  measure()
+  sizer = createSettledSizer(readHostSize, (next) => { size.value = next })
+  sizer.flush()
   if (typeof ResizeObserver !== 'undefined') {
-    ro = new ResizeObserver(() => measure())
+    const s = sizer
+    ro = new ResizeObserver(() => s.notify())
     ro.observe(host)
   }
 }
@@ -125,8 +133,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  ro?.disconnect()
-  ro = null
+  detachObserver()
   unsubTheme?.()
   unsubTheme = null
 })
@@ -146,6 +153,12 @@ onUnmounted(() => {
   inset: 1px;
   width: calc(100% - 2px);
   height: calc(100% - 2px);
+}
+/* 크기가 바뀌는 동안 마지막 모양을 늘려 쓰므로(preserveAspectRatio="none") 획 굵기는 화면 픽셀로
+   고정한다. 자리 잡은 뒤엔 viewBox 가 실제 크기와 1:1 이라 보이는 모양은 그대로다. */
+.organic-theme-border path,
+.organic-theme-border line {
+  vector-effect: non-scaling-stroke;
 }
 .ob-stroke-1 {
   stroke: var(--organic-stroke-1, var(--accent));

@@ -30,7 +30,9 @@
   --surface-rail-bg: rgba(9, 12, 26, 0.58);
   --surface-panel-bg: rgba(13, 17, 34, 0.84);
   --surface-card-bg: rgba(19, 24, 45, 0.86);
-  --surface-viewport-bg: rgba(7, 9, 20, 0.62);
+  /* 0.62 → 0.45 (12-07 사용자 선택 a): 작업 화면 뒤 배경 입자가 덧칠에 묻혀 회색 점으로만 보였다.
+     실측 대비 — 가장 밝은 별 픽셀 위에서도 text-muted 4.66:1 · secondary 5.78:1 · primary 8.8:1 (AA 유지). */
+  --surface-viewport-bg: rgba(7, 9, 20, 0.45);
   --surface-strip-bg: rgba(8, 11, 24, 0.84);
   --surface-glass-border: rgba(168, 139, 255, 0.22);
   --surface-specular: rgba(168, 139, 255, 0.24);
@@ -219,6 +221,12 @@
 :root[data-surface]:not([data-surface='flat'])[data-bg-anim='on'] .viewport-area,
 :root[data-surface]:not([data-surface='flat'])[data-bg-anim='on'] .settings-workspace {
   background: var(--surface-viewport-bg);
+}
+/* 설정 화면은 .viewport-area 안에 .settings-workspace 가 또 들어 있어 유리막이 두 겹(≈86 %)이
+   된다 — 배경 일러스트와 환경 입자가 거의 다 가려졌다(실측: 96칸 중 16칸만 보임). 안쪽은 비운다. */
+:root[data-surface]:not([data-surface='flat'])[data-artwork='on'] .viewport-area .settings-workspace,
+:root[data-surface]:not([data-surface='flat'])[data-bg-anim='on'] .viewport-area .settings-workspace {
+  background: transparent;
 }
 
 :root[data-surface]:not([data-surface='flat'])[data-artwork='on'] .exif-bar,

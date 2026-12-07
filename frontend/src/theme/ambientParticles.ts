@@ -12,6 +12,7 @@
  * 순수 모듈이라 DOM 없이도 Vitest 에서 생성·스텝·경계 래핑을 직접 검증할 수 있다.
  */
 import type { ArtworkSurfaceId } from './artworkAssets'
+import { deriveAccentPalette, mixHex, resolveParticleAccent, rgbaHex } from './particleColor'
 
 export interface AmbientParticle {
   kind: 'star' | 'dust' | 'firefly' | 'mote' | 'bubble' | 'ember' | 'petal' | 'gold' | 'ring' | 'crystal'
@@ -28,6 +29,9 @@ export interface AmbientParticle {
   spin: number
   hue: string
   secondaryHue?: string
+  /** 팔레트 안의 상대 자리(0~1). 강조색만 바뀔 때 같은 자리의 새 색으로 칠하는 데 쓴다. */
+  tone: number
+  secondaryTone?: number
 }
 
 export interface ShootingStar {
@@ -49,6 +53,8 @@ export interface AmbientScene {
   time: number
   particles: AmbientParticle[]
   shootingStar: ShootingStar | null
+  /** 사용자 강조색 덮어쓰기가 적용된 경우 정규화된 `#RRGGBB`, 프리셋 기본이면 null. */
+  accent: string | null
 }
 
 /** 2D 렌더링에 필요한 최소 컨텍스트 표면 (테스트 목킹 용이). */
@@ -85,13 +91,65 @@ function range(rng: RngFn, min: number, max: number): number {
   return min + (max - min) * rng()
 }
 
-function pick<T>(rng: RngFn, items: readonly T[]): T {
-  return items[Math.min(items.length - 1, Math.floor(rng() * items.length))]
+/** 팔레트 안의 상대 자리 `tone`(0~1)을 색으로 바꾼다 — 길이가 다른 팔레트끼리도 같은 톤 배치가 유지된다. */
+function paletteAt(palette: readonly string[], tone: number): string {
+  return palette[Math.min(palette.length - 1, Math.floor(tone * palette.length))]
 }
 
-/** 왼쪽 가장자리(아트워크 영역)에 더 밀집된 X 좌표 생성. */
-function leftBiasedX(rng: RngFn, width: number, focusWidth = 0.36): number {
-  return rng() < 0.72 ? rng() * width * focusWidth : rng() * width
+function toned(rng: RngFn, palette: readonly string[]): { tone: number; hue: string } {
+  const tone = rng()
+  return { tone, hue: paletteAt(palette, tone) }
+}
+
+function tonedSecondary(rng: RngFn, palette: readonly string[]): { secondaryTone: number; secondaryHue: string } {
+  const secondaryTone = rng()
+  return { secondaryTone, secondaryHue: paletteAt(palette, secondaryTone) }
+}
+
+/** 좌측 아트워크 영역에 은은한 밀도를 유지하되 전체 작업 무대에도 입자가 고르게 퍼지도록 X 좌표를 생성한다. */
+function stageSpreadX(rng: RngFn, width: number, leftWeight = 0.34, leftSpan = 0.38): number {
+  return rng() < leftWeight ? rng() * width * leftSpan : rng() * width
+}
+
+type AmbientKind = AmbientParticle['kind']
+
+/**
+ * 입자 종류별 팔레트. 강조색 덮어쓰기가 없으면 프리셋 고유 색, 있으면 그 강조색에서 파생한다.
+ * 장면 생성과 강조색만 바뀔 때의 제자리 재채색(`recolorAmbientScene`)이 같은 표를 쓴다.
+ */
+function ambientPalettes(customAccent: string | null): Record<AmbientKind, string[]> {
+  return {
+    star: customAccent
+      ? deriveAccentPalette(customAccent, 'dark', [0, -14, 18, 0, 8], [0.2, 0.02, 0.06, 0, 0.12])
+      : ['#D8CCFF', '#B9A0FF', '#A88BFF', '#9A80FF', '#A0B4FF', '#B49BFF'],
+    dust: customAccent
+      ? deriveAccentPalette(customAccent, 'dark', [0, 14, -18], [0.02, 0.08, -0.02])
+      : ['#A88BFF', '#C29BFF', '#8FA8FF'],
+    firefly: customAccent
+      ? deriveAccentPalette(customAccent, 'dark', [0, -10, 12, 26], [0.04, -0.02, 0.12, 0.02])
+      : ['#F4CA64', '#E6B247', '#F9E498', '#B8E986'],
+    mote: customAccent
+      ? deriveAccentPalette(customAccent, 'dark', [0, 16, -12, 8], [0.02, 0.08, 0.1, 0.14])
+      : ['#4ADEE8', '#8CA8F8', '#6CF0F4', '#B8D4FF'],
+    bubble: customAccent
+      ? deriveAccentPalette(customAccent, 'dark', [0, 8, -8], [0.1, 0.16, 0.04])
+      : ['#8BF2FA', '#C2F6FF', '#6CDCE8'],
+    ember: customAccent
+      ? deriveAccentPalette(customAccent, 'dark', [0, -10, 14, -18], [0.04, 0, 0.14, -0.04])
+      : ['#F6B24C', '#F08B62', '#F9D67A', '#E8613C'],
+    petal: customAccent
+      ? deriveAccentPalette(customAccent, 'light', [0, 8, -10, 14], [0.02, 0.1, -0.06, 0.14])
+      : ['#C95A72', '#D9788C', '#B2435D', '#E394A4'],
+    gold: customAccent
+      ? [mixHex('#BA8D2C', customAccent, 0.35), mixHex('#CFA442', customAccent, 0.25), mixHex('#9E731D', customAccent, 0.4)]
+      : ['#BA8D2C', '#CFA442', '#9E731D'],
+    ring: customAccent
+      ? deriveAccentPalette(customAccent, 'light', [0, 14, -12, 6], [0.06, 0.12, 0.02, 0.1])
+      : ['#4B8CD6', '#6AA3E2', '#3B7CC6', '#7CB6EA'],
+    crystal: customAccent
+      ? deriveAccentPalette(customAccent, 'light', [0, -10, 14, -4], [-0.04, 0.04, 0.1, -0.08])
+      : ['#255FA6', '#3878C4', '#4D91DB', '#1F5294'],
+  }
 }
 
 export function createAmbientScene(
@@ -99,49 +157,52 @@ export function createAmbientScene(
   width: number,
   height: number,
   rng: RngFn = Math.random,
+  accent?: string | null,
 ): AmbientScene {
   const w = Math.max(1, width)
   const h = Math.max(1, height)
   const particles: AmbientParticle[] = []
   let shootingStar: ShootingStar | null = null
+  const customAccent = resolveParticleAccent(surface, accent)
+  const palettes = ambientPalettes(customAccent)
 
   if (surface === 'cosmos') {
-    const starPalette = ['#EEF2FF', '#D4C4FF', '#B89EFF', '#C6D8FF']
-    for (let i = 0; i < 50; i++) {
-      const baseAlpha = range(rng, 0.24, 0.84)
+    // 흰 별 위주면 작업 영역 유리막(약 62 %) 아래에서 무채색 회색 점으로만 보인다(실측 ΔRGB 16/15/16).
+    // 그래서 별도 강조색 계열로 칠하고, 흰빛은 가장 밝은 한 색에만 남긴다.
+    for (let i = 0; i < 52; i++) {
+      const baseAlpha = range(rng, 0.36, 0.92)
       particles.push({
         kind: 'star',
         x: rng() * w,
         y: rng() * h,
         vx: range(rng, -1.3, 1.3),
         vy: range(rng, -0.9, 0.9),
-        size: range(rng, 0.65, 1.9),
+        size: range(rng, 0.7, 2.0),
         alpha: baseAlpha,
         baseAlpha,
         phase: rng() * TWO_PI,
         speed: range(rng, 0.8, 2.3),
         angle: 0,
         spin: 0,
-        hue: pick(rng, starPalette),
+        ...toned(rng, palettes.star),
       })
     }
-    const dustPalette = ['#B89EFF', '#D5B8FF', '#9BB8F8']
-    for (let i = 0; i < 18; i++) {
-      const baseAlpha = range(rng, 0.11, 0.32)
+    for (let i = 0; i < 20; i++) {
+      const baseAlpha = range(rng, 0.26, 0.5)
       particles.push({
         kind: 'dust',
-        x: leftBiasedX(rng, w, 0.36),
+        x: stageSpreadX(rng, w, 0.34, 0.38),
         y: rng() * h,
         vx: range(rng, 2.5, 8.5),
         vy: range(rng, -4.5, 4.5),
-        size: range(rng, 1.8, 4.5),
+        size: range(rng, 1.9, 4.6),
         alpha: baseAlpha,
         baseAlpha,
         phase: rng() * TWO_PI,
         speed: range(rng, 0.4, 1.1),
         angle: 0,
         spin: 0,
-        hue: pick(rng, dustPalette),
+        ...toned(rng, palettes.dust),
       })
     }
     shootingStar = {
@@ -150,136 +211,129 @@ export function createAmbientScene(
       y: 0,
       vx: 0,
       vy: 0,
-      length: 105,
+      length: 110,
       life: 0,
       maxLife: 0.72,
-      cooldown: range(rng, 2.6, 5.8),
+      cooldown: range(rng, 2.2, 5.2),
     }
   } else if (surface === 'botanical') {
-    const fireflyPalette = ['#F4CA64', '#E6B247', '#F9E498', '#B8E986']
-    for (let i = 0; i < 28; i++) {
-      const baseAlpha = range(rng, 0.22, 0.74)
+    for (let i = 0; i < 30; i++) {
+      const baseAlpha = range(rng, 0.28, 0.82)
       particles.push({
         kind: 'firefly',
-        x: leftBiasedX(rng, w, 0.45),
+        x: stageSpreadX(rng, w, 0.36, 0.42),
         y: rng() * h,
         vx: range(rng, -7, 9),
         vy: range(rng, -11, -2.5),
-        size: range(rng, 1.5, 3.7),
+        size: range(rng, 1.6, 3.8),
         alpha: baseAlpha,
         baseAlpha,
         phase: rng() * TWO_PI,
         speed: range(rng, 0.65, 1.65),
         angle: rng() * TWO_PI,
         spin: range(rng, 0.3, 0.9),
-        hue: pick(rng, fireflyPalette),
+        ...toned(rng, palettes.firefly),
       })
     }
   } else if (surface === 'abyssal') {
-    const motePalette = ['#4ADEE8', '#8CA8F8', '#6CF0F4', '#B8D4FF']
-    for (let i = 0; i < 24; i++) {
-      const baseAlpha = range(rng, 0.18, 0.6)
+    for (let i = 0; i < 26; i++) {
+      const baseAlpha = range(rng, 0.24, 0.68)
       particles.push({
         kind: 'mote',
-        x: leftBiasedX(rng, w, 0.4),
+        x: stageSpreadX(rng, w, 0.34, 0.4),
         y: rng() * h,
         vx: range(rng, -4, 4),
         vy: range(rng, -15, -5),
-        size: range(rng, 1.4, 3.6),
+        size: range(rng, 1.5, 3.8),
         alpha: baseAlpha,
         baseAlpha,
         phase: rng() * TWO_PI,
         speed: range(rng, 0.55, 1.45),
         angle: rng() * TWO_PI,
         spin: range(rng, 0.4, 1.0),
-        hue: pick(rng, motePalette),
+        ...toned(rng, palettes.mote),
       })
     }
-    const bubblePalette = ['#8BF2FA', '#C2F6FF', '#6CDCE8']
-    for (let i = 0; i < 14; i++) {
-      const baseAlpha = range(rng, 0.18, 0.46)
+    for (let i = 0; i < 16; i++) {
+      const baseAlpha = range(rng, 0.24, 0.54)
       particles.push({
         kind: 'bubble',
-        x: leftBiasedX(rng, w, 0.46),
+        x: stageSpreadX(rng, w, 0.36, 0.44),
         y: rng() * h,
         vx: range(rng, -3, 3),
         vy: range(rng, -24, -10),
-        size: range(rng, 2.4, 7.2),
+        size: range(rng, 2.6, 7.4),
         alpha: baseAlpha,
         baseAlpha,
         phase: rng() * TWO_PI,
         speed: range(rng, 0.9, 1.9),
         angle: 0,
         spin: 0,
-        hue: pick(rng, bubblePalette),
+        ...toned(rng, palettes.bubble),
       })
     }
   } else if (surface === 'ember') {
-    const emberPalette = ['#F6B24C', '#F08B62', '#F9D67A', '#E8613C']
-    for (let i = 0; i < 32; i++) {
-      const baseAlpha = range(rng, 0.24, 0.78)
+    for (let i = 0; i < 34; i++) {
+      const baseAlpha = range(rng, 0.3, 0.84)
       particles.push({
         kind: 'ember',
-        x: leftBiasedX(rng, w, 0.4),
+        x: stageSpreadX(rng, w, 0.35, 0.42),
         y: rng() * h,
         vx: range(rng, -6, 13),
         vy: range(rng, -28, -10),
-        size: range(rng, 1.1, 2.9),
+        size: range(rng, 1.2, 3.0),
         alpha: baseAlpha,
         baseAlpha,
         phase: rng() * TWO_PI,
         speed: range(rng, 1.3, 3.0),
         angle: rng() * TWO_PI,
         spin: range(rng, 0.5, 1.4),
-        hue: pick(rng, emberPalette),
+        ...toned(rng, palettes.ember),
       })
     }
   } else if (surface === 'washi') {
-    const petalPalette = ['#D98B98', '#E5AEB8', '#C67484', '#EEBCC5']
-    for (let i = 0; i < 20; i++) {
-      const baseAlpha = range(rng, 0.28, 0.62)
+    for (let i = 0; i < 22; i++) {
+      const baseAlpha = range(rng, 0.38, 0.72)
       particles.push({
         kind: 'petal',
-        x: leftBiasedX(rng, w, 0.52),
+        x: stageSpreadX(rng, w, 0.36, 0.46),
         y: rng() * h,
         vx: range(rng, 9, 24),
         vy: range(rng, 12, 26),
-        size: range(rng, 4.4, 8.0),
+        size: range(rng, 4.6, 8.2),
         alpha: baseAlpha,
         baseAlpha,
         phase: rng() * TWO_PI,
         speed: range(rng, 0.75, 1.65),
         angle: rng() * TWO_PI,
         spin: range(rng, -1.2, 1.2),
-        hue: pick(rng, petalPalette),
+        ...toned(rng, palettes.petal),
       })
     }
-    const goldPalette = ['#C8A046', '#DFBE64', '#B88E34']
-    for (let i = 0; i < 16; i++) {
-      const baseAlpha = range(rng, 0.2, 0.48)
+    for (let i = 0; i < 18; i++) {
+      const baseAlpha = range(rng, 0.3, 0.6)
       particles.push({
         kind: 'gold',
-        x: leftBiasedX(rng, w, 0.45),
+        x: stageSpreadX(rng, w, 0.34, 0.44),
         y: rng() * h,
         vx: range(rng, 2.5, 10),
         vy: range(rng, 3.5, 11),
-        size: range(rng, 1.2, 2.5),
+        size: range(rng, 1.4, 2.8),
         alpha: baseAlpha,
         baseAlpha,
         phase: rng() * TWO_PI,
         speed: range(rng, 0.95, 2.2),
         angle: rng() * TWO_PI,
         spin: range(rng, -1.1, 1.1),
-        hue: pick(rng, goldPalette),
+        ...toned(rng, palettes.gold),
       })
     }
   } else if (surface === 'glacier') {
-    const ringPalette = ['#7BAEE8', '#A5BAE8', '#68B8E0', '#9DC4EE']
-    for (let i = 0; i < 14; i++) {
-      const baseAlpha = range(rng, 0.14, 0.34)
+    for (let i = 0; i < 16; i++) {
+      const baseAlpha = range(rng, 0.22, 0.46)
       particles.push({
         kind: 'ring',
-        x: leftBiasedX(rng, w, 0.44),
+        x: stageSpreadX(rng, w, 0.34, 0.44),
         y: rng() * h,
         vx: range(rng, 2, 8),
         vy: range(rng, -9, -2.5),
@@ -290,32 +344,31 @@ export function createAmbientScene(
         speed: range(rng, 0.4, 1.0),
         angle: rng() * TWO_PI,
         spin: range(rng, -0.3, 0.3),
-        hue: pick(rng, ringPalette),
-        secondaryHue: pick(rng, ringPalette),
+        ...toned(rng, palettes.ring),
+        ...tonedSecondary(rng, palettes.ring),
       })
     }
-    const crystalPalette = ['#4E8AD2', '#6DA8E6', '#83C2EC', '#3D74BC']
-    for (let i = 0; i < 14; i++) {
-      const baseAlpha = range(rng, 0.18, 0.46)
+    for (let i = 0; i < 18; i++) {
+      const baseAlpha = range(rng, 0.34, 0.66)
       particles.push({
         kind: 'crystal',
-        x: leftBiasedX(rng, w, 0.5),
+        x: stageSpreadX(rng, w, 0.36, 0.46),
         y: rng() * h,
         vx: range(rng, -4, 9),
         vy: range(rng, 6, 16),
-        size: range(rng, 3.8, 7.6),
+        size: range(rng, 4.2, 8.0),
         alpha: baseAlpha,
         baseAlpha,
         phase: rng() * TWO_PI,
         speed: range(rng, 0.55, 1.25),
         angle: rng() * TWO_PI,
         spin: range(rng, -0.55, 0.55),
-        hue: pick(rng, crystalPalette),
+        ...toned(rng, palettes.crystal),
       })
     }
   }
 
-  return { surface, width: w, height: h, time: 0, particles, shootingStar }
+  return { surface, width: w, height: h, time: 0, particles, shootingStar, accent: customAccent }
 }
 
 export function resizeAmbientScene(scene: AmbientScene, width: number, height: number): void {
@@ -329,6 +382,25 @@ export function resizeAmbientScene(scene: AmbientScene, width: number, height: n
   }
   scene.width = nextW
   scene.height = nextH
+}
+
+/**
+ * 강조색만 바뀌었을 때(서피스는 그대로) 위치·위상·시간·유성 쿨다운은 두고 색만 바꾼다.
+ * 각 입자는 팔레트 안의 상대 자리(`tone`)를 새 팔레트에서도 그대로 받으므로,
+ * 색 선택기를 끌어도 입자가 튀거나 색이 뒤섞이지 않고 같은 톤 배치로 부드럽게 바뀐다.
+ * 반환값: 실제로 색이 바뀌었으면 true.
+ */
+export function recolorAmbientScene(scene: AmbientScene, accent?: string | null): boolean {
+  const nextAccent = resolveParticleAccent(scene.surface, accent)
+  if (nextAccent === scene.accent) return false
+  const palettes = ambientPalettes(nextAccent)
+  for (const p of scene.particles) {
+    const palette = palettes[p.kind]
+    p.hue = paletteAt(palette, p.tone)
+    if (p.secondaryTone !== undefined) p.secondaryHue = paletteAt(palette, p.secondaryTone)
+  }
+  scene.accent = nextAccent
+  return true
 }
 
 /** 1 프레임 물리 갱신. `dtSec` 는 큰 탭 복귀 점프를 막기 위해 최대 0.1초로 제한한다. */
@@ -401,12 +473,12 @@ export function stepAmbientScene(
     if (p.y < -pad) {
       p.y = h + pad
       if (p.kind === 'firefly' || p.kind === 'mote' || p.kind === 'bubble' || p.kind === 'ember' || p.kind === 'ring') {
-        p.x = leftBiasedX(rng, w, 0.44)
+        p.x = stageSpreadX(rng, w, 0.35, 0.42)
       }
     } else if (p.y > h + pad) {
       p.y = -pad
       if (p.kind === 'petal' || p.kind === 'gold' || p.kind === 'crystal') {
-        p.x = leftBiasedX(rng, w, 0.52)
+        p.x = stageSpreadX(rng, w, 0.36, 0.46)
       }
     }
   }
@@ -442,15 +514,15 @@ export function stepAmbientScene(
 
 /** 테마별 고유 대기 레이어(성좌선 · 숲빛 줄기 · 심해 커스틱 · 등불 열기 · 빙하 프리즘 광선). */
 function renderAtmosphericLayer(ctx: Canvas2DLike, scene: AmbientScene): void {
-  const { surface, width: w, height: h, time } = scene
+  const { surface, width: w, height: h, time, accent } = scene
 
   if (surface === 'cosmos') {
     // 인접 밝은 별들을 가느다란 성좌(별자리) 실선으로 연결
     const bright = scene.particles.filter((p) => p.kind === 'star' && p.size > 1.15)
     let drawn = 0
     ctx.save()
-    ctx.lineWidth = 0.75
-    ctx.strokeStyle = 'rgba(168, 139, 255, 0.28)'
+    ctx.lineWidth = 0.8
+    ctx.strokeStyle = accent ? rgbaHex(accent, 0.32) : 'rgba(168, 139, 255, 0.3)'
     for (let i = 0; i < bright.length && drawn < 18; i++) {
       const a = bright[i]
       for (let j = i + 1; j < bright.length && drawn < 18; j++) {
@@ -460,7 +532,7 @@ function renderAtmosphericLayer(ctx: Canvas2DLike, scene: AmbientScene): void {
         const distSq = dx * dx + dy * dy
         if (distSq > 225 && distSq < 13225) {
           const proximity = 1 - Math.sqrt(distSq) / 115
-          ctx.globalAlpha = proximity * Math.min(a.alpha, b.alpha) * 0.55
+          ctx.globalAlpha = proximity * Math.min(a.alpha, b.alpha) * 0.58
           ctx.beginPath()
           ctx.moveTo(a.x, a.y)
           ctx.lineTo(b.x, b.y)
@@ -472,6 +544,8 @@ function renderAtmosphericLayer(ctx: Canvas2DLike, scene: AmbientScene): void {
     ctx.restore()
   } else if (surface === 'botanical') {
     // 숲 캐노피 사이로 부드럽게 흔들리는 달빛·반딧불 빛줄기 3갈래
+    const beamPrimary = accent ?? '#E2B44C'
+    const beamSecondary = accent ? mixHex(accent, '#82D6A8', 0.45) : '#82D6A8'
     for (let i = 0; i < 3; i++) {
       const sway = Math.sin(time * (0.24 + i * 0.08) + i * 2.1) * 26
       const topX = w * (0.06 + i * 0.14) + sway
@@ -479,9 +553,9 @@ function renderAtmosphericLayer(ctx: Canvas2DLike, scene: AmbientScene): void {
       const beamW = 36 + i * 16
       ctx.save()
       const grad = ctx.createLinearGradient(topX, 0, botX, h * 0.85)
-      grad.addColorStop(0, 'rgba(226, 180, 76, 0.12)')
-      grad.addColorStop(0.55, 'rgba(130, 214, 168, 0.05)')
-      grad.addColorStop(1, 'rgba(226, 180, 76, 0)')
+      grad.addColorStop(0, rgbaHex(beamPrimary, 0.14))
+      grad.addColorStop(0.55, rgbaHex(beamSecondary, 0.06))
+      grad.addColorStop(1, rgbaHex(beamPrimary, 0))
       ctx.fillStyle = grad
       ctx.globalAlpha = 0.65 + 0.25 * Math.sin(time * 0.45 + i)
       ctx.beginPath()
@@ -495,19 +569,21 @@ function renderAtmosphericLayer(ctx: Canvas2DLike, scene: AmbientScene): void {
     }
   } else if (surface === 'abyssal') {
     // 심해 커스틱(수면 굴절) 시안 빛 파동 리본 3줄
+    const wavePrimary = accent ?? '#4ADEE8'
+    const waveSecondary = accent ? mixHex(accent, '#6CB2F8', 0.4) : '#6CB2F8'
     for (let i = 0; i < 3; i++) {
       const baseY = h * (0.18 + i * 0.27)
       const phase = time * (0.42 + i * 0.14) + i * 1.9
       const amp = 18 + i * 7
       ctx.save()
       const grad = ctx.createLinearGradient(0, baseY, w * 0.72, baseY)
-      grad.addColorStop(0, 'rgba(74, 222, 232, 0.2)')
-      grad.addColorStop(0.5, 'rgba(108, 178, 248, 0.1)')
-      grad.addColorStop(1, 'rgba(74, 222, 232, 0)')
+      grad.addColorStop(0, rgbaHex(wavePrimary, 0.22))
+      grad.addColorStop(0.5, rgbaHex(waveSecondary, 0.11))
+      grad.addColorStop(1, rgbaHex(wavePrimary, 0))
       ctx.strokeStyle = grad
       ctx.lineWidth = 14 - i * 2.5
       ctx.lineCap = 'round'
-      ctx.globalAlpha = 0.48 + 0.2 * Math.sin(phase)
+      ctx.globalAlpha = 0.5 + 0.2 * Math.sin(phase)
       ctx.beginPath()
       ctx.moveTo(-20, baseY + Math.sin(phase) * amp)
       ctx.bezierCurveTo(
@@ -523,17 +599,19 @@ function renderAtmosphericLayer(ctx: Canvas2DLike, scene: AmbientScene): void {
     }
   } else if (surface === 'ember') {
     // 하단 등불 화로에서 은은히 피어오르는 주홍빛 열기 플룸
+    const plumePrimary = accent ?? '#F08B62'
+    const plumeSecondary = accent ? mixHex(accent, '#F6B24C', 0.45) : '#F6B24C'
     for (let i = 0; i < 2; i++) {
       const drift = Math.sin(time * (0.55 + i * 0.2) + i * 2.4) * 22
       const baseX = w * (0.1 + i * 0.16) + drift
       const plumeW = w * 0.18
       ctx.save()
       const grad = ctx.createLinearGradient(baseX, h, baseX, h * 0.32)
-      grad.addColorStop(0, 'rgba(240, 139, 98, 0.14)')
-      grad.addColorStop(0.45, 'rgba(246, 178, 76, 0.06)')
-      grad.addColorStop(1, 'rgba(240, 139, 98, 0)')
+      grad.addColorStop(0, rgbaHex(plumePrimary, 0.16))
+      grad.addColorStop(0.45, rgbaHex(plumeSecondary, 0.07))
+      grad.addColorStop(1, rgbaHex(plumePrimary, 0))
       ctx.fillStyle = grad
-      ctx.globalAlpha = 0.6 + 0.25 * Math.sin(time * 0.9 + i)
+      ctx.globalAlpha = 0.62 + 0.25 * Math.sin(time * 0.9 + i)
       ctx.beginPath()
       ctx.moveTo(baseX - plumeW * 0.5, h)
       ctx.bezierCurveTo(
@@ -558,6 +636,8 @@ function renderAtmosphericLayer(ctx: Canvas2DLike, scene: AmbientScene): void {
     }
   } else if (surface === 'glacier') {
     // 빙하 상공을 가르는 서늘한 대각선 프리즘 오로라 빛줄기
+    const rayPrimary = accent ?? '#255FA6'
+    const raySecondary = accent ? mixHex(accent, '#74BCF0', 0.45) : '#74BCF0'
     for (let i = 0; i < 3; i++) {
       const shift = Math.sin(time * (0.28 + i * 0.09) + i * 1.7) * 24
       const x0 = w * (0.04 + i * 0.17) + shift
@@ -565,11 +645,11 @@ function renderAtmosphericLayer(ctx: Canvas2DLike, scene: AmbientScene): void {
       const bandW = 28 + i * 12
       ctx.save()
       const grad = ctx.createLinearGradient(x0, 0, x1, h * 0.75)
-      grad.addColorStop(0, 'rgba(37, 95, 166, 0.09)')
-      grad.addColorStop(0.5, 'rgba(116, 188, 240, 0.07)')
+      grad.addColorStop(0, rgbaHex(rayPrimary, 0.12))
+      grad.addColorStop(0.5, rgbaHex(raySecondary, 0.09))
       grad.addColorStop(1, 'rgba(255, 255, 255, 0)')
       ctx.fillStyle = grad
-      ctx.globalAlpha = 0.65 + 0.25 * Math.cos(time * 0.4 + i)
+      ctx.globalAlpha = 0.68 + 0.25 * Math.cos(time * 0.4 + i)
       ctx.beginPath()
       ctx.moveTo(x0, 0)
       ctx.lineTo(x0 + bandW, 0)
@@ -597,6 +677,11 @@ export function renderAmbientScene(ctx: Canvas2DLike, scene: AmbientScene): void
       ctx.arc(p.x, p.y, p.size, 0, TWO_PI)
       ctx.fill()
       if (p.size > 1.32) {
+        // 밝은 별은 제 색의 옅은 후광을 둘러 유리막 아래에서도 색(테마)이 읽히게 한다
+        ctx.globalAlpha = p.alpha * 0.2
+        ctx.beginPath()
+        ctx.arc(p.x, p.y, p.size * 3.4, 0, TWO_PI)
+        ctx.fill()
         // 4각 성광 십자 플레어
         const arm = p.size * 3.4
         ctx.globalAlpha = p.alpha * 0.42
@@ -719,7 +804,7 @@ export function renderAmbientScene(ctx: Canvas2DLike, scene: AmbientScene): void
       // 6각 회전 눈결정(빙하 스타)
       ctx.globalAlpha = p.alpha
       ctx.strokeStyle = p.hue
-      ctx.lineWidth = 0.95
+      ctx.lineWidth = 1.15
       ctx.lineCap = 'round'
       ctx.translate(p.x, p.y)
       ctx.rotate(p.angle)
@@ -733,10 +818,10 @@ export function renderAmbientScene(ctx: Canvas2DLike, scene: AmbientScene): void
         ctx.lineTo(cx, cy)
       }
       ctx.stroke()
-      ctx.globalAlpha = p.alpha * 0.75
+      ctx.globalAlpha = p.alpha * 0.85
       ctx.fillStyle = '#FFFFFF'
       ctx.beginPath()
-      ctx.arc(0, 0, r * 0.22, 0, TWO_PI)
+      ctx.arc(0, 0, r * 0.24, 0, TWO_PI)
       ctx.fill()
     }
 
@@ -752,9 +837,11 @@ export function renderAmbientScene(ctx: Canvas2DLike, scene: AmbientScene): void
     const tailY = star.y - (star.vy / mag) * star.length
 
     ctx.save()
+    const tailColor = scene.accent ?? '#A88BFF'
+    const midColor = scene.accent ? mixHex(scene.accent, '#FFFFFF', 0.25) : '#B89EFF'
     const grad = ctx.createLinearGradient(tailX, tailY, star.x, star.y)
-    grad.addColorStop(0, 'rgba(168, 139, 255, 0)')
-    grad.addColorStop(0.65, 'rgba(184, 158, 255, 0.52)')
+    grad.addColorStop(0, rgbaHex(tailColor, 0))
+    grad.addColorStop(0.65, rgbaHex(midColor, 0.56))
     grad.addColorStop(1, 'rgba(255, 255, 255, 0.96)')
     ctx.globalAlpha = fade * 0.88
     ctx.strokeStyle = grad

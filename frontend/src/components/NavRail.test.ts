@@ -1,0 +1,202 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as Vue from 'vue'
+import { nextTick, reactive, ref } from 'vue'
+import source from './NavRail.vue?raw'
+import * as navRailArc from './navRailArc'
+import * as navSections from '../utils/navSections'
+import * as useViewMode from '../composables/useViewMode'
+import * as promptTokens from '../utils/promptTokens'
+import { FAMILY_INFO } from '../composables/useWorkspaceFamily'
+import { compileSfc } from '../testing/compileSfc'
+import { byClass, mountFake, type Mounted } from '../testing/fakeDomRenderer'
+
+const ROUTES = ['t2i', 'i2i', 'inpaint', 'event', 'search', 'batch', 'gallery', 'xyz', 'png', 'fav', 'settings', 'editor', 'creator', 'chat']
+  .map((name) => ({ path: name === 't2i' ? '/' : `/${name}`, name, meta: { title: name.toUpperCase() } }))
+
+// 가짜 렌더러엔 querySelector 가 없어 <Teleport to="body"> 를 풀 수 없다 — 이름표는 이 테스트 밖이라 제자리에 그린다.
+const VueWithInlineTeleport = {
+  ...Vue,
+  Teleport: Vue.defineComponent({ setup: (_p, { slots }) => () => Vue.h(Vue.Fragment, slots.default?.()) }),
+}
+
+const route = reactive({ name: 't2i' as string })
+const push = vi.fn()
+
+const NavRail = compileSfc(source, 'nav-rail-test', {
+  'vue-router': { useRouter: () => ({ push }), useRoute: () => route },
+  '../composables/useWorkspaceFamily': { FAMILY_INFO, useWorkspaceFamily: () => ({ activeFamily: ref('anima') }) },
+  '../router.js': { routes: ROUTES },
+  '../stores/widgetStore.js': { requestAction: vi.fn(), state: { values: {} } },
+  '../utils/navSections': navSections,
+  '../composables/useViewMode': useViewMode,
+  '../theme/applyTheme': {
+    getThemeState: () => ({ preset: 'cosmos', overrides: {}, artworkEnabled: true, bgAnimationEnabled: true, uiMotionEnabled: true, celebrationEnabled: true }),
+    getSurfaceForPreset: () => 'cosmos',
+    subscribeTheme: () => () => {},
+  },
+  '../utils/promptTokens': promptTokens,
+  './navRailArc': navRailArc,
+}, VueWithInlineTeleport)
+
+/** `<style scoped>` 안에서 선택자 하나의 선언 블록. */
+function rule(selector: string): string {
+  const style = source.slice(source.indexOf('<style scoped>'))
+  const at = style.indexOf(`\n${selector} {`)
+  if (at < 0) throw new Error(`no rule ${selector}`)
+  return style.slice(at, style.indexOf('}', at))
+}
+
+let view: Mounted | null = null
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  route.name = 't2i'
+  const storage = new Map<string, string>([['navRailCollapsed', '0']])
+  vi.stubGlobal('window', {
+    localStorage: {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => { storage.set(k, v) },
+      removeItem: (k: string) => { storage.delete(k) },
+    },
+    addEventListener() {},
+    removeEventListener() {},
+  })
+})
+
+afterEach(() => {
+  view?.unmount()
+  view = null
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+function railClass(): string[] {
+  return String(byClass(view!.root, 'nav-rail')[0].props.class).split(/\s+/)
+}
+
+describe('NavRail width motion', () => {
+  it('switches between hub (196px) and workspace arc (244px) modes without a width transition', async () => {
+    view = mountFake(NavRail)
+    expect(railClass()).toContain('workspace-arc')
+    expect(railClass()).not.toContain('is-collapse-animating')
+    route.name = 'hub'
+    await nextTick()
+    expect(railClass()).not.toContain('workspace-arc')
+    expect(railClass()).not.toContain('is-collapse-animating')
+    // 폭 전환은 기본 규칙에 없다 — 모드 전환이 한 프레임에 끝난다
+    expect(rule('.nav-rail')).not.toMatch(/transition/)
+    expect(rule('.nav-rail')).toMatch(/width:\s*196px/)
+    expect(rule('.nav-rail.workspace-arc:not(.collapsed)')).toMatch(/width:\s*244px/)
+  })
+
+  it('animates the width only while the user collapses or expands the rail', async () => {
+    view = mountFake(NavRail)
+    expect(rule('.nav-rail.is-collapse-animating')).toMatch(/transition:\s*width 0\.2s/)
+    byClass(view.root, 'rail-toggle')[0].props.onClick()
+    await nextTick()
+    expect(railClass()).toEqual(expect.arrayContaining(['collapsed', 'is-collapse-animating']))
+    vi.advanceTimersByTime(300)
+    await nextTick()
+    expect(railClass()).toContain('collapsed')
+    expect(railClass()).not.toContain('is-collapse-animating')
+  })
+})
+
+describe('NavRail arc layout', () => {
+  it('places every node from the arc geometry before the first measurement', () => {
+    view = mountFake(NavRail)
+    const slots = byClass(view.root, 'arc-slot')
+    expect(slots.map((s) => s.props['data-arc-key'])).toEqual(['t2i', 'i2i', 'inpaint', 'editor', 'batch', 'creator', 'tools'])
+    slots.forEach((slot, i) => {
+      const expected = navRailArc.roundPx(navRailArc.estimatedArcOffset(navRailArc.ARC_NODE_TS[i]))
+      expect(slot.props.style['--arc-x']).toBe(`${expected}px`)
+    })
+    const ribbon = byClass(view.root, 'arc-ribbon')[0]
+    expect(ribbon.props.d).toBe(navRailArc.GRAND_ARC_PATH)
+  })
+
+  it('widens the list clip to the rail edge by exactly the content inset the arc math assumes', () => {
+    const inset = navRailArc.ARC_CONTENT_INSET
+    expect(rule('.nav-rail.workspace-arc:not(.collapsed)')).toContain(`padding: 12px 10px 30px ${inset}px`)
+    expect(rule('.arc-list')).toContain(`margin-left: -${inset}px`)
+    expect(rule('.arc-list')).toContain(`padding: 20px 0 14px ${inset}px`)
+    // 노드 반지름(32/2) + 광채 inset 8 = 광채 반지름
+    expect(rule('.arc-node')).toMatch(/width:\s*32px/)
+    expect(rule('.arc-halo')).toMatch(/inset:\s*-8px/)
+    expect(navRailArc.ARC_HALO_RADIUS).toBe(16 + 8)
+  })
+
+  it('expresses the arc entrance with translate/opacity only', () => {
+    const style = source.slice(source.indexOf('<style scoped>'))
+    const keyframes = style.match(/@keyframes ur-rail-arc-[\s\S]*?\n\}/g) || []
+    expect(keyframes).toHaveLength(2)
+    for (const k of keyframes) {
+      const props = [...k.matchAll(/([a-z-]+):/g)].map((m) => m[1])
+      expect(props.every((p) => p === 'opacity' || p === 'translate')).toBe(true)
+    }
+  })
+
+  it('moves the curve and the nodes by the same distance so nodes stay on the curve while it sweeps in', () => {
+    const style = source.slice(source.indexOf('<style scoped>'))
+    const fromShift = (name: string) => {
+      const at = style.indexOf(`@keyframes ${name} {`)
+      const block = at < 0 ? '' : style.slice(at, style.indexOf('\n}', at))
+      return block.match(/from \{[^}]*translate:\s*(-?[\d.]+px)/)?.[1]
+    }
+    expect(fromShift('ur-rail-arc-sweep')).toBeDefined()
+    expect(fromShift('ur-rail-arc-sweep')).toBe(fromShift('ur-rail-arc-follow'))
+  })
+
+  it('wraps the sub-mode chips inside the list clip using the per-slot wrap bound, never the slot\'s own --arc-x', () => {
+    // 슬롯은 transform 으로만 밀린다 — 줄바꿈 폭은 슬롯 폭(100%)에서 들여쓰기와 슬롯별 상한
+    // (--arc-wrap, 없으면 곡선 최댓값 --arc-x-max)을 뺀다.
+    expect(rule('.arc-slot')).toMatch(/transform:\s*translateX\(var\(--arc-x/)
+    const drawer = rule('.arc-sub-drawer')
+    const indent = drawer.match(/margin-left:\s*(\d+)px/)?.[1]
+    expect(indent).toBeDefined()
+    expect(drawer).toContain(`max-width: calc(100% - ${indent}px - var(--arc-wrap, var(--arc-x-max, 49px)))`)
+    // 12-07 실앱 진동 회귀 방지: 칩 폭이 슬롯별 --arc-x 에 기대면 칩 줄 수 ↔ 노드 y ↔ --arc-x 가
+    // 서로를 바꾸며 끝없이 돈다(ResizeObserver loop 경고). 레이아웃에 영향을 주는 규칙은
+    // --arc-x 를 읽으면 안 된다 — transform 만 읽을 수 있다.
+    expect(drawer).not.toMatch(/var\(--arc-x[,)]/)
+    const style = source.slice(source.indexOf('<style scoped>'))
+    const layoutUses = style.split('\n').filter((l) => /var\(--arc-x[,)]/.test(l) && !/transform|translate/.test(l))
+    expect(layoutUses).toEqual([])
+  })
+
+  it('binds --arc-x-max on the list from the arc peak, independent of node positions', () => {
+    expect(source).toMatch(/class="arc-list"[\s\S]{0,200}'--arc-x-max'/)
+    expect(source).toContain('arcPeakOffset(svgRect, contentLeft)')
+  })
+
+  it('starts every slot\'s chip wrap bound at the safe curve peak before the first measurement', () => {
+    view = mountFake(NavRail)
+    const list = byClass(view.root, 'arc-list')[0]
+    const peak = list.props.style['--arc-x-max']
+    expect(peak).toBe(`${navRailArc.roundPx(navRailArc.ESTIMATED_ARC_PEAK_OFFSET)}px`)
+    for (const slot of byClass(view.root, 'arc-slot')) expect(slot.props.style['--arc-wrap']).toBe(peak)
+  })
+
+  it('feeds measured node offsets into the wrap bound only through the grow-only ratchet', () => {
+    // 슬롯별 실측 이동량을 줄바꿈 폭에 쓰는 길은 nextArcWrapBounds 하나뿐이다(커지기만 해서 멈춘다).
+    expect(source).toContain('nextArcWrapBounds(base, next, peak)')
+    const script = source.slice(source.indexOf('<script setup'), source.indexOf('</script>'))
+    const assigns = script.split('\n').filter((l) => /arcWrapBounds\.value\s*=[^=]/.test(l)).map((l) => l.trim())
+    expect(assigns).toEqual([
+      'if (!sameNumbers(wrap, arcWrapBounds.value)) arcWrapBounds.value = wrap',
+      "if (typeof requestAnimationFrame !== 'function') { arcWrapBounds.value = wrap; pendingArcWrap = null; return }",
+      'if (pendingArcWrap) arcWrapBounds.value = pendingArcWrap',
+      "if (!list || !svg) { measuredArcX.value = {}; measuredActivePoint.value = null; arcWrapBounds.value = {}; return }",
+    ])
+  })
+
+  it('never resizes slots synchronously inside the ResizeObserver callback (that logs \'ResizeObserver loop\')', () => {
+    // 콜백·스크롤은 measureArc() — 상한은 다음 프레임(queueArcWrap)에 적용된다. 바로 적용(measureArc(true))은
+    // 항목 구성이 바뀐 직후 post-flush 감시(attachArcObserver)에서만 쓴다.
+    expect(source).toMatch(/new ResizeObserver\(\(\) => measureArc\(\)\)/)
+    expect(source).toMatch(/requestAnimationFrame\(\(\) => \{ arcFrame = 0; measureArc\(\) \}\)/)
+    expect(source.match(/measureArc\(true\)/g)).toHaveLength(1)
+    expect(source).toMatch(/function attachArcObserver\(\) \{[\s\S]*?measureArc\(true\)[\s\S]*?new ResizeObserver/)
+    expect(source).toMatch(/function queueArcWrap[\s\S]*?requestAnimationFrame\(/)
+  })
+})

@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
+import { relativeLuminance } from './applyTheme'
 import { ARTWORK_SURFACE_IDS } from './artworkAssets'
+import { PRESETS } from './presets'
 import {
   createAmbientScene,
+  recolorAmbientScene,
   renderAmbientScene,
   resizeAmbientScene,
   stepAmbientScene,
@@ -119,6 +122,97 @@ describe('ambientParticles 2D 캔버스 엔진', () => {
     for (const p of scene.particles) {
       expect(Number.isFinite(p.x)).toBe(true)
       expect(Number.isFinite(p.y)).toBe(true)
+    }
+  })
+
+  it('강조색 덮어쓰기가 없거나 프리셋 자기 강조색이면 프리셋 시그니처 팔레트 그대로다', () => {
+    for (const surface of ARTWORK_SURFACE_IDS) {
+      const base = createAmbientScene(surface, 1280, 720, seededRng(5))
+      const same = createAmbientScene(surface, 1280, 720, seededRng(5), PRESETS[surface].accent)
+      const none = createAmbientScene(surface, 1280, 720, seededRng(5), null)
+      expect(base.accent, surface).toBeNull()
+      expect(same.accent, surface).toBeNull()
+      expect(same.particles.map(p => p.hue), surface).toEqual(base.particles.map(p => p.hue))
+      expect(none.particles.map(p => p.hue), surface).toEqual(base.particles.map(p => p.hue))
+    }
+  })
+
+  it('사용자 강조색을 덮어쓰면 모든 테마의 입자 팔레트가 그 색 계열로 바뀐다', () => {
+    for (const surface of ARTWORK_SURFACE_IDS) {
+      const base = createAmbientScene(surface, 1280, 720, seededRng(5))
+      const green = createAmbientScene(surface, 1280, 720, seededRng(5), '#3ddc84')
+      expect(green.accent, surface).toBe('#3DDC84')
+      expect(green.particles.length, surface).toBe(base.particles.length)
+      const baseHues = new Set(base.particles.map(p => p.hue))
+      const changed = green.particles.filter(p => !baseHues.has(p.hue)).length
+      expect(changed / green.particles.length, surface).toBeGreaterThan(0.6)
+      // 초록 계열: G 채널이 R·B 보다 우세한 입자가 대부분 (washi 금박은 일부만 섞이므로 제외)
+      const main = green.particles.filter(p => p.kind !== 'gold')
+      const greenish = main.filter((p) => {
+        const h = p.hue.slice(1)
+        const [r, g, b] = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16))
+        return g > r && g > b
+      }).length
+      expect(greenish / main.length, surface).toBeGreaterThan(0.6)
+    }
+  })
+
+  it('라이트 테마(washi · glacier)는 밝은 강조색을 받아도 종이 배경에서 보이게 어둡게 칠한다', () => {
+    for (const surface of ['washi', 'glacier'] as const) {
+      const scene = createAmbientScene(surface, 1280, 720, seededRng(8), '#FFE08A')
+      const main = scene.particles.filter(p => p.kind !== 'gold')
+      for (const p of main) expect(relativeLuminance(p.hue), `${surface} ${p.hue}`).toBeLessThan(0.45)
+      // 프리셋 기본 팔레트도 같은 기준을 지킨다
+      for (const p of createAmbientScene(surface, 1280, 720, seededRng(8)).particles) {
+        expect(relativeLuminance(p.hue), `${surface} preset ${p.hue}`).toBeLessThan(0.5)
+      }
+    }
+  })
+
+  it('cosmos 별은 무채색 흰 점이 아니라 테마 보라·청 계열로 칠한다 (유리막 아래에서 색이 읽히게)', () => {
+    const scene = createAmbientScene('cosmos', 1280, 720, seededRng(3))
+    const stars = scene.particles.filter(p => p.kind === 'star')
+    for (const p of stars) {
+      const h = p.hue.slice(1)
+      const [r, g, b] = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16))
+      expect(Math.max(r, g, b) - Math.min(r, g, b), p.hue).toBeGreaterThanOrEqual(45)
+    }
+  })
+
+  it('recolorAmbientScene 은 위치·위상·시간을 그대로 두고, 같은 시드로 새로 만든 장면과 똑같은 색 배치로 바꾼다', () => {
+    for (const surface of ARTWORK_SURFACE_IDS) {
+      const scene = createAmbientScene(surface, 1280, 720, seededRng(9), '#3ddc84')
+      stepAmbientScene(scene, 0.05, seededRng(2))
+      const snapshot = scene.particles.map(p => [p.x, p.y, p.phase, p.angle])
+      const time = scene.time
+      const cooldown = scene.shootingStar?.cooldown
+
+      expect(recolorAmbientScene(scene, '#FF5A5A'), surface).toBe(true)
+      expect(scene.accent, surface).toBe('#FF5A5A')
+      expect(scene.particles.map(p => [p.x, p.y, p.phase, p.angle]), surface).toEqual(snapshot)
+      expect(scene.time, surface).toBe(time)
+      expect(scene.shootingStar?.cooldown, surface).toBe(cooldown)
+      const red = createAmbientScene(surface, 1280, 720, seededRng(9), '#FF5A5A')
+      expect(scene.particles.map(p => [p.hue, p.secondaryHue]), surface)
+        .toEqual(red.particles.map(p => [p.hue, p.secondaryHue]))
+
+      // 프리셋 색으로 되돌리면 시그니처 팔레트, 같은 값이면 아무것도 안 바꾼다
+      expect(recolorAmbientScene(scene, null), surface).toBe(true)
+      const base = createAmbientScene(surface, 1280, 720, seededRng(9))
+      expect(scene.particles.map(p => p.hue), surface).toEqual(base.particles.map(p => p.hue))
+      expect(recolorAmbientScene(scene, PRESETS[surface].accent), surface).toBe(false)
+      expect(scene.particles.map(p => [p.x, p.y, p.phase, p.angle]), surface).toEqual(snapshot)
+    }
+  })
+
+  it('입자가 왼쪽 아트워크 띠에만 몰리지 않고 작업 무대 전체로 퍼진다', () => {
+    for (const surface of ARTWORK_SURFACE_IDS) {
+      const scene = createAmbientScene(surface, 1440, 900, seededRng(21))
+      const xs = scene.particles.map(p => p.x / 1440)
+      const leftBand = xs.filter(x => x < 0.38).length / xs.length
+      const rightHalf = xs.filter(x => x >= 0.5).length / xs.length
+      expect(leftBand, surface).toBeLessThan(0.7)
+      expect(rightHalf, surface).toBeGreaterThan(0.25)
     }
   })
 })

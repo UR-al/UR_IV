@@ -6,7 +6,7 @@
  * golden 값은 `core/theme_presets.py` 가 직접 만들어 `__golden__.json` 에 넣는다
  * (`core/curves.py` ↔ `utils/curves.ts` 와 같은 방식).
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import golden from './__golden__.json'
 import { PRESETS, EDITABLE_KEYS } from './presets'
 import {
@@ -16,6 +16,8 @@ import {
   resolveTheme,
   isValidHex,
   normalizeHex,
+  bootTheme,
+  getThemeState,
 } from './applyTheme'
 
 describe('파이썬과 같은 결과', () => {
@@ -204,3 +206,24 @@ function hslHex(h: number, s: number, l: number): string {
     t.map((v) => Math.round((v + m) * 255).toString(16).padStart(2, '0')).join('').toUpperCase()
   )
 }
+
+describe('저장된 덮어쓰기 정리 (sanitizeOverrides)', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('localStorage 의 덮어쓰기도 허용된 키·유효한 hex 만 정규화해서 읽는다 — 입자 강조색이 쓰레기 값을 받지 않는다', () => {
+    const storage = new Map<string, string>([
+      ['theme.preset', 'cosmos'],
+      ['theme.overrides', JSON.stringify({ accent: '#3ddc84', 'state-ok': 'nope', 'bg-primary': '#000000', junk: 1 })],
+    ])
+    vi.stubGlobal('document', { documentElement: { style: { setProperty() {}, colorScheme: '' }, setAttribute() {} } })
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (k: string) => storage.get(k) ?? null,
+        setItem: (k: string, v: string) => { storage.set(k, String(v)) },
+      },
+      matchMedia: () => ({ matches: false, addEventListener() {} }),
+    })
+    bootTheme()
+    expect(getThemeState().overrides).toEqual({ accent: '#3DDC84' })
+  })
+})
