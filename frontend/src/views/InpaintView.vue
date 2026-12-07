@@ -144,7 +144,7 @@
       <div class="sidebar-footer">
         <button v-if="lastResult" class="act-btn" @click="requestAction('send_to_editor', { path: lastResult })">최근 인페인트 결과를 Editor로 보내기</button>
         <div class="mask-actions">
-          <button class="act-btn" @click="clearMask">비우기</button>
+          <button class="act-btn danger" @click="clearMask">비우기</button>
           <button class="act-btn" @click="undoMask">실행 취소</button>
           <button class="act-btn" @click="redoMask">다시 실행</button>
         </div>
@@ -972,7 +972,7 @@ onUnmounted(() => {
 .tool-grid.small { grid-template-columns: repeat(3, 1fr); }
 .tool-chip { min-height: 30px; padding: 6px 8px; background: var(--bg-button); border: 1px solid var(--border); border-radius: var(--radius-base); color: var(--text-secondary); font-size: var(--fs-meta); font-weight: var(--fw-bold); cursor: pointer; text-align: center; display: flex; align-items: center; justify-content: center; }
 .tool-chip:hover { border-color: var(--text-muted); }
-.tool-chip.active { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); }
+.tool-chip.active { background: color-mix(in srgb, var(--accent) 18%, transparent); border-color: var(--accent); color: var(--accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
 /* 테두리도 선/글자 역할이라 채움용 --state-info 가 아니라 --state-info-fg 를 쓴다 */
 .tool-chip.magnet.active { background: rgba(96,165,250,0.1); border-color: var(--state-info-fg); color: var(--state-info-fg); }
 .slider-row { display: flex; align-items: center; gap: 6px; }
@@ -984,9 +984,13 @@ onUnmounted(() => {
 .seed-input { flex: 1; min-width: 0; }
 .act-btn.seed-btn { flex: 0 0 32px; padding: 0; display: flex; align-items: center; justify-content: center; }
 .mask-actions { display: flex; gap: 3px; }
-.act-btn { flex: 1; height: 30px; padding: 0 8px; background: var(--bg-button); border: 1px solid var(--border); border-radius: var(--radius-base); color: var(--text-secondary); font-size: var(--fs-meta); font-weight: var(--fw-bold); cursor: pointer; }
-.btn-gen { width: 100%; height: 42px; background: var(--accent-fill); border: none; border-radius: var(--radius-pill); color: var(--on-accent); font-weight: var(--fw-bold); font-size: 12px; cursor: pointer; }
-.btn-gen:disabled { opacity: 0.4; }
+.act-btn { flex: 1; height: 30px; padding: 0 8px; background: var(--bg-button); border: 1px solid var(--border); border-radius: var(--radius-base); color: var(--text-secondary); font-size: var(--fs-meta); font-weight: var(--fw-bold); cursor: pointer; transition: border-color 140ms ease, background 140ms ease, color 140ms ease; }
+.act-btn:hover { border-color: var(--text-muted); color: var(--text-primary); }
+.act-btn.danger { color: var(--state-alert-fg); border-color: color-mix(in srgb, var(--state-alert-fg) 42%, transparent); background: color-mix(in srgb, var(--state-alert-fg) 10%, transparent); }
+.act-btn.danger:hover { border-color: var(--state-alert-fg); background: color-mix(in srgb, var(--state-alert-fg) 18%, transparent); }
+.btn-gen { width: 100%; height: 42px; background: var(--accent-fill); border: none; border-radius: var(--radius-pill); color: var(--on-accent); font-weight: var(--fw-bold); font-size: 12px; cursor: pointer; box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 28%, transparent); transition: background 150ms ease, box-shadow 180ms ease, transform 130ms ease; }
+.btn-gen:hover:not(:disabled) { background: var(--accent-fill-hover); transform: translateY(-1px); box-shadow: 0 6px 20px color-mix(in srgb, var(--accent) 38%, transparent); }
+.btn-gen:disabled { opacity: 0.4; box-shadow: none; }
 /* 캔버스 '뒤' 여백은 UI 면이다 — 이미지에 칠해지는 색이 아니라 토큰으로 간다 */
 .canvas-area { flex: 1; min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; background: var(--bg-primary); position: relative; }
 .canvas-wrap { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; position: relative; }
@@ -1005,7 +1009,7 @@ onUnmounted(() => {
 .regions text { fill: white; stroke: black; paint-order: stroke; stroke-width: 2; font-weight: var(--fw-bold); }
 .box-geometry { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin: 6px 0; }
 .box-geometry input { width: 100%; box-sizing: border-box; }
-.tool-chip.protect.active { color: var(--state-success-fg); border-color: currentColor; }
+.tool-chip.protect.active { color: var(--state-ok-fg); border-color: var(--state-ok-fg); background: color-mix(in srgb, var(--state-ok-fg) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--state-ok-fg) 42%, transparent); }
 .cv.overlay { pointer-events: auto; }
 .cv-info { position: absolute; bottom: 8px; right: 12px; color: var(--text-secondary); font-size: var(--fs-label); background: var(--bg-secondary); border: 1px solid var(--border); padding: 2px 8px; border-radius: 4px; pointer-events: none; }
 </style>

@@ -26,8 +26,8 @@
   --surface-card-bg: rgba(19, 24, 45, 0.86);
   --surface-viewport-bg: rgba(7, 9, 20, 0.62);
   --surface-strip-bg: rgba(8, 11, 24, 0.84);
-  --surface-glass-border: rgba(176, 194, 248, 0.16);
-  --surface-specular: rgba(224, 193, 107, 0.18);
+  --surface-glass-border: rgba(168, 139, 255, 0.2);
+  --surface-specular: rgba(168, 139, 255, 0.22);
   --surface-frame-hairline: rgba(196, 212, 255, 0.1);
   --surface-card-shadow: 0 8px 24px rgba(3, 5, 14, 0.42);
 }
@@ -66,8 +66,8 @@
   --surface-card-bg: rgba(14, 29, 45, 0.88);
   --surface-viewport-bg: rgba(5, 12, 20, 0.62);
   --surface-strip-bg: rgba(6, 14, 23, 0.86);
-  --surface-glass-border: rgba(122, 216, 232, 0.16);
-  --surface-specular: rgba(122, 216, 232, 0.18);
+  --surface-glass-border: rgba(74, 222, 232, 0.2);
+  --surface-specular: rgba(74, 222, 232, 0.22);
   --surface-frame-hairline: rgba(144, 198, 244, 0.09);
   --surface-card-shadow: 0 8px 24px rgba(2, 6, 14, 0.46);
 }
@@ -86,8 +86,8 @@
   --surface-card-bg: rgba(31, 22, 21, 0.88);
   --surface-viewport-bg: rgba(15, 10, 10, 0.66);
   --surface-strip-bg: rgba(16, 11, 10, 0.88);
-  --surface-glass-border: rgba(232, 170, 96, 0.17);
-  --surface-specular: rgba(238, 152, 86, 0.16);
+  --surface-glass-border: rgba(240, 139, 98, 0.2);
+  --surface-specular: rgba(240, 139, 98, 0.18);
   --surface-frame-hairline: rgba(236, 186, 140, 0.08);
   --surface-card-shadow: 0 8px 22px rgba(8, 4, 4, 0.46);
 }
@@ -211,12 +211,12 @@
 
 :root[data-surface='cosmos'] .nav.on {
   box-shadow:
-    inset 0 1px 0 rgba(224, 193, 107, 0.22),
-    0 0 0 1px rgba(196, 212, 255, 0.14);
+    inset 0 1px 0 rgba(168, 139, 255, 0.28),
+    0 0 0 1px rgba(168, 139, 255, 0.18);
 }
 
 :root[data-surface='cosmos'] .status-strip {
-  box-shadow: inset 0 1px 0 rgba(224, 193, 107, 0.12);
+  box-shadow: inset 0 1px 0 rgba(168, 139, 255, 0.16);
 }
 
 /* ── 3. 촉각 마이크로 애니메이션 (data-ui-motion="on") ──────────────────────── */

@@ -18,8 +18,8 @@
       <textarea v-else ref="totalPromptRef" v-model="widgets.total_prompt_display"
         class="total-prompt auto-grow" placeholder="최종 프롬프트" @input="autoGrow($event.target)"></textarea>
       <div class="prompt-actions">
-        <button class="optimize-btn" @click="optimizePrompt" title="메인 태그의 중복(다른 칸과 겹친 태그 포함)을 지우고 순서를 정리합니다"><Icon name="wand" /> 최적화</button>
-        <button class="optimize-btn" @click="toggleSeparate" title="표정/배경/포즈/사물/메타 태그를 분류해서 제거하거나 추출"><Icon name="tag" /> 분류</button>
+        <button class="optimize-btn accent-tint" @click="optimizePrompt" title="메인 태그의 중복(다른 칸과 겹친 태그 포함)을 지우고 순서를 정리합니다"><Icon name="wand" /> 최적화</button>
+        <button class="optimize-btn info-tint" @click="toggleSeparate" title="표정/배경/포즈/사물/메타 태그를 분류해서 제거하거나 추출"><Icon name="tag" /> 분류</button>
         <span class="opt-result" v-if="optResult">{{ optResult }}</span>
       </div>
       <!-- 🧹 OPTIMIZE before/after 미리보기 → [적용] 클릭 시 반영 -->
@@ -1159,7 +1159,8 @@ summary::-webkit-details-marker { display: none; }
 .input-group { margin-bottom: 10px; }
 .row { display: flex; gap: 6px; }
 .label-row { align-items: center; margin-bottom: 4px; }
-.small-btn { height: 28px; padding: 0 12px; background: var(--bg-button); border: 1px solid var(--border); border-radius: var(--radius-base); color: var(--text-secondary); font-size: var(--fs-meta); font-weight: var(--fw-bold); cursor: pointer; white-space: nowrap; }
+.small-btn { height: 28px; padding: 0 12px; background: color-mix(in srgb, var(--tag-person) 12%, transparent); border: 1px solid color-mix(in srgb, var(--tag-person) 40%, transparent); border-radius: var(--radius-base); color: var(--tag-person); font-size: var(--fs-meta); font-weight: var(--fw-bold); cursor: pointer; white-space: nowrap; transition: background 140ms ease, border-color 140ms ease; }
+.small-btn:hover { background: color-mix(in srgb, var(--tag-person) 20%, transparent); border-color: var(--tag-person); }
 .lock-btn { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; background: none; border: none; cursor: pointer; padding: 0; opacity: 0.55; }
 .lock-btn.locked { opacity: 1; }
 .total-prompt { min-height: 60px; font-family: 'Consolas', monospace; font-size: 12px; line-height: 1.5; color: var(--accent); border-color: var(--accent-dim); }
@@ -1173,8 +1174,12 @@ summary::-webkit-details-marker { display: none; }
 .auto-grow { resize: none; overflow: hidden; min-height: 32px; }
 .token-info { font-size: var(--fs-label); color: var(--text-muted); }
 .prompt-actions { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
-.optimize-btn { height: 28px; padding: 0 12px; background: var(--bg-button); border: 1px solid var(--border); border-radius: var(--radius-base); color: var(--text-secondary); font-size: var(--fs-meta); font-weight: var(--fw-bold); cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+.optimize-btn { height: 28px; padding: 0 12px; background: var(--bg-button); border: 1px solid var(--border); border-radius: var(--radius-base); color: var(--text-secondary); font-size: var(--fs-meta); font-weight: var(--fw-bold); cursor: pointer; display: inline-flex; align-items: center; gap: 5px; transition: background 140ms ease, border-color 140ms ease, color 140ms ease; }
 .optimize-btn:hover { border-color: var(--accent); color: var(--accent); }
+.optimize-btn.accent-tint { background: var(--accent-dim); border-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--accent); }
+.optimize-btn.accent-tint:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); border-color: var(--accent); }
+.optimize-btn.info-tint { background: color-mix(in srgb, var(--state-info-fg) 12%, transparent); border-color: color-mix(in srgb, var(--state-info-fg) 40%, transparent); color: var(--state-info-fg); }
+.optimize-btn.info-tint:hover { background: color-mix(in srgb, var(--state-info-fg) 20%, transparent); border-color: var(--state-info-fg); color: var(--state-info-fg); }
 .opt-result { font-size: var(--fs-label); color: var(--state-ok-fg); }
 .opt-preview { margin-top: 6px; background: var(--bg-secondary); border: 1px solid var(--accent); border-radius: 8px; padding: 9px; }
 .opt-prev-head { display: flex; justify-content: space-between; align-items: center; font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--accent); margin-bottom: 7px; }
@@ -1219,7 +1224,7 @@ summary::-webkit-details-marker { display: none; }
 .ai-btn.go { width: auto; padding: 0 8px; background: var(--accent-fill); color: var(--on-accent); border: none; font-weight: var(--fw-bold); font-size: var(--fs-label); }
 /* 2개 LLM 드롭다운 (태그 AI / 자연어 AI) */
 .ai-menu-wrap { position: relative; display: inline-block; }
-.ai-menu-btn { width: auto; padding: 0 9px; font-size: var(--fs-label); font-weight: var(--fw-bold); white-space: nowrap; }
+.ai-menu-btn { width: auto; padding: 0 9px; font-size: var(--fs-label); font-weight: var(--fw-bold); white-space: nowrap; color: var(--accent); border-color: color-mix(in srgb, var(--accent) 36%, transparent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .ai-menu { position: absolute; top: 100%; right: 0; margin-top: 4px; z-index: 60; min-width: 180px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; padding: 4px; box-shadow: 0 8px 24px rgba(0,0,0,0.5); display: flex; flex-direction: column; gap: 1px; }
 .ai-menu button { width: 100%; height: auto; text-align: left; background: transparent; border: none; color: var(--text-secondary); font-size: 11px; font-weight: var(--fw-bold); padding: 7px 10px; border-radius: 5px; cursor: pointer; white-space: nowrap; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .ai-menu button:hover { background: var(--bg-button); color: var(--accent); }

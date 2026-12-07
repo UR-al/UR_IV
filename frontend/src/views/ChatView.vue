@@ -659,8 +659,8 @@ onUnmounted(() => {
 /* ── 대화 목록 ── */
 .chat-threads { width: 268px; flex-shrink: 0; display: flex; flex-direction: column; border-right: 1px solid var(--border); background: var(--bg-secondary); }
 .ct-head { padding: 12px 12px 8px; display: flex; flex-direction: column; gap: 8px; }
-.ct-new { height: 34px; display: flex; align-items: center; justify-content: center; gap: 6px; border-radius: var(--radius-base); border: 1px solid var(--border); background: var(--bg-button); color: var(--text-primary); font-size: var(--fs-body); font-weight: var(--fw-medium); cursor: pointer; }
-.ct-new:hover { border-color: var(--accent); color: var(--accent); }
+.ct-new { height: 36px; display: flex; align-items: center; justify-content: center; gap: 6px; border-radius: var(--radius-base); border: 1px solid transparent; background: var(--accent-fill); color: var(--on-accent); font-size: var(--fs-body); font-weight: var(--fw-bold); cursor: pointer; box-shadow: 0 2px 10px var(--accent-dim); transition: background 140ms ease, transform 120ms ease; }
+.ct-new:hover { background: var(--accent-fill-hover); }
 .ct-search { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: var(--radius-base); background: var(--bg-input); border: 1px solid var(--border); color: var(--text-muted); }
 .ct-search input { flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; color: var(--text-primary); font-size: var(--fs-meta); }
 .ct-list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 8px; display: flex; flex-direction: column; gap: 2px; }
@@ -708,7 +708,9 @@ onUnmounted(() => {
 .cm-preset-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .cm-preset-row small { color: var(--text-muted); font-size: var(--fs-label); }
 .cm-preset-row select, .cm-thinking-level select { max-width: 100%; height: 28px; padding: 0 8px; color: var(--text-primary); background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-base); font: inherit; }
-.cm-preset-row button, .cm-model-info button { padding: 5px 9px; color: var(--text-primary); background: var(--bg-button); border: 1px solid var(--border); border-radius: var(--radius-base); font-size: var(--fs-label); cursor: pointer; }
+.cm-preset-row button, .cm-model-info button { padding: 5px 10px; color: var(--text-primary); background: var(--bg-button); border: 1px solid var(--border-strong); border-radius: var(--radius-base); font-size: var(--fs-label); cursor: pointer; }
+.cm-preset-row button:first-of-type { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); font-weight: var(--fw-bold); }
+.cm-preset-row button:first-of-type:hover:not(:disabled) { background: var(--accent-fill); color: var(--on-accent); }
 .cm-model-info { display: flex; flex-direction: column; gap: 5px; padding-top: 8px; border-top: 1px solid var(--border); color: var(--text-secondary); font-size: var(--fs-label); }
 .cm-model-info-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .cm-thinking-level { display: flex; align-items: center; gap: 8px; }
@@ -731,14 +733,18 @@ onUnmounted(() => {
 .cm-hero { width: 100%; max-width: 710px; margin: clamp(12px, 7vh, 68px) auto 0; display: grid; gap: 18px; }
 .cm-hero h3 { margin: 0 0 6px; font-size: clamp(21px, 2.4vw, 32px); line-height: 1.3; font-weight: var(--fw-bold); color: var(--text-primary); letter-spacing: -.045em; }
 .cm-hero-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 146px), 1fr)); gap: 10px; }
-.cm-hero-cards button { display: grid; align-content: start; justify-items: start; gap: 7px; text-align: left; padding: 18px 15px; background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border); border-radius: var(--radius-card); font: inherit; cursor: pointer; }
-.cm-hero-cards .icon { margin-bottom: 9px; color: var(--accent); }
+.cm-hero-cards button { display: grid; align-content: start; justify-items: start; gap: 7px; text-align: left; padding: 18px 15px; background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border-strong); border-radius: var(--radius-card); font: inherit; cursor: pointer; transition: border-color 150ms ease, transform 140ms ease, box-shadow 160ms ease; }
+.cm-hero-cards button:hover { transform: translateY(-2px); box-shadow: 0 6px 18px var(--accent-dim); }
+.cm-hero-cards .icon { box-sizing: content-box; margin-bottom: 6px; color: var(--accent); background: var(--accent-dim); padding: 7px; border-radius: 9px; display: inline-flex; }
+.cm-hero-cards button:nth-child(2) .icon { color: var(--state-info-fg); background: color-mix(in srgb, var(--state-info-fg) 16%, transparent); }
+.cm-hero-cards button:nth-child(3) .icon { color: var(--state-ok-fg); background: color-mix(in srgb, var(--state-ok-fg) 16%, transparent); }
 .cm-hero-cards strong { font-size: 15px; }
 .cm-hero-cards span { color: var(--text-secondary); font-size: var(--fs-meta); line-height: 1.5; }
 .cm-tagger-pills { display: flex; flex-wrap: wrap; gap: 6px; }
-.cm-tagger-pills button, .cmp-attach-button { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: var(--radius-pill); border: 1px solid var(--border); color: var(--text-secondary); background: var(--bg-card); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
-.cm-hero button:hover, .cm-hero button[aria-pressed="true"], .cmp-attach-button:hover { border-color: var(--accent); }
-.cm-hero button[aria-pressed="true"] { background: var(--accent-dim); }
+.cm-tagger-pills button, .cmp-attach-button { display: inline-flex; align-items: center; gap: 5px; padding: 6px 11px; border-radius: var(--radius-pill); border: 1px solid var(--border-strong); color: var(--text-secondary); background: var(--bg-card); font: inherit; font-size: var(--fs-meta); cursor: pointer; transition: background 140ms ease, border-color 140ms ease, color 140ms ease; }
+.cm-hero button:hover, .cmp-attach-button:hover { border-color: var(--accent); color: var(--text-primary); }
+.cm-hero-cards button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-dim); box-shadow: 0 0 0 1px var(--accent), 0 6px 18px var(--accent-dim); }
+.cm-tagger-pills button[aria-pressed="true"] { background: var(--accent-fill); border-color: transparent; color: var(--on-accent); font-weight: var(--fw-bold); box-shadow: 0 2px 10px var(--accent-dim); }
 .cmp-attach-button:disabled, .cm-hero button:disabled { opacity: .5; cursor: default; }
 .cm-hero button:focus-visible, .cmp-attach-button:focus-visible, .cm-provider-badge:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 

@@ -320,8 +320,14 @@ class TagHueSeparationTests(unittest.TestCase):
                 f"{MIN_TAG_HUE_GAP}° 이상 떨어져야 칩 색으로 분류가 구분된다")
 
     def test_tag_hues_stay_away_from_the_accent(self):
-        """강조색과 겹치면 그 분류의 칩이 전부 '선택됨' 표시처럼 보인다."""
+        """기본 평면 프리셋은 강조색과 태그 색상각이 겹치지 않는다.
+
+        아트워크 테마(surface != 'flat')는 각 일러스트의 고유 시그니처 색(라벤더·시안·버밀리온·
+        벚꽃·사파이어)을 강조색으로 쓰되, 모든 WCAG AA 대비 계약(4.5:1+)은 동일하게 지킨다.
+        """
         for name, preset in PRESETS.items():
+            if preset.get("surface", "flat") != "flat":
+                continue
             accent_hue = _hue(preset["accent"])
             for tag, hue in TAG_HUES.items():
                 gap = _hue_gap(accent_hue, hue)

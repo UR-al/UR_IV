@@ -59,7 +59,7 @@
             <div class="info-row">
               <span class="desc" role="status">{{ creatorPackMessage }}</span>
               <button class="btn-pill compact" :disabled="creatorPackBusy" @click="requestCreatorPack(false)">상태 새로고침</button>
-              <button v-if="!generationApiWebMode" class="btn-pill compact" data-setting-label :disabled="creatorPackBusy || !creatorPackCanSync"
+              <button v-if="!generationApiWebMode" class="btn-pill compact primary" data-setting-label :disabled="creatorPackBusy || !creatorPackCanSync"
                 @click="requestCreatorPack(true)">데스크톱 동기화</button>
             </div>
           </section>
@@ -78,7 +78,7 @@
             </div>
             <div class="info-row mt-12">
               <span class="desc">API 오케스트레이터</span>
-              <button class="btn-pill" :disabled="generationApiWebMode" @click="act('show_api_manager')">백엔드 관리</button>
+              <button class="btn-pill primary" :disabled="generationApiWebMode" @click="act('show_api_manager')">백엔드 관리</button>
             </div>
           </div>
           <div class="glass-card mt-16">
@@ -281,7 +281,7 @@
               <button class="btn-pill primary" :disabled="generationApiMutationDisabled" @click="saveGenerationApiConfig">설정 적용</button>
               <button class="btn-pill" :disabled="generationApiMutationDisabled || generationApi.running" @click="runGenerationApiAction('start')">시작</button>
               <button class="btn-pill" :disabled="generationApiMutationDisabled || !generationApi.running" @click="runGenerationApiAction('stop')">중지</button>
-              <button class="btn-pill" :disabled="generationApiWebMode" @click="act('show_api_manager')">백엔드 관리</button>
+              <button class="btn-pill primary" :disabled="generationApiWebMode" @click="act('show_api_manager')">백엔드 관리</button>
             </div>
             <p v-if="generationApiStatus" class="generation-api-status">{{ generationApiStatus }}</p>
           </section>

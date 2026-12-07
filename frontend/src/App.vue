@@ -1292,8 +1292,9 @@ onMounted(async () => {
 .gen-footer { padding: 12px 16px; background: var(--bg-card); border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
 .gen-actions { display: flex; gap: 6px; }
 .action-btn { flex: 1; padding: 7px; background: var(--bg-button); border: 1px solid var(--border); border-radius: var(--radius-base); color: var(--text-secondary); font-size: var(--fs-label); font-weight: var(--fw-bold); cursor: pointer; transition: var(--transition); }
-.action-btn.active { border-color: var(--state-ok-fg); color: var(--state-ok-fg); background: rgba(74,222,128,0.05); }
-.action-btn.highlight { border-color: var(--accent-dim); color: var(--accent); }
+.action-btn.active { border-color: var(--state-ok-fg); color: var(--state-ok-fg); background: color-mix(in srgb, var(--state-ok-fg) 14%, transparent); }
+.action-btn.highlight { border-color: color-mix(in srgb, var(--accent) 48%, transparent); color: var(--accent); background: var(--accent-dim); }
+.action-btn.highlight:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 22%, transparent); }
 .action-btn:hover { border-color: var(--text-muted); }
 /* 자동화 설정·상태의 모양은 `components/AutomationPanel.vue` 로 옮겼다 —
    여기 있던 .auto-settings / .auto-status / .auto-deck-pre 는 같은 내용을
@@ -1318,8 +1319,8 @@ onMounted(async () => {
    라이트에서 검은 글자가 빨간 면에 얹혀 2.2:1 로 무너진다. */
 .btn-cancel:hover { background: var(--state-alert); color: #fff; }
 .gen-eta { font-size: var(--fs-label); color: var(--text-muted); text-align: center; letter-spacing: 0; }
-.btn-generate { width: 100%; height: 50px; background: var(--accent-fill); border: none; border-radius: var(--radius-pill); color: var(--on-accent); font-weight: var(--fw-bold); font-size: 14px; letter-spacing: 0; cursor: pointer; transition: var(--transition); }
-.btn-generate:hover:not(:disabled) { background: var(--accent-fill-hover); transform: translateY(-2px); box-shadow: 0 8px 24px rgba(250, 204, 21, 0.3); }
+.btn-generate { width: 100%; height: 50px; background: var(--accent-fill); border: none; border-radius: var(--radius-pill); color: var(--on-accent); font-weight: var(--fw-bold); font-size: 14px; letter-spacing: 0; cursor: pointer; transition: var(--transition); box-shadow: 0 4px 16px color-mix(in srgb, var(--accent) 28%, transparent); }
+.btn-generate:hover:not(:disabled) { background: var(--accent-fill-hover); transform: translateY(-2px); box-shadow: 0 8px 24px color-mix(in srgb, var(--accent) 42%, transparent); }
 .btn-generate:disabled { opacity: 0.5; cursor: wait; }
 /* 자동화 중지 버튼(.automating)은 사라졌다 — 멈추기는 조종석 안에 있다. */
 .btn-generate.converting { background: var(--state-info); color: #fff; cursor: wait; }
