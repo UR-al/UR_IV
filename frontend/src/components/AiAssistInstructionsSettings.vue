@@ -1,5 +1,5 @@
 <template>
-  <section class="assist-instructions" :aria-labelledby="`${idPrefix}-instructions-title`" :aria-busy="busy">
+  <section class="assist-instructions glass-card" :aria-labelledby="`${idPrefix}-instructions-title`" :aria-busy="busy">
     <header>
       <h2 :id="`${idPrefix}-instructions-title`">AI 어시스트 사용자 지침</h2>
       <p>공통 지침과 기능별 추가 지침을 설정합니다. 빈칸은 기존 동작을 유지합니다. 여기서 작성한 지침은 Chat 대화와 Batch/Upscale 이미지 캡션에 적용되지 않습니다.</p>
@@ -229,27 +229,170 @@ onUnmounted(() => { disposed = true; ++serial; clearTimeout(timer); unsubscribe?
 </script>
 
 <style scoped>
-.assist-instructions { margin-top: 20px; padding: 20px; border: 1px solid var(--border); border-radius: 16px; background: var(--bg-card); color: var(--text-primary); min-width: 0; }
-h2 { margin: 0 0 8px; font-size: 15px; }
-p { margin: 8px 0; color: var(--text-muted); font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; }
-.instruction-guide { margin: 16px 0; padding: 8px 12px; border-radius: 10px; background: var(--bg-input); }
-strong { font-weight: var(--fw-bold); color: var(--text-secondary); }
-.feature-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px; margin-top: 20px; }
+.assist-instructions {
+  margin-top: 16px;
+  padding: 22px 24px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 45%, var(--border));
+  border-radius: var(--radius-card);
+  background: var(--bg-card);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--text-primary);
+  min-width: 0;
+}
+header {
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--rule));
+}
+h2 {
+  margin: 0 0 6px;
+  font-size: var(--fs-title);
+  font-weight: var(--fw-bold);
+  color: var(--text-primary);
+}
+p {
+  margin: 6px 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+  line-height: 1.62;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+.instruction-guide {
+  margin: 14px 0 18px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--state-info-fg) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--state-info-fg) 30%, transparent);
+}
+.instruction-guide p { margin: 4px 0; color: var(--text-secondary); }
+strong { font-weight: var(--fw-bold); color: var(--text-primary); }
+.common-field {
+  padding: 15px 16px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-input) 82%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--border));
+}
+.feature-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+.feature-grid .instruction-field {
+  padding: 14px 15px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-input) 78%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 32%, var(--border));
+  display: flex;
+  flex-direction: column;
+}
 .instruction-field { min-width: 0; }
-.field-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
-label { font-size: 13px; font-weight: var(--fw-bold); color: var(--text-primary); }
-small { font-size: 11px; color: var(--text-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
-textarea { display: block; width: 100%; box-sizing: border-box; min-height: 88px; resize: vertical; padding: 10px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-input); color: var(--text-primary); font: inherit; font-size: 12px; line-height: 1.6; }
-textarea::placeholder { color: var(--text-muted); opacity: .8; }
-button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.instruction-field > p { color: var(--text-muted); font-size: var(--fs-label); margin: 4px 0 8px; }
+.field-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+label {
+  margin: 0;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-bold);
+  color: var(--text-primary);
+}
+small {
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-button);
+  border: 1px solid var(--border);
+  font-size: var(--fs-label);
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 88px;
+  margin-top: auto;
+  resize: vertical;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 42%, var(--border));
+  border-radius: 9px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--fs-meta);
+  line-height: 1.6;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-dim);
+  outline: none;
+}
+textarea::placeholder { color: var(--text-muted); opacity: .82; }
+button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 textarea:disabled, button:disabled { opacity: .55; cursor: not-allowed; }
-footer { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
-.save-state { min-height: 20px; font-size: 12px; color: var(--text-muted); }
-.unsaved { color: var(--text-primary); }
-.instruction-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-button { padding: 8px 14px; min-height: 36px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-button); color: var(--text-primary); font: inherit; font-size: 12px; cursor: pointer; }
-.save-button { border-color: var(--accent); }
-.save-help { font-size: 11px; }
-.instruction-error { color: var(--state-alert-fg); }
-@media (max-width: 640px) { .assist-instructions { padding: 14px; } .feature-grid { grid-template-columns: minmax(0, 1fr); } }
+footer {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--rule));
+}
+footer > div[role="alert"] {
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--state-warn-fg) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--state-warn-fg) 36%, transparent);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+footer > div[role="alert"] p { flex-basis: 100%; margin: 0 0 4px; color: var(--state-warn-fg); font-weight: var(--fw-medium); }
+.save-state { min-height: 20px; font-size: var(--fs-meta); color: var(--text-muted); }
+.unsaved { color: var(--state-warn-fg); font-weight: var(--fw-bold); }
+.instruction-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+button {
+  min-height: 36px;
+  padding: 0 16px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 45%, var(--border));
+  border-radius: 9px;
+  background: var(--bg-button);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-bold);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+button:hover:not(:disabled) { background: var(--bg-button-hover); border-color: var(--edge); }
+.save-button {
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  border-color: var(--accent);
+}
+.save-button:hover:not(:disabled) {
+  background: var(--accent-fill-hover);
+  border-color: var(--accent);
+}
+.save-help { margin-top: 10px; font-size: var(--fs-label); color: var(--text-muted); }
+.instruction-error {
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--state-alert-fg) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--state-alert-fg) 36%, transparent);
+  color: var(--state-alert-fg);
+}
+@media (max-width: 640px) { .assist-instructions { padding: 16px; } .feature-grid { grid-template-columns: minmax(0, 1fr); } }
 </style>

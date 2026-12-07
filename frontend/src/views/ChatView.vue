@@ -641,6 +641,8 @@ onUnmounted(() => {
 .cm-provider-row label { display: flex; flex: 1 1 180px; min-width: 0; flex-direction: column; gap: 4px; }
 .cm-provider-row input, .cm-provider-row select { min-width: 0; width: 100%; box-sizing: border-box; }
 .cm-provider-row input, .cm-provider-row select, .cm-provider-row button, .cm-structured button { padding: 7px 9px; color: var(--text-primary); background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-base); font: inherit; font-size: 12px; }
+.cm-provider-row button, .cm-structured button { background: var(--bg-button); cursor: pointer; transition: background 140ms ease, border-color 140ms ease; }
+.cm-provider-row button:hover:not(:disabled), .cm-structured button:hover:not(:disabled) { background: var(--bg-button-hover); border-color: var(--edge); }
 .cm-key-row { padding: 8px 0; }
 .cm-key-row span { align-self: center; font-size: var(--fs-label); color: var(--text-secondary); }
 .cm-key-row .cm-schema-error { color: var(--state-alert-fg); }
@@ -672,7 +674,7 @@ onUnmounted(() => {
 .ct-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ct-del { position: absolute; right: 4px; top: 6px; display: flex; opacity: 0; width: 20px; height: 20px; align-items: center; justify-content: center; border: 0; background: transparent; border-radius: 4px; color: var(--text-muted); cursor: pointer; }
 .ct-row:hover .ct-del, .ct-row:focus-within .ct-del { opacity: 1; }
-.ct-del:hover { background: rgba(248,113,113,.12); color: var(--state-alert-fg); }
+.ct-del:hover { background: color-mix(in srgb, var(--state-alert-fg) 14%, transparent); color: var(--state-alert-fg); }
 .ct-foot { padding: 10px 12px 12px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; }
 .ct-foot-label { font-size: var(--fs-label); font-weight: var(--fw-medium); color: var(--text-muted); }
 .ct-foot-model { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-meta); color: var(--text-primary); }
@@ -763,7 +765,7 @@ onUnmounted(() => {
 .msg-thinking span:nth-child(2) { animation-delay: .2s; } .msg-thinking span:nth-child(3) { animation-delay: .4s; }
 @keyframes chat-dots { 0%, 80%, 100% { opacity: .25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
 .msg-actions { display: flex; gap: 4px; opacity: 0; transition: opacity .15s; }
-.msg:hover .msg-actions { opacity: 1; }
+.msg:hover .msg-actions, .msg:focus-within .msg-actions { opacity: 1; }
 .msg-actions button { width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 4px; background: var(--bg-button); color: var(--text-muted); cursor: pointer; }
 .msg-actions button:hover { color: var(--text-primary); border-color: var(--text-muted); }
 
@@ -786,9 +788,9 @@ onUnmounted(() => {
 .cm-jump { position: absolute; right: 24px; top: -40px; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border-radius: 50%; border: 1px solid var(--border); background: var(--bg-card); color: var(--text-secondary); cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,.3); }
 .cm-jump:hover { color: var(--accent); border-color: var(--accent); }
 
-/* ── 컴포저 — 스크롤 영역 아래, 흐름 안의 카드 (메시지를 가리지 않는다) ── */
-.cm-bottom { position: relative; flex-shrink: 0; display: flex; justify-content: center; padding: 6px 20px 16px; }
-.cm-composer { position: relative; width: min(790px, 100%); display: flex; flex-direction: column; gap: 6px; padding: 10px 12px 8px; border-radius: 14px; background: var(--bg-card); border: 1px solid var(--border-strong); box-shadow: 0 10px 40px rgba(0,0,0,.35); }
+/* ── 컴포저 — 스크롤 영역 아래, 흐름 안의 카드 (메시지와 우하단 대기열 핀을 가리지 않는다) ── */
+.cm-bottom { position: relative; flex-shrink: 0; display: flex; justify-content: center; padding: 6px 20px 54px; }
+.cm-composer { position: relative; width: min(790px, 100%); display: flex; flex-direction: column; gap: 6px; padding: 10px 12px 8px; border-radius: 14px; background: var(--bg-card); border: 1px solid var(--border-strong); box-shadow: 0 8px 28px rgba(0,0,0,.22); }
 .cm-composer.drag { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
 .cmp-attach { display: flex; flex-wrap: wrap; gap: 6px; }
 .cmp-thumb { position: relative; width: 56px; height: 56px; }
@@ -808,7 +810,7 @@ onUnmounted(() => {
 .msg-think pre { margin: 0; padding: 8px 10px; max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word; color: var(--text-secondary); font: inherit; font-size: var(--fs-meta); line-height: 1.5; user-select: text; }
 .cmp-send { width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; border-radius: 50%; border: 0; background: var(--accent-fill); color: var(--on-accent); cursor: pointer; }
 .cmp-send:disabled { opacity: .3; cursor: default; }
-.cmp-send.stop { background: var(--state-alert); color: var(--state-alert-fg); }
+.cmp-send.stop { background: var(--state-alert); color: white; }
 .cmp-generation-options { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
 .cmp-generation-options label { display: flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: var(--fs-label); white-space: nowrap; }
 .cmp-generation-options select, .cmp-generation-options input { max-width: 230px; min-height: 27px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg-input); color: var(--text-primary); font: inherit; }
@@ -834,7 +836,7 @@ onUnmounted(() => {
   .cm-head { padding: 0 10px; gap: 8px; }
   .cm-status, .cmp-hint { display: none; }
   .cm-scroll { padding: 14px 10px; }
-  .cm-bottom { padding: 6px 8px 10px; }
+  .cm-bottom { padding: 6px 8px 50px; }
   .cm-composer { padding: 8px; }
   .cmp-generation-options { gap: 5px 8px; }
   .cmp-generation-options select { max-width: 185px; }

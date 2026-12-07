@@ -1881,7 +1881,7 @@ let recoveryChecked = false
 .bar-group.center { flex: 1; justify-content: center; overflow: hidden; }
 .bar-group.right { flex-shrink: 0; }
 .undo-pill, .handoff-group {
-  display: inline-flex; align-items: center; gap: 4px;
+  display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0;
   padding: 2px; border-radius: 8px;
   background: color-mix(in srgb, var(--bg-primary) 55%, transparent);
   border: 1px solid var(--border);
@@ -1895,6 +1895,11 @@ let recoveryChecked = false
   transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 .bar-btn.compact { height: 28px; padding: 0 9px; font-size: var(--fs-label); border-color: transparent; background: transparent; }
+.export-anchor > .bar-btn.compact,
+.bar-group.right > .bar-btn.danger.compact {
+  background: var(--bg-button);
+  border-color: var(--border);
+}
 .bar-btn:hover:not(:disabled) { background: var(--bg-button-hover); color: var(--text-primary); border-color: var(--edge); }
 .bar-btn:disabled { opacity: 0.34; cursor: not-allowed; }
 .bar-btn.accent { border-color: var(--accent-dim); color: var(--accent); background: var(--accent-dim); }
@@ -1909,7 +1914,7 @@ let recoveryChecked = false
 .bar-info.autosave { color: var(--state-ok-fg); display: inline-flex; align-items: center; gap: 3px; }
 .bar-filename {
   color: var(--text-primary); font-size: var(--fs-meta); font-weight: var(--fw-bold);
-  max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  max-width: 240px; min-width: 0; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .dirty-mark { color: var(--state-warn-fg); margin-right: 4px; font-size: 13px; vertical-align: middle; }
 .bar-counter { color: var(--text-muted); font-size: var(--fs-label); font-family: 'Consolas', monospace; font-variant-numeric: tabular-nums; }
@@ -1995,7 +2000,7 @@ let recoveryChecked = false
 
 /* ── 빈 상태 드롭 카드 ── */
 .drop-area {
-  flex: 1; display: flex; align-items: center; justify-content: center; padding: 28px;
+  flex: 1; display: flex; align-items: center; justify-content: center; overflow-y: auto; padding: 28px 28px 68px;
 }
 .drop-area.dragging .drop-card { border-color: var(--accent); transform: scale(1.01); }
 .drop-card {

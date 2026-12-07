@@ -364,9 +364,9 @@ onMounted(() => {
 useModalLayer({ isOpen: () => drawerOpen.value, close: () => { drawerOpen.value = false } })
 useModalLayer({ isOpen: () => !!editItem.value, close: closeEdit })
 
-// Esc — 편집 모달 먼저, 없으면 드로어 닫기
+// Esc — 편집 모달 먼저, 없으면 드로어 닫기 (IME 조합 중에는 닫지 않는다)
 function _onEditKey(e: KeyboardEvent) {
-  if (e.key !== 'Escape') return
+  if (e.key !== 'Escape' || e.isComposing) return
   if (editItem.value) { e.stopPropagation(); closeEdit() }
   else if (drawerOpen.value) { e.stopPropagation(); drawerOpen.value = false }
 }
@@ -392,7 +392,7 @@ defineExpose({ items, isRunning, isPaused, pinBump })
 .queue-drawer {
   position: fixed; top: 0; right: 0; bottom: 0; width: min(440px, 94vw);
   z-index: var(--z-dock-panel); background: var(--bg-secondary); border-left: 1px solid var(--border);
-  display: flex; flex-direction: column; box-shadow: -10px 0 40px rgba(0,0,0,0.55);
+  display: flex; flex-direction: column; box-shadow: -10px 0 36px rgba(0,0,0,0.34);
 }
 .qd-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; border-bottom: 1px solid var(--border); }
 .title { color: var(--text-secondary); font-size: 12px; font-weight: var(--fw-bold); letter-spacing: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -401,37 +401,36 @@ defineExpose({ items, isRunning, isPaused, pinBump })
 .paused-badge { background: var(--state-warn-fg); color: var(--bg-primary); padding: 1px 6px; border-radius: 8px; font-size: var(--fs-label); font-weight: var(--fw-bold); }
 .selected-badge { background: var(--state-info-fg); color: var(--bg-primary); padding: 1px 6px; border-radius: 8px; font-size: var(--fs-label); font-weight: var(--fw-bold); }
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
-.qd-x { background: var(--bg-button); border: 1px solid var(--border); border-radius: 6px; color: var(--text-secondary); width: 30px; height: 30px; cursor: pointer; font-size: 13px; }
+.qd-x { display: inline-flex; align-items: center; justify-content: center; background: var(--bg-button); border: 1px solid var(--border); border-radius: 6px; color: var(--text-secondary); width: 30px; height: 30px; cursor: pointer; font-size: 13px; }
 .qd-x:hover { color: var(--text-primary); border-color: var(--accent); }
 
 .qd-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
-.btn { padding: 5px 12px; background: var(--bg-button); border: none; border-radius: 5px; color: var(--text-secondary); font-size: 11px; cursor: pointer; font-weight: var(--fw-bold); }
-.btn:hover:not(:disabled) { background: var(--bg-button-hover); color: var(--text-primary); }
+.btn { display: inline-flex; align-items: center; gap: 4px; padding: 5px 12px; background: var(--bg-button); border: 1px solid var(--border); border-radius: 5px; color: var(--text-secondary); font-size: 11px; cursor: pointer; font-weight: var(--fw-bold); white-space: nowrap; }
+.btn:hover:not(:disabled) { background: var(--bg-button-hover); color: var(--text-primary); border-color: var(--edge); }
 .btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .btn.danger { color: var(--state-alert-fg); }
-.btn.primary { background: var(--accent-fill); color: var(--on-accent); }
+.btn.primary { background: var(--accent-fill); color: var(--on-accent); border-color: transparent; }
 .btn.primary:hover { background: var(--accent-fill-hover); }
 
 /* ── 세로 리스트 (찌그러짐 없음) ── */
-.qd-list { flex: 1; overflow-y: auto; padding: 6px 8px; }
+.qd-list { flex: 1; overflow-y: auto; padding: 8px 10px 36px; }
 .q-row {
   display: flex; align-items: center; gap: 10px; padding: 9px 10px; margin: 3px 0;
   background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px;
   cursor: pointer; transition: 0.12s;
 }
-.q-row:hover { background: var(--bg-button); border-color: var(--border); }
+.q-row:hover { background: var(--bg-button); border-color: var(--edge); }
 .q-row.active { border-color: var(--accent); background: var(--accent-dim); }
-.q-row.sel { border-color: var(--state-info-fg); background: rgba(96,165,250,0.08); }
-.q-row.done { opacity: 0.45; }
+.q-row.sel { border-color: var(--state-info-fg); background: color-mix(in srgb, var(--state-info-fg) 12%, transparent); }
+.q-row.done { opacity: 0.55; }
 .q-row-st { flex-shrink: 0; width: 22px; text-align: center; color: var(--accent); font-weight: var(--fw-bold); font-size: 12px; }
 .q-row-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .q-row-prompt { color: var(--text-primary); font-size: 12px; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* 원래 8자리 hex(#f8717188 = 알파 53%)였다. 토큰에는 알파가 없어 색만 토큰으로 두고
-   투명도는 color-mix 로 유지한다 */
-.q-row-neg { color: color-mix(in srgb, var(--state-alert-fg) 53%, transparent); font-size: var(--fs-label); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 네거티브 미리보기 — 다크·라이트 모두 읽히도록 상태 글자색을 보조 텍스트와 섞는다 */
+.q-row-neg { color: color-mix(in srgb, var(--state-alert-fg) 82%, var(--text-muted)); font-size: var(--fs-label); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .q-row-tools { flex-shrink: 0; display: flex; gap: 3px; opacity: 0; transition: 0.12s; }
-.q-row:hover .q-row-tools { opacity: 1; }
-.qr-btn { width: 24px; height: 24px; background: var(--bg-button); border: 1px solid var(--border); border-radius: 5px; color: var(--text-muted); font-size: 11px; cursor: pointer; padding: 0; }
+.q-row:hover .q-row-tools, .q-row:focus-within .q-row-tools { opacity: 1; }
+.qr-btn { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; background: var(--bg-button); border: 1px solid var(--border); border-radius: 5px; color: var(--text-muted); font-size: 11px; cursor: pointer; padding: 0; }
 .qr-btn:hover:not(:disabled) { color: var(--text-primary); border-color: var(--accent); }
 .qr-btn.danger:hover:not(:disabled) { color: var(--state-alert-fg); border-color: var(--state-alert-fg); }
 .qr-btn:disabled { opacity: 0.3; cursor: not-allowed; }
@@ -445,20 +444,22 @@ defineExpose({ items, isRunning, isPaused, pinBump })
 
 /* 큐 항목 편집 모달 */
 .qe-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: var(--z-modal-nested); display: flex; align-items: center; justify-content: center; backdrop-filter: blur(3px); }
-.qe-modal { width: min(620px, 92vw); max-height: 86vh; overflow-y: auto; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; box-shadow: 0 20px 60px rgba(0,0,0,0.6); }
+.qe-modal { width: min(620px, 92vw); max-height: 86vh; overflow-y: auto; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; box-shadow: 0 20px 50px rgba(0,0,0,0.4); }
 .qe-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .qe-head h3 { font-size: 16px; font-weight: var(--fw-bold); color: var(--text-primary); }
-.qe-x { background: var(--bg-button); border: 1px solid var(--border); border-radius: 6px; color: var(--text-secondary); width: 28px; height: 28px; cursor: pointer; }
+.qe-x { display: inline-flex; align-items: center; justify-content: center; background: var(--bg-button); border: 1px solid var(--border); border-radius: 6px; color: var(--text-secondary); width: 28px; height: 28px; cursor: pointer; }
+.qe-x:hover { color: var(--text-primary); border-color: var(--accent); }
 .qe-label { display: block; font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--text-muted); letter-spacing: 0; margin: 8px 0 4px; }
 .qe-text { width: 100%; background: var(--bg-input); border: 1px solid var(--border); border-radius: 7px; padding: 9px 11px; color: var(--text-primary); font-size: 12px; line-height: 1.5; resize: vertical; }
 .qe-text:focus { outline: none; border-color: var(--accent); }
 .qe-foot { display: flex; align-items: center; gap: 6px; margin-top: 14px; }
 .qe-sp { flex: 1; }
-.qe-btn { background: var(--bg-button); border: 1px solid var(--border); border-radius: 6px; color: var(--text-secondary); font-size: 11px; font-weight: var(--fw-bold); padding: 7px 12px; cursor: pointer; }
+.qe-btn { display: inline-flex; align-items: center; gap: 4px; background: var(--bg-button); border: 1px solid var(--border); border-radius: 6px; color: var(--text-secondary); font-size: 11px; font-weight: var(--fw-bold); padding: 7px 12px; cursor: pointer; white-space: nowrap; }
 .qe-btn:hover:not(:disabled) { color: var(--text-primary); border-color: var(--accent); }
 .qe-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .qe-btn.danger { color: var(--state-alert-fg); }
 .qe-btn.primary { background: var(--accent-fill); color: var(--on-accent); border-color: var(--accent-fill); }
+.qe-btn.primary:hover { background: var(--accent-fill-hover); border-color: var(--accent-fill-hover); color: var(--on-accent); }
 
 .queue-progress { padding: 4px 16px 8px; }
 .progress-bar { width: 100%; height: 3px; background: var(--bg-input); border-radius: 2px; overflow: hidden; }

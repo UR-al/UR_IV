@@ -2,154 +2,172 @@
   <div class="search-view">
     <!-- 검색 결과 0건: 안내 + 메인으로 돌아가기 -->
     <div v-if="results.length === 0 && !searching && hasSearched" class="no-results">
-      <div class="nr-icon"><Icon name="search" /></div>
-      <h2>검색 결과가 없습니다</h2>
-      <p class="nr-hint">
-        조건을 조금 더 느슨하게 하거나, <strong class="nr-accent">∪ OR 모드</strong>로 전환해보세요.<br>
-        정확 매칭(<code>*word</code>)을 풀거나 제외 검색을 비워보는 것도 도움이 됩니다.
-      </p>
-      <div class="nr-actions">
-        <button class="nr-btn primary" @click="hasSearched = false">
-          ← 검색 화면으로
-        </button>
-        <button class="nr-btn" v-if="combineMode === 'and'"
-          @click="combineMode = 'or'; search()">
-          ∪ OR 모드로 재검색
-        </button>
-      </div>
-      <div class="nr-summary" v-if="lastQuerySummary">
-        <span class="nr-label">방금 검색:</span>
-        <code>{{ lastQuerySummary }}</code>
+      <div class="status-card">
+        <OrganicThemeBorder variant="card" :seed="68" />
+        <div class="nr-icon"><Icon name="search" /></div>
+        <h2>검색 결과가 없습니다</h2>
+        <p class="nr-hint">
+          조건을 조금 더 느슨하게 하거나, <strong class="nr-accent">∪ OR 모드</strong>로 전환해보세요.<br>
+          정확 매칭(<code>*word</code>)을 풀거나 제외 검색을 비워보는 것도 도움이 됩니다.
+        </p>
+        <div class="nr-actions">
+          <button class="nr-btn primary" @click="hasSearched = false">
+            ← 검색 화면으로
+          </button>
+          <button class="nr-btn" v-if="combineMode === 'and'"
+            @click="combineMode = 'or'; search()">
+            ∪ OR 모드로 재검색
+          </button>
+        </div>
+        <div class="nr-summary" v-if="lastQuerySummary">
+          <span class="nr-label">방금 검색:</span>
+          <code class="selectable">{{ lastQuerySummary }}</code>
+        </div>
       </div>
     </div>
 
     <!-- 검색 전: 중앙 검색 폼 -->
     <div v-else-if="results.length === 0 && !searching" class="welcome">
-      <div class="ws-header">
-        <div class="ws-icon"><Icon name="search" /></div>
-        <h1>TAG EXPLORER</h1>
-        <p>Danbooru 데이터베이스에서 프롬프트를 검색합니다</p>
-      </div>
+      <div class="search-shell">
+        <OrganicThemeBorder variant="card" :seed="67" />
+        <div class="ws-header">
+          <div class="ws-icon"><Icon name="search" /></div>
+          <h1>TAG EXPLORER</h1>
+          <p>Danbooru 데이터베이스에서 프롬프트를 검색합니다</p>
+        </div>
 
-      <div class="search-form">
-        <!-- Include -->
-        <div class="form-section">
-          <div class="form-row">
-            <div class="form-field wide">
-              <label>캐릭터</label>
-              <input v-model="fields[1].include" placeholder="e.g. hatsune_miku, raiden_shogun" @keydown.enter="onSearchEnter" />
+        <div class="search-form">
+          <!-- Include -->
+          <div class="form-section">
+            <div class="form-row">
+              <div class="form-field wide">
+                <label>캐릭터</label>
+                <input v-model="fields[1].include" placeholder="e.g. hatsune_miku, raiden_shogun" @keydown.enter="onSearchEnter" />
+              </div>
+              <div class="form-field">
+                <label>작품</label>
+                <input v-model="fields[0].include" placeholder="e.g. genshin_impact" @keydown.enter="onSearchEnter" />
+              </div>
             </div>
-            <div class="form-field">
-              <label>작품</label>
-              <input v-model="fields[0].include" placeholder="e.g. genshin_impact" @keydown.enter="onSearchEnter" />
+            <div class="form-row">
+              <div class="form-field wide">
+                <label>일반 태그</label>
+                <input v-model="fields[3].include" placeholder="e.g. 1girl, blue_hair, sword, outdoors" @keydown.enter="onSearchEnter" />
+              </div>
+              <div class="form-field">
+                <label>작가</label>
+                <input v-model="fields[2].include" placeholder="Artist name..." @keydown.enter="onSearchEnter" />
+              </div>
             </div>
           </div>
-          <div class="form-row">
-            <div class="form-field wide">
-              <label>일반 태그</label>
-              <input v-model="fields[3].include" placeholder="e.g. 1girl, blue_hair, sword, outdoors" @keydown.enter="onSearchEnter" />
+
+          <!-- Exclude (접이식) -->
+          <details class="form-section exclude-section" open>
+            <summary class="exclude-toggle">제외 태그 <Icon name="chevron-down" size="12" /></summary>
+            <div class="form-row">
+              <div class="form-field"><label class="danger">캐릭터</label><input v-model="fields[1].exclude" placeholder="제외..." @keydown.enter="onSearchEnter" /></div>
+              <div class="form-field"><label class="danger">작품</label><input v-model="fields[0].exclude" placeholder="제외..." @keydown.enter="onSearchEnter" /></div>
+              <div class="form-field"><label class="danger">태그</label><input v-model="fields[3].exclude" placeholder="제외..." @keydown.enter="onSearchEnter" /></div>
+              <div class="form-field"><label class="danger">작가</label><input v-model="fields[2].exclude" placeholder="제외..." @keydown.enter="onSearchEnter" /></div>
             </div>
-            <div class="form-field">
-              <label>작가</label>
-              <input v-model="fields[2].include" placeholder="Artist name..." @keydown.enter="onSearchEnter" />
+          </details>
+
+          <!-- Rating + 필드 결합 모드 + Go -->
+          <div class="form-footer">
+            <div class="footer-controls">
+              <div class="rating-row">
+                <button v-for="r in ratings" :key="r.key" class="rating-chip"
+                  :class="{ active: r.checked }" @click="r.checked = !r.checked">{{ r.label }}</button>
+              </div>
+              <!-- 결과 cap 토글 — UI 부하 방지 / 무제한 -->
+              <div class="combine-row">
+                <span class="combine-label">결과 제한</span>
+                <div class="chip-tray">
+                  <button class="combine-chip"
+                    :class="{ active: resultCapMode === 'capped' }"
+                    @click="resultCapMode = 'capped'"
+                    title="50만 건 cap (권장) — 그 이상은 무작위 샘플링&#10;UI 안정성 보장">
+                    50만 건
+                  </button>
+                  <button class="combine-chip warn-chip"
+                    :class="{ active: resultCapMode === 'unlimited' }"
+                    @click="resultCapMode = 'unlimited'"
+                    title="모든 결과를 받음 — JSON 직렬화 + Vue 메모리가 수 GB 가능&#10;⚠ 대규모 결과 시 화면 멈춤/렉 가능">
+                    무제한 ⚠
+                  </button>
+                </div>
+              </div>
+
+              <!-- 검색 결합 모드: AND (교집합) / OR (합집합) -->
+              <!-- 모드는 필드 간 결합 + 필드 내 콤마 토큰 + 제외 검색에 모두 적용됨 -->
+              <div class="combine-row">
+                <span class="combine-label">검색 결합</span>
+                <div class="chip-tray">
+                  <button class="combine-chip" :class="{ active: combineMode === 'and' }"
+                    @click="combineMode = 'and'"
+                    title="AND 모드 — 모든 조건 동시 만족 (교집합)&#10;&#10;콤마(,) = AND&#10;필드 간 = AND&#10;예) char=raiden_shogun + copy=genshin → 라이덴 쇼군만&#10;예) char=1girl, blue_hair → 1girl 이면서 blue_hair인 행">
+                    ∩ AND
+                  </button>
+                  <button class="combine-chip" :class="{ active: combineMode === 'or' }"
+                    @click="combineMode = 'or'"
+                    title="OR 모드 — 하나라도 만족하면 통과 (합집합)&#10;&#10;콤마(,) = OR (모드 따라 자동 전환)&#10;필드 간 = OR&#10;예) char=ike + copy=arknights → Ike 또는 Arknights 작품 전체&#10;예) char=char1, char2 → char1 또는 char2 일러스트&#10;&#10;💡 명시적 [A,B] 그룹은 모드 무관 항상 AND&#10;💡 정확 매칭은 *ike 처럼 별표 사용">
+                    ∪ OR
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="footer-actions">
+              <div class="io-row">
+                <button class="io-btn" v-host-dialog="'import_search_results'" @click="importResults"><Icon name="upload" /> .parquet 가져오기</button>
+              </div>
+              <button class="go-btn" @click="search" :disabled="searching"><Icon name="rocket" /> 검색</button>
             </div>
           </div>
         </div>
 
-        <!-- Exclude (접이식) -->
-        <details class="form-section exclude-section" open>
-          <summary class="exclude-toggle">제외 태그 <Icon name="chevron-down" size="12" /></summary>
-          <div class="form-row">
-            <div class="form-field"><label class="danger">캐릭터</label><input v-model="fields[1].exclude" placeholder="제외..." @keydown.enter="onSearchEnter" /></div>
-            <div class="form-field"><label class="danger">작품</label><input v-model="fields[0].exclude" placeholder="제외..." @keydown.enter="onSearchEnter" /></div>
-            <div class="form-field"><label class="danger">태그</label><input v-model="fields[3].exclude" placeholder="제외..." @keydown.enter="onSearchEnter" /></div>
-            <div class="form-field"><label class="danger">작가</label><input v-model="fields[2].exclude" placeholder="제외..." @keydown.enter="onSearchEnter" /></div>
-          </div>
-        </details>
-
-        <!-- Rating + 필드 결합 모드 + Go -->
-        <div class="form-footer">
-          <div class="rating-row">
-            <button v-for="r in ratings" :key="r.key" class="rating-chip"
-              :class="{ active: r.checked }" @click="r.checked = !r.checked">{{ r.label }}</button>
-          </div>
-          <!-- 결과 cap 토글 — UI 부하 방지 / 무제한 -->
-          <div class="combine-row">
-            <span class="combine-label">결과 제한:</span>
-            <button class="combine-chip"
-              :class="{ active: resultCapMode === 'capped' }"
-              @click="resultCapMode = 'capped'"
-              title="50만 건 cap (권장) — 그 이상은 무작위 샘플링&#10;UI 안정성 보장">
-              50만 건
-            </button>
-            <button class="combine-chip warn-chip"
-              :class="{ active: resultCapMode === 'unlimited' }"
-              @click="resultCapMode = 'unlimited'"
-              title="모든 결과를 받음 — JSON 직렬화 + Vue 메모리가 수 GB 가능&#10;⚠ 대규모 결과 시 화면 멈춤/렉 가능">
-              무제한 ⚠
-            </button>
-          </div>
-
-          <!-- 검색 결합 모드: AND (교집합) / OR (합집합) -->
-          <!-- 모드는 필드 간 결합 + 필드 내 콤마 토큰 + 제외 검색에 모두 적용됨 -->
-          <div class="combine-row">
-            <span class="combine-label">검색 결합:</span>
-            <button class="combine-chip" :class="{ active: combineMode === 'and' }"
-              @click="combineMode = 'and'"
-              title="AND 모드 — 모든 조건 동시 만족 (교집합)&#10;&#10;콤마(,) = AND&#10;필드 간 = AND&#10;예) char=raiden_shogun + copy=genshin → 라이덴 쇼군만&#10;예) char=1girl, blue_hair → 1girl 이면서 blue_hair인 행">
-              ∩ AND
-            </button>
-            <button class="combine-chip" :class="{ active: combineMode === 'or' }"
-              @click="combineMode = 'or'"
-              title="OR 모드 — 하나라도 만족하면 통과 (합집합)&#10;&#10;콤마(,) = OR (모드 따라 자동 전환)&#10;필드 간 = OR&#10;예) char=ike + copy=arknights → Ike 또는 Arknights 작품 전체&#10;예) char=char1, char2 → char1 또는 char2 일러스트&#10;&#10;💡 명시적 [A,B] 그룹은 모드 무관 항상 AND&#10;💡 정확 매칭은 *ike 처럼 별표 사용">
-              ∪ OR
-            </button>
-          </div>
-          <div class="io-row">
-            <button class="io-btn" v-host-dialog="'import_search_results'" @click="importResults"><Icon name="upload" /> .parquet 가져오기</button>
-          </div>
-          <button class="go-btn" @click="search" :disabled="searching"><Icon name="rocket" /> 검색</button>
+        <div class="hints">
+          <span>쉼표(,) = {{ combineMode === 'or' ? 'OR (모드 따라)' : 'AND (모드 따라)' }}</span>
+          <span>[A|B] = OR (명시)</span>
+          <span>[A,B] = AND (명시)</span>
+          <span :title="'마지막 | 다음을 비워두면 → 이 필드 조건은 매칭 안 되어도 통과\n예: copyright=[tots|alc|] → TOT/ALC 매치 또는 무관\n\n⚠ 중간 ||(이중 파이프)는 wildcard 아님 — 그냥 빈 토큰 무시\n예: character=[A||B] → A 또는 B만 (필드 조건 면제 안 됨)'">[A|B|<b>↵</b>] = 끝에 비우면 필드 면제</span>
+          <span>제외 태그로 조건 배제</span>
+          <span class="hint-mode" :class="combineMode">
+            현재: <strong>{{ combineMode === 'and' ? 'AND' : 'OR' }}</strong> · <strong>최신 {{ activeDatasetDisplay }}</strong>
+            · <strong>{{ resultCapMode === 'capped' ? 'cap 50만' : 'cap OFF ⚠' }}</strong>
+          </span>
         </div>
-      </div>
 
-      <div class="hints">
-        <span>쉼표(,) = {{ combineMode === 'or' ? 'OR (모드 따라)' : 'AND (모드 따라)' }}</span>
-        <span>[A|B] = OR (명시)</span>
-        <span>[A,B] = AND (명시)</span>
-        <span :title="'마지막 | 다음을 비워두면 → 이 필드 조건은 매칭 안 되어도 통과\n예: copyright=[tots|alc|] → TOT/ALC 매치 또는 무관\n\n⚠ 중간 ||(이중 파이프)는 wildcard 아님 — 그냥 빈 토큰 무시\n예: character=[A||B] → A 또는 B만 (필드 조건 면제 안 됨)'">[A|B|<b>↵</b>] = 끝에 비우면 필드 면제</span>
-        <span>Exclude로 제외 조건 설정</span>
-        <span class="hint-mode" :class="combineMode">
-          현재: <strong>{{ combineMode === 'and' ? 'AND' : 'OR' }}</strong> · <strong>최신 {{ activeDatasetDisplay }}</strong>
-          · <strong>{{ resultCapMode === 'capped' ? 'cap 50만' : 'cap OFF ⚠' }}</strong>
-        </span>
-      </div>
-
-      <!-- 이전 검색 결과 있으면 바로 보기/랜덤 뽑기 -->
-      <div class="prev-results" v-if="lastResults.length > 0">
-        <span class="prev-label">이전 검색 결과 {{ lastResults.length }}건</span>
-        <button class="prev-btn" @click="restoreLastResults"><Icon name="clipboard" /> 목록 보기</button>
-        <button class="prev-btn gold" @click="restoreAndRandom"><Icon name="dice" /> 랜덤 뽑기</button>
+        <!-- 이전 검색 결과 있으면 바로 보기/랜덤 뽑기 -->
+        <div class="prev-results" v-if="lastResults.length > 0">
+          <span class="prev-label">이전 검색 결과 {{ lastResults.length.toLocaleString() }}건</span>
+          <button class="prev-btn" @click="restoreLastResults"><Icon name="clipboard" /> 목록 보기</button>
+          <button class="prev-btn gold" @click="restoreAndRandom"><Icon name="dice" /> 랜덤 뽑기</button>
+        </div>
       </div>
     </div>
 
     <!-- 검색 중 -->
     <div v-else-if="results.length === 0 && searching" class="loading">
-      <!-- 원형 진행률 — 중앙에 % 표시 -->
-      <div class="ring-loader">
-        <svg viewBox="0 0 100 100">
-          <!-- 배경 트랙 -->
-          <circle cx="50" cy="50" r="42" class="ring-track" />
-          <!-- 진행 호 — stroke-dasharray로 진행률 시각화 -->
-          <circle cx="50" cy="50" r="42" class="ring-progress"
-            :stroke-dashoffset="ringOffset" />
-        </svg>
-        <div class="ring-center">
-          <!-- 표시값은 항상 [0, 100] 범위로 클램프 — 가짜 진행률 오차 흡수 -->
-          <div class="ring-pct">{{ Math.min(100, Math.max(0, Math.round(searchProgress))) }}%</div>
+      <div class="status-card loading-card">
+        <OrganicThemeBorder variant="card" :seed="69" />
+        <!-- 원형 진행률 — 중앙에 % 표시 -->
+        <div class="ring-loader">
+          <svg viewBox="0 0 100 100">
+            <!-- 배경 트랙 -->
+            <circle cx="50" cy="50" r="42" class="ring-track" />
+            <!-- 진행 호 — stroke-dasharray로 진행률 시각화 -->
+            <circle cx="50" cy="50" r="42" class="ring-progress"
+              :stroke-dashoffset="ringOffset" />
+          </svg>
+          <div class="ring-center">
+            <!-- 표시값은 항상 [0, 100] 범위로 클램프 — 가짜 진행률 오차 흡수 -->
+            <div class="ring-pct">{{ Math.min(100, Math.max(0, Math.round(searchProgress))) }}%</div>
+          </div>
         </div>
+        <h2>검색 중...</h2>
+        <p>{{ statusText }}</p>
       </div>
-      <h2>검색 중...</h2>
-      <p>{{ statusText }}</p>
     </div>
 
     <!-- 검색 후: 결과 -->
@@ -157,13 +175,15 @@
       <!-- 상단 바 -->
       <div class="result-bar">
         <div class="bar-left">
-          <button class="bar-btn" @click="viewMode = 'single'" :class="{ active: viewMode === 'single' }"><Icon name="file" /> Single</button>
-          <button class="bar-btn" @click="viewMode = 'list'" :class="{ active: viewMode === 'list' }"><Icon name="clipboard" /> List</button>
-          <span class="bar-sep">|</span>
-          <button class="bar-btn" @click="prevResult" :disabled="previewIdx <= 0" title="이전 결과" aria-label="이전 결과"><Icon name="chevron-left" /></button>
-          <span class="bar-idx"><b>{{ previewIdx + 1 }}</b>/{{ filteredResults.length }}</span>
-          <button class="bar-btn" @click="nextResult" :disabled="previewIdx >= filteredResults.length - 1" title="다음 결과" aria-label="다음 결과"><Icon name="chevron-right" /></button>
-          <button class="bar-btn gold" @click="randomResult"><Icon name="dice" /> Random</button>
+          <div class="mode-tray">
+            <button class="bar-btn compact" @click="viewMode = 'single'" :class="{ active: viewMode === 'single' }"><Icon name="file" /> 단일</button>
+            <button class="bar-btn compact" @click="viewMode = 'list'" :class="{ active: viewMode === 'list' }"><Icon name="clipboard" /> 목록</button>
+          </div>
+          <span class="bar-sep"></span>
+          <button class="bar-btn icon-only" @click="prevResult" :disabled="previewIdx <= 0" title="이전 결과" aria-label="이전 결과"><Icon name="chevron-left" /></button>
+          <span class="bar-idx"><b>{{ previewIdx + 1 }}</b> / {{ filteredResults.length }}</span>
+          <button class="bar-btn icon-only" @click="nextResult" :disabled="previewIdx >= filteredResults.length - 1" title="다음 결과" aria-label="다음 결과"><Icon name="chevron-right" /></button>
+          <button class="bar-btn gold" @click="randomResult"><Icon name="dice" /> 무작위</button>
         </div>
         <div class="bar-right">
           <button class="bar-btn parquet" v-host-dialog="'export_search_results'" @click="exportResults"><Icon name="download" /> .parquet 내보내기</button>
@@ -177,14 +197,14 @@
         <input v-model="deepExclude" placeholder="제외 태그 (쉼표 구분)" @keydown.enter="onDeepSearchEnter" class="deep-input neg" />
         <button class="bar-btn" @click="applyDeepSearch">필터</button>
         <template v-if="filterHistory.length > 0">
-          <span class="bar-sep">|</span>
+          <span class="bar-sep"></span>
           <span class="branch-label">분기:</span>
           <button v-for="(fh, fi) in filterHistory" :key="fi" class="branch-btn"
             @click="restoreBranch(fi)">{{ fh.label }} ({{ fh.count }})</button>
         </template>
         <button class="bar-btn" @click="resetDeepSearch" v-if="isFiltered"><Icon name="close" /> 초기화</button>
         <button class="bar-btn filter-btn" :class="{ active: hasActiveFilters }" @click="showFilterManager = true">
-          <Icon name="filter" /> FILTER{{ hasActiveFilters ? ` (${activeFilterCount})` : '' }}
+          <Icon name="filter" /> 필터 관리{{ hasActiveFilters ? ` (${activeFilterCount})` : '' }}
         </button>
         <button v-if="hasActiveFilters" class="bar-btn" @click="clearAllFilters"><Icon name="close" /> 필터 해제</button>
         <span class="bar-count">{{ filteredResults.length }} / {{ results.length }}</span>
@@ -202,8 +222,8 @@
             <div class="meta-pill mini"><span class="ml">태그</span>{{ currentTags.length }}</div>
           </div>
           <div class="tag-section">
-            <label>General Tags ({{ currentTags.length }})</label>
-            <div class="tag-cloud">
+            <label>일반 태그 ({{ currentTags.length }})</label>
+            <div class="tag-cloud selectable">
               <span v-for="tag in currentTags" :key="tag" class="tag" :class="tagColor(tag)">{{ tag }}</span>
             </div>
           </div>
@@ -299,7 +319,7 @@
               </div>
               <!-- Character -->
               <div class="fm-section" v-if="filterOptions.characters.length">
-                <div class="fm-label">CHARACTER ({{ filterOptions.characters.length }})</div>
+                <div class="fm-label">캐릭터 ({{ filterOptions.characters.length }})</div>
                 <input class="fm-search" v-model="fmCharSearch" placeholder="검색..." />
                 <div class="fm-chip-scroll">
                   <button v-for="c in filteredFmChars" :key="c" class="fm-chip"
@@ -309,7 +329,7 @@
               </div>
               <!-- Copyright -->
               <div class="fm-section" v-if="filterOptions.copyrights.length">
-                <div class="fm-label">COPYRIGHT ({{ filterOptions.copyrights.length }})</div>
+                <div class="fm-label">작품 ({{ filterOptions.copyrights.length }})</div>
                 <input class="fm-search" v-model="fmCopySearch" placeholder="검색..." />
                 <div class="fm-chip-scroll">
                   <button v-for="c in filteredFmCopyrights" :key="c" class="fm-chip"
@@ -319,7 +339,7 @@
               </div>
               <!-- Artist -->
               <div class="fm-section" v-if="filterOptions.artists.length">
-                <div class="fm-label">ARTIST ({{ filterOptions.artists.length }})</div>
+                <div class="fm-label">작가 ({{ filterOptions.artists.length }})</div>
                 <input class="fm-search" v-model="fmArtistSearch" placeholder="검색..." />
                 <div class="fm-chip-scroll">
                   <button v-for="a in filteredFmArtists" :key="a" class="fm-chip"
@@ -358,6 +378,7 @@ import {
 } from '../utils/searchRestore'
 import { cachedTagSplitter } from '../utils/searchTags'
 import CustomSelect from '../components/CustomSelect.vue'
+import OrganicThemeBorder from '../components/OrganicThemeBorder.vue'
 
 interface RatingChip { key: string; label: string; checked: boolean }
 interface SearchField { key: string; label: string; placeholder: string; include: string; exclude: string }
@@ -1077,158 +1098,412 @@ function importResults() {
 </script>
 
 <style scoped>
-.search-view { height: 100%; display: flex; flex-direction: column; background: var(--bg-primary); overflow: hidden; }
+.search-view { height: 100%; display: flex; flex-direction: column; background: transparent; overflow: hidden; }
 
-/* ═══ Welcome (검색 전) ═══ */
-.welcome { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 40px; gap: 32px; }
-.ws-header { text-align: center; }
-.ws-icon { font-size: 48px; opacity: 0.5; margin-bottom: 10px; }
-.ws-header h1 { letter-spacing: 0.08em; font-size: 22px; letter-spacing: 0; color: var(--text-secondary); font-weight: var(--fw-bold); }
-.ws-header p { font-size: 13px; color: var(--text-muted); margin-top: 6px; }
+/* ═══ Welcome (검색 전 — Editor v5 프로스트 스튜디오 카드) ═══ */
+.welcome {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 28px 80px;
+}
+.search-shell {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  max-width: 780px;
+  padding: 30px 32px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--bg-card) 88%, transparent);
+  border: 1px solid var(--border-strong);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: var(--surface-card-shadow, 0 18px 46px color-mix(in srgb, black 22%, transparent));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+}
+.ws-header { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.ws-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  background: var(--accent-dim);
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  color: var(--accent);
+  font-size: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 4px;
+}
+.ws-header h1 { font-size: 22px; letter-spacing: 0.08em; color: var(--text-primary); font-weight: var(--fw-bold); margin: 0; }
+.ws-header p { font-size: var(--fs-body); color: var(--text-secondary); margin: 0; }
 
-.search-form { width: 100%; max-width: 720px; display: flex; flex-direction: column; gap: 12px; }
+.search-form { width: 100%; display: flex; flex-direction: column; gap: 14px; }
 .form-section { display: flex; flex-direction: column; gap: 10px; }
 .form-row { display: flex; gap: 10px; }
-.form-field { flex: 1; display: flex; flex-direction: column; gap: 3px; }
+.form-field { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .form-field.wide { flex: 2; }
-.form-field label { font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--text-muted); letter-spacing: 0; }
-.form-field input { padding: 11px 14px; font-size: 13px; }
+.form-field label { font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--text-secondary); letter-spacing: 0; margin: 0; }
+.form-field input {
+  height: 36px;
+  padding: 0 12px;
+  font-size: var(--fs-body);
+  border-radius: 8px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+}
+.form-field input::placeholder { color: var(--text-muted); }
+.form-field input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-dim); outline: none; }
 
-.exclude-section { border: 1px solid rgba(248,113,113,0.1); border-radius: var(--radius-card); padding: 12px; }
-.exclude-toggle { font-size: 11px; font-weight: var(--fw-bold); color: var(--state-alert-fg); cursor: pointer; letter-spacing: 0; list-style: none; }
+.exclude-section {
+  border: 1px solid color-mix(in srgb, var(--state-alert-fg) 28%, transparent);
+  background: color-mix(in srgb, var(--state-alert-fg) 4%, transparent);
+  border-radius: 11px;
+  padding: 12px 14px;
+}
+.exclude-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--fs-label);
+  font-weight: var(--fw-bold);
+  color: var(--state-alert-fg);
+  cursor: pointer;
+  letter-spacing: 0;
+  list-style: none;
+  margin-bottom: 8px;
+}
 .exclude-toggle::-webkit-details-marker { display: none; }
 
-.form-footer { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: center; margin-top: 4px; }
-.rating-row { display: flex; gap: 4px; }
-.rating-chip { height: 30px; padding: 0 18px; background: var(--bg-button); border: 1px solid var(--border); border-radius: var(--radius-pill); color: var(--text-secondary); font-size: var(--fs-meta); font-weight: var(--fw-bold); cursor: pointer; }
+.form-footer { display: flex; flex-direction: column; align-items: center; gap: 14px; margin-top: 2px; }
+.footer-controls {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+.footer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.rating-row, .chip-tray {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  background: color-mix(in srgb, var(--bg-primary) 55%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+.rating-chip {
+  height: 28px;
+  padding: 0 12px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-bold);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.rating-chip:hover { background: var(--bg-button-hover); color: var(--text-primary); }
 .rating-chip.active { border-color: var(--accent); color: var(--accent); background: var(--accent-dim); }
 
-/* 필드 결합 모드 토글 */
+/* 필드 결합 · 결과 제한 토글 */
 .combine-row {
-  display: flex; align-items: center; gap: 6px;
-  margin-top: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
 }
 .combine-label {
-  font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--text-muted);
-  letter-spacing: 0; margin-right: 4px;
+  font-size: var(--fs-label);
+  font-weight: var(--fw-bold);
+  color: var(--text-secondary);
+  letter-spacing: 0;
+  white-space: nowrap;
 }
 .combine-chip {
-  height: 30px; padding: 0 14px; background: var(--bg-button);
-  border: 1px solid var(--border); border-radius: var(--radius-pill);
-  color: var(--text-secondary); font-size: var(--fs-meta); font-weight: var(--fw-bold);
-  cursor: pointer; transition: all 0.15s;
-  font-family: 'Consolas', monospace;
+  height: 28px;
+  padding: 0 11px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-bold);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+  font-family: var(--font-mono);
 }
-.combine-chip:hover { color: var(--text-secondary); border-color: var(--text-muted); }
+.combine-chip:hover { background: var(--bg-button-hover); color: var(--text-primary); }
 .combine-chip.active {
-  border-color: var(--accent); color: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent);
   background: var(--accent-dim);
-  box-shadow: 0 0 0 1px var(--accent-dim);
 }
-/* 무제한 cap 모드 — 활성 시 위험 색상 (orange/red) */
+/* 무제한 cap 모드 — 활성 시 주의 상태 토큰 */
 .warn-chip.active {
   border-color: var(--state-warn-fg) !important;
   color: var(--state-warn-fg) !important;
-  background: rgba(251, 146, 60, 0.1) !important;
-  box-shadow: 0 0 0 1px rgba(251, 146, 60, 0.2) !important;
+  background: color-mix(in srgb, var(--state-warn-fg) 14%, transparent) !important;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--state-warn-fg) 28%, transparent) !important;
 }
 .hint-mode {
-  margin-left: 8px;
-  padding: 2px 8px;
-  border-radius: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
   font-size: var(--fs-label) !important;
+  border: 1px solid var(--border);
 }
-.hint-mode.and { background: rgba(96, 165, 250, 0.08); color: var(--state-info-fg); }
-.hint-mode.or  { background: rgba(250, 204, 21, 0.08); color: var(--accent); }
+.hint-mode.and {
+  background: color-mix(in srgb, var(--state-info-fg) 12%, transparent);
+  border-color: color-mix(in srgb, var(--state-info-fg) 36%, transparent);
+  color: var(--state-info-fg);
+}
+.hint-mode.or {
+  background: var(--accent-dim);
+  border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+  color: var(--accent);
+}
 .hint-mode strong { font-weight: var(--fw-bold); }
-.go-btn { padding: 12px 40px; background: var(--accent-fill); border: none; border-radius: var(--radius-pill); color: var(--on-accent); font-weight: var(--fw-bold); font-size: 14px; cursor: pointer; letter-spacing: 0; }
-.go-btn:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(250,204,21,0.3); }
-.io-row { display: flex; gap: 4px; }
-.io-btn { height: 30px; padding: 0 12px; background: var(--bg-button); border: 1px solid var(--border); border-radius: var(--radius-base); color: var(--text-secondary); font-size: var(--fs-meta); font-weight: var(--fw-bold); cursor: pointer; }
+.go-btn {
+  height: 40px;
+  padding: 0 36px;
+  background: var(--accent-fill);
+  border: none;
+  border-radius: 9px;
+  color: var(--on-accent);
+  font-weight: var(--fw-bold);
+  font-size: var(--fs-body);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  white-space: nowrap;
+  cursor: pointer;
+  letter-spacing: 0;
+  transition: background 140ms ease, transform 140ms ease, box-shadow 140ms ease;
+}
+.go-btn:hover:not(:disabled) {
+  background: var(--accent-fill-hover);
+  transform: translateY(-1px);
+  box-shadow: 0 8px 22px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.io-row { display: flex; gap: 6px; }
+.io-btn {
+  height: 40px;
+  padding: 0 16px;
+  background: var(--bg-button);
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  color: var(--text-primary);
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-bold);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.io-btn:hover { background: var(--bg-button-hover); border-color: var(--accent); color: var(--accent); }
 .prev-results {
-  display: flex; align-items: center; gap: 10px; padding: 12px 20px;
-  background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-card);
+  width: 100%;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 16px;
+  background: color-mix(in srgb, var(--bg-secondary) 86%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 10px;
 }
-.prev-label { font-size: 11px; color: var(--text-muted); font-weight: var(--fw-bold); flex: 1; }
+.prev-label { font-size: var(--fs-meta); color: var(--text-secondary); font-weight: var(--fw-bold); flex: 1; }
 .prev-btn {
-  padding: 7px 16px; background: var(--bg-button); border: 1px solid var(--border);
-  border-radius: 6px; color: var(--text-secondary); font-size: 11px; font-weight: var(--fw-bold); cursor: pointer;
+  height: 30px;
+  padding: 0 14px;
+  background: var(--bg-button);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-bold);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
 }
-.prev-btn:hover { border-color: var(--text-muted); color: var(--text-primary); }
-.prev-btn.gold { border-color: var(--accent-dim); color: var(--accent); }
+.prev-btn:hover { background: var(--bg-button-hover); border-color: var(--edge); color: var(--text-primary); }
+.prev-btn.gold { border-color: color-mix(in srgb, var(--accent) 44%, transparent); color: var(--accent); background: var(--accent-dim); }
+.prev-btn.gold:hover { border-color: var(--accent); }
 
-.hints { display: flex; gap: 14px; }
-.hints span { font-size: var(--fs-label); color: var(--text-muted); background: var(--bg-card); padding: 4px 12px; border-radius: 4px; }
-
-/* ═══ No Results ═══ */
-.no-results {
-  flex: 1; display: flex; flex-direction: column;
-  align-items: center; justify-content: center;
-  padding: 40px; gap: 16px; text-align: center;
+.hints {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px solid var(--rule);
 }
-.nr-icon { font-size: 64px; opacity: 0.3; filter: grayscale(0.5); }
+.hints span {
+  font-size: var(--fs-label);
+  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--bg-secondary) 86%, transparent);
+  border: 1px solid var(--border);
+  padding: 4px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+/* ═══ No Results & Loading (프로스트 스튜디오 카드) ═══ */
+.no-results, .loading {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 28px 80px;
+}
+.status-card {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  max-width: 540px;
+  padding: 36px 32px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--bg-card) 88%, transparent);
+  border: 1px solid var(--border-strong);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: var(--surface-card-shadow, 0 18px 46px color-mix(in srgb, black 22%, transparent));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 14px;
+}
+.loading-card { max-width: 420px; }
+.nr-icon {
+  width: 60px;
+  height: 60px;
+  border-radius: 15px;
+  background: var(--accent-dim);
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  color: var(--accent);
+  font-size: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
 .no-results h2 {
-  color: var(--text-primary); font-size: 22px;
-  font-weight: var(--fw-bold); letter-spacing: 0;
+  color: var(--text-primary);
+  font-size: 20px;
+  font-weight: var(--fw-bold);
+  letter-spacing: 0;
+  margin: 0;
 }
 .nr-hint {
-  color: var(--text-muted); font-size: 13px; line-height: 1.7;
-  max-width: 520px;
+  color: var(--text-secondary);
+  font-size: var(--fs-body);
+  line-height: 1.65;
+  max-width: 460px;
+  margin: 0;
 }
 .nr-hint strong.nr-accent { color: var(--accent); font-weight: var(--fw-bold); }
 .nr-hint code {
-  background: var(--bg-card); padding: 2px 6px;
-  border-radius: 4px; color: var(--accent);
-  font-family: 'Consolas', monospace; font-size: 12px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  padding: 2px 6px;
+  border-radius: 4px;
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: var(--fs-meta);
 }
-.nr-actions { display: flex; gap: 10px; margin-top: 8px; }
+.nr-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 4px; }
 .nr-btn {
-  padding: 10px 22px; background: var(--bg-button);
-  border: 1px solid var(--border); border-radius: var(--radius-pill);
-  color: var(--text-secondary); font-size: 12px; font-weight: var(--fw-bold);
-  cursor: pointer; transition: all 0.15s;
+  height: 38px;
+  padding: 0 20px;
+  background: var(--bg-button);
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  color: var(--text-primary);
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-bold);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease;
 }
 .nr-btn:hover {
-  background: var(--bg-card); color: var(--text-primary);
-  border-color: var(--text-muted);
+  background: var(--bg-button-hover);
+  border-color: var(--edge);
 }
 .nr-btn.primary {
-  background: var(--accent-fill); color: var(--on-accent); border-color: var(--accent-fill);
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  border: none;
 }
 .nr-btn.primary:hover {
-  background: var(--accent-fill-hover); transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(250, 204, 21, 0.25);
+  background: var(--accent-fill-hover);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 28%, transparent);
 }
 .nr-summary {
-  margin-top: 12px; padding: 10px 16px;
-  background: var(--bg-card); border-radius: 8px;
-  display: flex; align-items: center; gap: 10px;
-  max-width: 80%; overflow-x: auto;
+  width: 100%;
+  margin-top: 4px;
+  padding: 10px 14px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
 }
-.nr-label { font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--text-muted); letter-spacing: 0; }
+.nr-label { font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--text-muted); letter-spacing: 0; white-space: nowrap; }
 .nr-summary code {
-  font-family: 'Consolas', monospace; font-size: 11px;
-  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--fs-label);
+  color: var(--text-primary);
   white-space: nowrap;
 }
 
 /* ═══ Loading ═══ */
-.loading { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
-.loading h2 { color: var(--text-muted); letter-spacing: 0; }
-.loading p { color: var(--text-muted); font-size: 12px; }
+.loading h2 { color: var(--text-primary); font-size: 18px; font-weight: var(--fw-bold); letter-spacing: 0; margin: 0; }
+.loading p { color: var(--text-secondary); font-size: var(--fs-meta); margin: 0; }
 
 /* 원형 진행률 — 90% > 99% 식으로 안에 표시 */
 .ring-loader {
   position: relative;
-  width: 100px; height: 100px;
+  width: 100px;
+  height: 100px;
 }
 .ring-loader svg {
-  width: 100%; height: 100%;
-  /* -90도 회전: 12시 방향에서 시작 (기본은 3시) */
+  width: 100%;
+  height: 100%;
   transform: rotate(-90deg);
 }
 .ring-track {
-  stroke: var(--bg-button);
+  stroke: var(--rule);
   stroke-width: 6;
   fill: none;
 }
@@ -1237,12 +1512,9 @@ function importResults() {
   stroke-width: 6;
   stroke-linecap: round;
   fill: none;
-  /* 둘레 (2π·42 ≈ 263.89) */
   stroke-dasharray: 263.89;
-  /* dashoffset은 :stroke-dashoffset 바인딩으로 동적 — 부드러운 전환 */
   transition: stroke-dashoffset 0.4s cubic-bezier(0.4, 0, 0.2, 1);
-  /* 살아있는 느낌의 글로우 */
-  filter: drop-shadow(0 0 4px rgba(250, 204, 21, 0.4));
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--accent) 42%, transparent));
   animation: ring-pulse 2s ease-in-out infinite;
 }
 @keyframes ring-pulse {
@@ -1250,92 +1522,313 @@ function importResults() {
   50% { opacity: 1; }
 }
 .ring-center {
-  position: absolute; inset: 0;
-  display: flex; align-items: center; justify-content: center;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   pointer-events: none;
 }
 .ring-pct {
-  font-family: 'Consolas', 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 22px;
   font-weight: var(--fw-bold);
   color: var(--accent);
-  letter-spacing: -0.5px;
-  text-shadow: 0 0 8px rgba(250, 204, 21, 0.3);
-  /* 숫자 변경 시 살짝 튀게 */
+  letter-spacing: -0.02em;
+  text-shadow: 0 0 8px color-mix(in srgb, var(--accent) 28%, transparent);
   transition: transform 0.15s;
 }
-.ring-pct::after {
-  content: ''; /* % 부호는 텍스트에 포함되어 있음 */
-}
+.ring-pct::after { content: ''; }
 
-/* ═══ Result Bar ═══ */
-.result-bar { display: flex; align-items: center; flex-wrap: wrap; padding: 6px var(--notif-gutter) 6px 12px; background: var(--bg-secondary); border-bottom: 1px solid var(--border); gap: 8px; flex-shrink: 0; }
-.bar-left, .bar-right { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
-.bar-center { flex: 1; display: flex; align-items: center; gap: 4px; justify-content: center; }
-.bar-btn { padding: 4px 10px; background: var(--bg-button); border: 1px solid var(--border); border-radius: 4px; color: var(--text-muted); font-size: var(--fs-label); font-weight: var(--fw-bold); cursor: pointer; }
-.bar-btn:hover:not(:disabled) { color: var(--text-primary); border-color: var(--text-muted); }
+/* ═══ Result Bar (상단 스튜디오 결과 헤더) ═══ */
+.result-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 6px var(--notif-gutter) 6px 12px;
+  padding-right: calc(var(--notif-gutter) + 12px);
+  background: color-mix(in srgb, var(--bg-secondary) 90%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border);
+  gap: 8px 12px;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 12;
+}
+.bar-left, .bar-right { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; flex-shrink: 0; }
+.bar-center { flex: 1; display: flex; align-items: center; gap: 6px; justify-content: center; }
+.mode-tray {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  background: color-mix(in srgb, var(--bg-primary) 55%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.bar-btn {
+  height: 30px;
+  padding: 0 11px;
+  background: var(--bg-button);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-bold);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.bar-btn.compact {
+  height: 26px;
+  padding: 0 10px;
+  background: transparent;
+  border-color: transparent;
+}
+.bar-btn.icon-only { width: 30px; padding: 0; }
+.bar-btn:hover:not(:disabled) {
+  background: var(--bg-button-hover);
+  color: var(--text-primary);
+  border-color: var(--edge);
+}
 .bar-btn.active { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); }
-.bar-btn.gold { color: var(--accent); border-color: var(--accent-dim); }
-.bar-btn:disabled { opacity: 0.3; }
-.bar-sep { color: var(--rule); }
-.bar-idx { font-family: monospace; font-size: 11px; color: var(--text-secondary); }
-.bar-idx b { color: var(--accent); font-size: 14px; }
-.bar-count { font-size: var(--fs-label); color: var(--text-muted); font-weight: var(--fw-bold); letter-spacing: 0; }
-.filter-btn.active { color: var(--accent); border-color: var(--accent-dim); }
+.bar-btn.gold { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 44%, transparent); background: var(--accent-dim); }
+.bar-btn.gold:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.bar-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+.bar-sep { width: 1px; height: 18px; background: var(--rule); flex-shrink: 0; }
+.bar-idx {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-meta);
+  color: var(--text-secondary);
+  padding: 0 4px;
+  white-space: nowrap;
+}
+.bar-idx b { color: var(--accent); font-size: 14px; font-weight: var(--fw-bold); }
+.bar-count {
+  margin-left: auto;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-button) 84%, transparent);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-label);
+  color: var(--text-secondary);
+  font-weight: var(--fw-bold);
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.filter-btn.active { color: var(--accent); border-color: var(--accent); background: var(--accent-dim); }
 
 /* Filter Manager Modal */
-.fm-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: var(--z-modal, 2000); display: flex; align-items: center; justify-content: center; }
-.fm-modal { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 16px; width: min(560px, calc(100vw - 32px)); max-height: 80vh; display: flex; flex-direction: column; }
-.fm-header { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid var(--border); }
-.fm-header h3 { font-size: 13px; font-weight: var(--fw-bold); letter-spacing: 0; color: var(--text-primary); }
-.fm-body { flex: 1; overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 16px; }
-.fm-section { display: flex; flex-direction: column; gap: 6px; }
-.fm-label { font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--text-muted); letter-spacing: 0; }
-.fm-search { padding: 6px 10px; font-size: 11px; background: var(--bg-input); border: 1px solid var(--border); border-radius: 6px; color: var(--text-primary); }
-.fm-chips { display: flex; flex-wrap: wrap; gap: 4px; }
-.fm-chip-scroll { display: flex; flex-wrap: wrap; gap: 4px; max-height: 120px; overflow-y: auto; }
-.fm-chip {
-  padding: 4px 10px; background: var(--bg-button); border: 1px solid var(--border);
-  border-radius: var(--radius-pill); color: var(--text-muted); font-size: var(--fs-label); font-weight: var(--fw-bold);
-  cursor: pointer; transition: var(--transition); white-space: nowrap;
+.fm-overlay {
+  position: fixed;
+  inset: 0;
+  background: color-mix(in srgb, black 72%, transparent);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  z-index: var(--z-modal, 2000);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
 }
-.fm-chip:hover { border-color: var(--text-muted); color: var(--text-primary); }
+.fm-modal {
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  width: min(560px, calc(100vw - 32px));
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 24px 60px color-mix(in srgb, black 42%, transparent);
+}
+.fm-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 20px;
+  background: color-mix(in srgb, var(--bg-secondary) 94%, transparent);
+  border-bottom: 1px solid var(--border);
+}
+.fm-header h3 { font-size: var(--fs-body); font-weight: var(--fw-bold); letter-spacing: 0; color: var(--text-primary); margin: 0; }
+.fm-header .close-btn {
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.fm-header .close-btn:hover {
+  background: color-mix(in srgb, var(--state-alert-fg) 14%, transparent);
+  border-color: var(--state-alert-fg);
+  color: var(--state-alert-fg);
+}
+.fm-body { flex: 1; overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 16px; }
+.fm-section { display: flex; flex-direction: column; gap: 8px; }
+.fm-label { font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--text-secondary); letter-spacing: 0; }
+.fm-search {
+  height: 32px;
+  padding: 0 10px;
+  font-size: var(--fs-meta);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--text-primary);
+}
+.fm-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.fm-chip-scroll { display: flex; flex-wrap: wrap; gap: 6px; max-height: 132px; overflow-y: auto; padding: 2px; }
+.fm-chip {
+  padding: 5px 12px;
+  background: var(--bg-button);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-bold);
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+  white-space: nowrap;
+}
+.fm-chip:hover { background: var(--bg-button-hover); border-color: var(--edge); color: var(--text-primary); }
 .fm-chip.active { border-color: var(--accent); color: var(--accent); background: var(--accent-dim); }
-.fm-footer { display: flex; align-items: center; justify-content: space-between; padding: 12px 20px; border-top: 1px solid var(--border); }
-.fm-count { font-size: 11px; color: var(--text-muted); font-family: monospace; }
-.fm-apply { padding: 8px 24px; background: var(--accent-fill); border: none; border-radius: var(--radius-pill); color: var(--on-accent); font-weight: var(--fw-bold); font-size: 11px; cursor: pointer; letter-spacing: 0; }
-.bar-btn.parquet { background: rgba(96,165,250,0.1); border-color: rgba(96,165,250,0.3); color: var(--state-info-fg); }
+.fm-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 20px;
+  background: color-mix(in srgb, var(--bg-secondary) 94%, transparent);
+  border-top: 1px solid var(--border);
+}
+.fm-count { font-size: var(--fs-meta); color: var(--text-secondary); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.fm-apply {
+  height: 34px;
+  padding: 0 22px;
+  background: var(--accent-fill);
+  border: none;
+  border-radius: 8px;
+  color: var(--on-accent);
+  font-weight: var(--fw-bold);
+  font-size: var(--fs-meta);
+  white-space: nowrap;
+  cursor: pointer;
+  letter-spacing: 0;
+}
+.fm-apply:hover { background: var(--accent-fill-hover); }
+.bar-btn.parquet {
+  background: color-mix(in srgb, var(--state-info-fg) 12%, transparent);
+  border-color: color-mix(in srgb, var(--state-info-fg) 36%, transparent);
+  color: var(--state-info-fg);
+}
+.bar-btn.parquet:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--state-info-fg) 20%, transparent);
+  border-color: var(--state-info-fg);
+  color: var(--state-info-fg);
+}
 
 /* Deep bar */
 .deep-bar {
-  display: flex; align-items: center; gap: 6px; padding: 5px 12px;
-  background: rgba(250,204,21,0.02); border-bottom: 1px solid var(--border); flex-shrink: 0; flex-wrap: wrap;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  background: color-mix(in srgb, var(--bg-secondary) 82%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  flex-wrap: wrap;
 }
-.deep-label { font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--accent); letter-spacing: 0; }
-.deep-input { width: 160px; padding: 4px 8px; background: var(--bg-input); border: 1px solid var(--border); border-radius: 4px; color: var(--text-primary); font-size: var(--fs-label); }
-.deep-input.neg { border-color: rgba(248,113,113,0.2); }
-.branch-label { font-size: var(--fs-label); color: var(--text-muted); font-weight: var(--fw-bold); }
-.branch-btn { padding: 3px 8px; background: var(--bg-button); border: 1px solid var(--accent-dim); border-radius: 4px; color: var(--accent); font-size: var(--fs-label); font-weight: var(--fw-bold); cursor: pointer; }
+.deep-label { font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--accent); letter-spacing: 0; white-space: nowrap; }
+.deep-input {
+  width: 170px;
+  height: 30px;
+  padding: 0 10px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--text-primary);
+  font-size: var(--fs-meta);
+}
+.deep-input.neg { border-color: color-mix(in srgb, var(--state-alert-fg) 35%, transparent); }
+.branch-label { font-size: var(--fs-label); color: var(--text-muted); font-weight: var(--fw-bold); white-space: nowrap; }
+.branch-btn {
+  height: 26px;
+  padding: 0 10px;
+  background: var(--bg-button);
+  border: 1px solid color-mix(in srgb, var(--accent) 44%, transparent);
+  border-radius: 6px;
+  color: var(--accent);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-bold);
+  white-space: nowrap;
+  cursor: pointer;
+}
 .branch-btn:hover { background: var(--accent-dim); }
 
-/* ═══ Single View ═══ */
-.single-view { flex: 1; overflow-y: auto; padding: 24px; display: flex; justify-content: center; }
-.detail-card { max-width: 720px; width: 100%; display: flex; flex-direction: column; gap: 20px; }
+/* ═══ Single View (하단 80px 확보 → 우하단 대기열 필 회피) ═══ */
+.single-view { flex: 1; min-height: 0; overflow-y: auto; padding: 24px 24px 80px; display: flex; justify-content: center; }
+.detail-card { max-width: 760px; width: 100%; display: flex; flex-direction: column; gap: 16px; }
 .detail-meta { display: flex; gap: 10px; flex-wrap: wrap; }
-.meta-pill { padding: 12px 16px; background: rgba(255,255,255,0.02); border: 1px solid var(--border); border-radius: 10px; font-size: 14px; font-weight: var(--fw-bold); color: var(--text-primary); display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 140px; overflow-wrap: anywhere; word-break: break-word; }
+.meta-pill {
+  padding: 12px 15px;
+  background: color-mix(in srgb, var(--bg-card) 88%, transparent);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  font-size: 14px;
+  font-weight: var(--fw-bold);
+  color: var(--text-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 140px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
 .meta-pill.artist { color: var(--accent); }
 /* 캐릭터는 '성공'이 아니라 분류다 — 상태색(state-ok)을 쓰면 사용자가 설정에서 성공색을
    바꿨을 때 캐릭터 이름 색이 같이 변한다. 분류색인 tag-person 을 쓴다. */
 .meta-pill.character { color: var(--tag-person); }
 /* 짧은 값(등급·해상도·태그 수) 카드 — 내용 폭만큼 늘고 줄바꿈하지 않는다. flex: 0 이면
    '640×768' 이 글자마다 쪼개져 세 줄로 찍혔다(부모의 overflow-wrap: anywhere). */
-.meta-pill.mini { min-width: 60px; flex: 0 0 auto; white-space: nowrap; overflow-wrap: normal; word-break: keep-all; }
+.meta-pill.mini { min-width: 64px; flex: 0 0 auto; white-space: nowrap; overflow-wrap: normal; word-break: keep-all; }
 .ml { font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--text-muted); letter-spacing: 0; }
 
-.tag-section { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
-.tag-section label { font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--text-muted); letter-spacing: 0; margin-bottom: 10px; display: block; }
-.tag-cloud { display: flex; flex-wrap: wrap; gap: 5px; max-height: 300px; overflow-y: auto; }
-.tag { padding: 4px 10px; background: var(--bg-input); border: 1px solid var(--border); border-radius: 4px; color: var(--text-muted); font-size: var(--fs-label); overflow-wrap: anywhere; max-width: 100%; }
+.tag-section {
+  background: color-mix(in srgb, var(--bg-card) 88%, transparent);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--border-strong);
+  border-radius: 13px;
+  padding: 16px 18px;
+}
+.tag-section label { font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--text-secondary); letter-spacing: 0; margin-bottom: 10px; display: block; }
+.tag-cloud { display: flex; flex-wrap: wrap; gap: 6px; max-height: 320px; overflow-y: auto; }
+.tag {
+  padding: 4px 10px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
 /* 아래 16개 태그 분류색은 아직 토큰화하지 않았다 — 테마의 태그 토큰은 6색(person/scene/
    pose/wear/fx/nsfw)뿐이라, 16개를 6개에 욱여넣으면 서로 다른 분류가 같은 색이 되어
    범례(.legend-item)가 구분 기능을 잃는다. 팔레트를 늘릴지 분류를 합칠지는 설계 결정이라
@@ -1357,8 +1850,16 @@ function importResults() {
 .tag.copy { color: #22d3ee; border-color: rgba(34,211,238,0.3); background: rgba(34,211,238,0.05); }
 .tag.artist-tag { color: #facc15; border-color: rgba(250,204,21,0.3); background: rgba(250,204,21,0.05); }
 
-.tag-legend { display: flex; gap: 6px; flex-wrap: wrap; }
-.legend-item { font-size: var(--fs-label); font-weight: var(--fw-bold); padding: 2px 6px; border-radius: 3px; }
+.tag-legend {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  background: color-mix(in srgb, var(--bg-card) 82%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.legend-item { font-size: var(--fs-label); font-weight: var(--fw-bold); padding: 3px 8px; border-radius: 5px; white-space: nowrap; }
 .legend-item.count { color: #60a5fa; background: rgba(96,165,250,0.1); }
 .legend-item.clothing { color: #a78bfa; background: rgba(167,139,250,0.1); }
 .legend-item.body { color: #fb923c; background: rgba(251,146,60,0.1); }
@@ -1372,66 +1873,185 @@ function importResults() {
 .legend-item.trait { color: #34d399; background: rgba(52,211,153,0.1); }
 
 .detail-actions { display: flex; gap: 10px; }
-.primary-btn { flex: 2; height: 48px; background: var(--accent-fill); border: none; border-radius: var(--radius-pill); color: var(--on-accent); font-weight: var(--fw-bold); font-size: 13px; letter-spacing: 0; cursor: pointer; }
-.secondary-btn { flex: 1; height: 48px; background: var(--bg-button); border: 1px solid var(--border); border-radius: var(--radius-pill); color: var(--text-secondary); font-weight: var(--fw-bold); font-size: 11px; cursor: pointer; }
-.primary-btn:hover, .secondary-btn:hover { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(0,0,0,0.3); }
+.primary-btn {
+  flex: 2;
+  height: 44px;
+  background: var(--accent-fill);
+  border: none;
+  border-radius: 10px;
+  color: var(--on-accent);
+  font-weight: var(--fw-bold);
+  font-size: var(--fs-body);
+  letter-spacing: 0;
+  white-space: nowrap;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background 140ms ease, transform 140ms ease, box-shadow 140ms ease;
+}
+.primary-btn:hover {
+  background: var(--accent-fill-hover);
+  transform: translateY(-1px);
+  box-shadow: 0 8px 22px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+.secondary-btn {
+  flex: 1;
+  height: 44px;
+  background: var(--bg-button);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  color: var(--text-primary);
+  font-weight: var(--fw-bold);
+  font-size: var(--fs-meta);
+  white-space: nowrap;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+.secondary-btn:hover {
+  background: var(--bg-button-hover);
+  border-color: var(--edge);
+  transform: translateY(-1px);
+}
 
 /* ═══ List View ═══ */
-.list-view { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+.list-view { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .list-toolbar {
-  display: flex; justify-content: space-between; align-items: center;
-  padding: 8px 16px; background: var(--bg-primary); border-bottom: 1px solid var(--border);
-  gap: 16px; flex-wrap: wrap;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 16px;
+  background: color-mix(in srgb, var(--bg-secondary) 78%, transparent);
+  border-bottom: 1px solid var(--border);
+  gap: 16px;
+  flex-wrap: wrap;
 }
 .list-sort { display: flex; align-items: center; gap: 6px; }
-.sort-label { font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--text-muted); letter-spacing: 0; }
+.sort-label { font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--text-secondary); letter-spacing: 0; white-space: nowrap; }
 .sort-select {
-  background: var(--bg-input); border: 1px solid var(--border); border-radius: 6px;
-  padding: 5px 10px; color: var(--text-primary); font-size: 11px; font-weight: var(--fw-bold);
-  cursor: pointer; outline: none;
+  width: auto;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 5px 28px 5px 10px;
+  color: var(--text-primary);
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-bold);
+  cursor: pointer;
+  outline: none;
 }
 .sort-select:hover { border-color: var(--accent); }
 .sort-dir-btn {
-  background: var(--bg-input); border: 1px solid var(--border); border-radius: 6px;
-  padding: 5px 10px; color: var(--accent); font-size: 12px; font-weight: var(--fw-bold);
-  cursor: pointer; min-width: 28px;
+  height: 28px;
+  min-width: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-button);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 0 8px;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: var(--fw-bold);
+  cursor: pointer;
 }
-.sort-dir-btn:hover { background: var(--bg-button); }
-.list-pager { display: flex; align-items: center; gap: 4px; }
+.sort-dir-btn:hover { background: var(--bg-button-hover); border-color: var(--edge); }
+.list-pager { display: flex; align-items: center; gap: 5px; }
 .page-btn {
-  background: var(--bg-input); border: 1px solid var(--border); border-radius: 4px;
-  padding: 4px 10px; color: var(--text-secondary); font-size: 11px; font-weight: var(--fw-bold);
-  cursor: pointer; min-width: 32px;
+  height: 28px;
+  min-width: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-button);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0 8px;
+  color: var(--text-secondary);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-bold);
+  cursor: pointer;
 }
-.page-btn:hover:not(:disabled) { background: var(--bg-button); color: var(--accent); }
-.page-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+.page-btn:hover:not(:disabled) { background: var(--bg-button-hover); border-color: var(--edge); color: var(--accent); }
+.page-btn:disabled { opacity: 0.35; cursor: not-allowed; }
 .page-info {
-  font-size: 11px; font-weight: var(--fw-bold); color: var(--text-secondary);
-  padding: 0 10px; min-width: 100px; text-align: center;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-label);
+  font-weight: var(--fw-bold);
+  color: var(--text-secondary);
+  padding: 0 8px;
+  min-width: 96px;
+  text-align: center;
+  white-space: nowrap;
 }
-.list-header { display: flex; padding: 6px 16px; background: var(--bg-secondary); border-bottom: 1px solid var(--border); font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--text-muted); letter-spacing: 0; }
-.lh.idx { width: 40px; } .lh.char { width: 160px; } .lh.copy { width: 120px; } .lh.artist { width: 100px; } .lh.tags { flex: 1; } .lh.act { width: 44px; }
-.list-scroll { flex: 1; overflow-y: auto; }
-.list-row { display: flex; align-items: center; padding: 6px 16px; font-size: 11px; border-bottom: 1px solid rgba(255,255,255,0.02); cursor: pointer; }
-.list-row:hover { background: rgba(255,255,255,0.02); }
+.list-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 16px;
+  background: color-mix(in srgb, var(--bg-secondary) 90%, transparent);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-bold);
+  color: var(--text-secondary);
+  letter-spacing: 0;
+}
+.lh.idx { width: 44px; flex-shrink: 0; }
+.lh.char { width: 170px; flex-shrink: 0; }
+.lh.copy { width: 130px; flex-shrink: 0; }
+.lh.artist { width: 110px; flex-shrink: 0; }
+.lh.tags { flex: 1; min-width: 0; }
+.lh.act { width: 64px; flex-shrink: 0; text-align: center; }
+/* 하단 72px 확보 → 우하단 대기열 필이 마지막 행의 '사용' 버튼을 가리지 않게 */
+.list-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 72px; }
+.list-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 7px 16px;
+  font-size: var(--fs-meta);
+  background: color-mix(in srgb, var(--bg-card) 68%, transparent);
+  border-bottom: 1px solid var(--rule);
+  cursor: pointer;
+  transition: background 120ms ease;
+}
+.list-row:hover { background: var(--bg-button-hover); }
 .list-row.active { background: var(--accent-dim); }
-.lr.idx { width: 40px; color: var(--text-muted); font-family: monospace; font-size: var(--fs-label); }
-.lr.char { width: 160px; color: var(--tag-person); font-weight: var(--fw-bold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lr.copy { width: 120px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lr.artist { width: 100px; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lr.tags { flex: 1; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-label); }
-.lr.act { width: 44px; text-align: center; }
-.use-btn { padding: 2px 8px; background: var(--accent-fill); border: none; border-radius: 3px; color: var(--on-accent); font-size: var(--fs-label); font-weight: var(--fw-bold); cursor: pointer; }
-.list-pager { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 6px; border-top: 1px solid var(--border); }
-.pager-info { font-size: 11px; color: var(--text-muted); font-family: monospace; }
+.lr.idx { width: 44px; flex-shrink: 0; color: var(--text-muted); font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--fs-label); }
+.lr.char { width: 170px; flex-shrink: 0; color: var(--tag-person); font-weight: var(--fw-bold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lr.copy { width: 130px; flex-shrink: 0; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lr.artist { width: 110px; flex-shrink: 0; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lr.tags { flex: 1; min-width: 0; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-label); }
+.lr.act { width: 64px; flex-shrink: 0; text-align: center; }
+.use-btn {
+  height: 26px;
+  padding: 0 10px;
+  background: var(--accent-fill);
+  border: none;
+  border-radius: 6px;
+  color: var(--on-accent);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-bold);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.use-btn:hover { background: var(--accent-fill-hover); }
 
 label.danger { color: var(--state-alert-fg); }
 
-/* 조건부 프롬프트 */
+/* 조건부 프롬프트 (레거시 스타일 토큰 정리) */
 .cond-section { padding: 12px 16px; border-top: 1px solid var(--border); flex-shrink: 0; display: flex; flex-direction: column; gap: 8px; }
 .cond-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
-.cond-card { background: rgba(255,255,255,0.02); border: 1px solid var(--border); border-radius: 8px; padding: 14px; }
-.cond-card.neg { border-color: rgba(248,113,113,0.15); }
+.cond-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 14px; }
+.cond-card.neg { border-color: color-mix(in srgb, var(--state-alert-fg) 26%, transparent); }
 .cond-title { font-size: 12px; font-weight: var(--fw-bold); letter-spacing: 0; cursor: pointer; list-style: none; }
 .cond-title::-webkit-details-marker { display: none; }
 .cond-title.positive { color: var(--state-ok-fg); }
@@ -1444,15 +2064,19 @@ label.danger { color: var(--state-alert-fg); }
 .cond-check input { accent-color: var(--accent); }
 .cond-kw { font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--accent); }
 .cond-input { flex: 1; min-width: 80px; padding: 6px 10px; font-size: 12px; background: var(--bg-input); border: 1px solid var(--border); border-radius: 4px; color: var(--text-primary); }
-.cond-input.neg { border-color: rgba(248,113,113,0.2); }
+.cond-input.neg { border-color: color-mix(in srgb, var(--state-alert-fg) 30%, transparent); }
 .cond-sel { padding: 3px 4px; font-size: var(--fs-label); background: var(--bg-input); border: 1px solid var(--border); border-radius: 3px; color: var(--text-secondary); }
 .cond-sel.sm { width: 55px; }
 .cond-rm { background: none; border: none; color: var(--state-alert-fg); cursor: pointer; font-size: 12px; padding: 0 2px; }
 .cond-save-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
 .cond-autosave {
-  font-size: var(--fs-label); color: var(--state-ok-fg);
-  background: rgba(74, 222, 128, 0.08); padding: 6px 10px;
-  border-radius: 6px; font-weight: var(--fw-bold); letter-spacing: 0;
+  font-size: var(--fs-label);
+  color: var(--state-ok-fg);
+  background: color-mix(in srgb, var(--state-ok-fg) 12%, transparent);
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-weight: var(--fw-bold);
+  letter-spacing: 0;
 }
 .cond-save-btn { flex: 1; padding: 8px; background: var(--accent-fill); border: none; border-radius: 8px; color: var(--on-accent); font-size: var(--fs-label); font-weight: var(--fw-bold); cursor: pointer; }
 .cond-add { width: 100%; padding: 5px; background: var(--bg-button); border: 1px dashed var(--border); border-radius: 4px; color: var(--text-muted); font-size: var(--fs-label); font-weight: var(--fw-bold); cursor: pointer; margin-top: 4px; }

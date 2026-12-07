@@ -237,7 +237,8 @@
   -webkit-backdrop-filter: blur(10px);
 }
 
-:root[data-surface]:not([data-surface='flat']) :where(.card, .glass-card, .tool-card, .gen-footer) {
+:root[data-surface]:not([data-surface='flat']) :where(.card, .glass-card, .tool-card, .gen-footer),
+:root[data-surface]:not([data-surface='flat']) .extend-overlay .ext-card {
   background: var(--surface-card-bg);
   border-color: var(--surface-glass-border);
   box-shadow:
@@ -245,7 +246,26 @@
     var(--surface-card-shadow);
 }
 
-:root[data-surface]:not([data-surface='flat'])[data-artwork='off'][data-bg-anim='off'] :where(.card, .glass-card, .tool-card, .gen-footer) {
+/* 아트워크 테마에서 사이드바 내부 .glass-card 도 카드 면을 입으므로 좌우 패딩·테두리·간격을 복원한다.
+   (플랫 테마의 panels.css 는 헤어라인 구분선 전용이라 padding-inline: 0 이다.) */
+:root[data-surface]:not([data-surface='flat']) :where(.side-panel, .sidebar) .glass-card {
+  padding: 12px 14px;
+  border: 1px solid var(--surface-glass-border);
+}
+:root[data-surface]:not([data-surface='flat']) :where(.side-panel, .sidebar) .glass-card:last-child {
+  border-bottom: 1px solid var(--surface-glass-border);
+  padding-bottom: 12px;
+}
+:root[data-surface]:not([data-surface='flat']) :where(.side-panel, .sidebar) .glass-card.highlight {
+  border-left: 2.5px solid var(--accent);
+  padding-left: 14px;
+}
+:root[data-surface]:not([data-surface='flat']) .prompt-panel {
+  gap: 10px;
+}
+
+:root[data-surface]:not([data-surface='flat'])[data-artwork='off'][data-bg-anim='off'] :where(.card, .glass-card, .tool-card, .gen-footer),
+:root[data-surface]:not([data-surface='flat'])[data-artwork='off'][data-bg-anim='off'] .extend-overlay .ext-card {
   background: var(--bg-card);
 }
 
@@ -763,6 +783,11 @@
   box-shadow:
     0 8px 24px rgba(0, 0, 0, 0.32),
     0 0 18px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+:root[data-theme-mode='light'][data-surface]:not([data-surface='flat']) .toast {
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.12),
+    0 0 14px color-mix(in srgb, var(--accent) 16%, transparent);
 }
 :root[data-surface='botanical'] .toast { border-radius: 14px 5px 14px 5px; }
 :root[data-surface='ember'] .toast { border-radius: 5px; }

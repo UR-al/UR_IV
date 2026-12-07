@@ -184,7 +184,7 @@ const modelTitle = computed(() => modelRaw.value || '체크포인트 미선택')
    워크스페이스 맨 아랫줄이 스트립 뒤로 숨는다. 우하단 큐 핀은 bottom:32px 이라
    이 24px 위로 8px 떠 있다(겹치지 않음). */
 .status-strip {
-  position: fixed; bottom: 0; left: 0; right: 0; height: 28px; z-index: 500;
+  position: fixed; bottom: 0; left: 0; right: 0; height: 28px; z-index: var(--z-chrome, 500);
   display: flex; align-items: center; gap: var(--sp-5); padding: 0 var(--sp-4);
   background: var(--bg-primary); border-top: 1px solid var(--rule);
   font-size: var(--fs-label); line-height: 1; white-space: nowrap; overflow: hidden;
@@ -210,6 +210,7 @@ const modelTitle = computed(() => modelRaw.value || '체크포인트 미선택')
 /* VRAM 은 값이 있을 때만 누를 수 있다 — 빈 줄을 눌러도 아무 일이 없으면 고장처럼 보인다. */
 .ss-vram { cursor: default; }
 .ss-vram.live { cursor: pointer; }
+.ss-vram.live:hover .ss-val { color: var(--text-primary); }
 .ss-vram.live:hover .ss-meter-fill { filter: brightness(1.2); }
 .ss-vram:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 .ss-meter {

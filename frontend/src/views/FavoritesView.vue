@@ -13,7 +13,7 @@
       <div class="search-box">
         <input v-model="exifSearch" placeholder="EXIF 검색..." class="search-input"
           @keydown.enter="onExifSearchEnter" />
-        <button class="search-go" @click="runExifSearch" :disabled="exifSearching">{{ exifSearching ? '...' : 'GO' }}</button>
+        <button class="search-go" @click="runExifSearch" :disabled="exifSearching">{{ exifSearching ? '...' : '검색' }}</button>
         <button class="search-clear" v-if="exifFiltered || exifSearching" :title="exifSearching ? '검색 취소' : '검색 해제'" :aria-label="exifSearching ? '검색 취소' : '검색 해제'" @click="clearExifSearch"><Icon name="close" /></button>
       </div>
 
@@ -40,7 +40,7 @@
 
     <!-- Masonry-style Grid -->
     <section class="gallery-content" ref="galleryContentRef" @scroll="onGalleryScroll">
-      <div class="masonry-grid" :style="{ 'columns': `auto ${thumbSize}px` }">
+      <div class="masonry-grid" :style="{ '--thumb-size': `${thumbSize}px` }">
         <div v-for="img in displayImages" :key="img" class="gallery-card"
           role="button" tabindex="0" :aria-label="filenameOf(img)"
           @click="viewImage(img)"
@@ -70,15 +70,18 @@
       </div>
 
       <div v-if="isLoading" class="empty-placeholder">
+        <OrganicThemeBorder variant="card" :seed="63" />
         <div class="spinner"></div>
         <p>불러오는 중...</p>
       </div>
       <div v-else-if="images.length === 0" class="empty-placeholder">
+        <OrganicThemeBorder variant="card" :seed="63" />
         <div class="icon"><Icon name="star" /></div>
         <h2>즐겨찾기가 없습니다</h2>
         <p>아직 즐겨찾기한 이미지가 없습니다</p>
       </div>
       <div v-else-if="exifFiltered && filteredImages.length === 0" class="empty-placeholder">
+        <OrganicThemeBorder variant="card" :seed="63" />
         <div class="icon"><Icon name="search" /></div>
         <h2>검색 결과가 없습니다</h2>
         <p>다른 검색어로 시도하거나 검색을 해제해 보세요</p>
@@ -105,28 +108,28 @@
                 <div class="vi-head"><label>프롬프트</label></div>
                 <div class="vi-pre-wrap">
                   <button class="vi-copy-float" @click="copySection(viewerData.prompt, 'Prompt')" title="Prompt 복사"><Icon name="clipboard" /></button>
-                  <pre>{{ viewerData.prompt }}</pre>
+                  <pre class="selectable">{{ viewerData.prompt }}</pre>
                 </div>
               </div>
               <div v-if="viewerData.negative" class="vi-section">
                 <div class="vi-head"><label class="neg">네거티브</label></div>
                 <div class="vi-pre-wrap">
                   <button class="vi-copy-float" @click="copySection(viewerData.negative, 'Negative')" title="Negative 복사"><Icon name="clipboard" /></button>
-                  <pre>{{ viewerData.negative }}</pre>
+                  <pre class="selectable">{{ viewerData.negative }}</pre>
                 </div>
               </div>
               <div v-if="viewerData.raw && !viewerData.prompt" class="vi-section">
                 <div class="vi-head"><label>원본</label></div>
                 <div class="vi-pre-wrap">
                   <button class="vi-copy-float" @click="copySection(viewerData.raw, 'Raw')" title="Raw 복사"><Icon name="clipboard" /></button>
-                  <pre>{{ viewerData.raw }}</pre>
+                  <pre class="selectable">{{ viewerData.raw }}</pre>
                 </div>
               </div>
               <div v-if="viewerParams" class="vi-section">
                 <div class="vi-head"><label>파라미터</label></div>
                 <div class="vi-pre-wrap">
                   <button class="vi-copy-float" @click="copySection(viewerParams, 'Parameters')" title="Parameters 복사"><Icon name="clipboard" /></button>
-                  <pre>{{ viewerParams }}</pre>
+                  <pre class="selectable">{{ viewerParams }}</pre>
                 </div>
               </div>
               <div v-if="isImage(viewerData.path)" class="vi-actions-section">
@@ -140,13 +143,13 @@
                     <span class="send-ico"><Icon name="image" /></span>
                     <span class="send-name">I2I</span>
                   </button>
-                  <button class="send-card" @click="action('send_to_inpaint', { path: viewerData.path })" title="Inpaint 탭으로">
+                  <button class="send-card" @click="action('send_to_inpaint', { path: viewerData.path })" title="인페인트 탭으로">
                     <span class="send-ico"><Icon name="scissors" /></span>
-                    <span class="send-name">Inpaint</span>
+                    <span class="send-name">인페인트</span>
                   </button>
-                  <button class="send-card" @click="action('send_to_editor', { path: viewerData.path })" title="Editor 탭으로">
+                  <button class="send-card" @click="action('send_to_editor', { path: viewerData.path })" title="에디터 탭으로">
                     <span class="send-ico"><Icon name="palette" /></span>
-                    <span class="send-name">Editor</span>
+                    <span class="send-name">에디터</span>
                   </button>
                 </div>
               </div>
@@ -194,6 +197,7 @@ import { useExifSearch } from '../composables/useExifSearch'
 import { useGridPaging } from '../composables/useGridPaging'
 import { useContextMenu } from '../composables/useContextMenu'
 import { useModalLayer } from '../composables/useModalLayer'
+import OrganicThemeBorder from '../components/OrganicThemeBorder.vue'
 import type { ActionName, ActionPayload } from '../types/bridge'
 
 interface ViewerData {
@@ -364,51 +368,199 @@ onUnmounted(() => { searchTexts.dispose() })
 
 <style scoped>
 
-.folder-info { display: flex; align-items: center; gap: 10px; opacity: 0.85; }
-.folder-info.no-click { cursor: default; }
-.folder-info .icon { font-size: 15px; }
-/* 경로는 있는 그대로 — 대문자로 밀면 실제와 다른 문자열이 된다 */
-.folder-info .path { font-size: var(--fs-meta); color: var(--text-muted); }
+/* 카드 안 이미지·영상·오디오·종류 배지·상단 툴바는 galleryShared.css (갤러리와 공용) */
 
-/* 카드 안 이미지·영상·오디오·종류 배지는 galleryShared.css (갤러리와 공용) */
-
-/* 이전 Favorites 중앙 모달 뷰어 복원 */
-.viewer-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: var(--z-modal, 2000); display: flex; align-items: center; justify-content: center; }
+/* 중앙 모달 뷰어 */
+.viewer-overlay {
+  position: fixed;
+  inset: 0;
+  background: color-mix(in srgb, black 78%, transparent);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  z-index: var(--z-modal, 2000);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
 /* 떠 있는 모달이라 --bg-secondary 가 아니라 --bg-card — 안쪽 pre(--bg-input)와 면이 겹치지 않아야 한다 */
-.viewer-panel { width: 85%; height: 85%; background: var(--bg-card); border-radius: 12px; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--border); }
-.viewer-header { display: flex; justify-content: space-between; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--rule); }
-.viewer-header span { font-size: 12px; color: var(--text-muted); }
-.viewer-close { background: none; border: none; color: var(--state-alert-fg); font-size: 18px; cursor: pointer; }
-.viewer-body { flex: 1; display: flex; overflow: hidden; }
-.viewer-img { flex: 1; min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; background: var(--bg-primary); padding: 16px; }
-.viewer-img img, .viewer-img video { max-width: 100%; max-height: 100%; object-fit: contain; }
+.viewer-panel {
+  width: min(90%, 1340px);
+  height: 88%;
+  background: var(--bg-card);
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 24px 60px color-mix(in srgb, black 42%, transparent);
+}
+.viewer-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  background: color-mix(in srgb, var(--bg-secondary) 94%, transparent);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.viewer-header span {
+  font-size: var(--fs-body);
+  font-weight: var(--fw-bold);
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.viewer-close {
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: var(--state-alert-fg);
+  font-size: 16px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+.viewer-close:hover {
+  background: color-mix(in srgb, var(--state-alert-fg) 14%, transparent);
+  border-color: var(--state-alert-fg);
+}
+.viewer-body { flex: 1; min-height: 0; display: flex; overflow: hidden; }
+.viewer-img { flex: 1; min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; background: var(--bg-primary); padding: 20px; }
+.viewer-img img, .viewer-img video { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; }
 .viewer-img audio { width: min(620px, 90%); }
-.viewer-info { width: 460px; max-width: 46vw; overflow-y: auto; padding: 18px; display: flex; flex-direction: column; gap: 12px; border-left: 1px solid var(--rule); }
-.vi-size { color: var(--text-muted); font-size: 12px; }
-.vi-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px; min-height: 18px; }
-.vi-head label { color: var(--accent); font-size: 11px; font-weight: var(--fw-bold); letter-spacing: 0; margin: 0; }
+.viewer-info {
+  width: 440px;
+  max-width: 45vw;
+  overflow-y: auto;
+  padding: 18px 20px 72px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: var(--bg-secondary);
+  border-left: 1px solid var(--border);
+}
+.vi-size {
+  align-self: flex-start;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--bg-button);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-label);
+  font-weight: var(--fw-bold);
+}
+.vi-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; min-height: 18px; }
+.vi-head label { color: var(--accent); font-size: var(--fs-label); font-weight: var(--fw-bold); letter-spacing: 0; margin: 0; }
 .vi-head label.neg { color: var(--state-alert-fg); }
 .vi-pre-wrap { position: relative; }
-.vi-copy-float { position: absolute; top: 7px; right: 7px; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; background: var(--bg-button); border: 1px solid var(--border); border-radius: 7px; color: var(--text-primary); font-size: 14px; cursor: pointer; opacity: 0.7; backdrop-filter: blur(3px); transition: opacity .15s, background .15s, border-color .15s; z-index: 2; }
-.vi-pre-wrap:hover .vi-copy-float { opacity: 0.9; }
-.vi-copy-float:hover { opacity: 1 !important; background: var(--bg-button-hover); border-color: var(--accent); color: var(--accent); }
-.vi-section pre { color: var(--text-secondary); font-size: 13px; line-height: 1.6; white-space: pre-wrap; word-break: break-all; background: var(--bg-input); padding: 12px 14px; border-radius: 6px; margin: 0; max-height: 360px; overflow-y: auto; }
-.vi-actions-section { margin-top: auto; padding-top: 12px; }
-.vi-actions-label { display: block; font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--text-muted); letter-spacing: 0; margin-bottom: 8px; }
-.vi-send-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
-.send-card { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 6px; background: var(--bg-button); border: 1px solid var(--border); border-radius: 8px; cursor: pointer; transition: all 0.15s; }
-.send-card:hover { background: var(--bg-input); border-color: var(--text-muted); transform: translateY(-1px); }
-.send-card.primary { background: var(--accent-dim); border-color: rgba(250,204,21,0.4); }
-.send-card.primary:hover { background: rgba(250,204,21,0.15); border-color: var(--accent); box-shadow: 0 2px 8px rgba(250,204,21,0.2); }
-.send-ico { font-size: 18px; line-height: 1; }
-.send-name { font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--text-secondary); letter-spacing: 0; }
-.send-card.primary .send-name { color: var(--accent); }
-.send-card:disabled { opacity: .45; cursor: not-allowed; transform: none; }
+.vi-copy-float {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 30px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-button);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--text-primary);
+  font-size: 14px;
+  cursor: pointer;
+  opacity: 0.78;
+  backdrop-filter: blur(4px);
+  transition: opacity 150ms ease, background 150ms ease, border-color 150ms ease, color 150ms ease;
+  z-index: 2;
+}
+.vi-pre-wrap:hover .vi-copy-float { opacity: 0.95; }
+.vi-copy-float:hover {
+  opacity: 1 !important;
+  background: var(--bg-button-hover);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.vi-section {
+  background: color-mix(in srgb, var(--bg-card) 82%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.vi-section pre {
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--fs-meta);
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: normal;
+  overflow-wrap: break-word;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  padding: 12px 44px 12px 14px;
+  border-radius: 8px;
+  margin: 0;
+  max-height: 340px;
+  overflow-y: auto;
+}
+.vi-actions-section {
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid var(--rule);
+}
+.vi-actions-label { display: block; font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--text-secondary); letter-spacing: 0; margin-bottom: 8px; }
+.vi-send-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.send-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 10px 8px;
+  background: var(--bg-button);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease, box-shadow 140ms ease;
+}
+.send-card:hover:not(:disabled) {
+  background: var(--bg-button-hover);
+  border-color: var(--edge);
+  color: var(--text-primary);
+  transform: translateY(-1px);
+}
+.send-card.primary {
+  background: var(--accent-dim);
+  border-color: color-mix(in srgb, var(--accent) 48%, transparent);
+  color: var(--accent);
+}
+.send-card.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  border-color: var(--accent);
+  color: var(--accent);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.send-ico { font-size: 17px; line-height: 1; }
+.send-name { font-size: var(--fs-meta); font-weight: var(--fw-bold); color: inherit; letter-spacing: 0; }
+.send-card:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
 
 .ctx-item.unfav { color: var(--accent); }
+.ctx-item.unfav:hover { background: var(--accent-dim); color: var(--accent); }
 
-.pop-enter-active { transition: all 0.12s; }
+.pop-enter-active { transition: opacity 120ms ease, transform 120ms ease; }
 .pop-enter-from { opacity: 0; transform: scale(0.95); }
-.spinner { width: 32px; height: 32px; border: 3px solid var(--rule); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.7s linear infinite; margin: 0 auto 12px; }
+.spinner { width: 32px; height: 32px; border: 3px solid var(--rule); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.7s linear infinite; margin: 0 auto 10px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 </style>

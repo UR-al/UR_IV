@@ -131,6 +131,7 @@
         <button
           type="button"
           class="rail-toggle"
+          title="레일 접기"
           aria-label="레일 접기"
           :aria-expanded="!collapsed"
           @click="toggleCollapsed"
@@ -570,6 +571,7 @@ onUnmounted(() => {
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
+  padding-bottom: 28px;
   background: var(--bg-primary);
   border-right: 1px solid var(--rule);
   z-index: 100;
@@ -666,10 +668,12 @@ onUnmounted(() => {
   z-index: 2;
   flex: 1;
   min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 26px 0 18px;
+  padding: 20px 0 14px;
 }
 .arc-slot {
   position: relative;
@@ -690,10 +694,10 @@ onUnmounted(() => {
   cursor: pointer;
   text-align: left;
   padding: 2px 0;
-  opacity: 0.72;
+  opacity: 0.9;
   transition: opacity 170ms ease, color 170ms ease;
 }
-.arc-item:hover { opacity: 0.96; color: var(--text-primary); }
+.arc-item:hover { opacity: 1; color: var(--text-primary); }
 .arc-item.active { opacity: 1; }
 
 .arc-node {
@@ -771,9 +775,15 @@ onUnmounted(() => {
   gap: 1px;
   padding: 4px 9px;
   border-radius: 8px;
-  border: 1px solid transparent;
-  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--border) 62%, transparent);
+  background: color-mix(in srgb, var(--bg-card) 74%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   transition: all 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.arc-item:hover:not(.active) .arc-pill {
+  background: color-mix(in srgb, var(--bg-card) 88%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 44%, var(--border));
 }
 .arc-item.active .arc-pill {
   padding: 6px 11px 6px 10px;
@@ -791,12 +801,12 @@ onUnmounted(() => {
   font-size: var(--fs-label);
   font-weight: var(--fw-bold);
   letter-spacing: 0.06em;
-  color: var(--text-secondary);
+  color: var(--text-primary);
   line-height: 1.2;
 }
 .arc-sub {
-  font-size: 10px;
-  color: var(--text-muted);
+  font-size: var(--fs-label);
+  color: var(--text-secondary);
   line-height: 1.2;
 }
 .arc-item.active .arc-code {

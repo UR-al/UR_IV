@@ -13,7 +13,7 @@
       <div class="search-box">
         <input v-model="exifSearch" placeholder="EXIF 검색..." class="search-input"
           @keydown.enter="onExifSearchEnter" />
-        <button class="search-go" @click="runExifSearch" :disabled="exifSearching">{{ exifSearching ? '...' : 'GO' }}</button>
+        <button class="search-go" @click="runExifSearch" :disabled="exifSearching">{{ exifSearching ? '...' : '검색' }}</button>
         <button class="search-clear" v-if="exifFiltered || exifSearching" :title="exifSearching ? '검색 취소' : '검색 해제'" :aria-label="exifSearching ? '검색 취소' : '검색 해제'" @click="clearExifSearch"><Icon name="close" /></button>
       </div>
 
@@ -40,7 +40,7 @@
 
     <!-- Masonry-style Grid -->
     <section class="gallery-content" ref="galleryContentRef" @scroll="onGalleryScroll">
-      <div class="masonry-grid" :style="{ 'columns': `auto ${thumbSize}px` }">
+      <div class="masonry-grid" :style="{ '--thumb-size': `${thumbSize}px` }">
         <div v-for="img in displayImages" :key="img" class="gallery-card"
           role="button" tabindex="0" :aria-label="filenameOf(img)"
           @click="viewImage(img)"
@@ -70,15 +70,18 @@
       </div>
       
       <div v-if="isLoading" class="empty-placeholder">
+        <OrganicThemeBorder variant="card" :seed="61" />
         <div class="spinner"></div>
         <p>불러오는 중...</p>
       </div>
       <div v-else-if="images.length === 0" class="empty-placeholder">
-        <div class="icon"><Icon name="video" /></div>
+        <OrganicThemeBorder variant="card" :seed="61" />
+        <div class="icon"><Icon name="image" /></div>
         <h2>갤러리가 비어 있습니다</h2>
         <p>이 폴더에는 볼 수 있는 이미지가 없습니다</p>
       </div>
       <div v-else-if="exifFiltered && filteredImages.length === 0" class="empty-placeholder">
+        <OrganicThemeBorder variant="card" :seed="61" />
         <div class="icon"><Icon name="search" /></div>
         <h2>검색 결과가 없습니다</h2>
         <p>다른 검색어로 시도하거나 검색을 해제해 보세요</p>
@@ -109,24 +112,26 @@
               <img v-else :src="versionedMediaUrl(largeView.path)" />
             </div>
             <div class="large-exif">
-              <div class="meta-row"><span>종류</span><p>{{ largeView.mediaType || mediaLabel(largeView.path) }}</p></div>
-              <div class="meta-row"><span>크기</span><p>{{ largeView.size }}</p></div>
-              <div class="meta-row path-row"><span>경로</span><p>{{ largeView.path }}</p></div>
+              <div class="meta-card">
+                <div class="meta-row"><span>종류</span><p>{{ largeView.mediaType || mediaLabel(largeView.path) }}</p></div>
+                <div class="meta-row"><span>크기</span><p>{{ largeView.size }}</p></div>
+                <div class="meta-row path-row"><span>경로</span><p class="selectable">{{ largeView.path }}</p></div>
+              </div>
               <div v-if="largeView.prompt" class="meta-block">
                 <label>프롬프트</label>
-                <div class="code-box" :class="{ editable: largeView.source !== 'comfyui' }" :contenteditable="largeView.source !== 'comfyui' && !exifSaving" @blur="onExifEdit($event, 'prompt')" @keydown.escape="onExifEditEscape($event)">{{ largeView.prompt }}</div>
+                <div class="code-box selectable" :class="{ editable: largeView.source !== 'comfyui' }" :contenteditable="largeView.source !== 'comfyui' && !exifSaving" @blur="onExifEdit($event, 'prompt')" @keydown.escape="onExifEditEscape($event)">{{ largeView.prompt }}</div>
               </div>
               <div v-if="largeView.negative" class="meta-block mt-8">
                 <label class="danger">네거티브</label>
-                <div class="code-box" :class="{ editable: largeView.source !== 'comfyui' }" :contenteditable="largeView.source !== 'comfyui' && !exifSaving" @blur="onExifEdit($event, 'negative')" @keydown.escape="onExifEditEscape($event)">{{ largeView.negative }}</div>
+                <div class="code-box selectable" :class="{ editable: largeView.source !== 'comfyui' }" :contenteditable="largeView.source !== 'comfyui' && !exifSaving" @blur="onExifEdit($event, 'negative')" @keydown.escape="onExifEditEscape($event)">{{ largeView.negative }}</div>
               </div>
               <div v-if="largeView.raw && !largeView.prompt && !largeView.raw_prompt && !largeView.raw_workflow" class="meta-block">
                 <label>원본</label>
-                <div class="code-box">{{ largeView.raw }}</div>
+                <div class="code-box selectable">{{ largeView.raw }}</div>
               </div>
               <div v-if="largeViewParams" class="meta-block mt-8">
                 <label>파라미터</label>
-                <div class="code-box params">{{ largeViewParams }}</div>
+                <div class="code-box params selectable">{{ largeViewParams }}</div>
               </div>
               <ComfyMetadataDetails :data="largeView" />
             </div>
@@ -151,21 +156,23 @@
           </div>
           <div class="exif-meta">
             <h3>메타데이터</h3>
-            <div class="meta-row"><span>파일</span><p>{{ exifData.filename }}</p></div>
-            <div class="meta-row"><span>종류</span><p>{{ exifData.mediaType || mediaLabel(exifData.path) }}</p></div>
-            <div class="meta-row"><span>크기</span><p>{{ exifData.size }}</p></div>
+            <div class="meta-card">
+              <div class="meta-row"><span>파일</span><p class="selectable">{{ exifData.filename }}</p></div>
+              <div class="meta-row"><span>종류</span><p>{{ exifData.mediaType || mediaLabel(exifData.path) }}</p></div>
+              <div class="meta-row"><span>크기</span><p>{{ exifData.size }}</p></div>
+            </div>
 
-            <div v-if="exifData.prompt" class="meta-block">
+            <div v-if="exifData.prompt" class="meta-block mt-12">
               <label>프롬프트</label>
-              <div class="code-box">{{ exifData.prompt }}</div>
+              <div class="code-box selectable">{{ exifData.prompt }}</div>
             </div>
             <div v-if="exifData.negative" class="meta-block mt-12">
               <label class="danger">네거티브</label>
-              <div class="code-box">{{ exifData.negative }}</div>
+              <div class="code-box selectable">{{ exifData.negative }}</div>
             </div>
             <div v-if="exifData.params" class="meta-block mt-12">
               <label>파라미터</label>
-              <div class="params-grid">
+              <div class="params-grid selectable">
                 <div class="param-line" v-if="exifData.params.generation"><span class="pl">생성</span><span>{{ exifData.params.generation }}</span></div>
                 <div class="param-line" v-if="exifData.params.core"><span class="pl">기본</span><span>{{ exifData.params.core }}</span></div>
                 <div class="param-line" v-if="exifData.params.model"><span class="pl">모델</span><span>{{ exifData.params.model }}</span></div>
@@ -238,6 +245,7 @@ import { useModalLayer } from '../composables/useModalLayer'
 import { galleryShowMetadata } from '../composables/uiPrefs'
 import type { ActionName, ActionPayload } from '../types/bridge'
 import ComfyMetadataDetails from '../components/ComfyMetadataDetails.vue'
+import OrganicThemeBorder from '../components/OrganicThemeBorder.vue'
 import { IMPORT_LABELS, IMPORT_TITLE, importSamExtra, importText, importableFeatures } from '../utils/samExtraImport'
 
 interface ExifParams {
@@ -590,54 +598,162 @@ onUnmounted(() => {
 
 <style scoped>
 
-.folder-info { display: flex; align-items: center; gap: 10px; cursor: pointer; opacity: 0.7; transition: var(--transition); }
-.folder-info:hover { opacity: 1; }
-/* 경로는 있는 그대로 — 대문자로 밀면 실제와 다른 문자열이 된다 */
-.folder-info .path { font-size: var(--fs-meta); color: var(--text-muted); max-width: 400px; overflow: hidden; text-overflow: ellipsis; }
+.folder-info .path { max-width: 380px; }
 
 /* 카드 안 이미지·영상·오디오·종류 배지는 galleryShared.css (즐겨찾기와 공용) */
 
-.exif-close { position: absolute; top: 20px; left: -20px; width: 40px; height: 40px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; transform: rotate(0deg); }
+.exif-close {
+  position: absolute;
+  top: 16px;
+  left: -18px;
+  width: 36px;
+  height: 36px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 4px 14px color-mix(in srgb, black 22%, transparent);
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.exif-close:hover {
+  background: var(--bg-button-hover);
+  border-color: var(--accent);
+  color: var(--accent);
+}
 
-.exif-preview { width: 100%; aspect-ratio: 1; overflow: hidden; }
+.exif-preview {
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  position: relative;
+  cursor: pointer;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-primary);
+}
 .exif-preview img, .exif-preview video { width: 100%; height: 100%; object-fit: contain; background: var(--bg-primary); }
 .sidebar-audio-preview { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; background: var(--bg-primary); color: var(--accent); font-size: 42px; }
 .sidebar-audio-preview audio { width: 85%; }
 
-.meta-row p { font-size: 12px; font-weight: var(--fw-bold); color: var(--text-primary); }
+.meta-card {
+  background: color-mix(in srgb, var(--bg-card) 86%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 4px 12px;
+}
+.meta-card .meta-row:last-child { border-bottom: none; }
+.meta-row p { font-size: var(--fs-meta); font-weight: var(--fw-bold); color: var(--text-primary); text-align: right; min-width: 0; overflow-wrap: anywhere; }
 .meta-row.path-row { align-items: flex-start; }
-.meta-row.path-row p { max-width: 250px; word-break: break-all; text-align: right; font-size: var(--fs-label); }
+.meta-row.path-row p { max-width: 240px; word-break: break-all; text-align: right; font-size: var(--fs-label); font-weight: var(--fw-medium); color: var(--text-secondary); }
 
-.meta-block label { font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--accent); margin-bottom: 8px; }
-.code-box { background: var(--bg-input); padding: 12px; border-radius: 8px; font-family: 'Consolas', monospace; font-size: 11px; line-height: 1.6; color: var(--text-secondary); word-break: break-all; }
+.meta-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--bg-card) 82%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.meta-block label { font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--accent); margin: 0; }
+.meta-block label.danger { color: var(--state-alert-fg); }
+.code-box {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-meta);
+  line-height: 1.65;
+  color: var(--text-primary);
+  word-break: normal;
+  overflow-wrap: break-word;
+  max-height: 280px;
+  overflow-y: auto;
+}
 
-.params-grid { background: var(--bg-input); border-radius: 8px; padding: 8px 12px; }
-.param-line { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; font-size: 11px; color: var(--text-secondary); border-bottom: 1px solid rgba(255,255,255,0.03); font-family: 'Consolas', monospace; }
+.params-grid {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 12px;
+}
+.param-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 0;
+  font-size: var(--fs-label);
+  line-height: 1.45;
+  color: var(--text-primary);
+  border-bottom: 1px solid var(--rule);
+  font-family: var(--font-mono);
+}
 .param-line:last-child { border-bottom: none; }
 .sx-import-btn {
-  height: 22px; padding: 0 8px; font-size: var(--fs-meta); border-radius: 4px; cursor: pointer; font-family: inherit;
-  background: transparent; border: 1px dashed var(--border); color: var(--text-secondary);
+  height: 26px;
+  padding: 0 10px;
+  font-size: var(--fs-label);
+  font-weight: var(--fw-bold);
+  border-radius: 6px;
+  cursor: pointer;
+  font-family: inherit;
+  white-space: nowrap;
+  background: var(--bg-button);
+  border: 1px dashed var(--border-strong);
+  color: var(--text-secondary);
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
 }
-.sx-import-btn:hover { border-color: var(--accent); color: var(--text-primary); }
-.pl { font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--accent); letter-spacing: 0; min-width: 45px; flex-shrink: 0; }
+.sx-import-btn:hover { background: var(--bg-button-hover); border-color: var(--accent); color: var(--accent); }
+.pl { font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--accent); letter-spacing: 0; min-width: 48px; flex-shrink: 0; }
 
-.mini-action { flex: 1; height: 36px; background: var(--bg-button); border: 1px solid var(--border); border-radius: var(--radius-pill); color: var(--text-secondary); font-size: var(--fs-label); font-weight: var(--fw-bold); cursor: pointer; }
+.mini-action {
+  flex: 1;
+  height: 36px;
+  background: var(--bg-button);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-bold);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.mini-action:hover {
+  background: var(--bg-button-hover);
+  border-color: var(--edge);
+  color: var(--text-primary);
+}
 
 .ctx-item.delete { color: var(--state-alert-fg); }
+.ctx-item.delete:hover {
+  background: color-mix(in srgb, var(--state-alert-fg) 12%, transparent);
+  color: var(--state-alert-fg);
+}
 
-/* 채움이라 --state-ok(글자용 -fg 아님). 그 위 글자는 흰색 고정 —
-   상태 채움색 자체가 '흰 글자와 4.5:1' 기준으로 잡힌 값이고, --text-primary 는 라이트에서 검정이 된다. */
-.lv-btn.save { background: var(--state-ok); color: #FFFFFF; border: none; }
+/* 보조 저장 버튼: 프롬프트 사용(--accent-fill) 주 CTA 와 시선 경쟁하지 않게 상태 틴트 톤으로 정리 */
+.lv-btn.save {
+  background: color-mix(in srgb, var(--state-ok-fg) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--state-ok-fg) 46%, transparent);
+  color: var(--state-ok-fg);
+}
+.lv-btn.save:hover:not(:disabled) {
+  background: var(--state-ok);
+  border-color: var(--state-ok);
+  color: white;
+}
 
-.large-img-area img, .large-img-area video { max-width: 100%; max-height: 100%; object-fit: contain; }
+.large-img-area img, .large-img-area video { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; }
 .large-img-area audio { width: min(620px, 90%); }
 
-.code-box.editable { cursor: text; border: 1px solid transparent; }
-.code-box.editable:focus { border-color: var(--accent-dim); outline: none; }
+.code-box.editable { cursor: text; border: 1px solid var(--border-strong); }
+.code-box.editable:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-dim); outline: none; }
 
-.exif-preview { position: relative; cursor: pointer; }
-
-.spinner { width: 32px; height: 32px; border: 3px solid var(--rule); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.7s linear infinite; margin: 0 auto 12px; }
+.spinner { width: 32px; height: 32px; border: 3px solid var(--rule); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.7s linear infinite; margin: 0 auto 10px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 </style>

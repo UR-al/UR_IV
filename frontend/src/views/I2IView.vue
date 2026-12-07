@@ -33,7 +33,7 @@
           <div class="source-thumb identity-thumb" role="button" tabindex="0" aria-label="아이덴티티 참조 이미지 선택" @click="triggerReferenceInput" @keydown.enter.prevent="triggerReferenceInput" @keydown.space.prevent="triggerReferenceInput">
             <img v-if="referenceSrc" :src="referenceSrc" />
             <div v-else class="upload-hint">원본만 편집</div>
-            <div class="edit-overlay">{{ referenceSrc ? 'CHANGE REFERENCE' : 'ADD REFERENCE' }}</div>
+            <div class="edit-overlay">{{ referenceSrc ? '참조 이미지 변경' : '참조 이미지 추가' }}</div>
           </div>
           <button v-if="referenceSrc" class="clear-reference" @click.stop="clearReference">참조 제거</button>
           <small v-if="selectedWorkspace && referenceSrc">아이덴티티 참조 외에 최대 세 장을 더 사용할 수 있습니다.</small>
@@ -116,7 +116,7 @@
       </div>
 
       <div class="sidebar-footer">
-        <p v-if="referenceError" role="alert">{{ referenceError }}</p>
+        <p v-if="referenceError" class="reference-error" role="alert">{{ referenceError }}</p>
         <!-- 실행 중 재요청은 Python 이 거절한다 — 그동안은 막고, 멈춘 생성을 끊을 취소 버튼을 둔다(i2iJobState). -->
         <div class="generate-row">
           <button class="btn-generate primary" @click="generate" :disabled="!imageSrc || jobState.running">
@@ -345,21 +345,26 @@ function generate() {
 
 /* Sidebar */
 .sidebar {
-  width: 340px; display: flex; flex-direction: column;
+  width: 308px; flex-shrink: 0; display: flex; flex-direction: column;
   background: var(--bg-secondary); border-right: 1px solid var(--border);
 }
-.sidebar-scroll { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
-.sidebar-footer { padding: 16px; background: var(--bg-card); border-top: 1px solid var(--border); }
+.sidebar-scroll { flex: 1; overflow-y: auto; padding: 12px 12px 18px; display: flex; flex-direction: column; gap: 12px; }
+.sidebar-scroll input[type="text"],
+.sidebar-scroll input[type="number"],
+.sidebar-scroll textarea { padding: 7px 10px; font-size: var(--fs-body); }
+.sidebar-footer { padding: 12px 14px; background: var(--bg-card); border-top: 1px solid var(--border); }
+.reference-error { margin: 0 0 8px; color: var(--state-alert-fg); font-size: var(--fs-label); line-height: 1.45; }
 
-.krea-card { border-color: rgba(167,139,250,0.35); background: rgba(124,58,237,0.06); }
+.krea-card { border-color: color-mix(in srgb, var(--state-info-fg) 38%, transparent); background: color-mix(in srgb, var(--state-info-fg) 8%, var(--bg-card)); }
 /* 보라색이었지만 태그 분류가 아니라 '선택 항목' 표시라 정보색으로 간다 */
 .optional { margin-left: 5px; font-size: var(--fs-label); color: var(--state-info-fg); letter-spacing: 0; }
 .identity-thumb { aspect-ratio: 2/1; }
 .clear-reference {
   width: 100%; margin-top: 7px; padding: 6px; background: transparent;
-  border: 1px solid rgba(248,113,113,0.3); border-radius: 5px;
+  border: 1px solid color-mix(in srgb, var(--state-alert-fg) 38%, transparent); border-radius: 5px;
   color: var(--state-alert-fg); font-size: var(--fs-label); font-weight: var(--fw-bold); cursor: pointer;
 }
+.clear-reference:hover { background: color-mix(in srgb, var(--state-alert-fg) 12%, transparent); border-color: var(--state-alert-fg); }
 .krea-help { margin: 8px 0 0; color: var(--text-muted); font-size: var(--fs-label); line-height: 1.45; }
 .krea-slider .val { color: var(--state-info-fg); }
 
@@ -370,7 +375,8 @@ function generate() {
 .source-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .upload-hint { height: 100%; display: flex; align-items: center; justify-content: center; color: var(--text-muted); font-size: var(--fs-label); font-weight: var(--fw-bold); letter-spacing: 0; }
 .edit-overlay {
-  position: absolute; inset: 0; background: rgba(0,0,0,0.6); color: var(--accent);
+  position: absolute; inset: 0; background: color-mix(in srgb, var(--bg-card) 86%, transparent); color: var(--text-primary);
+  backdrop-filter: blur(4px);
   display: flex; align-items: center; justify-content: center; font-size: var(--fs-label); font-weight: var(--fw-bold);
   opacity: 0; transition: var(--transition);
 }
@@ -407,28 +413,31 @@ function generate() {
   border-radius: var(--radius-pill); color: var(--on-accent); font-weight: var(--fw-bold);
   font-size: 12px; letter-spacing: 0; cursor: pointer; transition: var(--transition);
 }
-.btn-generate:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(250, 204, 21, 0.3); }
+.btn-generate:hover:not(:disabled) { background: var(--accent-fill-hover); transform: translateY(-2px); box-shadow: 0 8px 24px color-mix(in srgb, var(--accent) 32%, transparent); }
+.btn-generate:disabled { cursor: not-allowed; }
 .generate-row { display: flex; gap: 8px; align-items: center; }
 .generate-row .btn-generate { flex: 1; }
 /* 취소 — App.vue 의 T2I 취소 버튼과 같은 모양 */
 .btn-cancel {
   flex: 0 0 46px; width: 46px; height: 46px; background: transparent;
+  display: inline-flex; align-items: center; justify-content: center;
   border: 2px solid var(--state-alert-fg); border-radius: var(--radius-pill);
   color: var(--state-alert-fg); cursor: pointer; transition: var(--transition);
 }
-.btn-cancel:hover:not(:disabled) { background: var(--state-alert); color: #fff; }
+.btn-cancel:hover:not(:disabled) { background: var(--state-alert); color: white; }
 .btn-cancel:disabled { opacity: 0.5; cursor: default; }
 
 /* Canvas Area */
 .canvas-area { flex: 1; min-width: 0; min-height: 0; padding: 24px; display: flex; align-items: center; justify-content: center; }
 .drop-zone {
   width: 100%; height: 100%; max-width: 1200px;
-  background: var(--bg-card); border: 2px dashed var(--border); border-radius: 20px;
+  background: color-mix(in srgb, var(--bg-card) 86%, transparent); backdrop-filter: blur(10px);
+  border: 2px dashed var(--border-strong); border-radius: 20px;
   display: flex; align-items: center; justify-content: center; cursor: pointer;
   transition: var(--transition); position: relative;
 }
 .drop-zone.drag-over { border-color: var(--accent); background: var(--accent-dim); }
-.drop-zone:hover { border-color: var(--text-muted); }
+.drop-zone:hover { border-color: var(--edge); }
 
 .drop-empty { text-align: center; }
 .drop-empty .icon { font-size: 64px; color: var(--text-muted); margin-bottom: 16px; }
@@ -436,7 +445,7 @@ function generate() {
 .drop-empty p { font-size: 13px; color: var(--text-muted); }
 
 .preview-container { width: 100%; height: 100%; padding: 20px; display: flex; align-items: center; justify-content: center; }
-.main-preview { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; box-shadow: 0 20px 50px rgba(0,0,0,0.5); }
+.main-preview { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; box-shadow: 0 16px 40px rgba(0,0,0,0.32); }
 
 /* Animation */
 .scale-enter-active, .scale-leave-active { transition: all 0.3s ease; }

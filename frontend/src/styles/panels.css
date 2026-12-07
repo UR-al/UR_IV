@@ -82,7 +82,7 @@ details[open] > summary.card-header::before {
  * :where() 로 감싸 특이도는 예전 그대로(.ext-card 하나)라 패널 자신의 scoped 규칙과의 우선순위도
  * 달라지지 않는다. RefinePanel 처럼 카드 밖에서 자기 .ext-check-row 를 쓰는 곳도 영향이 없다. */
 :where(.extend-overlay) .ext-card {
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
   padding: 12px;
@@ -136,4 +136,24 @@ details[open] > summary.card-header::before {
   flex-shrink: 0;
   accent-color: var(--accent);
   cursor: pointer;
+}
+
+/* 우측 히스토리 패널 — 상단 알림 종(--notif-gutter)과 하단 플로팅 대기열 핀을 피한다.
+   App.vue scoped(.hist-header)보다 특이도(0,3,0)가 높아 전 테마(플랫·아트워크)에 함께 적용된다. */
+.side-panel.right {
+  padding-bottom: 44px;
+}
+.side-panel.right .hist-header {
+  padding: 16px var(--notif-gutter) 12px 16px;
+}
+
+/* I2I · Inpaint 는 자체 사이드바(246~340px) + 세로 툴바를 추가로 두므로 1600px 이하 창에서
+   좌·우 공용 패널을 살짝 슬림화해 중앙 캔버스 작업 폭을 확보한다. */
+@media (max-width: 1600px) {
+  .main-workspace:is([data-tab='i2i'], [data-tab='inpaint']) > .side-panel.left {
+    width: 300px;
+  }
+  .main-workspace:is([data-tab='i2i'], [data-tab='inpaint']) > .side-panel.right {
+    width: 176px;
+  }
 }

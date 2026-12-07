@@ -38,12 +38,12 @@
         <svg class="empty-illustration" viewBox="0 0 320 240" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
           <defs>
             <pattern id="xyz-grid" width="20" height="20" patternUnits="userSpaceOnUse">
-              <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#1a1a1a" stroke-width="0.5"/>
+              <path d="M 20 0 L 0 0 0 20" fill="none" stroke="var(--border)" stroke-width="0.6"/>
             </pattern>
             <linearGradient id="xyz-axis" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stop-color="#FACC15" stop-opacity="0.05"/>
-              <stop offset="50%" stop-color="#FACC15" stop-opacity="0.3"/>
-              <stop offset="100%" stop-color="#FACC15" stop-opacity="0.05"/>
+              <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.1"/>
+              <stop offset="50%" stop-color="var(--accent)" stop-opacity="0.45"/>
+              <stop offset="100%" stop-color="var(--accent)" stop-opacity="0.1"/>
             </linearGradient>
           </defs>
           <!-- 격자 배경 -->
@@ -52,19 +52,19 @@
           <line x1="40" y1="200" x2="280" y2="200" stroke="url(#xyz-axis)" stroke-width="1.5"/>
           <line x1="40" y1="40" x2="40" y2="200" stroke="url(#xyz-axis)" stroke-width="1.5"/>
           <!-- 축 라벨 -->
-          <text x="282" y="204" fill="#FACC15" font-size="9" font-weight="900" opacity="0.4" font-family="Consolas, monospace">X</text>
-          <text x="36" y="36" fill="#FACC15" font-size="9" font-weight="900" opacity="0.4" font-family="Consolas, monospace">Y</text>
+          <text x="282" y="204" fill="var(--accent)" font-size="9" font-weight="600" opacity="0.6" font-family="Consolas, monospace">X</text>
+          <text x="36" y="36" fill="var(--accent)" font-size="9" font-weight="600" opacity="0.6" font-family="Consolas, monospace">Y</text>
           <!-- 가상 데이터 포인트 (얇은 grid 노드들) -->
           <g opacity="0.25">
-            <circle cx="80"  cy="170" r="3" fill="#FACC15"/>
-            <circle cx="120" cy="140" r="3" fill="#FACC15"/>
-            <circle cx="160" cy="105" r="3" fill="#FACC15"/>
-            <circle cx="200" cy="80"  r="3" fill="#FACC15"/>
-            <circle cx="240" cy="60"  r="3" fill="#FACC15"/>
+            <circle cx="80"  cy="170" r="3" fill="var(--accent)"/>
+            <circle cx="120" cy="140" r="3" fill="var(--accent)"/>
+            <circle cx="160" cy="105" r="3" fill="var(--accent)"/>
+            <circle cx="200" cy="80"  r="3" fill="var(--accent)"/>
+            <circle cx="240" cy="60"  r="3" fill="var(--accent)"/>
           </g>
           <!-- 연결선 (그리드 다이어그램 느낌) -->
           <polyline points="80,170 120,140 160,105 200,80 240,60"
-            fill="none" stroke="#FACC15" stroke-width="1" opacity="0.2"
+            fill="none" stroke="var(--accent)" stroke-width="1" opacity="0.32"
             stroke-dasharray="3,3"/>
         </svg>
         <div class="empty-text">
@@ -258,7 +258,7 @@ function exportCSV() {
 <style scoped>
 .xyz-view { width: 100%; height: 100%; display: flex; }
 .config-panel {
-  width: 320px; padding: 16px; border-right: 1px solid var(--rule);
+  width: 320px; padding: 16px 16px 36px; border-right: 1px solid var(--rule); background: var(--bg-secondary);
   display: flex; flex-direction: column; gap: 12px; overflow-y: auto;
 }
 .config-panel h3 { color: var(--text-primary); font-size: 14px; margin: 0; }
@@ -275,7 +275,7 @@ function exportCSV() {
   color: var(--text-primary); font-size: 12px; outline: none; caret-color: var(--accent);
 }
 .s-input:focus { border-color: var(--accent); }
-.s-input::selection { background: rgba(226, 179, 64, 0.3); }
+.s-input::selection { background: var(--accent-dim); }
 .s-select:focus { border-color: var(--accent); }
 .combo-info { color: var(--text-muted); font-size: 12px; text-align: center; }
 .accent { color: var(--accent); font-weight: var(--fw-bold); }
@@ -284,19 +284,21 @@ function exportCSV() {
   padding: 12px; background: var(--accent-fill); border: none; border-radius: 6px;
   color: var(--on-accent); font-weight: var(--fw-bold); cursor: pointer;
 }
+.btn-gen:hover:not(:disabled) { background: var(--accent-fill-hover); }
 .btn-gen:disabled { opacity: 0.35; cursor: not-allowed; }
-.result-area { flex: 1; overflow-y: auto; padding: 8px; }
+.result-area { flex: 1; min-width: 0; overflow-y: auto; padding: 12px 12px 72px; }
 .result-actions {
   display: flex; justify-content: space-between; align-items: center;
-  padding: 8px 4px 12px; gap: 8px;
+  padding: 4px var(--notif-gutter) 12px 4px; gap: 8px;
 }
 .result-count { font-size: 12px; color: var(--text-muted); font-weight: var(--fw-bold); }
 .btn-export {
   padding: 6px 14px; background: var(--bg-button); border: 1px solid var(--rule);
   border-radius: 6px; color: var(--accent); font-size: 11px; font-weight: var(--fw-bold);
-  cursor: pointer; transition: all 0.15s;
+  display: inline-flex; align-items: center; gap: 6px; cursor: pointer; transition: all 0.15s;
 }
-.btn-export:hover { background: var(--bg-button-hover); border-color: var(--accent); }
+.btn-export:hover:not(:disabled) { background: var(--bg-button-hover); border-color: var(--accent); }
+.btn-export:disabled { opacity: 0.45; cursor: not-allowed; }
 .empty {
   width: 100%; height: 100%;
   display: flex; flex-direction: column;
@@ -312,13 +314,13 @@ function exportCSV() {
   50% { opacity: 0.85; }
 }
 .empty-text { display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.empty-title { font-size: 14px; color: var(--text-secondary); font-weight: var(--fw-bold); }
-.empty-sub { font-size: 11px; color: var(--text-muted); }
+.empty-title { font-size: 14px; color: var(--text-primary); font-weight: var(--fw-bold); }
+.empty-sub { font-size: 11px; color: var(--text-secondary); }
 .result-grid {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  gap: 4px; align-content: start;
+  gap: 10px; align-content: start;
 }
-.result-item { border-radius: 4px; overflow: hidden; border: 1px solid var(--rule); }
+.result-item { border-radius: var(--radius-base); overflow: hidden; background: var(--bg-card); border: 1px solid var(--border); }
 .result-item img { width: 100%; aspect-ratio: 1; object-fit: cover; }
 .result-label { font-size: var(--fs-label); color: var(--text-muted); padding: 4px 6px; text-align: center; }
 </style>

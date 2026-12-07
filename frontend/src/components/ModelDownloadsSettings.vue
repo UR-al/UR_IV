@@ -1,5 +1,5 @@
 <template>
-  <section class="model-downloads" aria-labelledby="model-downloads-title">
+  <section class="model-downloads glass-card" aria-labelledby="model-downloads-title">
     <div class="section-heading">
       <div>
         <h2 id="model-downloads-title">기능별 모델 다운로드</h2>
@@ -7,13 +7,16 @@
       </div>
       <button type="button" :disabled="!connected || pending || state.busy" @click="refresh">상태 새로고침</button>
     </div>
-    <p v-if="!connected" class="note" role="status">로컬 모델 설치는 데스크톱 앱에서만 사용할 수 있습니다. 앱 연결을 기다리는 중입니다.</p>
+    <p v-if="!connected" class="note status-banner" role="status">로컬 모델 설치는 데스크톱 앱에서만 사용할 수 있습니다. 앱 연결을 기다리는 중입니다.</p>
     <template v-else>
       <div class="pack-list">
         <label v-for="pack in state.packs" :key="pack.id" class="pack" :class="{ selected: selected.includes(pack.id) }">
           <input v-model="selected" type="checkbox" :value="pack.id" :disabled="state.busy || pending" />
           <span class="pack-content">
-            <span class="pack-heading"><strong>{{ pack.label }}</strong><span class="badge">{{ pack.verified ? 'SHA 검증됨' : pack.ready ? '모델 발견' : `${pack.installedCount}/${pack.fileIds.length} 파일` }}</span></span>
+            <span class="pack-heading">
+              <strong>{{ pack.label }}</strong>
+              <span class="badge" :class="{ verified: pack.verified, ready: !pack.verified && pack.ready }">{{ pack.verified ? 'SHA 검증됨' : pack.ready ? '모델 발견' : `${pack.installedCount}/${pack.fileIds.length} 파일` }}</span>
+            </span>
             <span>{{ pack.description }}</span>
             <small>{{ pack.requirements }}</small>
             <small v-if="pack.downloadable === false" class="error">{{ pack.blockedReason }}</small>
@@ -119,31 +122,205 @@ onUnmounted(() => { disposed = true; clearTimeout(timeout); unsubscribe?.() })
 </script>
 
 <style scoped>
-.model-downloads { margin-top: 20px; padding: 20px; border: 1px solid var(--border); border-radius: 16px; color: var(--text-primary); background: var(--bg-card); }
-.section-heading, .pack-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-h2 { font-size: 15px; margin: 0 0 8px; }
-p { line-height: 1.6; font-size: 12px; margin: 8px 0; }
-.section-heading p, .note, small { color: var(--text-muted); }
-.pack-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 10px; margin: 18px 0; }
-.pack { display: flex; align-items: flex-start; gap: 10px; padding: 12px; min-width: 0; white-space: normal; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
-.pack.selected { border-color: var(--accent); }
+.model-downloads {
+  margin-top: 0;
+  padding: 22px 24px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 45%, var(--border));
+  border-radius: var(--radius-card);
+  color: var(--text-primary);
+  background: var(--bg-card);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+.section-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--rule));
+}
+.section-heading > div { min-width: 0; }
+.pack-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+h2 {
+  font-size: var(--fs-title);
+  font-weight: var(--fw-bold);
+  color: var(--text-primary);
+  margin: 0 0 4px;
+}
+p {
+  line-height: 1.6;
+  font-size: var(--fs-meta);
+  margin: 8px 0;
+  word-break: keep-all;
+}
+.section-heading p { margin: 0; color: var(--text-secondary); }
+.note, small { color: var(--text-muted); }
+.status-banner {
+  margin: 0;
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-input) 82%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--border));
+  color: var(--text-secondary);
+}
+.pack-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 10px;
+  margin: 14px 0 18px;
+}
+.pack {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 13px 14px;
+  margin: 0;
+  min-width: 0;
+  white-space: normal;
+  background: color-mix(in srgb, var(--bg-input) 82%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--border));
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+.pack:hover {
+  background: color-mix(in srgb, var(--bg-button) 80%, transparent);
+  border-color: var(--edge);
+}
+.pack.selected {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent);
+}
 .pack input { margin-top: 3px; flex: 0 0 auto; accent-color: var(--accent); }
-.pack-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; font-size: 12px; line-height: 1.5; }
-.pack-heading { align-items: flex-start; flex-wrap: wrap; }
-.badge { font-size: 10px; color: var(--text-muted); white-space: nowrap; }
-small { font-size: 11px; }
-.selection-summary { padding: 12px; border-radius: 10px; background: var(--bg-input); }
-summary { cursor: pointer; font-size: 12px; margin-top: 10px; }
-.file-list { list-style: none; padding: 0; display: grid; gap: 14px; font-size: 12px; }
-code { display: block; white-space: normal; overflow-wrap: anywhere; font-size: 11px; color: var(--text-muted); margin: 5px 0; }
-a { color: var(--accent); }
+.pack-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: break-word;
+  word-break: keep-all;
+  font-size: var(--fs-meta);
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+.pack-heading strong {
+  color: var(--text-primary);
+  font-size: var(--fs-body);
+  font-weight: var(--fw-bold);
+}
+.badge {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 42%, var(--border));
+  background: var(--bg-button);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-bold);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.badge.verified {
+  border-color: color-mix(in srgb, var(--state-ok-fg) 40%, transparent);
+  background: color-mix(in srgb, var(--state-ok-fg) 12%, transparent);
+  color: var(--state-ok-fg);
+}
+.badge.ready {
+  border-color: color-mix(in srgb, var(--state-info-fg) 40%, transparent);
+  background: color-mix(in srgb, var(--state-info-fg) 12%, transparent);
+  color: var(--state-info-fg);
+}
+small { font-size: var(--fs-label); line-height: 1.45; }
+.selection-summary {
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-input) 82%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--border));
+}
+.selection-summary > p:first-child { margin-top: 0; color: var(--text-primary); font-weight: var(--fw-bold); }
+summary {
+  cursor: pointer;
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-bold);
+  color: var(--text-primary);
+  margin-top: 10px;
+}
+.file-list {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 0;
+  display: grid;
+  gap: 10px;
+  font-size: var(--fs-meta);
+}
+.file-list li {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+}
+code {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  font-size: var(--fs-label);
+  color: var(--text-secondary);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 8px;
+  margin: 6px 0;
+}
+a { color: var(--accent); font-weight: var(--fw-medium); }
 .download-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
-button { border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; background: var(--bg-button); color: var(--text-primary); cursor: pointer; font-size: 12px; }
-button.primary { border-color: var(--accent); }
+button {
+  flex-shrink: 0;
+  min-height: 36px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 45%, var(--border));
+  border-radius: 9px;
+  padding: 0 15px;
+  background: var(--bg-button);
+  color: var(--text-primary);
+  cursor: pointer;
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-bold);
+  white-space: nowrap;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+button:hover:not(:disabled) { background: var(--bg-button-hover); border-color: var(--edge); }
+button.primary {
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  border-color: var(--accent);
+}
+button.primary:hover:not(:disabled) { background: var(--accent-fill-hover); border-color: var(--accent); }
 button:disabled, input:disabled { opacity: .5; cursor: not-allowed; }
-button:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.error { color: var(--state-alert-fg, #e57373); overflow-wrap: anywhere; }
-.progress-area { display: grid; gap: 6px; margin-top: 16px; font-size: 12px; }
+button:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.error { color: var(--state-alert-fg); overflow-wrap: anywhere; font-weight: var(--fw-medium); }
+.progress-area {
+  display: grid;
+  gap: 6px;
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-input) 82%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--border));
+  font-size: var(--fs-meta);
+  font-variant-numeric: tabular-nums;
+}
 progress { width: 100%; height: 10px; accent-color: var(--accent); }
-@media (max-width: 640px) { .section-heading { align-items: flex-start; flex-direction: column; } .model-downloads { padding: 14px; } }
+@media (max-width: 640px) {
+  .section-heading { align-items: flex-start; flex-direction: column; }
+  .model-downloads { padding: 16px; }
+}
 </style>
