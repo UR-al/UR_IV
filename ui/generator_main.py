@@ -338,7 +338,7 @@ class GeneratorMainUI(
                     if hasattr(self, '_restore_generate_button'):
                         self._restore_generate_button()
 
-            # 3. 탭 간 데이터 전송 (이미지 & 프롬프트)
+            # 3. 탭 간 데이터 전송 (이미지 & 프롬프트 + 선택적 에디터 드로잉/마스크 합성)
             elif action in ('send_to_i2i', 'send_to_inpaint', 'send_to_editor'):
                 path = payload.get('path', '')
                 if not path: return
@@ -351,6 +351,30 @@ class GeneratorMainUI(
                     print(f"[Send] File not found: {clean_path} (original: {path})")
                     return
 
+                # 에디터에서 병합 안 된 드로잉 레이어를 함께 보냈으면 임시 파일로 합성해 전달
+                overlay_b64 = payload.get('overlay_base64')
+                if isinstance(overlay_b64, str) and overlay_b64:
+                    try:
+                        import uuid as _uuid
+                        from core.editor_save import (
+                            atomic_write_bytes, composite_overlay, decode_overlay_base64,
+                            encode_image, load_image_array, read_source_metadata,
+                        )
+                        ov = decode_overlay_base64(overlay_b64)
+                        if ov is not None:
+                            op_val = max(0.0, min(1.0, float(payload.get('overlay_opacity', 100)) / 100.0))
+                            merged = composite_overlay(load_image_array(clean_path), ov, op_val)
+                            meta = read_source_metadata(clean_path)
+                            handoff_dir = getattr(self.vue_bridge, '_editor_temp_dir',
+                                                  os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                                               'image_cache', 'editor_temp'))
+                            os.makedirs(handoff_dir, exist_ok=True)
+                            handoff_path = os.path.join(handoff_dir, f'handoff_{_uuid.uuid4().hex}.png')
+                            atomic_write_bytes(handoff_path, encode_image(merged, 'PNG', meta))
+                            clean_path = handoff_path
+                    except Exception as he:
+                        print(f"[Send] overlay composite skipped: {he}")
+
                 fwd_path = clean_path.replace('\\', '/')
                 print(f"[Send] {action}: {fwd_path}")
                 if action == 'send_to_i2i':
@@ -359,6 +383,9 @@ class GeneratorMainUI(
                 elif action == 'send_to_inpaint':
                     self.vue_bridge.tabChanged.emit('inpaint')
                     QTimer.singleShot(100, lambda p=fwd_path: self.vue_bridge.inpaintImageLoaded.emit(p))
+                    mask_b64 = payload.get('mask_base64')
+                    if isinstance(mask_b64, str) and mask_b64.startswith('data:image/'):
+                        QTimer.singleShot(180, lambda m=mask_b64: self.vue_bridge.inpaintMaskLoaded.emit(m))
                 elif action == 'send_to_editor':
                     # 탭 전환 먼저 → 100ms 후 이미지 로드 (keep-alive 렌더링 대기)
                     self.vue_bridge.tabChanged.emit('editor')
@@ -366,7 +393,8 @@ class GeneratorMainUI(
                 self.show_status("Asset Transfer Successful.")
                 tab_names = {'send_to_i2i': 'I2I', 'send_to_inpaint': 'Inpaint', 'send_to_editor': 'Editor'}
                 if hasattr(self, 'vue_bridge'):
-                    self.vue_bridge.showNotification.emit('success', f'{tab_names.get(action, "")}로 전송됨')
+                    extra = ' (마스크 포함)' if (action == 'send_to_inpaint' and payload.get('mask_base64')) else ''
+                    self.vue_bridge.showNotification.emit('success', f'{tab_names.get(action, "")}로 전송됨{extra}')
 
             # 4. 에디터 정밀 조작 (먹통 해결)
             elif action == 'editor_open_file':
@@ -1112,7 +1140,23 @@ class GeneratorMainUI(
                 elif path:
                     clean = _clean_path(path)
                     from PyQt6.QtGui import QPixmap
-                    pix = QPixmap(clean)
+                    pix = QPixmap()
+                    overlay_b64 = payload.get('overlay_base64')
+                    if isinstance(overlay_b64, str) and overlay_b64:
+                        try:
+                            from core.editor_save import (
+                                composite_overlay, decode_overlay_base64, encode_image, load_image_array,
+                            )
+                            ov = decode_overlay_base64(overlay_b64)
+                            if ov is not None:
+                                op_val = max(0.0, min(1.0, float(payload.get('overlay_opacity', 100)) / 100.0))
+                                merged = composite_overlay(load_image_array(clean), ov, op_val)
+                                png_bytes = encode_image(merged, 'PNG', strip_metadata=True)
+                                pix.loadFromData(png_bytes, 'PNG')
+                        except Exception:
+                            pix = QPixmap()
+                    if pix.isNull():
+                        pix = QPixmap(clean)
                     # 버튼만 누르고 끝나는 동작이라 결과를 토스트로 알린다 — 예전엔 성공도 실패도 무음.
                     from ui.status_line import notify_user
                     if not pix.isNull():

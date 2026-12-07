@@ -1,119 +1,124 @@
 <template>
-  <div class="draw-panel">
-    <!-- 도구 목록은 캔버스 옆 세로 툴바가 맡는다. 여기 두면 전폭 버튼 10개가
-         세로 360px 를 먹고, 도구를 고르려고 이 탭까지 와야 했다. -->
-    <div class="dp-head">
-      <span class="dp-title">{{ currentToolLabel }}</span>
-      <span class="dp-key">{{ currentToolKey }}</span>
+  <div class="tool-ribbon draw-ribbon" role="region" aria-label="그리기 도구 옵션">
+    <div class="rb-badge">
+      <span class="rb-title">{{ currentToolLabel }}</span>
+      <kbd class="rb-key">{{ currentToolKey }}</kbd>
     </div>
 
-    <!-- Color Palette -->
-    <div class="section-subheader">색상</div>
+    <!-- 색상 선택 (지우개·복원 브러시 제외) -->
+    <template v-if="currentToolName !== 'draw_eraser' && currentToolName !== 'heal'">
+      <span class="rb-sep" />
+      <div class="rb-color-wrap">
+        <button
+          type="button"
+          class="rb-swatch"
+          :style="{ backgroundColor: currentColor }"
+          title="색상 팔레트 열기/닫기"
+          @click="paletteOpen = !paletteOpen"
+        />
+        <button type="button" class="rb-chip" title="사용자 지정 색상" @click="$emit('pick-custom-color')">색상</button>
+        <div v-if="paletteOpen" class="rb-palette-pop" @pointerleave="paletteOpen = false">
+          <button
+            v-for="color in paletteColors"
+            :key="color"
+            type="button"
+            class="pal-dot"
+            :class="{ active: currentColor.toLowerCase() === color.toLowerCase() }"
+            :style="{ backgroundColor: color }"
+            @click="onPaletteClick(color)"
+          />
+        </div>
+      </div>
+    </template>
 
-    <div class="palette-grid">
+    <!-- 그라디언트 끝 색 -->
+    <template v-if="currentToolName === 'gradient'">
+      <span class="rb-label">→</span>
       <button
-        v-for="color in paletteColors"
-        :key="color"
-        class="palette-btn"
-        :style="{ backgroundColor: color }"
-        @click="onPaletteClick(color)"
-      />
-    </div>
-
-    <div class="color-row">
-      <div
-        class="color-preview"
-        :style="{ backgroundColor: currentColor }"
-      />
-      <button class="secondary-btn" @click="$emit('pick-custom-color')">+ 색상 선택</button>
-    </div>
-
-    <!-- Gradient End Color (visible only for gradient tool) -->
-    <div v-if="currentToolName === 'gradient'" class="gradient-row">
-      <span class="small-label">끝 색상:</span>
-      <div
-        class="color-preview small"
+        type="button"
+        class="rb-swatch small"
         :style="{ backgroundColor: gradientEndColor }"
+        title="끝 색상 선택"
+        @click="$emit('pick-gradient-end-color')"
       />
-      <button class="small-btn" @click="$emit('pick-gradient-end-color')">선택</button>
+    </template>
+
+    <span class="rb-sep" />
+
+    <!-- 크기 · 경도 · 투명도 -->
+    <div class="rb-slider" title="단축키 [ / ] 로 빠르게 조절">
+      <span class="rb-label">{{ currentToolName === 'text_overlay' ? '글자 크기' : '크기' }}</span>
+      <input type="range" :min="1" :max="120" v-model.number="brushSize" class="rb-range" />
+      <span class="rb-val">{{ brushSize }}px</span>
     </div>
 
-    <!-- Heal Apply Button (visible only for heal tool) -->
+    <div v-if="currentToolName === 'pen' || currentToolName === 'draw_eraser'" class="rb-slider compact" title="100% 단단한 펜 · 낮을수록 부드러운 에어브러시">
+      <span class="rb-label">경도</span>
+      <input type="range" :min="0" :max="100" v-model.number="brushHardness" class="rb-range" />
+      <span class="rb-val">{{ brushHardness }}%</span>
+    </div>
+
+    <div class="rb-slider compact">
+      <span class="rb-label">투명도</span>
+      <input type="range" :min="1" :max="100" v-model.number="brushOpacity" class="rb-range" />
+      <span class="rb-val">{{ brushOpacity }}%</span>
+    </div>
+
+    <!-- 도형 채우기 토글 -->
     <button
-      v-if="currentToolName === 'heal'"
-      class="heal-apply-btn"
-      @click="$emit('heal-apply')"
-    >
-      복원 적용
-    </button>
-
-    <div class="divider" />
-
-    <!-- Size / Opacity Sliders -->
-    <div class="slider-group">
-      <label class="slider-label">크기</label>
-      <input type="range" :min="1" :max="100" v-model.number="brushSize" class="slider" />
-      <span class="slider-value">{{ brushSize }}</span>
-    </div>
-
-    <div class="slider-group">
-      <label class="slider-label">투명도</label>
-      <input type="range" :min="1" :max="100" v-model.number="brushOpacity" class="slider" />
-      <span class="slider-value">{{ brushOpacity }}</span>
-    </div>
-
-    <!-- Fill Toggle -->
-    <button
-      class="fill-btn"
+      v-if="currentToolName === 'rect' || currentToolName === 'ellipse'"
+      type="button"
+      class="rb-chip"
       :class="{ active: isFilled }"
       @click="isFilled = !isFilled"
     >
-      <Icon name="square" /> {{ isFilled ? '채우기 ON' : '채우기 OFF' }}
+      <Icon name="square" size="13" /> {{ isFilled ? '채우기 ON' : '채우기 OFF' }}
     </button>
 
-    <!-- 레이어 조작은 '지금 그리는 설정' 이 아니라 다 그린 뒤에 하는 일이다.
-         펼쳐 두면 도구 옵션이 270px 를 먹어 아래 탭 내용이 눌린다 — 기본 접힘. -->
-    <PanelSection title="레이어" storage-key="drawLayer" :default-open="false">
-      <div class="slider-group">
-        <label class="slider-label">투명도</label>
-        <input type="range" :min="0" :max="100" v-model.number="layerOpacity" class="slider" />
-        <span class="slider-value">{{ layerOpacity }}</span>
+    <!-- 텍스트 전용 옵션 (글꼴 · 외곽선 · 배경) -->
+    <template v-if="currentToolName === 'text_overlay'">
+      <span class="rb-sep" />
+      <select class="rb-select" :value="textFont" @change="onTextFontChange" aria-label="글꼴">
+        <option v-for="f in DRAW_TEXT_FONTS" :key="f" :value="f">{{ f }}</option>
+      </select>
+      <button type="button" class="rb-chip" :class="{ active: textStroke }" @click="textStroke = !textStroke">외곽선</button>
+      <button type="button" class="rb-chip" :class="{ active: textBg }" @click="textBg = !textBg">배경 박스</button>
+    </template>
+
+    <!-- 복원 브러시 적용 -->
+    <button v-if="currentToolName === 'heal'" type="button" class="rb-chip ok" @click="$emit('heal-apply')">
+      복원 적용
+    </button>
+
+    <!-- 퀵 레이어 액션 -->
+    <span class="rb-sep" />
+    <div class="rb-utils">
+      <div class="rb-slider compact" title="전체 드로잉 레이어 표시 불투명도">
+        <span class="rb-label">레이어</span>
+        <input type="range" :min="0" :max="100" v-model.number="layerOpacity" class="rb-range" />
+        <span class="rb-val">{{ layerOpacity }}%</span>
       </div>
-      <!-- 레이어는 병합 전까지 원본을 건드리지 않는다. 그래서 되돌리기·지우기가
-           이미지 undo 스택과 별개로 필요하다 — 없으면 획 하나 잘못 그었을 때
-           이미지를 다시 여는 것 말고는 방법이 없다. -->
-      <div class="layer-btn-row">
-        <button class="secondary-btn flex-1" @click="$emit('undo-stroke')"><Icon name="undo" /> 획 되돌리기</button>
-        <button class="secondary-btn flex-1" @click="$emit('clear-layer')">레이어 지우기</button>
-      </div>
-      <button class="secondary-btn full-width" @click="$emit('flatten-layer')">레이어 병합</button>
-    </PanelSection>
+      <button type="button" class="rb-chip" title="마지막 획 되돌리기" @click="$emit('undo-stroke')">획 취소</button>
+      <button type="button" class="rb-chip" title="레이어를 이미지에 병합" @click="$emit('flatten-layer')">병합</button>
+      <button type="button" class="rb-chip subtle" title="드로잉 레이어 비우기" @click="$emit('clear-layer')">비우기</button>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-/**
- * 그리기 도구 옵션 — **표시만** 한다(제어 컴포넌트).
- *
- * 예전에는 도구·색·크기·투명도를 이 패널이 로컬 ref 로 들고 있었다. 마스크 도구에서
- * 그리기 도구로 넘어갈 때마다 v-if 로 새로 마운트되는데, 부모가 같은 tick 에 부른
- * `setTool` 은 ref 가 아직 null 이라 무시됐다. 그래서 J(복원)·D(그라디언트)로 들어가도
- * 패널은 '펜'으로 떠서 '복원 적용' 버튼과 끝 색 행이 숨었고, 색을 누르면 tool:'pen' 이
- * 실려 가 도구가 펜으로 바뀌었다. 표시(#000000/3)와 실제 값(#ffffff/10)도 달랐다.
- *
- * 이제 값은 전부 부모(EditorView)가 props 로 내려주고, 패널은 바뀐 값만 올려 보낸다.
- * 도구는 올려 보내지 않는다 — 도구의 주인은 세로 툴바다.
- */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { toolById } from '../../utils/editorTools'
-import PanelSection from './PanelSection.vue'
+import { DRAW_TEXT_FONTS } from '../../composables/useDrawLayer'
 
 interface ToolParams {
   color: string
   size: number
-  /** 0~1 */
   opacity: number
   filled: boolean
+  hardness?: number
+  textFont?: string
+  textStroke?: boolean
+  textBg?: boolean
 }
 
 const emit = defineEmits<{
@@ -128,40 +133,37 @@ const emit = defineEmits<{
 }>()
 
 const props = withDefaults(defineProps<{
-  /** 현재 그리기 도구 id (세로 툴바가 고른 것) */
   tool?: string
-  /** 현재 그리기 파라미터 — 부모가 단일 출처다 */
   params?: ToolParams
-  /** 드로잉 레이어 표시 투명도 0~100 */
   layerOpacity?: number
   gradientEndColor?: string
 }>(), {
   tool: 'pen',
-  params: () => ({ color: '#ffffff', size: 10, opacity: 1, filled: false }),
+  params: () => ({ color: '#ffffff', size: 10, opacity: 1, filled: false, hardness: 100, textFont: 'Pretendard', textStroke: false, textBg: false }),
   layerOpacity: 100,
   gradientEndColor: '#000000',
 })
 
-/** 그리기 팔레트 — 이미지에 실제로 칠해지는 사용자 콘텐츠 색이라 테마 토큰이 아니다.
- *  테마가 바뀌어도 빨강은 빨강이어야 한다. */
+const paletteOpen = ref(false)
 const paletteColors: string[] = [
-  '#000000', '#FFFFFF', '#FF0000', '#00FF00',
-  '#0000FF', '#FFFF00', '#FF00FF', '#00FFFF',
-  '#FF8800', '#8800FF', '#888888', '#FF4488',
+  '#000000', '#FFFFFF', '#EF4444', '#22C55E',
+  '#3B82F6', '#FACC15', '#EC4899', '#06B6D4',
+  '#F97316', '#8B5CF6', '#94A3B8', '#FDE68A',
 ]
 
 const currentToolName = computed(() => props.tool || 'pen')
 const currentToolLabel = computed(() => toolById(currentToolName.value)?.label ?? '그리기')
 const currentToolKey = computed(() => toolById(currentToolName.value)?.shortcut ?? '')
-
 const currentColor = computed(() => props.params.color)
 
-// 슬라이더·토글은 부모 값을 보여 주고, 바뀐 필드만 올려 보낸다.
 const brushSize = computed({
   get: () => props.params.size,
   set: (size: number) => emit('params-changed', { size }),
 })
-/** 화면은 1~100, 부모는 0~1 */
+const brushHardness = computed({
+  get: () => props.params.hardness ?? 100,
+  set: (hardness: number) => emit('params-changed', { hardness }),
+})
 const brushOpacity = computed({
   get: () => Math.round((props.params.opacity ?? 1) * 100),
   set: (value: number) => emit('params-changed', { opacity: value / 100 }),
@@ -170,6 +172,18 @@ const isFilled = computed({
   get: () => !!props.params.filled,
   set: (filled: boolean) => emit('params-changed', { filled }),
 })
+const textFont = computed(() => props.params.textFont || 'Pretendard')
+function onTextFontChange(e: Event) {
+  emit('params-changed', { textFont: (e.target as HTMLSelectElement).value })
+}
+const textStroke = computed({
+  get: () => !!props.params.textStroke,
+  set: (v: boolean) => emit('params-changed', { textStroke: v }),
+})
+const textBg = computed({
+  get: () => !!props.params.textBg,
+  set: (v: boolean) => emit('params-changed', { textBg: v }),
+})
 const layerOpacity = computed({
   get: () => props.layerOpacity,
   set: (value: number) => emit('layer-opacity-changed', value),
@@ -177,230 +191,73 @@ const layerOpacity = computed({
 
 function onPaletteClick(color: string) {
   emit('params-changed', { color })
+  paletteOpen.value = false
 }
 </script>
 
 <style scoped>
-.draw-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px;
-  color: var(--text-primary);
-  font-size: 13px;
-}
-
-.dp-head {
+.tool-ribbon {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-2);
-  padding: 2px 0 var(--sp-1);
-}
-.dp-title {
-  color: var(--text-primary);
-  font-size: var(--fs-body);
-  font-weight: var(--fw-medium);
-}
-.dp-key {
-  min-width: 18px;
-  padding: 1px 5px;
-  background: var(--bg-button);
-  border: 1px solid var(--rule);
-  border-radius: 3px;
-  color: var(--text-muted);
-  font-size: var(--fs-label);
-  text-align: center;
-}
-
-.section-subheader {
-  color: var(--text-muted);
-  font-size: 14px;
-  font-weight: var(--fw-bold);
-  padding: 2px;
-}
-
-.tool-group {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.tool-btn {
-  background-color: var(--bg-button);
-  border: 1px solid var(--rule);
-  border-radius: 6px;
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: var(--fw-bold);
-  text-align: left;
-  padding: 8px 12px;
-  cursor: pointer;
-  height: 36px;
-  display: flex;
-  align-items: center;
-}
-.tool-btn:hover {
-  border-color: var(--edge);
-  background-color: var(--bg-button-hover);
-}
-.tool-btn.active {
-  background-color: var(--accent-fill);
-  color: var(--on-accent);
-  border-color: var(--accent-fill);
-}
-
-.divider {
-  height: 1px;
-  background-color: var(--rule);
-  margin: 4px 0;
-}
-
-.palette-grid {
-  display: grid;
-  grid-template-columns: repeat(6, 32px);
-  gap: 4px;
-}
-
-.palette-btn {
-  width: 32px;
-  height: 32px;
-  border: 2px solid var(--rule);
-  border-radius: 4px;
-  cursor: pointer;
-  padding: 0;
-}
-.palette-btn:hover {
-  border-color: var(--edge);
-}
-
-.color-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.color-preview {
-  width: 36px;
-  height: 36px;
-  border: 2px solid var(--edge);
-  border-radius: 4px;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  min-height: 44px;
+  padding: 6px 14px;
+  background: color-mix(in srgb, var(--bg-secondary) 90%, transparent);
+  border-bottom: 1px solid var(--border);
   flex-shrink: 0;
+  position: relative;
+  z-index: 6;
 }
-.color-preview.small {
-  width: 32px;
-  height: 32px;
+.rb-badge { display: flex; align-items: center; gap: 6px; }
+.rb-title { font-size: var(--fs-body); font-weight: var(--fw-bold); color: var(--text-primary); white-space: nowrap; }
+.rb-key {
+  min-width: 20px; padding: 1px 6px; border-radius: 4px;
+  background: var(--bg-button); border: 1px solid var(--border-strong);
+  color: var(--accent); font-size: var(--fs-label); font-weight: var(--fw-bold);
+  text-align: center; font-family: 'Consolas', monospace;
 }
-
-.gradient-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.rb-sep { width: 1px; height: 20px; background: var(--rule); flex-shrink: 0; }
+.rb-color-wrap { position: relative; display: flex; align-items: center; gap: 5px; }
+.rb-swatch {
+  width: 26px; height: 26px; border-radius: 6px;
+  border: 2px solid var(--border-strong); cursor: pointer; padding: 0;
 }
-
-.small-label {
-  color: var(--text-muted);
-  font-size: 12px;
+.rb-swatch.small { width: 22px; height: 22px; }
+.rb-palette-pop {
+  position: absolute; top: 34px; left: 0; z-index: 30;
+  display: grid; grid-template-columns: repeat(6, 26px); gap: 5px;
+  padding: 8px; border-radius: 9px;
+  background: var(--bg-card); border: 1px solid var(--border-strong);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.32);
 }
-
-.small-btn {
-  height: 32px;
-  background: var(--bg-button);
-  color: var(--text-primary);
-  border: 1px solid var(--rule);
-  border-radius: 4px;
-  font-size: 12px;
-  cursor: pointer;
-  padding: 0 8px;
+.pal-dot {
+  width: 26px; height: 26px; border-radius: 5px;
+  border: 2px solid var(--border); cursor: pointer; padding: 0;
 }
-
-.secondary-btn {
-  flex: 1;
-  height: 36px;
-  background-color: var(--bg-button);
-  color: var(--text-primary);
-  border: 1px solid var(--rule);
-  border-radius: 4px;
-  font-size: 12px;
-  font-weight: var(--fw-bold);
-  cursor: pointer;
+.pal-dot.active, .pal-dot:hover { border-color: var(--accent); transform: scale(1.08); }
+.rb-slider { display: flex; align-items: center; gap: 6px; }
+.rb-label { font-size: var(--fs-label); font-weight: var(--fw-medium); color: var(--text-secondary); white-space: nowrap; }
+.rb-range { width: 84px; height: 4px; accent-color: var(--accent); cursor: pointer; }
+.rb-slider.compact .rb-range { width: 64px; }
+.rb-val {
+  min-width: 34px; text-align: right; font-size: var(--fs-label); font-weight: var(--fw-bold);
+  color: var(--text-primary); font-family: 'Consolas', monospace; font-variant-numeric: tabular-nums;
 }
-.secondary-btn:hover {
-  background-color: var(--bg-button-hover);
+.rb-select {
+  height: 28px; padding: 0 8px; border-radius: 6px;
+  background: var(--bg-input); border: 1px solid var(--border);
+  color: var(--text-primary); font-size: var(--fs-label);
 }
-.secondary-btn.full-width {
-  width: 100%;
+.rb-utils { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.rb-chip {
+  height: 28px; padding: 0 9px; border-radius: 6px;
+  background: var(--bg-button); border: 1px solid var(--border);
+  color: var(--text-secondary); font-size: var(--fs-label); font-weight: var(--fw-bold);
+  cursor: pointer; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
 }
-
-.layer-btn-row {
-  display: flex;
-  gap: 6px;
-}
-.layer-btn-row .flex-1 {
-  flex: 1;
-  min-width: 0;
-}
-
-.heal-apply-btn {
-  height: 36px;
-  background-color: var(--state-ok);
-  /* 상태 채움색은 세 프리셋 모두 흰 글자 기준(4.5:1)으로 잡은 값이라 흰색을 유지한다 */
-  color: #FFFFFF;
-  border: none;
-  border-radius: 6px;
-  font-size: 13px;
-  font-weight: var(--fw-bold);
-  cursor: pointer;
-}
-/* 상태색에는 hover 파생 토큰이 없다 — 사용자가 state-ok 를 바꿔도 따라오게 밝기로 민다 */
-.heal-apply-btn:hover {
-  filter: brightness(1.15);
-}
-
-.slider-group {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.slider-label {
-  color: var(--text-secondary);
-  font-size: 12px;
-  min-width: 80px;
-  white-space: nowrap;
-}
-
-.slider {
-  flex: 1;
-  accent-color: var(--accent);
-  height: 4px;
-  background: var(--rule);
-  border-radius: 2px;
-}
-
-.slider-value {
-  color: var(--text-primary);
-  font-size: 12px;
-  min-width: 30px;
-  text-align: right;
-}
-
-.fill-btn {
-  height: 34px;
-  background-color: var(--bg-button);
-  color: var(--text-secondary);
-  border: 1px solid var(--rule);
-  border-radius: 6px;
-  font-size: 13px;
-  font-weight: var(--fw-bold);
-  cursor: pointer;
-}
-.fill-btn:hover {
-  border-color: var(--edge);
-}
-.fill-btn.active {
-  background-color: var(--accent-fill);
-  color: var(--on-accent);
-  border-color: var(--accent-fill);
-}
+.rb-chip:hover { background: var(--bg-button-hover); border-color: var(--edge); color: var(--text-primary); }
+.rb-chip.active { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); }
+.rb-chip.ok { background: var(--state-ok); border-color: transparent; color: var(--on-accent); }
+.rb-chip.subtle { background: transparent; color: var(--text-muted); }
 </style>

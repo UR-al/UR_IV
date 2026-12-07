@@ -1,101 +1,167 @@
 <template>
   <div class="color-panel">
-    <!-- Brightness / Contrast / Saturation Sliders -->
-    <div class="slider-group">
-      <label class="slider-label">밝기</label>
-      <input type="range" :min="-100" :max="100" v-model.number="brightness" class="slider" />
-      <span class="slider-value">{{ brightness }}</span>
+    <!-- 기본 톤 보정 (2단 슬라이더 · 수치 더블클릭으로 개별 초기화) -->
+    <div class="ed-slider">
+      <div class="ed-slider-head">
+        <span>밝기</span>
+        <span class="ed-slider-val" title="더블클릭 초기화" @dblclick="brightness = 0">{{ brightness }}</span>
+      </div>
+      <input type="range" :min="-100" :max="100" v-model.number="brightness" class="modern-slider" />
     </div>
 
-    <div class="slider-group">
-      <label class="slider-label">대비</label>
-      <input type="range" :min="-100" :max="100" v-model.number="contrast" class="slider" />
-      <span class="slider-value">{{ contrast }}</span>
+    <div class="ed-slider">
+      <div class="ed-slider-head">
+        <span>대비</span>
+        <span class="ed-slider-val" title="더블클릭 초기화" @dblclick="contrast = 0">{{ contrast }}</span>
+      </div>
+      <input type="range" :min="-100" :max="100" v-model.number="contrast" class="modern-slider" />
     </div>
 
-    <div class="slider-group">
-      <label class="slider-label">채도</label>
-      <input type="range" :min="-100" :max="100" v-model.number="saturation" class="slider" />
-      <span class="slider-value">{{ saturation }}</span>
+    <div class="ed-slider">
+      <div class="ed-slider-head">
+        <span>채도</span>
+        <span class="ed-slider-val" title="더블클릭 초기화" @dblclick="saturation = 0">{{ saturation }}</span>
+      </div>
+      <input type="range" :min="-100" :max="100" v-model.number="saturation" class="modern-slider" />
     </div>
 
-    <!-- Apply / Reset -->
+    <div class="ed-slider">
+      <div class="ed-slider-head">
+        <span>하이라이트</span>
+        <span class="ed-slider-val" title="더블클릭 초기화" @dblclick="highlights = 0">{{ highlights }}</span>
+      </div>
+      <input type="range" :min="-100" :max="100" v-model.number="highlights" class="modern-slider" />
+    </div>
+
+    <div class="ed-slider">
+      <div class="ed-slider-head">
+        <span>섀도우</span>
+        <span class="ed-slider-val" title="더블클릭 초기화" @dblclick="shadows = 0">{{ shadows }}</span>
+      </div>
+      <input type="range" :min="-100" :max="100" v-model.number="shadows" class="modern-slider" />
+    </div>
+
+    <div class="cp-divider" />
+
+    <!-- 디테일 · 질감 (언샤프 마스크 & 필름 그레인) -->
+    <div class="ed-slider">
+      <div class="ed-slider-head">
+        <span>선명도 (언샤프)</span>
+        <span class="ed-slider-val" title="더블클릭 초기화" @dblclick="sharpen = 0">{{ sharpen }}</span>
+      </div>
+      <input type="range" :min="0" :max="100" v-model.number="sharpen" class="modern-slider" />
+    </div>
+
+    <div v-if="sharpen > 0" class="ed-slider">
+      <div class="ed-slider-head">
+        <span>선명도 반경</span>
+        <span class="ed-slider-val" title="더블클릭 초기화" @dblclick="sharpenRadius = 12">{{ (sharpenRadius / 10).toFixed(1) }}px</span>
+      </div>
+      <input type="range" :min="5" :max="40" v-model.number="sharpenRadius" class="modern-slider" />
+    </div>
+
+    <div class="ed-slider">
+      <div class="ed-slider-head">
+        <span>필름 그레인</span>
+        <span class="ed-slider-val" title="더블클릭 초기화" @dblclick="grain = 0">{{ grain }}</span>
+      </div>
+      <input type="range" :min="0" :max="100" v-model.number="grain" class="modern-slider" />
+    </div>
+
     <div class="btn-row">
-      <button class="accent-btn flex-2" @click="onApply">조정 적용</button>
-      <button class="reset-btn flex-1" @click="onReset">초기화</button>
+      <button type="button" class="action-btn primary flex-2" :disabled="!hasAdjChange" @click="onApply">조정 적용</button>
+      <button type="button" class="action-btn flex-1" @click="onReset">초기화</button>
     </div>
 
-    <!-- Auto Correction -->
-    <button class="auto-correct-btn" @click="$emit('auto-correct')">자동 보정</button>
+    <button type="button" class="auto-correct-btn" @click="$emit('auto-correct')">자동 보정 (명도·화이트밸런스)</button>
 
-    <!-- Filter Presets -->
-    <div class="section-label">필터 프리셋</div>
+    <div class="cp-divider" />
 
-    <div class="preset-grid">
+    <!-- 컬러 룩 프리셋 (5종) -->
+    <div class="section-label">컬러 룩 프리셋</div>
+    <div class="preset-grid-3">
       <button
-        v-for="preset in presets"
+        v-for="preset in lookPresets"
         :key="preset.name"
+        type="button"
         class="preset-btn"
         :class="{ active: activeFilter === preset.name }"
         @click="onFilterSelect(preset.name)"
-      >
-        {{ preset.label }}
-      </button>
+      >{{ preset.label }}</button>
     </div>
 
-    <!-- 픽셀아트 옵션 — 고른 동안에만. 값은 localStorage(utils/pixelArt)에 남는다 -->
+    <!-- 기본 필터 프리셋 (13종, 3열 넓은 격자) -->
+    <div class="section-label">필터 프리셋</div>
+    <div class="preset-grid-3">
+      <button
+        v-for="preset in presets"
+        :key="preset.name"
+        type="button"
+        class="preset-btn"
+        :class="{ active: activeFilter === preset.name }"
+        @click="onFilterSelect(preset.name)"
+      >{{ preset.label }}</button>
+    </div>
+
+    <!-- 픽셀아트 옵션 -->
     <template v-if="activeFilter === 'pixelart'">
-      <div class="slider-group">
-        <label class="slider-label">픽셀 크기</label>
-        <input type="range" :min="PIXEL_SIZE_MIN" :max="PIXEL_SIZE_MAX" v-model.number="pixelSize" class="slider" />
-        <span class="slider-value">{{ pixelSizeLabel(pixelSize) }}</span>
+      <div class="ed-slider">
+        <div class="ed-slider-head">
+          <span>픽셀 크기</span>
+          <span class="ed-slider-val">{{ pixelSizeLabel(pixelSize) }}</span>
+        </div>
+        <input type="range" :min="PIXEL_SIZE_MIN" :max="PIXEL_SIZE_MAX" v-model.number="pixelSize" class="modern-slider" />
       </div>
-      <div class="slider-group">
-        <label class="slider-label">색 수</label>
-        <input type="range" :min="COLORS_MIN" :max="COLORS_MAX" v-model.number="pixelColors" class="slider" />
-        <span class="slider-value">{{ colorsLabel(pixelColors) }}</span>
+      <div class="ed-slider">
+        <div class="ed-slider-head">
+          <span>색 수</span>
+          <span class="ed-slider-val">{{ colorsLabel(pixelColors) }}</span>
+        </div>
+        <input type="range" :min="COLORS_MIN" :max="COLORS_MAX" v-model.number="pixelColors" class="modern-slider" />
       </div>
     </template>
 
-    <!-- Filter Strength -->
-    <div class="slider-group">
-      <label class="slider-label">필터 강도 %</label>
-      <input type="range" :min="1" :max="100" v-model.number="filterStrength" class="slider" />
-      <span class="slider-value">{{ filterStrength }}</span>
+    <!-- 필터 강도 + 적용/해제 -->
+    <div class="ed-slider">
+      <div class="ed-slider-head">
+        <span>필터 강도</span>
+        <span class="ed-slider-val">{{ filterStrength }}%</span>
+      </div>
+      <input type="range" :min="1" :max="100" v-model.number="filterStrength" class="modern-slider" />
     </div>
 
-    <!-- Filter Apply / Cancel -->
     <div class="btn-row">
-      <button class="accent-btn flex-2" @click="onFilterApply">필터 적용</button>
-      <button class="filter-cancel-btn flex-1" @click="onFilterCancel">필터 해제</button>
+      <button type="button" class="action-btn primary flex-2" :disabled="!activeFilter" @click="onFilterApply">필터 적용</button>
+      <button type="button" class="action-btn flex-1" :disabled="!activeFilter" @click="onFilterCancel">해제</button>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   COLORS_MAX, COLORS_MIN, PIXEL_SIZE_MAX, PIXEL_SIZE_MIN, colorsLabel, loadPixelArtPrefs, pixelSizeLabel,
   savePixelArtPrefs, type PixelArtOptions,
 } from '../../utils/pixelArt'
 
-interface Adjustment {
+export interface Adjustment {
   brightness: number
   contrast: number
   saturation: number
+  highlights: number
+  shadows: number
+  sharpen: number
+  sharpenRadius: number
+  grain: number
 }
 
 interface FilterPayload {
   filter: string
   strength: number
-  /** 옵션이 있는 필터(픽셀아트)만 — 백엔드 editor_ops.FILTER_OPTIONS */
   options?: PixelArtOptions
 }
 
-interface Preset {
-  label: string
-  name: string
-}
+interface Preset { label: string; name: string }
 
 const emit = defineEmits<{
   'adjustment-changed': [payload: Adjustment]
@@ -110,8 +176,22 @@ const emit = defineEmits<{
 const brightness = ref(0)
 const contrast = ref(0)
 const saturation = ref(0)
+const highlights = ref(0)
+const shadows = ref(0)
+const sharpen = ref(0)
+const sharpenRadius = ref(12) // ×0.1 → 1.2px
+const grain = ref(0)
+
 const filterStrength = ref(100)
 const activeFilter = ref<string | null>(null)
+
+const lookPresets: Preset[] = [
+  { label: '시네마틱', name: 'cinematic' },
+  { label: '필름 포트라', name: 'film_portra' },
+  { label: '애니 보정', name: 'anime_pop' },
+  { label: '매트 페이드', name: 'matte_fade' },
+  { label: '느와르', name: 'noir' },
+]
 
 const presets: Preset[] = [
   { label: '흑백', name: 'grayscale' },
@@ -133,26 +213,37 @@ const savedPixelArt = loadPixelArtPrefs()
 const pixelSize = ref(savedPixelArt.pixel_size)
 const pixelColors = ref(savedPixelArt.colors)
 
-/** 필터 페이로드 — 픽셀아트면 옵션을 함께 싣는다 */
+const hasAdjChange = computed(() =>
+  brightness.value !== 0 || contrast.value !== 0 || saturation.value !== 0
+  || highlights.value !== 0 || shadows.value !== 0
+  || sharpen.value !== 0 || grain.value !== 0,
+)
+
+function buildAdj(): Adjustment {
+  return {
+    brightness: brightness.value,
+    contrast: contrast.value,
+    saturation: saturation.value,
+    highlights: highlights.value,
+    shadows: shadows.value,
+    sharpen: sharpen.value,
+    sharpenRadius: sharpenRadius.value / 10,
+    grain: grain.value,
+  }
+}
+
 function filterPayload(name: string): FilterPayload {
   const payload: FilterPayload = { filter: name, strength: filterStrength.value }
   if (name === 'pixelart') payload.options = { pixel_size: pixelSize.value, colors: pixelColors.value }
   return payload
 }
 
-// Live preview on slider change
-watch([brightness, contrast, saturation], () => {
-  emit('adjustment-changed', {
-    brightness: brightness.value,
-    contrast: contrast.value,
-    saturation: saturation.value,
-  })
+watch([brightness, contrast, saturation, highlights, shadows, sharpen, sharpenRadius, grain], () => {
+  emit('adjustment-changed', buildAdj())
 })
 
 watch(filterStrength, () => {
-  if (activeFilter.value) {
-    emit('filter-preview', filterPayload(activeFilter.value))
-  }
+  if (activeFilter.value) emit('filter-preview', filterPayload(activeFilter.value))
 })
 
 watch([pixelSize, pixelColors], () => {
@@ -161,12 +252,8 @@ watch([pixelSize, pixelColors], () => {
 })
 
 function onApply() {
-  if (brightness.value === 0 && contrast.value === 0 && saturation.value === 0) return
-  emit('apply', {
-    brightness: brightness.value,
-    contrast: contrast.value,
-    saturation: saturation.value,
-  })
+  if (!hasAdjChange.value) return
+  emit('apply', buildAdj())
   resetSliders()
 }
 
@@ -179,6 +266,11 @@ function resetSliders() {
   brightness.value = 0
   contrast.value = 0
   saturation.value = 0
+  highlights.value = 0
+  shadows.value = 0
+  sharpen.value = 0
+  sharpenRadius.value = 12
+  grain.value = 0
 }
 
 function onFilterSelect(name: string) {
@@ -193,156 +285,47 @@ function onFilterSelect(name: string) {
 function onFilterApply() {
   if (!activeFilter.value) return
   emit('filter-apply', filterPayload(activeFilter.value))
-  clearFilterSelection()
+  activeFilter.value = null
 }
 
 function onFilterCancel() {
-  clearFilterSelection()
-  emit('filter-cancel')
-}
-
-function clearFilterSelection() {
   activeFilter.value = null
+  emit('filter-cancel')
 }
 </script>
 
 <style scoped>
-.color-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 10px;
-  color: var(--text-primary);
-  font-size: 13px;
-}
-
-.slider-group {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.slider-label {
-  color: var(--text-secondary);
-  font-size: 12px;
-  min-width: 70px;
-  white-space: nowrap;
-}
-
-.slider {
-  flex: 1;
-  accent-color: var(--accent);
-  height: 4px;
-  background: var(--rule);
-  border-radius: 2px;
-}
-
-.slider-value {
-  color: var(--text-primary);
-  font-size: 12px;
-  min-width: 30px;
-  text-align: right;
-}
-
-.btn-row {
-  display: flex;
-  gap: 6px;
-}
-
-.accent-btn {
-  height: 35px;
-  background-color: var(--accent-fill);
-  color: var(--on-accent);
-  border: none;
-  border-radius: 4px;
-  font-size: 13px;
-  font-weight: var(--fw-bold);
-  cursor: pointer;
-}
-.accent-btn:hover {
-  background-color: var(--accent-fill-hover);
-}
-
-.reset-btn {
-  height: 35px;
-  background-color: var(--bg-button);
-  color: var(--text-secondary);
-  border: none;
-  border-radius: 4px;
-  font-size: 13px;
-  cursor: pointer;
-}
-.reset-btn:hover {
-  background-color: var(--bg-button-hover);
-}
-
-.auto-correct-btn {
-  height: 35px;
-  background-color: var(--state-ok);
-  /* 상태 채움색은 세 프리셋 모두 흰 글자 기준으로 잡은 값이라 흰색을 유지한다 */
-  color: #FFFFFF;
-  border: none;
-  border-radius: 4px;
-  font-size: 13px;
-  font-weight: var(--fw-bold);
-  cursor: pointer;
-}
-/* 상태색에는 hover 파생 토큰이 없다 — 사용자가 state-ok 를 바꿔도 따라오게 밝기로 민다 */
-.auto-correct-btn:hover {
-  filter: brightness(1.15);
-}
-
-.section-label {
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: var(--fw-bold);
-}
-
-.preset-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
-}
-
+.color-panel { display: flex; flex-direction: column; gap: 10px; }
+.cp-divider { height: 1px; background: var(--rule); margin: 2px 0; }
+.section-label { color: var(--text-secondary); font-size: var(--fs-label); font-weight: var(--fw-bold); }
+.preset-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .preset-btn {
-  height: 35px;
-  background-color: var(--bg-button);
+  height: 32px;
+  padding: 0 6px;
+  background: var(--bg-button);
   color: var(--text-primary);
-  border: 1px solid var(--rule);
-  border-radius: 4px;
-  font-size: 12px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font-size: var(--fs-label);
   font-weight: var(--fw-bold);
   cursor: pointer;
-  /* 좁은 4열 격자라 긴 이름은 두 줄이 된다 — 글자 중간('노이즈제|거')이 아니라 단어 사이에서 끊는다 */
-  word-break: keep-all;
-  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.preset-btn:hover {
-  background-color: var(--bg-button-hover);
-  border-color: var(--edge);
-}
-.preset-btn.active {
-  background-color: var(--accent-fill);
-  color: var(--on-accent);
-  border-color: var(--accent-fill);
-}
-
-.filter-cancel-btn {
-  height: 35px;
-  background-color: var(--state-alert);
-  /* 상태 채움색은 세 프리셋 모두 흰 글자 기준으로 잡은 값이라 흰색을 유지한다 */
-  color: #FFFFFF;
-  border: none;
-  border-radius: 4px;
-  font-size: 13px;
+.preset-btn:hover { background: var(--bg-button-hover); border-color: var(--edge); }
+.preset-btn.active { background: var(--accent-fill); color: var(--on-accent); border-color: transparent; }
+.auto-correct-btn {
+  height: 34px;
+  background: color-mix(in srgb, var(--state-ok-fg) 14%, var(--bg-button));
+  color: var(--state-ok-fg);
+  border: 1px solid color-mix(in srgb, var(--state-ok-fg) 45%, transparent);
+  border-radius: 7px;
+  font-size: var(--fs-meta);
   font-weight: var(--fw-bold);
   cursor: pointer;
 }
-/* 상태색에는 hover 파생 토큰이 없다 — 사용자가 state-alert 를 바꿔도 따라오게 밝기로 민다 */
-.filter-cancel-btn:hover {
-  filter: brightness(1.15);
-}
-
+.auto-correct-btn:hover { background: color-mix(in srgb, var(--state-ok-fg) 22%, var(--bg-button)); }
 .flex-1 { flex: 1; }
 .flex-2 { flex: 2; }
 </style>

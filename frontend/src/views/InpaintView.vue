@@ -350,6 +350,8 @@ let srcImg: HTMLImageElement | null = null
 let maskData: Uint8Array | null = null
 let maskImageData: ImageData | null = null
 let maskPixels: Uint32Array | null = null   // maskImageData 의 32비트 뷰 (픽셀당 1회 대입)
+let pendingIncomingMask = ''                // Editor → Inpaint 전송 시 이미지보다 먼저 도착한 마스크
+let incomingMaskToken = 0                   // 늦게 디코드된 옛 마스크가 새 문서에 앉지 않게
 let drawing = false
 const panning = ref(false)
 let startX = 0, startY = 0, lastX = -1, lastY = -1
@@ -512,11 +514,46 @@ function initCanvas(src: string, loadRevision: number) {
     maskPixels = new Uint32Array(maskImageData.data.buffer)
     hasMask.value = false; resetEdits()
     handImageReady.value = true
+    if (pendingIncomingMask) {
+      const m = pendingIncomingMask
+      pendingIncomingMask = ''
+      applyIncomingMask(m, loadRevision)
+    }
     // 자석 올가미를 켜 둔 채 이미지를 바꿨으면 새 이미지로 엣지맵을 다시 만든다.
     // (옛 엣지맵은 loadFile/loadFromPath 가 이미 버렸다 — 옛 이미지 윤곽에 붙지 않게)
     if (magneticLasso.value) void ensureEdgeMap()
   }
   img.src = src
+}
+
+function applyIncomingMask(b64: string, forRevision = imageLoadRevision) {
+  if (!b64) return
+  if (!handImageReady.value || !srcImg || !maskData) {
+    pendingIncomingMask = b64
+    return
+  }
+  const token = ++incomingMaskToken
+  const img = new Image()
+  img.onload = () => {
+    if (token !== incomingMaskToken || forRevision !== imageLoadRevision || !srcImg || !maskData) return
+    const w = srcImg.naturalWidth, h = srcImg.naturalHeight
+    const tc = document.createElement('canvas'); tc.width = w; tc.height = h
+    const tctx = tc.getContext('2d', { willReadFrequently: true })
+    if (!tctx) return
+    tctx.drawImage(img, 0, 0, w, h)
+    const id = tctx.getImageData(0, 0, w, h)
+    saveUndo()
+    const n = Math.min(maskData.length, w * h)
+    let any = false
+    for (let i = 0; i < n; i++) {
+      const on = id.data[i * 4] > 127
+      maskData[i] = on ? 255 : 0
+      if (on) any = true
+    }
+    hasMask.value = any
+    renderDirty()
+  }
+  img.src = b64
 }
 
 // ── 좌표 ──
@@ -945,6 +982,7 @@ function generate() {
 const unsubs: Array<() => void> = []
 onMounted(() => {
   unsubs.push(onBackendEvent('inpaintImageLoaded', (path: string) => loadFromPath(path)))
+  unsubs.push(onBackendEvent('inpaintMaskLoaded', (b64: string) => applyIncomingMask(b64)))
 })
 onUnmounted(() => {
   unsubs.splice(0).forEach((u) => u())

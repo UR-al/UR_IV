@@ -8,9 +8,10 @@
         >{{ e.label }}</button>
       </div>
       <div class="slider-box">
-        <div class="slider-header"><span>세기</span><span>{{ strength }}</span></div>
+        <div class="slider-header"><span>세기</span><span class="ed-slider-val">{{ strength }}</span></div>
         <input type="range" min="1" max="100" v-model.number="strength" class="modern-slider" />
       </div>
+      <p v-if="(feather ?? 0) > 0" class="need-hint">현재 마스크 경계 페더 {{ feather }}px 적용 중</p>
       <button class="main-apply-btn" @click="onApply">
         <Icon name="sparkles" /> 선택 영역에 적용
       </button>
@@ -106,6 +107,8 @@ const props = defineProps<{
   defaultStrength?: number
   /** Settings '기본값' 의 YOLO 신뢰도(%, 1~100). */
   defaultDetectConf?: number
+  /** 현재 상단 리본의 마스크 경계 페더(px). */
+  feather?: number
 }>()
 
 const emit = defineEmits<{

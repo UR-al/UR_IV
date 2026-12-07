@@ -78,7 +78,7 @@ export type BackendEvent =
   | 'searchResultsReady' | 'searchResultLineage' | 'searchStatus' | 'queueUpdated' | 'queueItemAdded' | 'queueCompleted'
   | 'uiPrefsLoaded' | 'condRulesLoaded' | 'loraStackLoaded' | 'globalWeightsLoaded'
   | 'promptOrderLoaded' | 'instantWildcardsList' | 'workflowProfilesList'
-  | 'editorImageLoaded' | 'editorWatermarkImageLoaded' | 'editorColorReferenceLoaded' | 'editorResult' | 'editorSaveResult' | 'editorAutoSaveReady' | 'yoloModelUpdated' | 'i2iImageLoaded' | 'i2iJobState' | 'inpaintImageLoaded'
+  | 'editorImageLoaded' | 'editorWatermarkImageLoaded' | 'editorColorReferenceLoaded' | 'editorResult' | 'editorSaveResult' | 'editorAutoSaveReady' | 'editorExportEstimateReady' | 'yoloModelUpdated' | 'i2iImageLoaded' | 'i2iJobState' | 'inpaintImageLoaded' | 'inpaintMaskLoaded'
   | 'pngInfoImageLoaded'
   | 'compareImageLoaded' | 'galleryFolderLoaded' | 'galleryImagesReady' | 'thumbnailReady'
   | 'imageSearchTextsReady'
@@ -229,6 +229,16 @@ export interface EditorAutoSaveReadyPayload {
   path?: string
   drawing?: boolean
   discarded?: boolean
+  error?: string
+}
+
+/** editorExportEstimateReady — requestEditorEstimateExport 의 응답. */
+export interface EditorExportEstimateReadyPayload {
+  requestId: string
+  bytes?: number
+  format?: string
+  width?: number
+  height?: number
   error?: string
 }
 

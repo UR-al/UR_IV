@@ -152,6 +152,7 @@ export function normalizedRect(x1: number, y1: number, x2: number, y2: number) {
 /** 레이어에 그리는 도구인지 — 마스크/선택 도구와 포인터 처리를 갈라야 한다. */
 export const DRAW_TOOLS = [
   'pen',
+  'draw_eraser',
   'line',
   'rect',
   'ellipse',

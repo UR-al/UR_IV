@@ -112,9 +112,14 @@ def handle_editor_save_action(window, action: str, payload: dict, *,
         # None = 작업 스레드에서 사본 이름을 고른다(잠금 안에서 — 이름 경합 방지)
         target: Optional[str] = None
 
+        preferred_fmt = str(payload.get('format') or '').strip().upper()
         if save_as:
             # 추천 이름은 원본 이름을 따른다(사용자 폴더면 그 옆, 임시면 기본 출력 폴더)
             suggested = suggest_save_path(source, default_dir, excluded)
+            if preferred_fmt in ('PNG', 'JPEG', 'JPG', 'WEBP'):
+                ext_map = {'PNG': '.png', 'JPEG': '.jpg', 'JPG': '.jpg', 'WEBP': '.webp'}
+                stem, _ = os.path.splitext(suggested)
+                suggested = stem + ext_map[preferred_fmt]
             chosen, selected_filter = ask_path('다른 이름으로 저장', suggested)
             if not chosen:
                 _emit(window, {**base, 'ok': False, 'cancelled': True})
@@ -145,6 +150,12 @@ def handle_editor_save_action(window, action: str, payload: dict, *,
             opacity = float(payload.get('overlay_opacity', 100)) / 100.0
         except (TypeError, ValueError):
             opacity = 1.0
+        raw_quality = payload.get('quality')
+        try:
+            export_quality = int(round(float(raw_quality))) if raw_quality is not None else None
+        except (TypeError, ValueError):
+            export_quality = None
+        strip_metadata = bool(payload.get('strip_metadata', False))
         # 생성 파라미터는 원본에서 가져온다(원본이 임시 파일이어도 담겨 있으면 이어받는다).
         # 덮어쓰는 경우 core 가 쓰기 **전에** 읽는다.
         metadata_path = source or None
@@ -161,6 +172,11 @@ def handle_editor_save_action(window, action: str, payload: dict, *,
                 if path is None:
                     # 원본 옆 <stem>_edited[_N] (임시 원본이면 기본 출력 폴더) — 원본은 그대로 둔다
                     path = edited_copy_path(source, default_dir, excluded)
+                    if preferred_fmt in ('PNG', 'JPEG', 'JPG', 'WEBP'):
+                        ext_map = {'PNG': '.png', 'JPEG': '.jpg', 'JPG': '.jpg', 'WEBP': '.webp'}
+                        stem, _ = os.path.splitext(path)
+                        from core.editor_save import unique_path as _uniq
+                        path = _uniq(stem + ext_map[preferred_fmt])
                     try:
                         os.makedirs(os.path.dirname(path), exist_ok=True)
                     except OSError as exc:
@@ -177,7 +193,9 @@ def handle_editor_save_action(window, action: str, payload: dict, *,
                     # 임시 원본(클립보드·복구 작업 사본)은 아직 어디에도 저장되지 않았으니 쓴다.
                     unchanged_source=keep_as_is,
                     # 자동으로 정한 대상만 — 사용자가 고른 JPEG 는 그대로 존중한다
-                    alpha_to_png=not save_as,
+                    alpha_to_png=not save_as and preferred_fmt not in ('JPEG', 'JPG'),
+                    quality=export_quality,
+                    strip_metadata=strip_metadata,
                 )
                 written = result.get('path') or ''
                 if written and (save_as or not result.get('unchanged')):

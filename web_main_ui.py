@@ -174,7 +174,7 @@ _WEB_METHODS = frozenset({
     "requestImageSearchTexts",
     "getEdgeMap", "ollamaEnhance", "convertPromptToNl", "editorPasteImage",
     # 크래시 복구본 쓰기는 워커에서(응답: editorAutoSaveReady) — 레이어 합성이 GUI 스레드를 막지 않게
-    "requestEditorAutoSave", "editorCheckAutoSave", "editorClearAutoSave", "editorRecoverAutoSave",
+    "requestEditorAutoSave", "requestEditorEstimateExport", "editorCheckAutoSave", "editorClearAutoSave", "editorRecoverAutoSave",
     "getFileInfo",
     "requestOllamaModels", "getRandomResolutions",
     "getInitialConfig", "getGenStats", "getWildcardTree", "getPresetList",
@@ -215,7 +215,7 @@ _WEB_SIGNALS = frozenset({
     "i2iJobState",
     # 삭제 결과 — 빠지면 웹 모드에서 휴지통으로 옮겨도 목록에서 영영 안 빠진다.
     "imageDeleteResult", "imageRestoreResult",
-    "inpaintImageLoaded", "searchStatus", "searchResultLineage", "loraStackLoaded",
+    "inpaintImageLoaded", "inpaintMaskLoaded", "searchStatus", "searchResultLineage", "loraStackLoaded",
     # PNG Info '열기' 전용 — inpaintImageLoaded 와 분리(인페인트 캔버스를 날리지 않게).
     "pngInfoImageLoaded",
     "yoloModelUpdated", "condRulesLoaded", "batchFilesSelected", "ollamaResult",
@@ -251,7 +251,7 @@ _WEB_SIGNALS = frozenset({
     # 에디터 저장 결과 — 빠지면 웹 모드에서 저장이 끝나도 '저장 중'에서 풀리지 않는다.
     "editorSaveResult",
     # 자동저장(크래시 복구본) 결과 — requestEditorAutoSave 짝.
-    "editorAutoSaveReady",
+    "editorAutoSaveReady", "editorExportEstimateReady",
     # 태그 검색 결과 — 누락되면 웹 모드에서 결과가 영영 도착하지 않는다.
     "searchResultsReady",
     # 백엔드 선택 게이트 4종. 웹 모드에선 게이트가 열리지 않고(generator_webui.

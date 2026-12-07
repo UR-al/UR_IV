@@ -100,6 +100,7 @@ class VueBridge(QObject):
     # 히스토리 휴지통 이동 되돌리기: {undo_token, request_id, path, ok, restored, retryable, level, message}.
     imageRestoreResult = pyqtSignal(str)
     inpaintImageLoaded = pyqtSignal(str)   # file path — InpaintView 전용 (send_to_inpaint)
+    inpaintMaskLoaded = pyqtSignal(str)    # data URL PNG mask — Editor → Inpaint 마스크 동시 전달
     # PNG Info '열기'로 고른 파일 — PngInfoView 전용. 예전엔 inpaintImageLoaded 를 같이 써서
     # keep-alive 로 살아 있는 InpaintView 의 원본·마스크·undo 가 PNG Info 열기마다 날아갔다.
     pngInfoImageLoaded = pyqtSignal(str)   # file path
@@ -451,6 +452,9 @@ class VueBridge(QObject):
     # 크래시 복구본(자동저장) 결과 — requestEditorAutoSave 짝.
     # {requestId, path, drawing} | {requestId, discarded: true} | {requestId, error}
     editorAutoSaveReady = pyqtSignal(str)
+    # 내보내기 용량 추정 결과 — requestEditorEstimateExport 짝.
+    # {requestId, bytes, format, width, height} | {requestId, error}
+    editorExportEstimateReady = pyqtSignal(str)
     # 프리뷰 축소 한도 — 이보다 길면 줄여서 처리한다(1024면 대부분 20ms 내).
     # 프론트 EditorView 의 PREVIEW_MAX_EDGE(마스크 축소)와 같은 값이어야 한다.
     _PREVIEW_MAX_EDGE = 1024
@@ -588,32 +592,34 @@ class VueBridge(QObject):
 
             has_roi = x2 > x1 and y2 > y1
 
-            # ── 마스크 기반 효과 (정밀 적용) ──
-            def _apply_effect_with_mask(src, effect_mask, effect_type, strength_val):
+            # ── 마스크 기반 효과 (정밀 적용 + 경계 페더) ──
+            def _apply_effect_with_mask(src, effect_mask, effect_type, strength_val, feather_val=0):
                 """마스크 영역에만 효과 적용. BGR/BGRA 모두 대응(알파 보존)."""
-                from core.editor_ops import split_alpha, merge_alpha
+                from core.editor_ops import blend_with_mask, split_alpha, merge_alpha
                 base, alpha_ch = split_alpha(src)
-                result = base.copy()
-                sel = effect_mask > 127
                 if effect_type == 'mosaic':
                     s = max(2, strength_val)
                     h_i, w_i = base.shape[:2]
                     small = cv2.resize(base, (max(1, w_i // s), max(1, h_i // s)))
-                    mosaic = cv2.resize(small, (w_i, h_i), interpolation=cv2.INTER_NEAREST)
-                    result[sel] = mosaic[sel]
+                    processed = cv2.resize(small, (w_i, h_i), interpolation=cv2.INTER_NEAREST)
                 elif effect_type == 'censor_bar':
-                    result[sel] = 0
+                    processed = np.zeros_like(base)
                 elif effect_type == 'blur':
                     k = max(1, strength_val) | 1
-                    blurred = cv2.GaussianBlur(base, (k, k), 0)
-                    result[sel] = blurred[sel]
-                return merge_alpha(result, alpha_ch)
+                    processed = cv2.GaussianBlur(base, (k, k), 0)
+                else:
+                    processed = base.copy()
+                return blend_with_mask(src, merge_alpha(processed, alpha_ch), effect_mask, feather_val)
+
+            mask_feather = max(0, min(64, int(round(float(params.get('feather', 0) or 0)))))
+            mask_only_adj = bool(params.get('mask_only', False)) and mask is not None
+            extra_payload: dict = {}
 
             if operation in ('mosaic', 'censor_bar', 'blur'):
                 strength_val = int(params.get('strength', 15))
                 if mask is not None:
-                    # 마스크 기반 정밀 적용
-                    img = _apply_effect_with_mask(img, mask, operation, strength_val)
+                    # 마스크 기반 정밀 적용 (경계 페더 지원)
+                    img = _apply_effect_with_mask(img, mask, operation, strength_val, mask_feather)
                 elif has_roi:
                     # 사각형 영역 기반 적용 (fallback)
                     roi = img[y1:y2, x1:x2]
@@ -863,30 +869,38 @@ class VueBridge(QObject):
                     return json.dumps({'error': f'배경 제거 실패: {e}'})
             
             elif operation == 'color_adjust':
-                from core.editor_ops import split_alpha, merge_alpha
-                _bgr, _alpha = split_alpha(img)
-                b_val = params.get('brightness', 0)
-                c_val = params.get('contrast', 0)
-                s_val = params.get('saturation', 0)
-                if b_val != 0: _bgr = cv2.convertScaleAbs(_bgr, alpha=1, beta=b_val)
-                if c_val != 0:
-                    factor = (100 + c_val) / 100.0
-                    _bgr = cv2.convertScaleAbs(_bgr, alpha=factor, beta=0)
-                if s_val != 0:
-                    hsv = cv2.cvtColor(_bgr, cv2.COLOR_BGR2HSV).astype(np.float32)
-                    hsv[:,:,1] *= (100 + s_val) / 100.0
-                    hsv[:,:,1] = np.clip(hsv[:,:,1], 0, 255)
-                    _bgr = cv2.cvtColor(hsv.astype(np.uint8), cv2.COLOR_HSV2BGR)
-                img = merge_alpha(_bgr, _alpha)
+                from core.editor_ops import blend_with_mask, color_adjust_extended
+                orig_img = img
+                out_img = color_adjust_extended(
+                    img,
+                    brightness=params.get('brightness', 0),
+                    contrast=params.get('contrast', 0),
+                    saturation=params.get('saturation', 0),
+                    highlights=params.get('highlights', 0),
+                    shadows=params.get('shadows', 0),
+                    sharpen=params.get('sharpen', 0),
+                    sharpen_radius=params.get('sharpenRadius', params.get('sharpen_radius', 1.2)),
+                    grain=params.get('grain', 0),
+                )
+                img = blend_with_mask(orig_img, out_img, mask, mask_feather) if mask_only_adj else out_img
+
+            elif operation == 'hsl_adjust':
+                from core.editor_ops import blend_with_mask, hsl_adjust
+                orig_img = img
+                out_img = hsl_adjust(img, params.get('bands') or {})
+                img = blend_with_mask(orig_img, out_img, mask, mask_feather) if mask_only_adj else out_img
 
             # ── 아래는 예전에 핸들러가 아예 없어서 '원본 재저장 = 무반응'이던 작업들 ──
             elif operation == 'auto_correct':
-                from core.editor_ops import auto_correct
-                img = auto_correct(img)
+                from core.editor_ops import auto_correct, blend_with_mask
+                orig_img = img
+                out_img = auto_correct(img)
+                img = blend_with_mask(orig_img, out_img, mask, mask_feather) if mask_only_adj else out_img
 
             elif operation == 'adv_color':
-                from core.editor_ops import adv_color
-                img = adv_color(
+                from core.editor_ops import adv_color, blend_with_mask
+                orig_img = img
+                out_img = adv_color(
                     img,
                     black_point=params.get('blackPoint', 0),
                     white_point=params.get('whitePoint', 255),
@@ -895,16 +909,51 @@ class VueBridge(QObject):
                     tint=params.get('tint', 0),
                     curves=params.get('curves'),
                 )
+                img = blend_with_mask(orig_img, out_img, mask, mask_feather) if mask_only_adj else out_img
 
             elif operation == 'filter':
                 # 픽셀아트처럼 옵션이 있는 필터는 options 를 받고, 프리뷰는 블록 크기에 축소 배율을 곱한다
-                from core.editor_ops import apply_filter
+                from core.editor_ops import apply_filter, blend_with_mask
                 try:
-                    img = apply_filter(img, params.get('filter'),
-                                       float(params.get('strength', 100)) / 100.0,
-                                       options=params.get('options'), pixel_scale=preview_scale)
+                    orig_img = img
+                    out_img = apply_filter(img, params.get('filter'),
+                                           float(params.get('strength', 100)) / 100.0,
+                                           options=params.get('options'), pixel_scale=preview_scale)
+                    img = blend_with_mask(orig_img, out_img, mask, mask_feather) if mask_only_adj else out_img
                 except ValueError as fe:
                     return json.dumps({'error': str(fe)})
+
+            elif operation == 'rotate_angle':
+                from core.editor_ops import rotate_angle as _rotate_angle
+                img = _rotate_angle(
+                    img,
+                    angle_deg=float(params.get('angle', 0) or 0),
+                    auto_crop=bool(params.get('auto_crop', True)),
+                )
+
+            elif operation == 'expand_canvas':
+                from core.editor_ops import expand_canvas as _expand_canvas, expand_canvas_mask as _expand_mask
+                orig_h, orig_w = img.shape[:2]
+                t_pad = int(round(float(params.get('top', 0) or 0) * preview_scale))
+                r_pad = int(round(float(params.get('right', 0) or 0) * preview_scale))
+                b_pad = int(round(float(params.get('bottom', 0) or 0) * preview_scale))
+                l_pad = int(round(float(params.get('left', 0) or 0) * preview_scale))
+                fill_mode = str(params.get('fill_mode', 'reflect') or 'reflect')
+                try:
+                    img = _expand_canvas(img, top=t_pad, right=r_pad, bottom=b_pad, left=l_pad, fill_mode=fill_mode)
+                except ValueError as ee:
+                    return json.dumps({'error': str(ee)})
+                if not is_preview and bool(params.get('return_mask', False)):
+                    import base64
+                    from io import BytesIO
+                    from PIL import Image as PILImage
+                    ov = int(round(float(params.get('overlap', 16) or 0)))
+                    out_m = _expand_mask(orig_w, orig_h, top=t_pad, right=r_pad, bottom=b_pad, left=l_pad, overlap=ov)
+                    buf = BytesIO()
+                    PILImage.fromarray(out_m).save(buf, format='PNG')
+                    extra_payload['outpaint_mask_base64'] = (
+                        f"data:image/png;base64,{base64.b64encode(buf.getvalue()).decode()}"
+                    )
 
             elif operation == 'move_region':
                 from core.editor_ops import move_region
@@ -1029,7 +1078,10 @@ class VueBridge(QObject):
             except Exception:
                 pass
 
-            return json.dumps({'path': out_path.replace('\\', '/'), 'width': img.shape[1], 'height': img.shape[0]})
+            result_payload = {'path': out_path.replace('\\', '/'), 'width': img.shape[1], 'height': img.shape[0]}
+            if extra_payload:
+                result_payload.update(extra_payload)
+            return json.dumps(result_payload)
         except Exception as e:
             from core.error_handler import handle_error
             handle_error('E040', f'Editor: {operation}', e)
@@ -1998,6 +2050,70 @@ class VueBridge(QObject):
             f'editor-autosave:{request_id}',
             lambda: self._editor_autosave_json(path, overlay, overlay_opacity, request_id, ticket),
             self.editorAutoSaveReady,
+        )
+
+    def _editor_estimate_export_json(
+        self,
+        path: str,
+        fmt: str,
+        quality: int,
+        strip_metadata: bool,
+        overlay_base64: str,
+        overlay_opacity: float,
+        source_path: str,
+        request_id: str,
+    ) -> str:
+        try:
+            from core.editor_save import estimate_export_bytes
+            clean = _normalize_vue_path(path)
+            if not clean:
+                return json.dumps({'requestId': request_id, 'error': '이미지를 찾을 수 없습니다'}, ensure_ascii=False)
+            meta_src = _normalize_vue_path(source_path) if source_path else None
+            try:
+                opacity = float(overlay_opacity) / 100.0
+            except (TypeError, ValueError):
+                opacity = 1.0
+            res = estimate_export_bytes(
+                clean,
+                fmt,
+                quality=int(quality) if quality else None,
+                strip_metadata=bool(strip_metadata),
+                overlay_base64=overlay_base64 if isinstance(overlay_base64, str) and overlay_base64 else None,
+                overlay_opacity=opacity,
+                metadata_path=meta_src,
+            )
+            return json.dumps({'requestId': request_id, **res}, ensure_ascii=False)
+        except Exception as e:
+            from core.error_handler import sanitize_for_ui
+            return json.dumps({'requestId': request_id, 'error': sanitize_for_ui(str(e), 200)}, ensure_ascii=False)
+
+    @pyqtSlot(str, str, int, bool, str, float, str, str)
+    def requestEditorEstimateExport(
+        self,
+        path: str,
+        fmt: str = 'PNG',
+        quality: int = 95,
+        strip_metadata: bool = False,
+        overlay_base64: str = '',
+        overlay_opacity: float = 100.0,
+        source_path: str = '',
+        request_id: str = '',
+    ):
+        """내보내기 예상 파일 크기(바이트)를 워커 스레드에서 계산해 editorExportEstimateReady 로 알린다."""
+        req_id = str(request_id or '')
+        self._run_async_lookup(
+            f'editor-export-est:{req_id}',
+            lambda: self._editor_estimate_export_json(
+                str(path or ''),
+                str(fmt or 'PNG'),
+                int(quality or 95),
+                bool(strip_metadata),
+                overlay_base64 if isinstance(overlay_base64, str) else '',
+                float(overlay_opacity),
+                str(source_path or ''),
+                req_id,
+            ),
+            self.editorExportEstimateReady,
         )
 
     @pyqtSlot(result=str)
