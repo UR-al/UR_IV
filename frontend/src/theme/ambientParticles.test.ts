@@ -88,6 +88,21 @@ describe('ambientParticles 2D 캔버스 엔진', () => {
     expect(sawActive).toBe(true)
   })
 
+  it('각 테마 고유의 특화 입자(심해 기포 · 빙하 눈결정)와 대기 현상을 함께 생성한다', () => {
+    const abyssal = createAmbientScene('abyssal', 1280, 720, seededRng(11))
+    expect(abyssal.particles.some(p => p.kind === 'bubble')).toBe(true)
+    expect(abyssal.particles.some(p => p.kind === 'mote')).toBe(true)
+
+    const glacier = createAmbientScene('glacier', 1280, 720, seededRng(22))
+    expect(glacier.particles.some(p => p.kind === 'crystal')).toBe(true)
+    expect(glacier.particles.some(p => p.kind === 'ring')).toBe(true)
+
+    const botanical = createAmbientScene('botanical', 1280, 720, seededRng(33))
+    const ctx = createMockCtx()
+    renderAmbientScene(ctx, botanical)
+    expect(ctx.createLinearGradient).toHaveBeenCalled()
+  })
+
   it('큰 dt 나 NaN 입력에서도 좌표가 튀지 않고 리사이즈 시 비율을 유지한다', () => {
     const rng = seededRng(99)
     const scene = createAmbientScene('washi', 1000, 500, rng)

@@ -871,15 +871,17 @@
                   <span>{{ card.label }}</span>
                   <Icon v-if="card.id === themePreset" name="check" size="13" />
                 </span>
+                <span v-if="card.signature" class="theme-preset-sig">{{ card.signature }}</span>
               </button>
             </div>
 
             <div class="theme-group-title mt-16">아트워크 테마</div>
-            <p class="theme-note">전용 일러스트 배경과 초경량 2D 환경 입자가 어우러지는 6종 테마입니다.</p>
+            <p class="theme-note">전용 일러스트 배경과 초경량 2D 환경 입자, 테마별 고유 조형·버튼 애니메이션이 어우러지는 6종 테마입니다.</p>
             <div class="theme-preset-grid">
               <button
                 v-for="card in artworkThemePresetCards" :key="card.id" type="button"
                 class="theme-preset theme-preset-artwork" :class="{ selected: card.id === themePreset }"
+                :data-preview-surface="card.surface"
                 :aria-pressed="card.id === themePreset"
                 @click="selectThemePreset(card.id)"
               >
@@ -916,6 +918,7 @@
                   <span>{{ card.label }}</span>
                   <Icon v-if="card.id === themePreset" name="check" size="13" />
                 </span>
+                <span v-if="card.signature" class="theme-preset-sig">{{ card.signature }}</span>
               </button>
             </div>
           </div>
@@ -2860,6 +2863,15 @@ const isCurrentArtworkTheme = computed(() => isArtworkPreset(themePreset.value))
 /** 현재 최종 색 — ColorField 의 대비 계산 배경도 여기서 꺼낸다. */
 const themeColors = computed(() => resolveTheme(themePreset.value, themeOverrides.value))
 
+const THEME_SIGNATURE_COPY: Record<string, string> = {
+  cosmos: '성좌 · 유성 · 오로라',
+  botanical: '반딧불 · 숲빛 · 잎새',
+  abyssal: '심해 파동 · 소나 · 버블',
+  ember: '불씨 · 칠흑금박 · 등불',
+  washi: '벚꽃잎 · 금박 · 한지인장',
+  glacier: '눈결정 · 빙하프리즘',
+}
+
 // 프리셋 카드 미리보기는 **덮어쓰기를 반영한** 색으로 그린다. 프리셋 원본 색만
 // 보여 주면 "고르면 이렇게 된다" 는 약속이 거짓말이 된다.
 const themePresetCards = computed(() =>
@@ -2868,6 +2880,7 @@ const themePresetCards = computed(() =>
     return {
       id,
       label: PRESETS[id].label || id,
+      signature: THEME_SIGNATURE_COPY[surface] || '',
       surface,
       artworkUrl: getArtworkUrl(surface),
       colors: resolveTheme(id, themeOverrides.value),
@@ -3624,6 +3637,24 @@ function handleOllamaModels(json: string) {
   color: var(--text-secondary); font-size: 12px; font-weight: var(--fw-bold); letter-spacing: 0;
 }
 .theme-preset.selected .theme-preset-name { color: var(--accent); }
+.theme-preset-sig {
+  display: block; text-align: center;
+  color: var(--text-muted); font-size: 10px; line-height: 1.3; margin-top: -3px;
+}
+/* 프리셋 카드 미리보기 안의 도트·카드 모서리도 테마 고유 조형을 축소 반영 */
+.theme-preset-artwork[data-preview-surface="cosmos"] .theme-preview-dot {
+  border-radius: 0; width: 8px; height: 8px;
+  clip-path: polygon(50% 0%, 64% 36%, 100% 50%, 64% 64%, 50% 100%, 36% 64%, 0% 50%, 36% 36%);
+}
+.theme-preset-artwork[data-preview-surface="botanical"] .theme-preview-dot { border-radius: 1px 6px 1px 6px; }
+.theme-preset-artwork[data-preview-surface="botanical"] .theme-preview-card { border-radius: 10px 3px 10px 3px; }
+.theme-preset-artwork[data-preview-surface="ember"] .theme-preview-dot { border-radius: 1px; transform: rotate(45deg); }
+.theme-preset-artwork[data-preview-surface="ember"] .theme-preview-card { border-radius: 3px; }
+.theme-preset-artwork[data-preview-surface="washi"] .theme-preview-dot { border-radius: 2px; box-shadow: inset 0 0 0 1px rgba(255, 250, 244, 0.78); }
+.theme-preset-artwork[data-preview-surface="glacier"] .theme-preview-dot {
+  border-radius: 0; width: 7px; height: 7px;
+  clip-path: polygon(50% 0%, 93% 25%, 93% 75%, 50% 100%, 7% 75%, 7% 25%);
+}
 
 /* 미리보기 안쪽은 토큰이 아니라 **그 프리셋의 색**을 인라인으로 받는다 —
    토큰을 쓰면 어떤 카드든 지금 테마 색으로 보여서 미리보기가 거짓말이 된다. */
