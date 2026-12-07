@@ -35,7 +35,12 @@
   --surface-glass-border: rgba(168, 139, 255, 0.22);
   --surface-specular: rgba(168, 139, 255, 0.24);
   --surface-frame-hairline: rgba(196, 212, 255, 0.11);
-  --surface-card-shadow: 0 8px 24px rgba(3, 5, 14, 0.42);
+  --surface-card-shadow: 0 12px 30px rgba(3, 5, 14, 0.44);
+  --organic-stroke-1: rgba(224, 228, 252, 0.56);
+  --organic-stroke-2: rgba(168, 152, 245, 0.32);
+  --organic-leaf: rgba(180, 162, 255, 0.52);
+  --organic-glint: rgba(255, 255, 255, 0.96);
+  --arc-glow: rgba(168, 139, 255, 0.36);
 }
 
 :root[data-surface='botanical'] {
@@ -55,7 +60,12 @@
   --surface-glass-border: rgba(148, 204, 184, 0.18);
   --surface-specular: rgba(226, 180, 76, 0.2);
   --surface-frame-hairline: rgba(226, 180, 76, 0.14);
-  --surface-card-shadow: 0 8px 22px rgba(2, 8, 7, 0.42);
+  --surface-card-shadow: 0 12px 28px rgba(2, 8, 7, 0.44);
+  --organic-stroke-1: rgba(215, 180, 106, 0.56);
+  --organic-stroke-2: rgba(110, 178, 134, 0.38);
+  --organic-leaf: rgba(140, 198, 152, 0.66);
+  --organic-glint: rgba(246, 228, 180, 0.95);
+  --arc-glow: rgba(226, 180, 76, 0.34);
 }
 
 :root[data-surface='abyssal'] {
@@ -75,7 +85,12 @@
   --surface-glass-border: rgba(74, 222, 232, 0.22);
   --surface-specular: rgba(74, 222, 232, 0.25);
   --surface-frame-hairline: rgba(144, 198, 244, 0.12);
-  --surface-card-shadow: 0 8px 24px rgba(2, 6, 14, 0.46);
+  --surface-card-shadow: 0 12px 30px rgba(2, 6, 14, 0.48);
+  --organic-stroke-1: rgba(132, 218, 232, 0.48);
+  --organic-stroke-2: rgba(118, 162, 232, 0.3);
+  --organic-leaf: rgba(178, 238, 244, 0.52);
+  --organic-glint: rgba(216, 250, 255, 0.96);
+  --arc-glow: rgba(74, 222, 232, 0.34);
 }
 
 :root[data-surface='ember'] {
@@ -95,7 +110,12 @@
   --surface-glass-border: rgba(240, 139, 98, 0.22);
   --surface-specular: rgba(246, 184, 96, 0.22);
   --surface-frame-hairline: rgba(240, 139, 98, 0.14);
-  --surface-card-shadow: 0 8px 22px rgba(8, 4, 4, 0.46);
+  --surface-card-shadow: 0 12px 28px rgba(8, 4, 4, 0.48);
+  --organic-stroke-1: rgba(226, 168, 118, 0.52);
+  --organic-stroke-2: rgba(220, 145, 101, 0.3);
+  --organic-leaf: rgba(240, 198, 128, 0.56);
+  --organic-glint: rgba(252, 224, 174, 0.92);
+  --arc-glow: rgba(240, 139, 98, 0.34);
 }
 
 :root[data-surface='washi'] {
@@ -115,7 +135,12 @@
   --surface-glass-border: rgba(155, 116, 108, 0.24);
   --surface-specular: rgba(255, 255, 255, 0.82);
   --surface-frame-hairline: rgba(206, 168, 92, 0.26);
-  --surface-card-shadow: 0 6px 18px rgba(72, 54, 44, 0.08);
+  --surface-card-shadow: 0 1px 2px rgba(48, 36, 28, 0.05), 0 10px 26px rgba(48, 36, 28, 0.075);
+  --organic-stroke-1: rgba(62, 46, 40, 0.38);
+  --organic-stroke-2: rgba(174, 134, 76, 0.3);
+  --organic-leaf: rgba(155, 50, 77, 0.46);
+  --organic-glint: rgba(198, 152, 74, 0.9);
+  --arc-glow: rgba(155, 50, 77, 0.24);
 }
 
 :root[data-surface='glacier'] {
@@ -135,7 +160,12 @@
   --surface-glass-border: rgba(108, 152, 206, 0.3);
   --surface-specular: rgba(255, 255, 255, 0.92);
   --surface-frame-hairline: rgba(132, 178, 230, 0.24);
-  --surface-card-shadow: 0 6px 20px rgba(34, 58, 92, 0.09);
+  --surface-card-shadow: 0 1px 2px rgba(24, 52, 92, 0.04), 0 10px 26px rgba(24, 52, 92, 0.08);
+  --organic-stroke-1: rgba(37, 95, 166, 0.36);
+  --organic-stroke-2: rgba(104, 180, 228, 0.32);
+  --organic-leaf: rgba(37, 95, 166, 0.44);
+  --organic-glint: rgba(255, 255, 255, 0.98);
+  --arc-glow: rgba(37, 95, 166, 0.24);
 }
 
 /* ── 2. 반투명 아트워크 글래스 레이어 (아트워크 ON 또는 배경 모션 ON) ───────── */
@@ -147,6 +177,23 @@
 
 :root[data-surface]:not([data-surface='flat']) .main-workspace {
   z-index: 1;
+}
+:root[data-surface]:not([data-surface='flat'])[data-artwork='on'] .main-workspace:is([data-tab='t2i'], [data-tab='i2i'], [data-tab='inpaint']) {
+  gap: 10px;
+  padding: 10px 12px 34px 10px;
+}
+:root[data-surface]:not([data-surface='flat'])[data-artwork='on'] .main-workspace:is([data-tab='t2i'], [data-tab='i2i'], [data-tab='inpaint']) :is(.side-panel, .viewport-area) {
+  border-radius: 12px;
+  border-color: transparent;
+}
+:root[data-surface='washi'][data-artwork='on'] .main-workspace:is([data-tab='t2i'], [data-tab='i2i'], [data-tab='inpaint']) :is(.side-panel, .viewport-area) {
+  border-radius: 4px;
+}
+:root[data-surface='ember'][data-artwork='on'] .main-workspace:is([data-tab='t2i'], [data-tab='i2i'], [data-tab='inpaint']) :is(.side-panel, .viewport-area) {
+  border-radius: 6px;
+}
+:root[data-surface='abyssal'][data-artwork='on'] .main-workspace:is([data-tab='t2i'], [data-tab='i2i'], [data-tab='inpaint']) :is(.side-panel, .viewport-area) {
+  border-radius: 15px;
 }
 
 :root[data-surface]:not([data-surface='flat'])[data-artwork='on'] .nav-rail,
@@ -222,17 +269,9 @@
   box-shadow: inset -1px 0 0 var(--surface-frame-hairline);
 }
 :root[data-surface='cosmos'] :where(.card, .glass-card, .tool-card) {
-  background-image:
-    linear-gradient(90deg, rgba(168, 139, 255, 0.55) 10px, transparent 10px),
-    linear-gradient(180deg, rgba(168, 139, 255, 0.55) 10px, transparent 10px),
-    linear-gradient(270deg, rgba(168, 139, 255, 0.4) 10px, transparent 10px),
-    linear-gradient(0deg, rgba(168, 139, 255, 0.4) 10px, transparent 10px);
-  background-position: 0 0, 0 0, 100% 100%, 100% 100%;
-  background-size: 10px 1px, 1px 10px, 10px 1px, 1px 10px;
-  background-repeat: no-repeat;
+  border-radius: 12px;
   box-shadow:
-    inset 0 1px 0 var(--surface-specular),
-    inset 0 0 0 1px var(--surface-frame-hairline),
+    inset 0 1px 0 rgba(216, 210, 255, 0.2),
     var(--surface-card-shadow);
 }
 :root[data-surface='cosmos'] .nav.on {
@@ -272,10 +311,9 @@
   animation: ur-botanical-breathe 3.8s ease-in-out infinite;
 }
 :root[data-surface='botanical'] :is(.card, .glass-card, .tool-card, .family-card) {
-  border-radius: 16px 6px 16px 6px;
+  border-radius: 12px;
   box-shadow:
     inset 0 1px 0 var(--surface-specular),
-    inset 0 0 0 1px var(--surface-frame-hairline),
     var(--surface-card-shadow);
 }
 :root[data-surface='botanical'] .nav.on {
@@ -387,12 +425,9 @@
     0 2px 6px rgba(155, 50, 77, 0.26);
 }
 :root[data-surface='washi'] :where(.card, .glass-card, .tool-card) {
-  border-radius: 10px;
-  background-image:
-    linear-gradient(135deg, transparent 74%, rgba(212, 174, 88, 0.14) 90%, rgba(235, 198, 114, 0.24) 100%);
+  border-radius: 4px;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.9),
-    inset 0 0 0 1px rgba(206, 168, 92, 0.18),
     var(--surface-card-shadow);
 }
 :root[data-surface='washi'] .nav.on {
@@ -445,13 +480,11 @@
   box-shadow: inset 0 1px 0 rgba(108, 164, 226, 0.36);
 }
 
-/* ── 4. 진짜 '살아있는 창(Living Window)' Primary CTA 버튼 애니메이션 ──────────
+/* ── 4. '화려함 반스푼' 새틴 광택(Satin Luster) Primary CTA 버튼 ──────────────
  *
- * isolation: isolate + ::before(z-index: -1) 구조로:
- *   1) 버튼 안쪽에 실제 테마 배경 아트워크(`--theme-artwork-url`) 조각이 은은히 비치고
- *   2) 그 위로 테마별 유영 그라데이션(WCAG AA >= 4.5:1 보장 틴트)이 흐르며
- *   3) `::after` 광택 스윕이 별빛·커스틱·불씨·금박·프리즘처럼 스쳐 지나간다.
- * 호버 시 애니메이션 속도가 ~2배 빨라지고 외곽 후광이 확산된다.
+ * 과한 네온 외곽광과 번쩍이는 레이저 스윕을 절제하고,
+ * 고급 금속·칠기 같은 미세 새틴 그라데이션 + 상단 1px 광택선 +
+ * 6.5초 주기의 잔잔한 실크 빛 스윕만 더해 품격 있는 존재감을 만든다.
  */
 
 :root[data-surface]:not([data-surface='flat'])
@@ -459,13 +492,18 @@
   position: relative;
   overflow: hidden;
   isolation: isolate;
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.18),
+    0 6px 16px -4px var(--arc-glow, var(--accent-dim)),
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.16);
 }
 
 :root[data-surface]:not([data-surface='flat'])
   :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary)::before {
   content: '';
   position: absolute;
-  inset: -4px;
+  inset: -2px;
   z-index: -1;
   border-radius: inherit;
   pointer-events: none;
@@ -479,37 +517,29 @@
   top: -35%;
   bottom: -35%;
   left: -55%;
-  width: 46%;
+  width: 44%;
   z-index: 1;
   pointer-events: none;
-  transform: translate3d(-120%, 0, 0) skewX(-22deg);
+  transform: translate3d(-120%, 0, 0) skewX(-20deg);
   opacity: 0;
 }
 
-/* 4-1. Cosmos CTA: 우주 배경 창 + 보라·인디고 성운 오로라 유영 + 사선 성광 플래시 */
+/* 4-1. Cosmos CTA: 은빛·라벤더 새틴 + 잔잔한 실크 스윕 */
 :root[data-surface='cosmos']
   :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary)::before {
   background-image:
     linear-gradient(
-      115deg,
-      color-mix(in srgb, var(--accent-fill) 78%, transparent) 0%,
-      rgba(202, 174, 255, 0.86) 35%,
-      rgba(138, 152, 255, 0.8) 65%,
-      color-mix(in srgb, var(--accent-fill) 82%, transparent) 100%
-    ),
-    var(--theme-artwork-url, none);
-  background-size: 240% 240%, 175% auto;
-  background-position: 0% 50%, 16% 50%;
+      122deg,
+      color-mix(in srgb, var(--accent-fill) 86%, transparent) 0%,
+      rgba(196, 178, 255, 0.92) 48%,
+      rgba(146, 152, 244, 0.88) 100%
+    );
+  background-size: 200% 200%;
+  background-position: 0% 50%;
 }
 :root[data-surface='cosmos']
   :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary)::after {
-  background: linear-gradient(
-    90deg,
-    transparent,
-    rgba(255, 255, 255, 0.52),
-    rgba(224, 206, 255, 0.28),
-    transparent
-  );
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28), transparent);
 }
 :root[data-surface='cosmos'][data-ui-motion='on']
   :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary):not(:disabled)::before {
@@ -517,32 +547,25 @@
 }
 :root[data-surface='cosmos'][data-ui-motion='on']
   :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary):not(:disabled)::after {
-  animation: ur-cta-glint 5.4s ease-in-out infinite;
+  animation: ur-cta-glint 6.5s ease-in-out infinite;
 }
 
-/* 4-2. Botanical CTA: 숲 일러스트 창 + 반딧불 황금 호흡 + 따뜻한 햇살 스윕 */
+/* 4-2. Botanical CTA: 앤틱 골드 새틴 광택 */
 :root[data-surface='botanical']
   :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary)::before {
   background-image:
     linear-gradient(
-      120deg,
-      color-mix(in srgb, var(--accent-fill) 80%, transparent) 0%,
-      rgba(246, 214, 118, 0.88) 45%,
-      rgba(208, 178, 86, 0.82) 74%,
-      color-mix(in srgb, var(--accent-fill) 84%, transparent) 100%
-    ),
-    var(--theme-artwork-url, none);
-  background-size: 220% 220%, 175% auto;
-  background-position: 0% 50%, 18% 55%;
+      125deg,
+      color-mix(in srgb, var(--accent-fill) 90%, transparent) 0%,
+      rgba(234, 200, 122, 0.94) 50%,
+      color-mix(in srgb, var(--accent-fill) 92%, transparent) 100%
+    );
+  background-size: 200% 200%;
+  background-position: 0% 50%;
 }
 :root[data-surface='botanical']
   :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary)::after {
-  background: linear-gradient(
-    90deg,
-    transparent,
-    rgba(255, 250, 220, 0.48),
-    transparent
-  );
+  background: linear-gradient(90deg, transparent, rgba(255, 250, 228, 0.3), transparent);
 }
 :root[data-surface='botanical'][data-ui-motion='on']
   :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary):not(:disabled)::before {
@@ -550,102 +573,78 @@
 }
 :root[data-surface='botanical'][data-ui-motion='on']
   :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary):not(:disabled)::after {
-  animation: ur-cta-glint 6.2s ease-in-out infinite;
+  animation: ur-cta-glint 6.8s ease-in-out infinite;
 }
 
-/* 4-3. Abyssal CTA: 심해 배경 창 + 생물발광 시안 커스틱 물결 리플 */
+/* 4-3. Abyssal CTA: 아쿠아 진주 새틴 광택 */
 :root[data-surface='abyssal']
-  :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary)::before {
-  background-image:
-    linear-gradient(
-      100deg,
-      color-mix(in srgb, var(--accent-fill) 78%, transparent) 0%,
-      rgba(118, 246, 252, 0.86) 30%,
-      rgba(82, 206, 240, 0.8) 58%,
-      rgba(130, 242, 232, 0.88) 82%,
-      color-mix(in srgb, var(--accent-fill) 82%, transparent) 100%
-    ),
-    var(--theme-artwork-url, none);
-  background-size: 260% 200%, 185% auto;
-  background-position: 0% 50%, 15% 48%;
-}
-:root[data-surface='abyssal']
-  :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary)::after {
-  width: 54%;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    rgba(220, 255, 255, 0.52),
-    rgba(116, 244, 252, 0.28),
-    transparent
-  );
-}
-:root[data-surface='abyssal'][data-ui-motion='on']
-  :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary):not(:disabled)::before {
-  animation: ur-window-caustic 6.8s ease-in-out infinite;
-}
-:root[data-surface='abyssal'][data-ui-motion='on']
-  :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary):not(:disabled)::after {
-  animation: ur-cta-glint 4.6s ease-in-out infinite;
-}
-
-/* 4-4. Ember CTA: 등불 배경 창 + 화로 주홍-금빛 맥동 + 용광 광채 */
-:root[data-surface='ember']
-  :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary)::before {
-  background-image:
-    linear-gradient(
-      110deg,
-      color-mix(in srgb, var(--accent-fill) 80%, transparent) 0%,
-      rgba(248, 174, 108, 0.88) 38%,
-      rgba(232, 114, 78, 0.84) 68%,
-      color-mix(in srgb, var(--accent-fill) 84%, transparent) 100%
-    ),
-    var(--theme-artwork-url, none);
-  background-size: 230% 230%, 175% auto;
-  background-position: 0% 50%, 15% 45%;
-}
-:root[data-surface='ember']
-  :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary)::after {
-  background: linear-gradient(
-    90deg,
-    transparent,
-    rgba(255, 236, 198, 0.5),
-    transparent
-  );
-}
-:root[data-surface='ember'][data-ui-motion='on']
-  :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary):not(:disabled)::before {
-  animation: ur-window-drift 6.4s ease-in-out infinite;
-}
-:root[data-surface='ember'][data-ui-motion='on']
-  :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary):not(:disabled)::after {
-  animation: ur-cta-glint 5.0s ease-in-out infinite;
-}
-
-/* 4-5. Washi CTA: 벚꽃 한지 창 + 매화 칠기 글레이즈 + 샴페인 금박(金箔) 광택 */
-:root[data-surface='washi']
   :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary)::before {
   background-image:
     linear-gradient(
       118deg,
-      color-mix(in srgb, var(--accent-fill) 86%, transparent) 0%,
-      rgba(170, 56, 86, 0.88) 46%,
-      rgba(132, 36, 64, 0.9) 76%,
-      color-mix(in srgb, var(--accent-fill) 88%, transparent) 100%
-    ),
-    var(--theme-artwork-url, none);
-  background-size: 220% 220%, 170% auto;
-  background-position: 0% 50%, 20% 50%;
+      color-mix(in srgb, var(--accent-fill) 88%, transparent) 0%,
+      rgba(126, 226, 236, 0.92) 50%,
+      rgba(86, 194, 214, 0.9) 100%
+    );
+  background-size: 200% 200%;
+  background-position: 0% 50%;
+}
+:root[data-surface='abyssal']
+  :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary)::after {
+  width: 48%;
+  background: linear-gradient(90deg, transparent, rgba(232, 255, 255, 0.3), transparent);
+}
+:root[data-surface='abyssal'][data-ui-motion='on']
+  :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary):not(:disabled)::before {
+  animation: ur-window-caustic 8.2s ease-in-out infinite;
+}
+:root[data-surface='abyssal'][data-ui-motion='on']
+  :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary):not(:disabled)::after {
+  animation: ur-cta-glint 6.4s ease-in-out infinite;
+}
+
+/* 4-4. Ember CTA: 브론즈·테라코타 새틴 광택 */
+:root[data-surface='ember']
+  :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary)::before {
+  background-image:
+    linear-gradient(
+      122deg,
+      color-mix(in srgb, var(--accent-fill) 90%, transparent) 0%,
+      rgba(238, 162, 114, 0.94) 50%,
+      color-mix(in srgb, var(--accent-fill) 92%, transparent) 100%
+    );
+  background-size: 200% 200%;
+  background-position: 0% 50%;
+}
+:root[data-surface='ember']
+  :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary)::after {
+  background: linear-gradient(90deg, transparent, rgba(255, 240, 212, 0.28), transparent);
+}
+:root[data-surface='ember'][data-ui-motion='on']
+  :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary):not(:disabled)::before {
+  animation: ur-window-drift 8.4s ease-in-out infinite;
+}
+:root[data-surface='ember'][data-ui-motion='on']
+  :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary):not(:disabled)::after {
+  animation: ur-cta-glint 6.5s ease-in-out infinite;
+}
+
+/* 4-5. Washi CTA: 매화 칠기 새틴 + 은은한 금니 스윕 */
+:root[data-surface='washi']
+  :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary)::before {
+  background-image:
+    linear-gradient(
+      122deg,
+      color-mix(in srgb, var(--accent-fill) 92%, transparent) 0%,
+      rgba(168, 62, 86, 0.94) 50%,
+      rgba(136, 40, 64, 0.94) 100%
+    );
+  background-size: 200% 200%;
+  background-position: 0% 50%;
 }
 :root[data-surface='washi']
   :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary)::after {
-  background: linear-gradient(
-    90deg,
-    transparent,
-    rgba(248, 224, 158, 0.42),
-    rgba(255, 250, 236, 0.34),
-    transparent
-  );
+  background: linear-gradient(90deg, transparent, rgba(248, 228, 174, 0.28), transparent);
 }
 :root[data-surface='washi'][data-ui-motion='on']
   :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary):not(:disabled)::before {
@@ -653,57 +652,51 @@
 }
 :root[data-surface='washi'][data-ui-motion='on']
   :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary):not(:disabled)::after {
-  animation: ur-cta-glint 6.0s ease-in-out infinite;
+  animation: ur-cta-glint 6.8s ease-in-out infinite;
 }
 
-/* 4-6. Glacier CTA: 빙하 배경 창 + 사파이어 결정 글레이즈 + 얼음 프리즘 플래시 */
+/* 4-6. Glacier CTA: 딥 사파이어 새틴 + 깨끗한 얼음빛 스윕 */
 :root[data-surface='glacier']
   :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary)::before {
   background-image:
     linear-gradient(
-      115deg,
-      color-mix(in srgb, var(--accent-fill) 86%, transparent) 0%,
-      rgba(50, 118, 198, 0.88) 42%,
-      rgba(28, 78, 146, 0.9) 74%,
-      color-mix(in srgb, var(--accent-fill) 88%, transparent) 100%
-    ),
-    var(--theme-artwork-url, none);
-  background-size: 230% 230%, 175% auto;
-  background-position: 0% 50%, 18% 45%;
+      122deg,
+      color-mix(in srgb, var(--accent-fill) 92%, transparent) 0%,
+      rgba(56, 118, 190, 0.94) 50%,
+      rgba(32, 84, 150, 0.94) 100%
+    );
+  background-size: 200% 200%;
+  background-position: 0% 50%;
 }
 :root[data-surface='glacier']
   :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary)::after {
-  background: linear-gradient(
-    90deg,
-    transparent,
-    rgba(218, 244, 255, 0.46),
-    rgba(255, 255, 255, 0.56),
-    transparent
-  );
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.3), transparent);
 }
 :root[data-surface='glacier'][data-ui-motion='on']
   :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary):not(:disabled)::before {
-  animation: ur-window-drift 7.6s ease-in-out infinite;
+  animation: ur-window-drift 8.6s ease-in-out infinite;
 }
 :root[data-surface='glacier'][data-ui-motion='on']
   :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary):not(:disabled)::after {
-  animation: ur-cta-glint 5.2s ease-in-out infinite;
+  animation: ur-cta-glint 6.6s ease-in-out infinite;
 }
 
-/* 호버 시 2배 가속 + 외곽 테마 광채 확산 */
+/* 호버 시 미세한 상승 + 부드러운 새틴 가속 */
 :root[data-surface]:not([data-surface='flat'])[data-ui-motion='on']
   :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary):hover:not(:disabled)::before {
-  animation-duration: 3.6s;
+  animation-duration: 3.8s;
 }
 :root[data-surface]:not([data-surface='flat'])[data-ui-motion='on']
   :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary):hover:not(:disabled)::after {
-  animation-duration: 2.1s;
+  animation-duration: 2.6s;
 }
 :root[data-surface]:not([data-surface='flat'])
   :is(.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary):hover:not(:disabled) {
+  transform: translateY(-1px);
   box-shadow:
-    0 8px 26px color-mix(in srgb, var(--accent) 44%, transparent),
-    0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
+    0 4px 10px rgba(0, 0, 0, 0.2),
+    0 10px 22px -4px var(--arc-glow, var(--accent-dim)),
+    inset 0 1px 0 rgba(255, 255, 255, 0.44);
 }
 
 /* 보조 강조 버튼(최적화 · 무작위 · 노드 확인) 호버 미세 광채 */

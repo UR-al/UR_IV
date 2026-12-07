@@ -959,6 +959,15 @@
                   @update:model-value="setThemeUiMotionEnabled($event)"
                 />
               </div>
+              <div class="toggle-row">
+                <span>생성 완료 축하 이펙트
+                  <small class="hint-inline">이미지 생성이 끝났을 때 상단에서 재생되는 테마 축하 입자 효과를 끄거나 켤 수 있습니다.</small>
+                </span>
+                <ToggleSwitch
+                  :model-value="themeCelebrationEnabled"
+                  @update:model-value="setThemeCelebrationEnabled($event)"
+                />
+              </div>
             </div>
           </div>
 
@@ -2843,6 +2852,7 @@ const themeOverrides = ref<Record<string, string>>(getThemeState().overrides)
 const themeArtworkEnabled = ref<boolean>(getThemeState().artworkEnabled)
 const themeBgAnimationEnabled = ref<boolean>(getThemeState().bgAnimationEnabled)
 const themeUiMotionEnabled = ref<boolean>(getThemeState().uiMotionEnabled)
+const themeCelebrationEnabled = ref<boolean>(getThemeState().celebrationEnabled)
 
 /** setTheme 이 걸러낸 결과를 되읽는다 — 화면이 실제 적용값과 어긋나지 않게. */
 function syncThemeState() {
@@ -2852,6 +2862,7 @@ function syncThemeState() {
   themeArtworkEnabled.value = state.artworkEnabled
   themeBgAnimationEnabled.value = state.bgAnimationEnabled
   themeUiMotionEnabled.value = state.uiMotionEnabled
+  themeCelebrationEnabled.value = state.celebrationEnabled
 }
 
 function persistTheme(payload: ThemePersistPayload) {
@@ -2935,6 +2946,10 @@ function setThemeBgAnimationEnabled(value: boolean) {
 }
 function setThemeUiMotionEnabled(value: boolean) {
   setTheme({ uiMotionEnabled: value }, persistTheme)
+  syncThemeState()
+}
+function setThemeCelebrationEnabled(value: boolean) {
+  setTheme({ celebrationEnabled: value }, persistTheme)
   syncThemeState()
 }
 function setThemeColor(key: EditableKey, value: string) {

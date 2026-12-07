@@ -225,12 +225,19 @@ describe('분리된 서피스·모션 설정과 DOM 속성 계약', () => {
       themeArtworkEnabled: false,
       themeBgAnimationEnabled: false,
       themeUiMotionEnabled: false,
+      themeCelebrationEnabled: true,
     })
     expect(storage.store.get('theme.preset')).toBe('ember')
     expect(storage.store.get('theme.artworkEnabled')).toBe('false')
     expect(storage.store.get('theme.uiMotionEnabled')).toBe('false')
     expect(attrs.get('data-artwork')).toBe('off')
     expect(attrs.get('data-ui-motion')).toBe('off')
+    expect(attrs.get('data-celebration')).toBe('on')
+
+    setTheme({ celebrationEnabled: false }, (p) => persisted.push(p))
+    expect(persisted[1].themeCelebrationEnabled).toBe(false)
+    expect(storage.store.get('theme.celebrationEnabled')).toBe('false')
+    expect(attrs.get('data-celebration')).toBe('off')
 
     // 디스크에서 온 설정으로 복원 (reconcileTheme)
     const changed = reconcileTheme({
@@ -238,6 +245,7 @@ describe('분리된 서피스·모션 설정과 DOM 속성 계약', () => {
       themeArtworkEnabled: true,
       themeBgAnimationEnabled: true,
       themeUiMotionEnabled: true,
+      themeCelebrationEnabled: true,
     })
     expect(changed).not.toBeNull()
     expect(attrs.get('data-theme-preset')).toBe('abyssal')
@@ -245,7 +253,8 @@ describe('분리된 서피스·모션 설정과 DOM 속성 계약', () => {
     expect(attrs.get('data-artwork')).toBe('on')
     expect(attrs.get('data-bg-anim')).toBe('on')
     expect(attrs.get('data-ui-motion')).toBe('on')
-    expect(observed).toEqual(['ember:false:false', 'abyssal:true:true'])
+    expect(attrs.get('data-celebration')).toBe('on')
+    expect(observed).toEqual(['ember:false:false', 'ember:false:false', 'abyssal:true:true'])
 
     // 같은 설정으로 다시 부르면 불필요한 리페인트를 건너뛴다
     expect(
@@ -254,6 +263,7 @@ describe('분리된 서피스·모션 설정과 DOM 속성 계약', () => {
         themeArtworkEnabled: true,
         themeBgAnimationEnabled: true,
         themeUiMotionEnabled: true,
+        themeCelebrationEnabled: true,
       }),
     ).toBeNull()
 

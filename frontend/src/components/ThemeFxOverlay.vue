@@ -53,11 +53,19 @@ const activeSurface = computed<ArtworkSurfaceId | null>(() => {
   return isArtworkSurface(surface) ? surface : null
 })
 
-const enabled = computed(() => Boolean(
+const clickFxEnabled = computed(() => Boolean(
   activeSurface.value &&
   themeState.value.uiMotionEnabled &&
   !reducedMotion.value,
 ))
+
+const celebrationEnabled = computed(() => Boolean(
+  activeSurface.value &&
+  themeState.value.celebrationEnabled &&
+  !reducedMotion.value,
+))
+
+const enabled = computed(() => clickFxEnabled.value || celebrationEnabled.value)
 
 const fxState = createThemeFxState()
 const MAX_DPR = 1.5
@@ -135,7 +143,7 @@ function wakeLoop() {
 }
 
 function onPointerDown(event: PointerEvent) {
-  if (!enabled.value || props.paused || documentHidden.value) return
+  if (!clickFxEnabled.value || props.paused || documentHidden.value) return
   if (event.button !== 0) return
   const surface = activeSurface.value
   if (!surface) return
@@ -157,8 +165,10 @@ function onThemeFxEvent(event: Event) {
   const w = typeof window !== 'undefined' ? window.innerWidth || 1280 : 1280
   const h = typeof window !== 'undefined' ? window.innerHeight || 720 : 720
   if (detail.kind === 'celebrate') {
+    if (!celebrationEnabled.value) return
     spawnCelebrationBurst(fxState, surface, w, h)
   } else if (detail.kind === 'toast') {
+    if (!clickFxEnabled.value) return
     const x = typeof detail.x === 'number' ? detail.x : w - 120
     const y = typeof detail.y === 'number' ? detail.y : 88
     spawnClickBurst(fxState, surface, x, y, Math.random, 0.85)

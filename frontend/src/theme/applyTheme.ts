@@ -20,6 +20,7 @@ const STORAGE_OVERRIDES = 'theme.overrides'
 const STORAGE_ARTWORK = 'theme.artworkEnabled'
 const STORAGE_BG_ANIM = 'theme.bgAnimationEnabled'
 const STORAGE_UI_MOTION = 'theme.uiMotionEnabled'
+const STORAGE_CELEBRATION = 'theme.celebrationEnabled'
 
 /** 테마 상태가 바뀔 때 window 로 발행되는 이벤트 이름. */
 export const THEME_CHANGE_EVENT = 'ur-theme-changed'
@@ -31,6 +32,7 @@ export interface ThemeSurfacePrefs {
   artworkEnabled: boolean
   bgAnimationEnabled: boolean
   uiMotionEnabled: boolean
+  celebrationEnabled: boolean
 }
 
 export interface ThemeState extends ThemeSurfacePrefs {
@@ -44,6 +46,7 @@ export interface ThemePersistPayload {
   themeArtworkEnabled: boolean
   themeBgAnimationEnabled: boolean
   themeUiMotionEnabled: boolean
+  themeCelebrationEnabled: boolean
 }
 
 export interface ThemeRootLike {
@@ -288,6 +291,7 @@ export function applyColors(colors: ThemeColors, options?: ApplyColorsOptions): 
   const artworkOn = hasArtworkSurface && (options?.artworkEnabled ?? current.artworkEnabled)
   const bgAnimOn = (options?.bgAnimationEnabled ?? current.bgAnimationEnabled) && !reduced
   const uiMotionOn = (options?.uiMotionEnabled ?? current.uiMotionEnabled) && !reduced
+  const celebrationOn = (options?.celebrationEnabled ?? current.celebrationEnabled) && !reduced
 
   root.setAttribute('data-theme-mode', mode)
   root.setAttribute('data-theme-preset', preset)
@@ -295,6 +299,7 @@ export function applyColors(colors: ThemeColors, options?: ApplyColorsOptions): 
   root.setAttribute('data-artwork', artworkOn ? 'on' : 'off')
   root.setAttribute('data-bg-anim', bgAnimOn ? 'on' : 'off')
   root.setAttribute('data-ui-motion', uiMotionOn ? 'on' : 'off')
+  root.setAttribute('data-celebration', celebrationOn ? 'on' : 'off')
   const artworkUrl = artworkOn ? getArtworkUrl(surface) : null
   root.style.setProperty('--theme-artwork-url', artworkUrl ? `url("${artworkUrl}")` : 'none')
   root.style.colorScheme = mode
@@ -344,6 +349,7 @@ function readStored(): ThemeState {
     artworkEnabled: readBoolPref(STORAGE_ARTWORK, true),
     bgAnimationEnabled: readBoolPref(STORAGE_BG_ANIM, true),
     uiMotionEnabled: readBoolPref(STORAGE_UI_MOTION, true),
+    celebrationEnabled: readBoolPref(STORAGE_CELEBRATION, true),
   }
 }
 
@@ -354,6 +360,7 @@ function writeStored(state: ThemeState): void {
     window.localStorage.setItem(STORAGE_ARTWORK, String(state.artworkEnabled))
     window.localStorage.setItem(STORAGE_BG_ANIM, String(state.bgAnimationEnabled))
     window.localStorage.setItem(STORAGE_UI_MOTION, String(state.uiMotionEnabled))
+    window.localStorage.setItem(STORAGE_CELEBRATION, String(state.celebrationEnabled))
   } catch {
     /* 무시 — 화면은 이미 바뀌었고, 다음 실행에 기본값으로 뜰 뿐이다 */
   }
@@ -366,6 +373,7 @@ let current: ThemeState = {
   artworkEnabled: true,
   bgAnimationEnabled: true,
   uiMotionEnabled: true,
+  celebrationEnabled: true,
 }
 
 const listeners = new Set<(state: ThemeState) => void>()
@@ -377,6 +385,7 @@ export function getThemeState(): ThemeState {
     artworkEnabled: current.artworkEnabled,
     bgAnimationEnabled: current.bgAnimationEnabled,
     uiMotionEnabled: current.uiMotionEnabled,
+    celebrationEnabled: current.celebrationEnabled,
   }
 }
 
@@ -436,6 +445,7 @@ function toPersistPayload(state: ThemeState): ThemePersistPayload {
     themeArtworkEnabled: state.artworkEnabled,
     themeBgAnimationEnabled: state.bgAnimationEnabled,
     themeUiMotionEnabled: state.uiMotionEnabled,
+    themeCelebrationEnabled: state.celebrationEnabled,
   }
 }
 
@@ -460,6 +470,7 @@ export function setTheme(
   if (typeof next.artworkEnabled === 'boolean') current.artworkEnabled = next.artworkEnabled
   if (typeof next.bgAnimationEnabled === 'boolean') current.bgAnimationEnabled = next.bgAnimationEnabled
   if (typeof next.uiMotionEnabled === 'boolean') current.uiMotionEnabled = next.uiMotionEnabled
+  if (typeof next.celebrationEnabled === 'boolean') current.celebrationEnabled = next.celebrationEnabled
 
   writeStored(current)
   persist?.(toPersistPayload(current))
@@ -480,6 +491,7 @@ export function reconcileTheme(prefs: {
   themeArtworkEnabled?: unknown
   themeBgAnimationEnabled?: unknown
   themeUiMotionEnabled?: unknown
+  themeCelebrationEnabled?: unknown
 }): ThemeColors | null {
   const preset = typeof prefs.theme === 'string' && PRESETS[prefs.theme] ? prefs.theme : null
   const overrides =
@@ -489,13 +501,15 @@ export function reconcileTheme(prefs: {
   const artworkEnabled = typeof prefs.themeArtworkEnabled === 'boolean' ? prefs.themeArtworkEnabled : null
   const bgAnimationEnabled = typeof prefs.themeBgAnimationEnabled === 'boolean' ? prefs.themeBgAnimationEnabled : null
   const uiMotionEnabled = typeof prefs.themeUiMotionEnabled === 'boolean' ? prefs.themeUiMotionEnabled : null
+  const celebrationEnabled = typeof prefs.themeCelebrationEnabled === 'boolean' ? prefs.themeCelebrationEnabled : null
 
   if (
     !preset &&
     !overrides &&
     artworkEnabled === null &&
     bgAnimationEnabled === null &&
-    uiMotionEnabled === null
+    uiMotionEnabled === null &&
+    celebrationEnabled === null
   ) {
     return null
   }
@@ -509,13 +523,15 @@ export function reconcileTheme(prefs: {
   const nextArtwork = artworkEnabled ?? current.artworkEnabled
   const nextBgAnim = bgAnimationEnabled ?? current.bgAnimationEnabled
   const nextUiMotion = uiMotionEnabled ?? current.uiMotionEnabled
+  const nextCelebration = celebrationEnabled ?? current.celebrationEnabled
 
   const same =
     nextPreset === current.preset &&
     JSON.stringify(nextOverrides) === JSON.stringify(current.overrides) &&
     nextArtwork === current.artworkEnabled &&
     nextBgAnim === current.bgAnimationEnabled &&
-    nextUiMotion === current.uiMotionEnabled
+    nextUiMotion === current.uiMotionEnabled &&
+    nextCelebration === current.celebrationEnabled
   if (same) return null
 
   current = {
@@ -524,6 +540,7 @@ export function reconcileTheme(prefs: {
     artworkEnabled: nextArtwork,
     bgAnimationEnabled: nextBgAnim,
     uiMotionEnabled: nextUiMotion,
+    celebrationEnabled: nextCelebration,
   }
   writeStored(current)
   const colors = applyTheme(current.preset, current.overrides, current)

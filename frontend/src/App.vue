@@ -31,6 +31,7 @@
     <main class="main-workspace" :data-tab="activeTabName">
       <!-- Left Panel -->
       <aside class="side-panel left" v-show="showLeftPanel">
+        <OrganicThemeBorder variant="panel" inset-mode="inside" :seed="101" />
         <div class="panel-scroll" v-show="panelMode === 'prompt'" v-scroll-memory="'leftPanel'">
           <PromptPanel @open-wildcard="openWildcardByName" />
           <!-- 워크플로우 프로필 -->
@@ -159,6 +160,7 @@
 
       <!-- Center: Viewport + EXIF Bar -->
       <section class="viewport-area">
+        <OrganicThemeBorder v-if="showLeftPanel" variant="panel" inset-mode="inside" :seed="137" />
         <div class="viewport-main">
           <router-view v-slot="{ Component, route }">
             <!-- 탭이 바뀌었다는 걸 무대도 말한다 — 레일 표시만 바뀌면 같은 화면으로 읽힌다.
@@ -199,6 +201,7 @@
       <!-- Right: History -->
       <aside ref="historyPanel" class="side-panel right" v-show="showLeftPanel"
         tabindex="-1" aria-label="히스토리 — Delete로 휴지통 이동, Ctrl+Z로 복구" @keydown="onHistoryTrashKeydown">
+        <OrganicThemeBorder variant="panel" inset-mode="inside" :seed="173" />
         <div class="hist-header">
           <h3>히스토리</h3>
           <span class="count-badge">{{ historyImages.length }}</span>
@@ -312,6 +315,7 @@ import { connectAppBridge } from './composables/connectAppBridge'
 import { useWorkspaceFamily } from './composables/useWorkspaceFamily'
 import ReferencePanel from './components/workspace/ReferencePanel.vue'
 import AccelerationPanel from './components/workspace/AccelerationPanel.vue'
+import OrganicThemeBorder from './components/OrganicThemeBorder.vue'
 import { requestAction, useWidgetStore } from './stores/widgetStore.js'
 import { initialiseAppUpdates } from './stores/appUpdateStore'
 import { mediaUrl } from './utils/media.js'
@@ -1250,7 +1254,7 @@ onMounted(async () => {
    레일이 눌리거나 가로 스크롤이 생긴다. */
 .main-workspace { flex: 1; min-width: 0; display: flex; overflow: hidden; position: relative; padding-bottom: 28px; }
 
-.side-panel { width: 360px; display: flex; flex-direction: column; background: var(--bg-secondary); border-right: 1px solid var(--border); z-index: 10; }
+.side-panel { position: relative; width: 360px; display: flex; flex-direction: column; background: var(--bg-secondary); border-right: 1px solid var(--border); z-index: 10; }
 .side-panel.right { width: 220px; border-right: none; border-left: 1px solid var(--border); }
 .panel-scroll { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
 
@@ -1338,7 +1342,7 @@ onMounted(async () => {
 .auto-nl-toggle.on { border-color: var(--accent); color: var(--accent); background: var(--accent-dim); }
 
 /* Viewport */
-.viewport-area { flex: 1; display: flex; flex-direction: column; overflow: hidden; background: var(--bg-primary); }
+.viewport-area { position: relative; flex: 1; display: flex; flex-direction: column; overflow: hidden; background: var(--bg-primary); }
 .viewport-main { flex: 1; position: relative; overflow: hidden; }
 
 /* EXIF Bar */

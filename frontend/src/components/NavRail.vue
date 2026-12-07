@@ -1,97 +1,234 @@
 <template>
-  <nav class="nav-rail" :class="{ collapsed }" aria-label="탭 내비게이션">
-    <!-- 브랜드 행 — 레일의 '여기가 위' 표시. 접히면 도장만 남는다. -->
-    <div class="brand">
-      <span class="brand-mark" aria-hidden="true"></span>
-      <span v-if="!collapsed" class="brand-name">AI STUDIO PRO</span>
-    </div>
+  <nav
+    class="nav-rail"
+    :class="{ collapsed, 'workspace-arc': isWorkspaceArc && !collapsed }"
+    :data-rail-mode="isWorkspaceArc ? 'workspace' : 'global'"
+    aria-label="탭 내비게이션"
+  >
+    <!-- ══ STATE 2: 모델 작업공간 — 좌측 상하 관통 대곡선 아크 작업 레일 ══ -->
+    <template v-if="isWorkspaceArc && !collapsed">
+      <svg class="rail-grand-arc" viewBox="0 0 244 820" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <radialGradient id="urArcActiveGlow" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" class="arc-glow-start" />
+            <stop offset="100%" class="arc-glow-end" />
+          </radialGradient>
+        </defs>
+        <path :d="GRAND_ARC_PATH" fill="none" class="arc-ribbon" stroke-width="18" />
+        <path :d="GRAND_ARC_INNER_PATH" fill="none" class="arc-inner-stroke" stroke-width="0.95" stroke-dasharray="3 6" />
+        <path :d="GRAND_ARC_PATH" fill="none" class="arc-primary-stroke" stroke-width="1.5" />
+        <circle :cx="activeArcPoint.x" :cy="activeArcPoint.y" r="38" fill="url(#urArcActiveGlow)" />
+        <g v-if="activeSurface === 'botanical'" class="arc-vine-leaves" stroke-width="0.95">
+          <path d="M22,78 C12,72 12,60 24,62 C27,68 26,74 22,78 Z" />
+          <path d="M50,318 C40,312 40,300 52,303 C54,309 53,315 50,318 Z" />
+          <path d="M38,592 C28,588 28,576 40,578 C43,584 42,590 38,592 Z" />
+        </g>
+      </svg>
 
-    <button type="button" class="nav hub-link" :class="{ on: currentTab === 'hub' }"
-      :aria-current="currentTab === 'hub' ? 'page' : undefined" :aria-label="'모델 허브 · ' + FAMILY_INFO[activeFamily].label"
-      @click="router.push('/hub')" @pointerenter="showTip('모델 허브 · ' + FAMILY_INFO[activeFamily].label, $event)" @pointerleave="hideTip">
-      <span class="ico"><Icon name="grid" size="17" /></span>
-      <span v-if="!collapsed" class="t">모델 허브</span>
-      <span v-if="!collapsed" class="family-pill">{{ activeFamily === 'sdxl' ? 'SDXL' : FAMILY_INFO[activeFamily].label }}</span>
-    </button>
+      <div class="arc-header">
+        <button
+          type="button"
+          class="back-hub-btn"
+          aria-label="모델 허브 및 갤러리로 나가기"
+          @click="goHub"
+        >
+          <Icon name="chevron-left" size="14" />
+          <span>허브 · 갤러리</span>
+        </button>
+        <button
+          type="button"
+          class="active-model-chip"
+          :title="`현재 모델: ${workspaceChipLabel} (클릭해 모델 변경)`"
+          @click="goHub"
+        >
+          {{ workspaceChipLabel }}
+        </button>
+      </div>
 
-    <div class="rail-scroll">
-      <template v-for="group in groups" :key="group.id">
-        <!-- 접히면 묶음 라벨을 읽을 자리가 없다 — 대신 선으로 경계만 남긴다.
-             묶음이 통째로 사라지면 아이콘 15개가 한 덩어리로 보인다. -->
-        <div v-if="collapsed" class="grp-rule" aria-hidden="true"></div>
-        <div v-else class="grp">{{ group.label }}</div>
-
-        <template v-for="tab in group.tabs" :key="tab.name">
+      <div class="arc-list" role="list" aria-label="모델 작업 선택지">
+        <div
+          v-for="(entry, idx) in arcEntries"
+          :key="entry.key"
+          class="arc-slot"
+          role="listitem"
+          :style="{ '--arc-x': `${entry.leftPx}px` }"
+        >
           <button
             type="button"
-            class="nav"
-            :class="{ on: currentTab === tab.name }"
-            :aria-current="currentTab === tab.name ? 'page' : undefined"
-            :aria-label="tab.title"
-            @click="switchTo(tab)"
-            @pointerenter="showTip(tab.title, $event)"
-            @pointerleave="hideTip"
-            @focus="showTip(tab.title, $event)"
-            @blur="hideTip"
+            class="arc-item"
+            :class="{ active: entry.active }"
+            :aria-current="entry.active ? 'page' : undefined"
+            :aria-label="`${entry.code} ${entry.subtitle}`"
+            @click="onArcEntryClick(entry)"
           >
-            <span class="ico"><Icon :name="tab.icon" size="17" /></span>
-            <span v-if="!collapsed" class="t">{{ tab.title }}</span>
+            <span class="arc-node">
+              <span class="arc-halo" aria-hidden="true"></span>
+              <!-- 테마 시그니처 32px 활성 링 -->
+              <svg v-if="activeSurface === 'cosmos'" class="arc-reticle" viewBox="0 0 24 24" fill="none" stroke-width="1.3" aria-hidden="true">
+                <circle cx="12" cy="12" r="7.6" />
+                <line x1="12" y1="1.4" x2="12" y2="5.4" />
+                <line x1="12" y1="18.6" x2="12" y2="22.6" />
+                <line x1="1.4" y1="12" x2="5.4" y2="12" />
+                <line x1="18.6" y1="12" x2="22.6" y2="12" />
+              </svg>
+              <svg v-else-if="activeSurface === 'botanical'" class="arc-reticle" viewBox="0 0 24 24" fill="none" stroke-width="1.3" aria-hidden="true">
+                <circle cx="12" cy="12" r="7.6" stroke-dasharray="14 4" />
+                <path d="M16,5 C19,5 21,7 20,10 C17,10 15,8 16,5 Z" class="arc-reticle-fill" />
+              </svg>
+              <svg v-else-if="activeSurface === 'washi'" class="arc-reticle" viewBox="0 0 24 24" fill="none" stroke-width="1.4" aria-hidden="true">
+                <path d="M12,4.2 A7.8,7.8 0 1,1 6.4,6.8" stroke-linecap="round" />
+              </svg>
+              <svg v-else class="arc-reticle" viewBox="0 0 24 24" fill="none" stroke-width="1.3" aria-hidden="true">
+                <circle cx="12" cy="12" r="7.5" />
+                <circle cx="12" cy="12" r="10.2" stroke-opacity="0.38" />
+              </svg>
+              <span class="arc-dot"></span>
+            </span>
+            <span class="arc-tick" aria-hidden="true"></span>
+            <span class="arc-pill">
+              <strong class="arc-code">{{ entry.code }}</strong>
+              <small class="arc-sub">{{ entry.subtitle }}</small>
+            </span>
           </button>
 
-          <!-- 서랍: **활성 탭만** 자기 하위 항목을 펼친다.
-               전부 펼치면 목록이 두 배가 되고, 그러면 세로 레일을 쓸 이유가 없다.
+          <!-- 활성 탭의 하위 모드 칩 (T2I 프롬프트·파라미터 / I2I / Batch / Creator) -->
+          <div
+            v-if="entry.tab && currentTab === entry.tab.name && drawerFor(entry.tab).length"
+            class="arc-sub-drawer"
+          >
+            <button
+              v-for="section in drawerFor(entry.tab)"
+              :key="section.id"
+              type="button"
+              class="arc-sub-btn"
+              :class="{ open: isSectionOpen(section) }"
+              :aria-current="isSectionOpen(section) ? 'true' : undefined"
+              @click="goSection(section)"
+            >
+              <span>{{ section.label }}</span>
+              <span v-if="badgeText(section)" class="arc-sub-badge">{{ badgeText(section) }}</span>
+            </button>
+          </div>
 
-               접히면 '찾아가기' 항목은 숨지만 **모드 항목은 남는다** — 모드는
-               그 화면에 가는 유일한 길이라, 접었다고 사라지면 기능이 없어진다. -->
-          <!-- 서랍은 **열린다** — 높이 0 에서 제 높이로. 목록이 툭 나타나면 위치가
-               바뀐 걸 눈이 못 따라가서, 아래 항목들이 왜 밀렸는지 모른다.
-               grid-template-rows 0fr → 1fr 는 내용 높이를 재지 않고도 부드럽게 열린다.
-               접혀도 서랍은 남는다(아이콘만) — 항목이 전부 그 화면에 가는 유일한 길이다. -->
-          <Transition name="drawer">
-            <div v-if="currentTab === tab.name && drawerFor(tab).length" class="drawer">
-              <div class="drawer-in">
-                <button
-                  v-for="section in drawerFor(tab)"
-                  :key="section.id"
-                  type="button"
-                  class="sub"
-                  :class="{ open: isSectionOpen(section) }"
-                  :aria-current="isSectionOpen(section) ? 'true' : undefined"
-                  :aria-label="section.label"
-                  @click="goSection(section)"
-                  @pointerenter="showTip(section.label, $event)"
-                  @pointerleave="hideTip"
-                  @focus="showTip(section.label, $event)"
-                  @blur="hideTip"
-                >
-                  <span class="ico"><Icon :name="section.icon" size="15" /></span>
-                  <span v-if="!collapsed" class="t">{{ section.label }}</span>
-                  <span v-if="!collapsed && badgeText(section)" class="n">{{ badgeText(section) }}</span>
-                </button>
-              </div>
-            </div>
-          </Transition>
-        </template>
-      </template>
-    </div>
+          <!-- 도구 묶음 (이벤트 · 검색 · XYZ) 확장 칩 -->
+          <div v-else-if="entry.isTools && (toolsExpanded || entry.active)" class="arc-sub-drawer">
+            <button
+              v-for="toolTab in toolTabs"
+              :key="toolTab.name"
+              type="button"
+              class="arc-sub-btn"
+              :class="{ open: currentTab === toolTab.name }"
+              :aria-current="currentTab === toolTab.name ? 'page' : undefined"
+              @click="switchTo(toolTab)"
+            >
+              <span>{{ toolTab.title }}</span>
+            </button>
+          </div>
+        </div>
+      </div>
 
-    <div class="rail-foot">
+      <div class="rail-foot arc-foot">
+        <button
+          type="button"
+          class="rail-toggle"
+          aria-label="레일 접기"
+          :aria-expanded="!collapsed"
+          @click="toggleCollapsed"
+        >
+          <Icon name="chevron-left" size="16" />
+        </button>
+      </div>
+    </template>
+
+    <!-- ══ STATE 1: 바깥 화면 (모델 허브 · 갤러리 · 즐겨찾기 · 채팅 · 설정) 및 접힘 모드 ══ -->
+    <template v-else>
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span v-if="!collapsed" class="brand-name">AI STUDIO PRO</span>
+      </div>
+
       <button
         type="button"
-        class="rail-toggle"
-        :aria-label="collapsed ? '레일 펼치기' : '레일 접기'"
-        :aria-expanded="!collapsed"
-        @click="toggleCollapsed"
-        @pointerenter="showTip(collapsed ? '레일 펼치기' : '레일 접기', $event)"
+        class="nav hub-link"
+        :class="{ on: currentTab === 'hub' }"
+        :aria-current="currentTab === 'hub' ? 'page' : undefined"
+        :aria-label="'모델 허브 · ' + FAMILY_INFO[activeFamily].label"
+        @click="goHub"
+        @pointerenter="showTip('모델 허브 · ' + FAMILY_INFO[activeFamily].label, $event)"
         @pointerleave="hideTip"
       >
-        <Icon :name="collapsed ? 'chevron-right' : 'chevron-left'" size="16" />
+        <span class="ico"><Icon name="grid" size="17" /></span>
+        <span v-if="!collapsed" class="t">모델 허브</span>
+        <span v-if="!collapsed" class="family-pill">{{ activeFamily === 'sdxl' ? 'SDXL' : FAMILY_INFO[activeFamily].label }}</span>
       </button>
-    </div>
+
+      <div class="rail-scroll">
+        <template v-for="group in visibleGroups" :key="group.id">
+          <div v-if="collapsed" class="grp-rule" aria-hidden="true"></div>
+          <div v-else class="grp">{{ group.label }}</div>
+
+          <template v-for="tab in group.tabs" :key="tab.name">
+            <button
+              type="button"
+              class="nav"
+              :class="{ on: currentTab === tab.name }"
+              :aria-current="currentTab === tab.name ? 'page' : undefined"
+              :aria-label="tab.title"
+              @click="switchTo(tab)"
+              @pointerenter="showTip(tab.title, $event)"
+              @pointerleave="hideTip"
+              @focus="showTip(tab.title, $event)"
+              @blur="hideTip"
+            >
+              <span class="ico"><Icon :name="tab.icon" size="17" /></span>
+              <span v-if="!collapsed" class="t">{{ tab.title }}</span>
+            </button>
+
+            <Transition name="drawer">
+              <div v-if="currentTab === tab.name && drawerFor(tab).length" class="drawer">
+                <div class="drawer-in">
+                  <button
+                    v-for="section in drawerFor(tab)"
+                    :key="section.id"
+                    type="button"
+                    class="sub"
+                    :class="{ open: isSectionOpen(section) }"
+                    :aria-current="isSectionOpen(section) ? 'true' : undefined"
+                    :aria-label="section.label"
+                    @click="goSection(section)"
+                    @pointerenter="showTip(section.label, $event)"
+                    @pointerleave="hideTip"
+                    @focus="showTip(section.label, $event)"
+                    @blur="hideTip"
+                  >
+                    <span class="ico"><Icon :name="section.icon" size="15" /></span>
+                    <span v-if="!collapsed" class="t">{{ section.label }}</span>
+                    <span v-if="!collapsed && badgeText(section)" class="n">{{ badgeText(section) }}</span>
+                  </button>
+                </div>
+              </div>
+            </Transition>
+          </template>
+        </template>
+      </div>
+
+      <div class="rail-foot">
+        <button
+          type="button"
+          class="rail-toggle"
+          :aria-label="collapsed ? '레일 펼치기' : '레일 접기'"
+          :aria-expanded="!collapsed"
+          @click="toggleCollapsed"
+          @pointerenter="showTip(collapsed ? '레일 펼치기' : '레일 접기', $event)"
+          @pointerleave="hideTip"
+        >
+          <Icon :name="collapsed ? 'chevron-right' : 'chevron-left'" size="16" />
+        </button>
+      </div>
+    </template>
   </nav>
 
-  <!-- 접힌 상태의 이름표. 레일은 세로 스크롤을 하므로 안에 두면 잘린다
-       (overflow-y: auto 는 x 를 visible 로 둘 수 없다) — EditorToolbar 와 같은 방식. -->
+  <!-- 접힌 상태의 이름표. 레일은 세로 스크롤을 하므로 안에 두면 잘린다 — EditorToolbar 와 같은 방식. -->
   <Teleport to="body">
     <div v-if="tip" class="nr-tip" :style="{ top: tip.top + 'px', left: tip.left + 'px' }">{{ tip.label }}</div>
   </Teleport>
@@ -99,19 +236,12 @@
 
 <script setup lang="ts">
 /**
- * 왼쪽 세로 탭 레일.
+ * 2단계 컨텍스트 세로 탭 레일.
  *
- * 왜 가로 바가 아니라 세로냐: 탭이 15개다. 가로로 늘어놓으면 1280px 창에서 줄이
- * 바뀌거나 잘리고, 무엇보다 **묶음 라벨을 읽을 자리가 없다**. 세로는 위에서
- * 아래로 읽히니 묶음이 공짜로 성립하고, 상단 60px 헤더가 통째로 사라져 무대가
- * 그만큼 커진다.
- *
- * 대신 가로 196px 을 먹으므로 접을 수 있어야 한다(196 ↔ 52). 접힌 상태의 이름은
- * 호버 이름표가 책임진다.
- *
- * 묶음은 '하는 일'로 **고정**하고, 묶음 안의 순서는 사용자가 Settings 에서 정한
- * 순서를 따른다. 안 그러면 탭 순서 설정 기능과 싸운다. (가로 바 시절의 규칙을
- * 그대로 이어받았다.)
+ * 1) 바깥 화면(`hub` · `gallery` · `fav` · `png` · `chat` · `settings` · `web` · `backend`):
+ *    모델 허브 + 라이브러리 + 채팅 + 시스템만 단정하게 보여 첫 화면의 과밀을 없앤다.
+ * 2) 작업공간(`t2i` · `i2i` · `inpaint` · `editor` · `batch` · `creator` · `event` · `search` · `xyz`):
+ *    좌측 상하를 꽉 채워 관통하는 대곡선 아크 레일로 변신하며, `← 허브 · 갤러리`로 언제든 바깥 메뉴로 복귀한다.
  */
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
@@ -120,6 +250,8 @@ import { routes } from '../router.js'
 import { requestAction, state } from '../stores/widgetStore.js'
 import { sectionsFor, type NavSection } from '../utils/navSections'
 import { viewMode, setViewMode } from '../composables/useViewMode'
+import { getSurfaceForPreset, getThemeState, subscribeTheme, type ThemeState } from '../theme/applyTheme'
+import { approxTokens } from '../utils/promptTokens'
 
 interface RailTab {
   /** route name, 또는 네이티브 탭 id */
@@ -143,18 +275,16 @@ const ICON_BY_TAB: Record<string, string> = {
   gallery: 'folder', fav: 'star', png: 'info',
   settings: 'settings', web: 'globe', backend: 'cpu',
 }
-/** 목록에 없는 탭이 생겨도 빈 칸이 되지 않게 하는 기본값. */
 const FALLBACK_ICON = 'square'
 
-/** 라우트가 아니라 PyQt 쪽 화면. 전환은 `native_tab_switch` 액션이 한다. */
 const NATIVE_TABS: RailTab[] = [
   { name: 'web', title: 'Web', native: true, icon: ICON_BY_TAB.web },
   { name: 'backend', title: 'Backend', native: true, icon: ICON_BY_TAB.backend },
 ]
 
 /**
- * 묶음과 순서 — 승인된 디자인 캔버스 원문.
- * `names` 는 사용자가 순서를 안 건드렸을 때의 **기본 순서**이기도 하다.
+ * 전체 탭 묶음 정의(계약 단일 출처).
+ * 바깥 화면에서는 라이브러리·채팅·시스템을, 작업공간에서는 곡선 아크 작업 목록을 노출한다.
  */
 const GROUPS: { id: string; label: string; names: string[] }[] = [
   { id: 'make', label: '생성', names: ['t2i', 'i2i', 'inpaint', 'event', 'search', 'xyz', 'creator', 'chat'] },
@@ -164,9 +294,17 @@ const GROUPS: { id: string; label: string; names: string[] }[] = [
 ]
 const GROUPED_NAMES = new Set(GROUPS.flatMap((g) => g.names))
 
+/** 작업공간 아크 레일로 전환되는 모델 작업 라우트 집합. */
+const WORKSPACE_TAB_NAMES = new Set(['t2i', 'i2i', 'inpaint', 'editor', 'batch', 'creator', 'event', 'search', 'xyz'])
+const TOOL_TAB_NAMES = ['event', 'search', 'xyz'] as const
+
 const router = useRouter()
 const route = useRoute()
 const { activeFamily } = useWorkspaceFamily()
+
+const themeState = ref<ThemeState>(getThemeState())
+const activeSurface = computed(() => getSurfaceForPreset(themeState.value.preset))
+let unsubTheme: (() => void) | null = null
 
 const allTabs: RailTab[] = [
   ...routes.map((r: any) => ({
@@ -177,14 +315,104 @@ const allTabs: RailTab[] = [
   })),
   ...NATIVE_TABS,
 ]
+const tabByName = new Map(allTabs.map((t) => [t.name, t]))
 
 const currentTab = ref<string>(String(route.name || 't2i'))
 watch(route, (r) => { currentTab.value = String(r.name || '') })
 
+const isWorkspaceArc = computed(() => WORKSPACE_TAB_NAMES.has(currentTab.value))
+const toolsExpanded = ref(false)
+
+const workspaceChipLabel = computed(() => {
+  if (currentTab.value === 'creator') return 'CREATOR'
+  return activeFamily.value === 'sdxl' ? 'SDXL' : FAMILY_INFO[activeFamily.value].label
+})
+
+// ── 좌측 상하 관통 대곡선 아크 기하 ────────────────────────────────────────
+const ARC_X0 = -14
+const ARC_CX = 108
+const ARC_X2 = -14
+const GRAND_ARC_PATH = `M${ARC_X0},-10 Q${ARC_CX},410 ${ARC_X2},830`
+const GRAND_ARC_INNER_PATH = `M${ARC_X0 - 8},-10 Q${ARC_CX - 10},410 ${ARC_X2 - 8},830`
+const ARC_NODE_TS = [0.13, 0.255, 0.38, 0.505, 0.63, 0.755, 0.875]
+
+function quadArcX(t: number): number {
+  const mt = 1 - t
+  return mt * mt * ARC_X0 + 2 * mt * t * ARC_CX + t * t * ARC_X2
+}
+
+interface ArcEntry {
+  key: string
+  code: string
+  subtitle: string
+  tab?: RailTab
+  isTools?: boolean
+  active: boolean
+  leftPx: number
+  t: number
+}
+
+const toolTabs = computed<RailTab[]>(() =>
+  TOOL_TAB_NAMES.map((n) => tabByName.get(n)).filter((t): t is RailTab => Boolean(t)),
+)
+
+const arcEntries = computed<ArcEntry[]>(() => {
+  const defs: Array<{ key: string; code: string; subtitle: string; tabName?: string; isTools?: boolean }> = [
+    { key: 't2i', code: 'T2I', subtitle: '텍스트 · 히스토리', tabName: 't2i' },
+    { key: 'i2i', code: 'I2I', subtitle: '이미지 변환', tabName: 'i2i' },
+    { key: 'inpaint', code: 'INPAINT', subtitle: '부분 수정', tabName: 'inpaint' },
+    { key: 'editor', code: 'EDITOR', subtitle: '에디터', tabName: 'editor' },
+    { key: 'batch', code: 'BATCH', subtitle: '일괄 처리', tabName: 'batch' },
+    { key: 'creator', code: 'CREATOR', subtitle: '영상 · 코믹', tabName: 'creator' },
+    { key: 'tools', code: 'TOOLS', subtitle: '이벤트 · 검색 · XYZ', isTools: true },
+  ]
+  return defs.map((def, idx) => {
+    const t = ARC_NODE_TS[idx] ?? 0.5
+    const tab = def.tabName ? tabByName.get(def.tabName) : undefined
+    const active = def.isTools
+      ? TOOL_TAB_NAMES.includes(currentTab.value as (typeof TOOL_TAB_NAMES)[number])
+      : currentTab.value === def.tabName
+    return {
+      key: def.key,
+      code: def.code,
+      subtitle: def.subtitle,
+      tab,
+      isTools: def.isTools,
+      active,
+      leftPx: Number(Math.max(8, quadArcX(t) - 14).toFixed(1)),
+      t,
+    }
+  })
+})
+
+const activeArcPoint = computed(() => {
+  const found = arcEntries.value.find((e) => e.active) || arcEntries.value[0]
+  const t = found?.t ?? 0.13
+  return {
+    x: Number(quadArcX(t).toFixed(1)),
+    y: Number((t * 820).toFixed(1)),
+  }
+})
+
+function onArcEntryClick(entry: ArcEntry) {
+  if (entry.isTools) {
+    toolsExpanded.value = !toolsExpanded.value
+    if (toolsExpanded.value && !entry.active && toolTabs.value[0]) {
+      switchTo(toolTabs.value[0])
+    }
+    return
+  }
+  if (entry.tab) switchTo(entry.tab)
+}
+
+function goHub() {
+  currentTab.value = 'hub'
+  void router.push('/hub')
+  requestAction('vue_tab_switch', { tab: 'hub' })
+  emit('tab-changed', 'hub')
+}
+
 // ── 사용자 지정 탭 순서 ────────────────────────────────────────────────
-// Settings 는 탭 **제목** 배열을 localStorage['tabOrder'] 에 넣는다.
-// 'storage' 이벤트는 다른 창의 변경만 알려주므로, 같은 창의 변경은
-// SettingsView 가 쏘는 'tabOrderChanged' 커스텀 이벤트로 받는다.
 const userOrder = ref<string[]>(readUserOrder())
 function readUserOrder(): string[] {
   try {
@@ -197,7 +425,7 @@ function _onTabOrderChange() {
   if (JSON.stringify(next) !== JSON.stringify(userOrder.value)) userOrder.value = next
 }
 function _onStorageEvent(e: StorageEvent) {
-  if (e.key === 'tabOrder' || e.key === null /* clear */) _onTabOrderChange()
+  if (e.key === 'tabOrder' || e.key === null) _onTabOrderChange()
 }
 
 const groups = computed(() => {
@@ -206,12 +434,9 @@ const groups = computed(() => {
 
   return GROUPS.map((g) => {
     const names = [...g.names]
-    // 어느 묶음에도 안 적힌 탭(나중에 추가된 라우트)은 조용히 사라지면 안 된다.
-    // 마지막 묶음 끝에 붙여 최소한 눈에는 띄게 한다.
     if (g.id === 'sys') names.push(...allTabs.filter((t) => !GROUPED_NAMES.has(t.name)).map((t) => t.name))
 
     const tabs = names.map((n) => byName[n]).filter(Boolean)
-    // 사용자가 정한 순서가 있으면 그것이 이긴다. 저장 안 된 탭은 캔버스 순서를 유지한 채 뒤로.
     const rank = new Map(tabs.map((t, i) => {
       const saved = userOrder.value.indexOf(t.title)
       return [t.name, saved >= 0 ? saved : 1000 + i] as const
@@ -219,6 +444,24 @@ const groups = computed(() => {
     tabs.sort((a, b) => (rank.get(a.name) ?? 0) - (rank.get(b.name) ?? 0))
     return { ...g, tabs }
   }).filter((g) => g.tabs.length > 0)
+})
+
+/**
+ * 바깥 화면(허브·갤러리·즐겨찾기·채팅·설정)에서는 라이브러리·대화·시스템만 깔끔하게 표시한다.
+ * 접힌 작업공간(52px)에서는 작업 탭 묶음만 아이콘으로 유지한다.
+ */
+const visibleGroups = computed(() => {
+  if (isWorkspaceArc.value) {
+    return groups.value.filter((g) => g.id === 'make' || g.id === 'edit')
+  }
+  const chatTab = tabByName.get('chat')
+  const libGroup = groups.value.find((g) => g.id === 'lib')
+  const sysGroup = groups.value.find((g) => g.id === 'sys')
+  const result: Array<{ id: string; label: string; tabs: RailTab[] }> = []
+  if (libGroup) result.push(libGroup)
+  if (chatTab) result.push({ id: 'chat-grp', label: '대화', tabs: [chatTab] })
+  if (sysGroup) result.push(sysGroup)
+  return result
 })
 
 // ── 전환 ───────────────────────────────────────────────────────────────
@@ -231,7 +474,7 @@ function switchTo(tab: RailTab) {
   if (tab.native) {
     requestAction('native_tab_switch', { tab: tab.name })
   } else {
-    router.push(tab.path as string)
+    void router.push(tab.path as string)
     requestAction('vue_tab_switch', { tab: tab.name })
   }
   emit('tab-changed', tab.name)
@@ -251,20 +494,10 @@ function _onNavigate(e: Event) {
 }
 
 // ── 서랍 ───────────────────────────────────────────────────────────────
-/**
- * 서랍은 **그 탭의** 목록을 그린다 — '지금 탭'의 목록이 아니라.
- * 둘은 평소엔 같지만 탭이 바뀌는 순간엔 다르다: 닫히는 서랍이 220ms 동안 남아 있는데,
- * 그때 '지금 탭' 목록을 보면 닫히는 서랍에 새 탭의 항목이 잠깐 비쳐 보인다.
- */
 function drawerFor(tab: RailTab): NavSection[] {
   return sectionsFor(tab.name)
 }
 
-/**
- * 활성 표시는 클릭 기록이 아니라 **실제 모드 값**에서 나온다.
- * 모드 값은 화면과 같은 ref 다(`composables/useViewMode.ts`) — 화면 쪽에서 바뀌어도
- * (ESC 로 프롬프트로 돌아가기 등) 레일 표시가 그대로 따라온다.
- */
 function isSectionOpen(section: NavSection): boolean {
   return viewMode(section.scope).value === section.mode
 }
@@ -273,15 +506,10 @@ function goSection(section: NavSection) {
   setViewMode(section.scope, section.mode)
 }
 
-import { approxTokens } from '../utils/promptTokens'
-
 /**
  * 오른쪽 숫자.
- *
- * `approxTokens` 는 `utils/promptTokens.ts` 공용 함수(규칙: total + Math.max(0, chunks.length - 1), 주석 제외)를
- * `PromptPanel.vue` 와 함께 쓴다.
+ * `approxTokens` 규칙: total + Math.max(0, chunks.length - 1), 주석 제외 (`PromptPanel.vue` 와 공유).
  */
-
 function badgeText(section: NavSection): string {
   if (section.badge === 'tokens') {
     const n = approxTokens(state.values.total_prompt_display)
@@ -311,7 +539,6 @@ function toggleCollapsed() {
 // ── 이름표 ─────────────────────────────────────────────────────────────
 const tip = ref<{ label: string; top: number; left: number } | null>(null)
 function showTip(label: string, event: Event) {
-  // 펼쳐져 있으면 이름이 이미 보인다 — 이름표는 접혔을 때만 뜻이 있다.
   if (!collapsed.value) return
   const el = event.currentTarget as HTMLElement | null
   if (!el) return
@@ -321,11 +548,15 @@ function showTip(label: string, event: Event) {
 function hideTip() { tip.value = null }
 
 onMounted(() => {
+  themeState.value = getThemeState()
+  unsubTheme = subscribeTheme((next) => { themeState.value = next })
   window.addEventListener('storage', _onStorageEvent)
   window.addEventListener('tabOrderChanged', _onTabOrderChange)
   window.addEventListener('navRailNavigate', _onNavigate)
 })
 onUnmounted(() => {
+  unsubTheme?.()
+  unsubTheme = null
   window.removeEventListener('storage', _onStorageEvent)
   window.removeEventListener('tabOrderChanged', _onTabOrderChange)
   window.removeEventListener('navRailNavigate', _onNavigate)
@@ -334,6 +565,7 @@ onUnmounted(() => {
 
 <style scoped>
 .nav-rail {
+  position: relative;
   width: 196px;
   flex-shrink: 0;
   display: flex;
@@ -341,11 +573,282 @@ onUnmounted(() => {
   background: var(--bg-primary);
   border-right: 1px solid var(--rule);
   z-index: 100;
-  transition: width 0.18s cubic-bezier(0.4, 0, 0.2, 1);
+  overflow: hidden;
+  transition: width 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .nav-rail.collapsed { width: 52px; }
+.nav-rail.workspace-arc:not(.collapsed) {
+  width: 244px;
+  padding: 12px 10px 30px 14px;
+}
 
-/* ── 브랜드 ── */
+/* ── STATE 2: 상하 관통 대곡선 아크 레일 ── */
+.rail-grand-arc {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+}
+.arc-ribbon {
+  stroke: var(--accent);
+  stroke-opacity: 0.1;
+}
+.arc-inner-stroke {
+  stroke: var(--organic-stroke-2, var(--border-strong));
+  opacity: 0.8;
+}
+.arc-primary-stroke {
+  stroke: var(--organic-stroke-1, var(--edge));
+}
+.arc-glow-start {
+  stop-color: var(--accent);
+  stop-opacity: 0.44;
+}
+.arc-glow-end {
+  stop-color: var(--accent);
+  stop-opacity: 0;
+}
+.arc-vine-leaves {
+  fill: var(--organic-stroke-2, var(--accent-dim));
+  stroke: var(--organic-leaf, var(--accent));
+  opacity: 0.8;
+}
+
+.arc-header {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 2px 2px 6px;
+  flex-shrink: 0;
+}
+.back-hub-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-radius: var(--radius-base);
+  border: 1px solid var(--border-strong);
+  background: color-mix(in srgb, var(--bg-card) 84%, transparent);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--fs-label);
+  font-weight: var(--fw-bold);
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  transition: border-color 150ms ease, transform 150ms ease;
+}
+.back-hub-btn:hover {
+  border-color: var(--accent);
+  transform: translateX(-2px);
+}
+.active-model-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 9px;
+  border-radius: var(--radius-base);
+  background: color-mix(in srgb, var(--accent) 16%, var(--bg-card));
+  border: 1px solid color-mix(in srgb, var(--accent) 44%, transparent);
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--fs-label);
+  font-weight: var(--fw-bold);
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+
+.arc-list {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 26px 0 18px;
+}
+.arc-slot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  transform: translateX(var(--arc-x, 0px));
+}
+.arc-item {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+  padding: 2px 0;
+  opacity: 0.72;
+  transition: opacity 170ms ease, color 170ms ease;
+}
+.arc-item:hover { opacity: 0.96; color: var(--text-primary); }
+.arc-item.active { opacity: 1; }
+
+.arc-node {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  margin-left: -16px;
+}
+.arc-halo {
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--arc-glow, var(--accent-dim)) 0%, transparent 70%);
+  opacity: 0;
+  transition: opacity 220ms ease;
+  pointer-events: none;
+}
+.arc-item.active .arc-halo { opacity: 1; }
+
+.arc-dot {
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 50%;
+  background: var(--text-secondary);
+  border: 1.5px solid color-mix(in srgb, var(--bg-primary) 80%, transparent);
+  transition: all 180ms ease;
+}
+.arc-item:hover .arc-dot { background: var(--text-primary); transform: scale(1.2); }
+.arc-item.active .arc-dot {
+  width: 8px;
+  height: 8px;
+  background: var(--accent);
+  border-color: var(--organic-glint, var(--text-primary));
+  box-shadow: 0 0 12px var(--arc-glow, var(--accent-dim));
+}
+
+.arc-reticle {
+  position: absolute;
+  inset: 0;
+  stroke: var(--accent);
+  opacity: 0;
+  transform: scale(0.6) rotate(-24deg);
+  transition: all 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+.arc-reticle-fill {
+  fill: var(--organic-stroke-2, var(--accent-dim));
+}
+.arc-item.active .arc-reticle {
+  opacity: 1;
+  transform: scale(1) rotate(0deg);
+}
+
+.arc-tick {
+  width: 9px;
+  height: 1px;
+  background: color-mix(in srgb, var(--text-secondary) 38%, transparent);
+  transition: all 200ms ease;
+  flex-shrink: 0;
+}
+.arc-item.active .arc-tick {
+  width: 15px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--arc-glow, var(--accent-dim));
+}
+
+.arc-pill {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  transition: all 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.arc-item.active .arc-pill {
+  padding: 6px 11px 6px 10px;
+  background: linear-gradient(
+    120deg,
+    color-mix(in srgb, var(--accent) 20%, var(--bg-card)),
+    color-mix(in srgb, var(--accent) 7%, var(--bg-card))
+  );
+  border-color: color-mix(in srgb, var(--accent) 52%, transparent);
+  border-left: 2.5px solid var(--accent);
+  box-shadow: 0 6px 18px -4px var(--arc-glow, var(--accent-dim)), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(10px);
+}
+.arc-code {
+  font-size: var(--fs-label);
+  font-weight: var(--fw-bold);
+  letter-spacing: 0.06em;
+  color: var(--text-secondary);
+  line-height: 1.2;
+}
+.arc-sub {
+  font-size: 10px;
+  color: var(--text-muted);
+  line-height: 1.2;
+}
+.arc-item.active .arc-code {
+  font-size: var(--fs-body);
+  color: var(--text-primary);
+}
+.arc-item.active .arc-sub {
+  color: var(--accent);
+  font-weight: var(--fw-medium);
+}
+
+.arc-sub-drawer {
+  margin-left: 24px;
+  margin-top: 5px;
+  max-width: calc(214px - var(--arc-x, 0px));
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.arc-sub-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--border-strong);
+  background: color-mix(in srgb, var(--bg-card) 78%, transparent);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 10px;
+  font-weight: var(--fw-medium);
+  border-radius: 5px;
+  padding: 2px 7px;
+  cursor: pointer;
+}
+.arc-sub-btn:hover { color: var(--text-primary); border-color: var(--accent); }
+.arc-sub-btn.open {
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  border-color: transparent;
+  font-weight: var(--fw-bold);
+}
+.arc-sub-badge {
+  opacity: 0.82;
+  font-size: 9.5px;
+}
+.arc-foot {
+  position: relative;
+  z-index: 2;
+  border-top: none;
+  padding: 0;
+}
+
+/* ── 브랜드 (바깥 화면) ── */
 .brand {
   display: flex; align-items: center; gap: 10px;
   height: 52px; padding: 0 var(--sp-4);
@@ -361,9 +864,6 @@ onUnmounted(() => {
   font-size: var(--fs-body);
   font-weight: var(--fw-bold);
   color: var(--text-primary);
-  /* 화면 이름만 영문 대문자다 — 대문자는 글자 사이가 좁아 보여 트래킹이 필요하다.
-     CreatorStudioView 의 .eyebrow 와 같은 값. (자간은 px 이 아니라 em 으로 준다 —
-     글자 크기가 바뀌어도 비율이 유지되고, tests/test_ui_copy_contract.py 가 이를 본다.) */
   letter-spacing: 0.08em;
   white-space: nowrap;
 }
@@ -372,7 +872,6 @@ onUnmounted(() => {
   flex: 1;
   overflow-y: auto;
   overflow-x: hidden;
-  /* 하단 고정 VRAM 바(22px)에 마지막 줄이 가리지 않도록 */
   padding-bottom: var(--sp-6);
 }
 
@@ -381,9 +880,6 @@ onUnmounted(() => {
   font-size: var(--fs-label);
   font-weight: var(--fw-medium);
   color: var(--text-muted);
-  /* 캔버스는 0.4px 였지만 이 라벨은 한글(생성·편집·라이브러리·시스템)이다.
-     한글은 글자 자체에 여백이 있어 자간을 벌리면 흐트러진다 — 트래킹은 대문자
-     영문 이름 자리에만 준다(tests/test_ui_copy_contract.py). */
   letter-spacing: 0;
   padding: 0 var(--sp-4);
   margin: var(--sp-4) 0 var(--sp-1);
@@ -407,8 +903,6 @@ onUnmounted(() => {
   text-align: left; white-space: nowrap; overflow: hidden;
   cursor: pointer;
 }
-/* 활성 행이 '한 단 올라온 면'을 독점한다 — 호버는 글자 밝기만 올린다.
-   둘 다 면을 쓰면 지나가는 손이 활성 탭처럼 보인다. */
 .nav:hover { color: var(--text-primary); }
 .hub-link { flex-shrink: 0; }
 .family-pill { color: var(--accent); background: var(--accent-dim); border-radius: 12px; padding: 1px 6px; font-size: var(--fs-label); }
@@ -444,7 +938,6 @@ onUnmounted(() => {
 .sub {
   position: relative;
   display: flex; align-items: center; gap: var(--sp-3);
-  /* 왼쪽 여백은 글자 시작점이 탭 행의 글자(40px)와 맞도록 역산한 값 — 17 + 아이콘 15 + gap 8 */
   height: 26px; padding: 0 var(--sp-3) 0 17px;
   margin: 0 var(--sp-2);
   width: calc(100% - var(--sp-4));
@@ -457,7 +950,6 @@ onUnmounted(() => {
 }
 .sub:hover { color: var(--text-secondary); }
 .sub.open { background: var(--accent-dim); color: var(--text-primary); }
-/* 지금 보고 있는 섹션임을 왼쪽 막대로 — 배경만으로는 '선택'과 '호버'가 헷갈린다 */
 .sub.open::before {
   content: '';
   position: absolute; left: 7px; top: 6px; bottom: 6px;
@@ -468,16 +960,13 @@ onUnmounted(() => {
 .sub .ico { display: flex; color: var(--text-muted); }
 .sub.open .ico { color: var(--accent); }
 
-/* 접히면 아이콘만 — 항목이 그 화면에 가는 유일한 길이라 접었다고 숨기지 않는다 */
 .nav-rail.collapsed .sub {
   width: 26px; height: 26px;
   margin: 0 13px; padding: 0;
   justify-content: center;
 }
-/* 접히면 왼쪽 막대를 그릴 자리가 없다 — 면과 아이콘 색만으로 표시한다 */
 .nav-rail.collapsed .sub.open::before { display: none; }
 
-/* 오른쪽 정렬 숫자 — 토큰 수 · 스텝·CFG 처럼 '지금 값'을 보여준다 */
 .nav .n, .sub .n {
   margin-left: auto;
   font-size: var(--fs-label);
