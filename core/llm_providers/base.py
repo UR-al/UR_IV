@@ -427,6 +427,7 @@ def diagnose_http_error(
     hints = {
         400: "요청 형식 또는 모델/주소가 올바르지 않습니다(400)",
         401: "API 키가 유효하지 않거나 만료되었습니다(401)",
+        402: "선불 크레딧 또는 결제 잔액이 소진되었습니다(402) — AI Studio 프로젝트 결제·무료 티어 설정을 확인해 주세요",
         403: "API 키 권한, 결제 상태 또는 지역 제한으로 거부되었습니다(403)",
         404: "API 엔드포인트 또는 선택한 모델을 찾을 수 없습니다(404)",
         429: "요청 한도 또는 할당량을 초과했습니다(429)",
@@ -466,8 +467,12 @@ def format_http_error(
         detail = (body_text or "").strip() or "API 요청 실패"
     detail = redact_secrets(detail, extra_secrets=secrets)[:600]
     retryable = status_code in {408, 429, 500, 502, 503, 504}
+    if status_code == 402:
+        message = f"{provider} HTTP 402 (선불 크레딧 소진 — AI Studio 프로젝트 결제·무료 티어를 확인해 주세요): {detail}"
+    else:
+        message = f"{provider} HTTP {status_code}: {detail}"
     return LLMProviderError(
-        f"{provider} HTTP {status_code}: {detail}",
+        message,
         provider=provider,
         status_code=status_code,
         retryable=retryable,

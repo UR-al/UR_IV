@@ -52,6 +52,11 @@ _NON_CHAT_MODEL_MARKERS: tuple[str, ...] = (
     "learnlm",
     "bisheng",
     "tuning",
+    "transcribe",
+    "nano-banana",
+    "lyria",
+    "genie-",
+    "deep-research",
 )
 
 _THINKING_GEN_RE = re.compile(r"^gemini-(?:2\.5|[3-9](?:\.\d+)?)(?:[-.]|$)")

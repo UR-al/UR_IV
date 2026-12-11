@@ -527,5 +527,37 @@ class LiveGeminiCloudSmokeTests(unittest.TestCase):
         self.assertIn("answer", parsed)
 
 
+class GeminiLiveDiscoveriesRegressionTests(unittest.TestCase):
+    def test_redacts_aq_prefixed_google_api_keys(self):
+        fake_aq = "AQ.Ab8RN6FakeSyntheticKeyValue0123456789_xyz"
+        redacted = secrets_store.redact_secrets(f"failed with key {fake_aq}")
+        self.assertNotIn("Ab8RN6Fake", redacted)
+        self.assertIn(secrets_store.REDACTED, redacted)
+
+    def test_filters_non_chat_2026_models_from_list(self):
+        from core.llm_providers.gemini_provider import is_gemini_chat_model
+
+        for excluded in (
+            "gemini-3.5-transcribe",
+            "gemini-nano-banana-3",
+            "lyria-3.5",
+            "genie-4",
+            "deep-research-preview-04-2026",
+        ):
+            self.assertFalse(is_gemini_chat_model(excluded), excluded)
+        for kept in ("gemini-3.8-flash", "gemini-4-neon", "gemini-2.5-flash", "gemma-4-31b-it"):
+            self.assertTrue(is_gemini_chat_model(kept), kept)
+
+    def test_http_402_gives_clear_korean_credit_guidance(self):
+        from core.llm_providers.base import diagnose_http_error, format_http_error
+
+        diag = diagnose_http_error("Gemini", 402, '{"error":{"message":"Your prepayment credits are depleted."}}')
+        self.assertIn("402", diag)
+        self.assertIn("크레딧", diag)
+        err = format_http_error("Gemini", 402, '{"error":{"message":"Your prepayment credits are depleted."}}')
+        self.assertEqual(err.status_code, 402)
+        self.assertIn("선불 크레딧", str(err))
+
+
 if __name__ == "__main__":
     unittest.main()

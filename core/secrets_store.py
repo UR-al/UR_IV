@@ -48,6 +48,7 @@ _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\bsk-ant-[A-Za-z0-9_\-]{10,}\b"), REDACTED),
     (re.compile(r"\bsk-(?:proj-|svcacct-|live-|test-)?[A-Za-z0-9_\-]{16,}\b"), REDACTED),
     (re.compile(r"\bAIza[0-9A-Za-z_\-]{20,}\b"), REDACTED),
+    (re.compile(r"\bAQ\.[0-9A-Za-z_\-.]{20,}\b"), REDACTED),
     (re.compile(r"(?i)(\bBearer\s+)[A-Za-z0-9._\-]{12,}"), rf"\1{REDACTED}"),
     (re.compile(r"(?i)([?&](?:api_)?key=)[^&\s'\"#]+"), rf"\1{REDACTED}"),
     (
