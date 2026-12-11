@@ -134,3 +134,54 @@ it('keeps an explicitly chosen desktop cloud endpoint across shared settings res
     expect(JSON.stringify([...saved])).not.toContain('untrusted.test')
   } finally { scope.stop() }
 })
+
+it('toggles presets OFF for plain conversation and scopes generation model to the active model preset', async () => {
+  let scope = effectScope()
+  try {
+    const prefs = scope.run(useChatPreferences)!
+    prefs.setModelPresetPrompt('anima', 'Anima 전용 태그 지침')
+    prefs.setModelPresetPrompt('h3', 'H3 영상 전용 지침')
+    prefs.selectPresetScope('anima')
+
+    expect(prefs.activeModelLock.value).toBe('anima')
+    expect(prefs.generationRequest.value.family).toBe('anima')
+    expect(prefs.availableImageFamilies.value.map(f => f.id)).toEqual(['anima'])
+    expect(prefs.availableExtractionFamilies.value.map(f => f.id)).toEqual(['anima'])
+    expect(prefs.canUseCurrentImageFamily.value).toBe(false)
+    expect(prefs.isModeAllowed('video')).toBe(false)
+    expect(prefs.requestSettings(prefs.generationRequest.value).system).toBe('Anima 전용 태그 지침')
+
+    // Turn Preset OFF -> plain conversation with zero system prompt
+    prefs.togglePresetEnabled()
+    expect(prefs.presetEnabled.value).toBe(false)
+    expect(prefs.composerMode.value).toBe('chat')
+    expect(prefs.activeModelLock.value).toBeNull()
+    expect(prefs.requestSettings(prefs.generationRequest.value).system).toBe('')
+
+    // Turn Preset back ON -> restores Anima preset and mode
+    prefs.togglePresetEnabled()
+    expect(prefs.presetEnabled.value).toBe(true)
+    expect(prefs.composerMode.value).toBe('auto')
+    expect(prefs.generationRequest.value.family).toBe('anima')
+    expect(prefs.requestSettings(prefs.generationRequest.value).system).toBe('Anima 전용 태그 지침')
+
+    // Verify persistence in chatSettingsV2 & clean restore
+    const persisted = lastPacket('save_ui_prefs').chatSettingsV2
+    expect(persisted.presetEnabled).toBe(true)
+    expect(persisted.activePresetScope).toBe('anima')
+    expect(persisted.modelPresets).toEqual({ anima: 'Anima 전용 태그 지침', h3: 'H3 영상 전용 지침' })
+    scope.stop()
+
+    saved.clear()
+    bridge.getUiPrefs.mockImplementation(cb => cb(JSON.stringify({ chatSettingsV2: persisted })))
+    scope = effectScope()
+    const restored = scope.run(useChatPreferences)!
+    await Promise.resolve()
+    expect(restored.activePresetScope.value).toBe('anima')
+    expect(restored.generationRequest.value.family).toBe('anima')
+    expect(restored.requestSettings(restored.generationRequest.value).system).toBe('Anima 전용 태그 지침')
+
+    restored.resetModelPresetPrompt('anima')
+    expect(restored.modelPresets.value.anima).toBeUndefined()
+  } finally { scope.stop() }
+})

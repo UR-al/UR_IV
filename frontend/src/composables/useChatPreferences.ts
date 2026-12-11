@@ -3,9 +3,13 @@ import { getBackend, onBackendEvent } from '../bridge.js'
 import { requestAction } from '../stores/widgetStore.js'
 import type { ChatProviderStatusEvent } from '../types/bridge'
 import { resolveInstalledModel } from '../utils/ollamaPrefs'
-import { CHAT_PROVIDERS, CHAT_SYSTEM_PRESETS, normalizeTagger, providerInfo, thinkingValue,
-  validChatBaseUrl, type ChatModelInfo, type ChatProvider, type ChatTagger } from '../utils/chatSettings'
-import { EXTRACTION_FAMILIES, type GenerationRequest } from '../utils/chatGeneration'
+import {
+  CHAT_PROVIDERS, CHAT_SYSTEM_PRESETS, allowedModesForPreset, normalizeModelPresets, normalizePresetScope,
+  normalizeTagger, providerInfo, resolveEffectiveSystemPrompt, resolveModeForPreset, thinkingValue,
+  validChatBaseUrl, type ChatModelInfo, type ChatModelPresetFamily, type ChatModelPresetMap,
+  type ChatPresetScope, type ChatProvider, type ChatTagger,
+} from '../utils/chatSettings'
+import { EXTRACTION_FAMILIES, IMAGE_FAMILIES, type GenerationRequest } from '../utils/chatGeneration'
 import { PROMPT_JSON_SCHEMA, parseChatSchema } from '../utils/chatStructuredOutput'
 import { createSchemaAutosave } from './useSchemaAutosave'
 import { createRefCountedSingleton } from '../utils/refCountedSingleton'
@@ -58,9 +62,41 @@ function readConnection(id: ChatProvider) {
     baseUrl: validChatBaseUrl(baseUrl) ? baseUrl : info.defaultUrl }
 }
 
+function loadModelPresets(): ChatModelPresetMap {
+  try {
+    return normalizeModelPresets(JSON.parse(localStorage.getItem('chatModelPresets.v1') || 'null'))
+  } catch {
+    return {}
+  }
+}
+
 function createChatPreferences() {
   const defaultTagger = ref(normalizeTagger(localStorage.getItem('chatDefaultTagger')))
-  const generationRequest = ref<GenerationRequest>({ mode: 'auto', family: 'current', duration: 5, denoise: 0.65,
+  const presetEnabled = ref(localStorage.getItem('chatPresetEnabled') !== '0')
+  const activePresetScope = ref<ChatPresetScope>(normalizePresetScope(localStorage.getItem('chatPresetScope')))
+  const modelPresets = ref<ChatModelPresetMap>(loadModelPresets())
+  const lastModeBeforePresetOff = ref<GenerationRequest['mode']>('auto')
+
+  const activeModelLock = computed<ChatModelPresetFamily | null>(() =>
+    presetEnabled.value && activePresetScope.value !== 'default' ? activePresetScope.value : null,
+  )
+  const allowedComposerModes = computed(() => allowedModesForPreset(presetEnabled.value, activePresetScope.value))
+  const isModeAllowed = (mode: GenerationRequest['mode']) => allowedComposerModes.value.includes(mode)
+  const availableImageFamilies = computed(() =>
+    activeModelLock.value ? IMAGE_FAMILIES.filter(f => f.id === activeModelLock.value) : IMAGE_FAMILIES,
+  )
+  const availableExtractionFamilies = computed(() =>
+    activeModelLock.value ? EXTRACTION_FAMILIES.filter(f => f.id === activeModelLock.value) : EXTRACTION_FAMILIES,
+  )
+  const canUseCurrentImageFamily = computed(() => !activeModelLock.value)
+
+  const initialMode: GenerationRequest['mode'] = !presetEnabled.value
+    ? 'chat'
+    : resolveModeForPreset('auto', true, activePresetScope.value)
+  const initialFamily: GenerationRequest['family'] = presetEnabled.value && activePresetScope.value !== 'default'
+    ? activePresetScope.value
+    : 'current'
+  const generationRequest = ref<GenerationRequest>({ mode: initialMode, family: initialFamily, duration: 5, denoise: 0.65,
     extractMode: defaultTagger.value === 'vlm' ? 'detailed' : 'fast', tagger: defaultTagger.value })
   const selectedTagger = computed({
     get: () => generationRequest.value.tagger ?? defaultTagger.value,
@@ -69,14 +105,22 @@ function createChatPreferences() {
       generationRequest.value.extractMode = tagger === 'vlm' ? 'detailed' : 'fast'
     },
   })
+  function syncGenerationToPresetScope(preferredMode: GenerationRequest['mode']) {
+    const request = generationRequest.value
+    const nextMode = resolveModeForPreset(preferredMode, presetEnabled.value, activePresetScope.value)
+    request.mode = nextMode
+    if (activeModelLock.value) {
+      request.family = activeModelLock.value
+      return
+    }
+    if (nextMode === 'extract_prompt' && !EXTRACTION_FAMILIES.some(f => f.id === request.family)) request.family = 'anima'
+    else if (nextMode === 'video') request.family = 'h3'
+    else if (nextMode !== 'extract_prompt' && request.family === 'h3') request.family = 'current'
+  }
   const composerMode = computed({
     get: () => generationRequest.value.mode,
     set: (mode: GenerationRequest['mode']) => {
-      const request = generationRequest.value
-      request.mode = mode
-      if (mode === 'extract_prompt' && !EXTRACTION_FAMILIES.some(f => f.id === request.family)) request.family = 'anima'
-      else if (mode === 'video') request.family = 'h3'
-      else if (mode !== 'extract_prompt' && request.family === 'h3') request.family = 'current'
+      syncGenerationToPresetScope(mode)
     },
   })
   const models = ref<string[]>([])
@@ -210,6 +254,77 @@ function createChatPreferences() {
     }
     savePreferences()
   }
+  function persistModelPresets() {
+    localStorage.setItem('chatModelPresets.v1', JSON.stringify(modelPresets.value))
+    savePreferences()
+  }
+  function setModelPresetPrompt(scope: ChatPresetScope, value: string) {
+    markPreferencesEdited()
+    if (scope === 'default') {
+      systemPrompt.value = value
+      saveSystemPrompt()
+      return
+    }
+    modelPresets.value = { ...modelPresets.value, [scope]: value }
+    persistModelPresets()
+  }
+  function resetModelPresetPrompt(scope: ChatModelPresetFamily) {
+    markPreferencesEdited()
+    if (!(scope in modelPresets.value)) return
+    const next = { ...modelPresets.value }
+    delete next[scope]
+    modelPresets.value = next
+    persistModelPresets()
+  }
+  function setPresetEnabled(enabled: boolean) {
+    if (presetEnabled.value === enabled) return
+    markPreferencesEdited()
+    presetEnabled.value = enabled
+    localStorage.setItem('chatPresetEnabled', enabled ? '1' : '0')
+    if (!enabled) {
+      if (generationRequest.value.mode !== 'chat') lastModeBeforePresetOff.value = generationRequest.value.mode
+      generationRequest.value.mode = 'chat'
+    } else {
+      const targetMode = generationRequest.value.mode === 'chat' ? lastModeBeforePresetOff.value : generationRequest.value.mode
+      syncGenerationToPresetScope(targetMode)
+    }
+    savePreferences()
+  }
+  function togglePresetEnabled() {
+    setPresetEnabled(!presetEnabled.value)
+  }
+  function selectPresetScope(scope: ChatPresetScope, options?: { enableIfOff?: boolean }) {
+    markPreferencesEdited()
+    const normalized = normalizePresetScope(scope)
+    activePresetScope.value = normalized
+    localStorage.setItem('chatPresetScope', normalized)
+    if (options?.enableIfOff !== false && !presetEnabled.value) {
+      presetEnabled.value = true
+      localStorage.setItem('chatPresetEnabled', '1')
+      const targetMode = generationRequest.value.mode === 'chat' ? lastModeBeforePresetOff.value : generationRequest.value.mode
+      syncGenerationToPresetScope(targetMode)
+    } else if (presetEnabled.value) {
+      syncGenerationToPresetScope(generationRequest.value.mode)
+    }
+    savePreferences()
+  }
+  function enforcePresetRequest(request: GenerationRequest): GenerationRequest {
+    const locked = activeModelLock.value
+    if (!locked) return { ...request }
+    return {
+      ...request,
+      mode: resolveModeForPreset(request.mode, true, locked),
+      family: locked,
+    }
+  }
+  const effectiveSystemPrompt = computed(() => resolveEffectiveSystemPrompt({
+    presetEnabled: presetEnabled.value,
+    activePresetScope: activePresetScope.value,
+    systemPrompt: systemPrompt.value,
+    modelPresets: modelPresets.value,
+    requestMode: generationRequest.value.mode,
+    requestFamily: generationRequest.value.family,
+  }))
   function usesStructuredOutput(request: GenerationRequest) {
     return structuredEnabled.value && (request.mode === 'auto' || request.mode === 'chat')
   }
@@ -234,6 +349,8 @@ function createChatPreferences() {
       })),
       structuredEnabled: structuredEnabled.value, schemaText: schemaText.value,
       systemPrompt: systemPrompt.value, personalSystemPrompt: personalSystemPrompt.value,
+      presetEnabled: presetEnabled.value, activePresetScope: activePresetScope.value,
+      modelPresets: modelPresets.value,
       options: chatOptions.value,
     } })
   }
@@ -270,6 +387,20 @@ function createChatPreferences() {
         }
         if (typeof saved.systemPrompt === 'string') systemPrompt.value = saved.systemPrompt
         if (typeof saved.personalSystemPrompt === 'string') personalSystemPrompt.value = saved.personalSystemPrompt
+        if (typeof saved.presetEnabled === 'boolean') {
+          presetEnabled.value = saved.presetEnabled
+          localStorage.setItem('chatPresetEnabled', saved.presetEnabled ? '1' : '0')
+        }
+        if (saved.activePresetScope !== undefined) {
+          activePresetScope.value = normalizePresetScope(saved.activePresetScope)
+          localStorage.setItem('chatPresetScope', activePresetScope.value)
+        }
+        if (saved.modelPresets && typeof saved.modelPresets === 'object') {
+          modelPresets.value = normalizeModelPresets(saved.modelPresets)
+          localStorage.setItem('chatModelPresets.v1', JSON.stringify(modelPresets.value))
+        }
+        if (!presetEnabled.value) generationRequest.value.mode = 'chat'
+        else if (activePresetScope.value !== 'default') syncGenerationToPresetScope(generationRequest.value.mode)
         if (typeof saved.schemaText === 'string' && !recoveringSchema && localStorage.getItem('chatJsonSchemaPending') !== '1') {
           restoringSchema = true
           schemaText.value = saved.schemaText
@@ -371,7 +502,14 @@ function createChatPreferences() {
       schema: usesStructuredOutput(request) ? parseChatSchema(schemaText.value) : undefined,
       url: readConnection(provider.value).baseUrl,
       model: model.value,
-      system: systemPrompt.value,
+      system: resolveEffectiveSystemPrompt({
+        presetEnabled: presetEnabled.value,
+        activePresetScope: activePresetScope.value,
+        systemPrompt: systemPrompt.value,
+        modelPresets: modelPresets.value,
+        requestMode: request.mode,
+        requestFamily: request.family,
+      }),
       think: thinkingValue(modelInfo.value, deepThink.value, thinkingLevel.value),
       options: ollamaOptions(),
     }
@@ -400,7 +538,12 @@ function createChatPreferences() {
       defaultTagger, saveDefaultTagger, isCloudProvider, canManageKeys, keyConfigured, keyMasked,
       keyPending, keyError, saveApiKey, deleteApiKey,
       structuredEnabled, schemaText, schemaAutosave, schemaSaveError, schemaSaveStatus, schemaError,
-      systemPrompt, personalSystemPrompt, modelInfo, modelInfoError, modelInfoLoading,
+      systemPrompt, personalSystemPrompt, presetEnabled, activePresetScope, modelPresets,
+      activeModelLock, allowedComposerModes, isModeAllowed, availableImageFamilies, availableExtractionFamilies,
+      canUseCurrentImageFamily, effectiveSystemPrompt,
+      setPresetEnabled, togglePresetEnabled, selectPresetScope, setModelPresetPrompt, resetModelPresetPrompt,
+      enforcePresetRequest,
+      modelInfo, modelInfoError, modelInfoLoading,
       thinkingLevel, chatOptions, deepThink,
       markPreferencesEdited, saveThinkingLevel, saveChatOptions, toggleThink, saveModel, saveSystemPrompt,
       usesStructuredOutput, schemaProblem, saveStructured, savePreferences, changeProvider, saveConnection,

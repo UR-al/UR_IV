@@ -48,13 +48,36 @@
       </div>
 
       <div class="cmini-controls">
-        <select v-model="composerMode" :disabled="!!busyId" aria-label="도크 요청 방식">
-          <option value="auto">자동</option><option value="chat">대화</option><option value="image">이미지 생성</option>
-          <option value="video">영상 생성</option><option value="extract_prompt">프롬프트 추출</option>
+        <button
+          type="button"
+          role="switch"
+          class="cmini-preset-toggle"
+          :class="{ on: presetEnabled }"
+          :aria-checked="presetEnabled"
+          aria-label="도크 대화 프리셋 사용"
+          :disabled="!!busyId"
+          :title="presetEnabled ? '프리셋 켜짐 — 클릭하면 일반 대화로 전환' : '프리셋 꺼짐 — 일반 대화 중'"
+          @click="togglePresetEnabled"
+        >{{ presetEnabled ? '프리셋 ON' : '프리셋 OFF' }}</button>
+        <select
+          v-if="presetEnabled"
+          :value="activePresetScope"
+          :disabled="!!busyId"
+          aria-label="도크 모델별 프리셋"
+          @change="onPresetScopeChange"
+        >
+          <option v-for="scope in CHAT_MODEL_PRESET_SCOPES" :key="scope.id" :value="scope.id">{{ scope.label }}</option>
         </select>
-        <select v-if="generationRequest.mode === 'extract_prompt' || generationRequest.mode === 'image' || generationRequest.mode === 'auto'"
+        <select v-model="composerMode" :disabled="!!busyId" aria-label="도크 요청 방식">
+          <option value="auto" :disabled="!isModeAllowed('auto')">자동</option>
+          <option value="chat" :disabled="!isModeAllowed('chat')">대화</option>
+          <option value="image" :disabled="!isModeAllowed('image')">이미지 생성</option>
+          <option value="video" :disabled="!isModeAllowed('video')">영상 생성</option>
+          <option value="extract_prompt" :disabled="!isModeAllowed('extract_prompt')">프롬프트 추출</option>
+        </select>
+        <select v-if="(generationRequest.mode === 'extract_prompt' || generationRequest.mode === 'image' || generationRequest.mode === 'auto') && (canUseCurrentImageFamily || families.length)"
           v-model="generationRequest.family" :disabled="!!busyId" aria-label="도크 생성 모델">
-          <option v-if="generationRequest.mode !== 'extract_prompt'" value="current">현재 이미지 모델</option>
+          <option v-if="generationRequest.mode !== 'extract_prompt' && canUseCurrentImageFamily" value="current">현재 이미지 모델</option>
           <option v-for="f in families" :key="f.id" :value="f.id">{{ f.label }}</option>
         </select>
         <template v-if="generationRequest.mode === 'extract_prompt'">
@@ -98,8 +121,8 @@ import { requestAction } from '../../stores/widgetStore.js'
 import { mediaUrl } from '../../utils/media.js'
 import { createMarkdownMemo } from '../../utils/chatMarkdown'
 import { isImeComposing } from '../../utils/imeComposition'
-import { canSendChatInput, EXTRACTION_FAMILIES, IMAGE_FAMILIES, MAX_CHAT_IMAGES, type GenerationRequest } from '../../utils/chatGeneration'
-import { CHAT_TAGGERS, providerInfo } from '../../utils/chatSettings'
+import { canSendChatInput, MAX_CHAT_IMAGES, type GenerationRequest } from '../../utils/chatGeneration'
+import { CHAT_MODEL_PRESET_SCOPES, CHAT_TAGGERS, normalizePresetScope, providerInfo } from '../../utils/chatSettings'
 import { droppedImagePaths } from '../../utils/dropPaths'
 import { useChatImages } from '../../composables/useChatImages'
 import ChatExtractionCard from '../ChatExtractionCard.vue'
@@ -111,9 +134,17 @@ import { handleDockPanelKeydown } from '../../utils/dockPanelKeys'
 const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 
-const { models, model, provider, generationRequest, composerMode, selectedTagger, schemaProblem } = useChatPreferences()
+const {
+  models, model, provider, generationRequest, composerMode, selectedTagger, schemaProblem,
+  presetEnabled, activePresetScope, isModeAllowed, availableImageFamilies, availableExtractionFamilies,
+  canUseCurrentImageFamily, togglePresetEnabled, selectPresetScope,
+} = useChatPreferences()
 const session = useChatSession()
 const { activeId, busyId, active, sortedThreads, stop } = session
+
+function onPresetScopeChange(e: Event) {
+  selectPresetScope(normalizePresetScope((e.target as HTMLSelectElement).value))
+}
 
 // 모달이 아니다 — 패널 안에서 누른 Esc 로 닫고 ↑/↓ 는 패널 것으로 둔다(utils/dockPanelKeys). 답 받는 중의
 // 입력칸 Esc 는 먼저 중지에 쓰인다(onComposerKey 가 preventDefault → 닫지 않는다)
@@ -126,7 +157,7 @@ const scrollRef = ref<HTMLElement | null>(null)
 const picker = ref<HTMLInputElement | null>(null)
 const { attachments, preparingImages, addImageFiles, addImagePath, clearImages, pasteImages } = useChatImages()
 const families = computed(() => generationRequest.value.mode === 'extract_prompt'
-  ? EXTRACTION_FAMILIES : IMAGE_FAMILIES)
+  ? availableExtractionFamilies.value : availableImageFamilies.value)
 const canSend = computed(() => !!active.value && !busyId.value && !preparingImages.value &&
   canSendChatInput(composerMode.value, draft.value, attachments.value.length))
 const markdownOf = createMarkdownMemo()
@@ -244,7 +275,16 @@ onUnmounted(offActivity)
 }
 .cmini-note { font-size: var(--fs-label); color: var(--text-muted); }
 .cmini-note progress { display: block; width: 100%; accent-color: var(--accent); }
-.cmini-controls, .cmini-attachments { display: flex; flex-wrap: wrap; gap: var(--sp-1); padding: var(--sp-1) var(--sp-3); }
+.cmini-controls, .cmini-attachments { display: flex; flex-wrap: wrap; gap: var(--sp-1); padding: var(--sp-1) var(--sp-3); align-items: center; }
+.cmini-preset-toggle {
+  border: 1px solid var(--border); border-radius: var(--radius-pill); color: var(--text-muted);
+  background: var(--bg-input); font: inherit; font-size: var(--fs-label); padding: 3px 8px;
+  white-space: nowrap; cursor: pointer;
+}
+.cmini-preset-toggle.on {
+  border-color: var(--accent); background: var(--accent-dim); color: var(--accent); font-weight: var(--fw-bold);
+}
+.cmini-preset-toggle:disabled { opacity: 0.45; cursor: default; }
 .cmini-controls select {
   border: 1px solid var(--border); border-radius: var(--radius-base); color: var(--text-secondary);
   background: var(--bg-input); font-size: var(--fs-label); padding: var(--sp-1); min-width: 0;

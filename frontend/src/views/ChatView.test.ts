@@ -729,3 +729,77 @@ it('runs connection test with latency pill, renders capability badges, and sends
   expect(bridge.widgets.main_prompt_text).toBe('masterpiece, 1girl, starry_sky')
   expect(bridge.widgets.neg_prompt_text).toBe('lowres, blurry')
 })
+
+it('supports preset ON/OFF for plain chat and per-model presets that lock generation to that model', async () => {
+  const root = await mountChat()
+  const composer = () => find(root, n => n.props.class === 'cmp-input')!
+  const sendBtn = () => find(root, n => n.props.title === '보내기 (Enter)')!
+  const toggleBtn = () => find(root, n => n.props['aria-label'] === '대화 프리셋 사용')!
+
+  // 1. Toggle preset OFF -> switches to plain chat and sends empty system prompt
+  toggleBtn().props.onClick()
+  await nextTick()
+  expect(toggleBtn().props['aria-checked']).toBe(false)
+  expect(find(root, n => n.props['aria-label'] === '모델별 대화 프리셋')).toBeUndefined()
+
+  composer().props['onUpdate:modelValue']('오늘 점심 뭐 먹을까?')
+  await nextTick()
+  sendBtn().props.onClick()
+  await nextTick()
+  const plainSend = bridge.action.mock.calls.filter(call => call[0] === 'chat_send').pop()![1]
+  expect(plainSend.system).toBe('')
+  expect(plainSend.generation.mode).toBe('chat')
+  bridge.handlers.get('chatDone')!(JSON.stringify({ id: plainSend.id, ok: true, content: '김치찌개 추천!' }))
+  await nextTick()
+
+  // 2. Toggle preset back ON and configure Anima-specific preset
+  toggleBtn().props.onClick()
+  await nextTick()
+  expect(toggleBtn().props['aria-checked']).toBe(true)
+
+  // Open settings, edit Anima tab, and apply Anima preset
+  find(root, n => String(n.props.title || '').startsWith('대화 설정'))!.props.onClick()
+  await nextTick()
+  const animaTab = find(root, n => n.props.role === 'tab' && n.textContent.trim() === 'Anima')!
+  animaTab.props.onClick()
+  await nextTick()
+  const promptBox = find(root, n => n.props.id === 'chat-system-prompt')!
+  promptBox.props['onUpdate:modelValue']('Anima 전용 테스트 지침')
+  promptBox.props.onChange()
+  await nextTick()
+
+  // Select Anima in the composer preset dropdown -> locks image model to Anima only
+  const presetSelect = find(root, n => n.props['aria-label'] === '모델별 대화 프리셋')!
+  presetSelect.props.onChange({ target: { value: 'anima' } })
+  await nextTick()
+
+  const imageModelSelect = find(root, n => n.props['aria-label'] === '이미지 생성 모델')!
+  expect(imageModelSelect.options.map(o => o.props.value)).toEqual(['anima'])
+  const modeSelect = find(root, n => n.props['aria-label'] === '채팅 또는 생성 모드')!
+  expect(modeSelect.options.find(o => o.props.value === 'video')!.props.disabled).toBe(true)
+
+  composer().props['onUpdate:modelValue']('은발 소녀 프롬프트 써줘')
+  await nextTick()
+  sendBtn().props.onClick()
+  await nextTick()
+  const animaSend = bridge.action.mock.calls.filter(call => call[0] === 'chat_send').pop()![1]
+  expect(animaSend.system).toBe('Anima 전용 테스트 지침')
+  expect(animaSend.generation.family).toBe('anima')
+  bridge.handlers.get('chatDone')!(JSON.stringify({ id: animaSend.id, ok: true, content: 'silver hair, glowing eyes' }))
+  await nextTick()
+
+  // 3. Switch to H3 preset -> disables image mode and uses separate H3 prompt
+  presetSelect.props.onChange({ target: { value: 'h3' } })
+  await nextTick()
+  expect(find(root, n => n.props['aria-label'] === '이미지 생성 모델')).toBeUndefined()
+  expect(modeSelect.options.find(o => o.props.value === 'image')!.props.disabled).toBe(true)
+  expect(modeSelect.options.find(o => o.props.value === 'video')!.props.disabled).toBe(false)
+
+  composer().props['onUpdate:modelValue']('카메라 줌인 장면 프롬프트')
+  await nextTick()
+  sendBtn().props.onClick()
+  await nextTick()
+  const h3Send = bridge.action.mock.calls.filter(call => call[0] === 'chat_send').pop()![1]
+  expect(h3Send.system).toContain('MiniMax H3')
+  expect(h3Send.generation.family).toBe('h3')
+})

@@ -113,20 +113,62 @@
         </form>
         <p v-if="modelsError" class="cm-schema-error" role="alert">{{ modelsError }}</p>
         <p v-if="provider === 'lmstudio'" class="cm-settings-hint">LM Studio의 Developer에서 서버를 시작하세요 (기본 포트 1234). 주소는 /v1 포함·생략 모두 가능합니다. 인증 없는 로컬 서버 연결을 지원하며, 문맥 길이·모델 로딩 설정은 LM Studio에서 변경합니다. AI 어시스트의 Ollama 설정은 변경하지 않습니다.</p>
-        <label for="chat-system-prompt">지침 — 모든 대화의 맨 앞에 붙습니다</label>
+        <div class="cm-preset-head">
+          <label for="chat-system-prompt">{{ editorPromptLabel }}</label>
+          <button
+            type="button"
+            role="switch"
+            class="cm-preset-switch"
+            :class="{ on: presetEnabled }"
+            :aria-checked="presetEnabled"
+            :disabled="!!busyId"
+            @click="togglePresetEnabled"
+          >
+            <span class="cm-switch-dot" aria-hidden="true"></span>
+            <span>{{ presetEnabled ? '프리셋 ON' : '프리셋 OFF · 일반 대화' }}</span>
+          </button>
+        </div>
+        <div class="cm-scope-tabs" role="tablist" aria-label="모델별 지침 프리셋 편집 대상">
+          <button
+            v-for="scope in CHAT_MODEL_PRESET_SCOPES"
+            :key="scope.id"
+            type="button"
+            role="tab"
+            class="cm-scope-tab"
+            :class="{ editing: editingPresetScope === scope.id, applied: presetEnabled && activePresetScope === scope.id }"
+            :aria-selected="editingPresetScope === scope.id"
+            @click="selectEditingPresetScope(scope.id)"
+          >
+            <span>{{ scope.shortLabel }}</span>
+            <span v-if="hasCustomModelPreset(scope.id, modelPresets)" class="cm-scope-dot" title="사용자 지침 저장됨" aria-hidden="true"></span>
+          </button>
+          <button
+            v-if="!presetEnabled || editingPresetScope !== activePresetScope"
+            type="button"
+            class="cm-scope-action"
+            :disabled="!!busyId"
+            @click="selectPresetScope(editingPresetScope)"
+          >이 프리셋 대화에 적용</button>
+          <button
+            v-if="editingPresetScope !== 'default' && hasCustomModelPreset(editingPresetScope, modelPresets)"
+            type="button"
+            class="cm-scope-action"
+            @click="resetEditingModelPreset"
+          >기본 지침 복원</button>
+        </div>
         <div class="cm-preset-row">
           <select v-model="systemPreset" aria-label="지침 프리셋">
             <option value="">프리셋 선택…</option>
             <option v-for="preset in CHAT_SYSTEM_PRESETS" :key="preset.id" :value="preset.id">{{ preset.label }}</option>
             <option v-for="preset in customSystemPresets" :key="preset.id" :value="`custom:${preset.id}`">{{ preset.name }} · 내 프리셋</option>
-            <option v-if="personalSystemPrompt !== null" value="personal">저장된 개인 지침 복원</option>
+            <option v-if="editingPresetScope === 'default' && personalSystemPrompt !== null" value="personal">저장된 개인 지침 복원</option>
           </select>
           <button type="button" :disabled="!systemPreset" @click="applySystemPreset">선택한 지침 적용</button>
           <button type="button" :disabled="chatPresetsRef?.busy" @click="chatPresetsRef?.refresh()">프리셋 새로고침</button>
-          <small>직접 적용할 때만 변경됩니다. 개인 지침은 복원할 수 있습니다.</small>
+          <small>{{ editingPresetScope === 'default' ? '직접 적용할 때만 변경됩니다. 개인 지침은 복원할 수 있습니다.' : `${editingScopeMeta.shortLabel} 전용 지침을 따로 저장합니다. 적용 시 ${editingScopeMeta.shortLabel} 모델만 사용합니다.` }}</small>
         </div>
-        <textarea id="chat-system-prompt" v-model="systemPrompt" rows="3" spellcheck="false" @input="systemPreset = ''; markPreferencesEdited()" @change="saveSystemPrompt"></textarea>
-        <InstructionPresets ref="chatPresetsRef" scope="chat" :instructions="systemPrompt" :show-picker="false" :selected-id="selectedCustomPresetId"
+        <textarea id="chat-system-prompt" v-model="editorSystemPrompt" :class="{ dimmed: !presetEnabled }" rows="3" spellcheck="false" @input="systemPreset = ''; markPreferencesEdited()" @change="saveEditorSystemPrompt"></textarea>
+        <InstructionPresets ref="chatPresetsRef" scope="chat" :instructions="editorSystemPrompt" :show-picker="false" :selected-id="selectedCustomPresetId"
           @list-changed="updateChatPresets" @selected="selectCustomPreset" />
         <details class="cm-structured" :open="structuredEnabled">
           <summary>구조화된 출력 · JSON 스키마</summary>
@@ -188,13 +230,17 @@
           <div v-if="!active || !active.messages.length" class="cm-hero">
             <h3>무엇을 함께 만들어 볼까요?</h3>
             <div class="cm-hero-cards">
-              <button v-for="card in HERO_CARDS" :key="card.mode" type="button" :aria-pressed="generationRequest.mode === card.mode" :disabled="!!busyId" @click="selectMode(card.mode)">
+              <button v-for="card in HERO_CARDS" :key="card.mode" type="button" :aria-pressed="generationRequest.mode === card.mode"
+                :disabled="!!busyId || !isModeAllowed(card.mode)"
+                :title="!isModeAllowed(card.mode) && activeModelLock ? `${activeScopeMeta.shortLabel} 전용 프리셋에서는 사용할 수 없습니다` : undefined"
+                @click="selectMode(card.mode)">
                 <Icon :name="card.icon" size="23" />
                 <strong>{{ card.label }}</strong><span>{{ card.hint }}</span>
               </button>
             </div>
             <div class="cm-tagger-pills" role="group" aria-label="프롬프트 추출 방식 빠른 선택">
-              <button v-for="t in CHAT_TAGGERS" :key="t.id" type="button" :aria-pressed="generationRequest.mode === 'extract_prompt' && selectedTagger === t.id" :disabled="!!busyId"
+              <button v-for="t in CHAT_TAGGERS" :key="t.id" type="button" :aria-pressed="generationRequest.mode === 'extract_prompt' && selectedTagger === t.id"
+                :disabled="!!busyId || !isModeAllowed('extract_prompt')"
                 @click="selectTagger(t.id)">{{ t.label }}</button>
             </div>
           </div>
@@ -256,20 +302,46 @@
         <button v-if="!followBottom" class="cm-jump" type="button" @click="scrollToBottom(true)" title="맨 아래로"><Icon name="arrow-down" size="14" /></button>
          <div class="cm-composer" :class="{ drag: dragOver }">
          <div class="cmp-generation-options">
-           <label>요청 <select v-model="composerMode" :disabled="!!busyId" aria-label="채팅 또는 생성 모드">
-             <option value="auto">자동</option><option value="chat">대화만</option>
-             <option value="image">이미지 생성</option><option value="video">영상 · H3 기본 품질</option>
-             <option value="extract_prompt">이미지 → 프롬프트</option>
-           </select></label>
-           <label v-if="generationRequest.mode === 'auto' || generationRequest.mode === 'image'">이미지 모델
-             <select v-model="generationRequest.family" :disabled="!!busyId" aria-label="이미지 생성 모델">
-               <option value="current">현재 선택 모델</option>
-               <option v-for="f in IMAGE_FAMILIES" :key="f.id" :value="f.id">{{ f.label }}</option>
+           <button
+             type="button"
+             role="switch"
+             class="cmp-preset-toggle"
+             :class="{ on: presetEnabled }"
+             :aria-checked="presetEnabled"
+             aria-label="대화 프리셋 사용"
+             :disabled="!!busyId"
+             :title="presetEnabled ? '프리셋 켜짐 — 클릭하면 프리셋을 끄고 일반 대화로 전환합니다' : '프리셋 꺼짐 — 일반 대화 중 (클릭하면 프리셋 다시 켜기)'"
+             @click="togglePresetEnabled"
+           >
+             <Icon name="sparkles" size="12" />
+             <span>{{ presetEnabled ? '프리셋 ON' : '프리셋 OFF · 일반 대화' }}</span>
+           </button>
+           <label v-if="presetEnabled" class="cmp-preset-scope">프리셋
+             <select :value="activePresetScope" :disabled="!!busyId" aria-label="모델별 대화 프리셋" @change="onPresetScopeSelect">
+               <option v-for="scope in CHAT_MODEL_PRESET_SCOPES" :key="scope.id" :value="scope.id">
+                 {{ scope.label }}{{ hasCustomModelPreset(scope.id, modelPresets) ? ' · 설정됨' : '' }}
+               </option>
              </select>
            </label>
+           <label>요청 <select v-model="composerMode" :disabled="!!busyId" aria-label="채팅 또는 생성 모드">
+             <option value="auto" :disabled="!isModeAllowed('auto')">자동</option>
+             <option value="chat" :disabled="!isModeAllowed('chat')">대화만</option>
+             <option value="image" :disabled="!isModeAllowed('image')">이미지 생성</option>
+             <option value="video" :disabled="!isModeAllowed('video')">영상 · H3 기본 품질</option>
+             <option value="extract_prompt" :disabled="!isModeAllowed('extract_prompt')">이미지 → 프롬프트</option>
+           </select></label>
+           <label v-if="(generationRequest.mode === 'auto' || generationRequest.mode === 'image') && (canUseCurrentImageFamily || availableImageFamilies.length)">이미지 모델
+             <select v-model="generationRequest.family" :disabled="!!busyId" aria-label="이미지 생성 모델">
+               <option v-if="canUseCurrentImageFamily" value="current">현재 선택 모델</option>
+               <option v-for="f in availableImageFamilies" :key="f.id" :value="f.id">{{ f.label }}</option>
+             </select>
+           </label>
+           <span v-if="activeModelLock" class="cmp-lock-badge" :title="`${activeScopeMeta.shortLabel} 프리셋이 켜져 있어 ${activeScopeMeta.shortLabel} 모델만 사용합니다`">
+             <Icon name="lock" size="11" /> {{ activeScopeMeta.shortLabel }} 전용
+           </span>
            <template v-if="generationRequest.mode === 'extract_prompt'">
              <label>추출 대상 <select v-model="generationRequest.family" :disabled="!!busyId" aria-label="프롬프트 추출 대상 모델">
-               <option v-for="f in EXTRACTION_FAMILIES" :key="f.id" :value="f.id">{{ f.label }}</option>
+               <option v-for="f in availableExtractionFamilies" :key="f.id" :value="f.id">{{ f.label }}</option>
              </select></label>
              <label>추출 방식 <select v-model="selectedTagger" :disabled="!!busyId" aria-label="프롬프트 추출 방식">
                <option v-for="t in CHAT_TAGGERS" :key="t.id" :value="t.id">{{ t.label }}</option>
@@ -287,6 +359,8 @@
              <input v-model.number="generationRequest.denoise" type="number" min="0.01" max="1" step="0.05" :disabled="!!busyId" aria-label="이미지 편집 변화량" />
            </label>
            <small v-if="generationRequest.mode === 'extract_prompt'">{{ selectedTagger === 'vlm' ? '선택한 비전 모델이 이미지를 직접 보고 프롬프트를 작성합니다.' : generationRequest.extractMode === 'detailed' ? '선택한 비전 모델이 이미지와 추출한 태그를 함께 읽습니다.' : '이미지마다 태그를 추출한 뒤 선택한 대화 모델이 프롬프트를 작성합니다.' }}</small>
+           <small v-else-if="!presetEnabled && generationRequest.mode === 'chat'">프리셋 꺼짐 — 지침 없이 일반 대화로 응답합니다.</small>
+           <small v-else-if="activeModelLock">{{ activeScopeMeta.shortLabel }} 프리셋 적용 중 — {{ activeScopeMeta.shortLabel }} 모델만 사용합니다.</small>
            <small v-else-if="structuredEnabled">JSON 스키마를 대화와 이미지 인식 응답에 적용합니다.</small>
          </div>
         <div v-if="attachments.length" class="cmp-attach">
@@ -333,8 +407,13 @@ import { vHostDialog } from '../utils/hostDialogs'
 import { mediaUrl } from '../utils/media.js'
 import { createMarkdownMemo } from '../utils/chatMarkdown'
 import { copyTextToClipboard } from '../utils/clipboard'
-import { CHAT_PROVIDERS, CHAT_SYSTEM_PRESETS, CHAT_TAGGERS, providerInfo as getProviderInfo, selectSystemPreset, type ChatTagger } from '../utils/chatSettings'
-import { artifactMarkdown, canSendChatInput, EXTRACTION_FAMILIES, IMAGE_FAMILIES, MAX_CHAT_IMAGES, type GenerationRequest } from '../utils/chatGeneration'
+import {
+  CHAT_MODEL_PRESET_SCOPES, CHAT_PROVIDERS, CHAT_SYSTEM_PRESETS, CHAT_TAGGERS,
+  hasCustomModelPreset, modelPresetPrompt, normalizePresetScope, presetScopeMeta,
+  providerInfo as getProviderInfo, selectSystemPreset,
+  type ChatPresetScope, type ChatTagger,
+} from '../utils/chatSettings'
+import { artifactMarkdown, canSendChatInput, MAX_CHAT_IMAGES, type GenerationRequest } from '../utils/chatGeneration'
 import { droppedImagePaths } from '../utils/dropPaths'
 import { appModalStack } from '../utils/modalStack'
 import { useModalLayer } from '../composables/useModalLayer'
@@ -359,7 +438,10 @@ const HERO_CARDS = [
 const {
   generationRequest, composerMode, selectedTagger, models, provider, model, url, modelsError, modelsLoading,
   structuredEnabled, schemaText, schemaAutosave, schemaSaveError, schemaSaveStatus, schemaError,
-  systemPrompt, personalSystemPrompt, modelInfo, modelInfoError, modelInfoLoading,
+  systemPrompt, personalSystemPrompt, presetEnabled, activePresetScope, modelPresets,
+  activeModelLock, isModeAllowed, availableImageFamilies, availableExtractionFamilies,
+  canUseCurrentImageFamily, togglePresetEnabled, selectPresetScope, setModelPresetPrompt, resetModelPresetPrompt,
+  modelInfo, modelInfoError, modelInfoLoading,
   thinkingLevel, chatOptions, deepThink,
   markPreferencesEdited, saveThinkingLevel, saveChatOptions, toggleThink, saveModel, saveSystemPrompt,
   schemaProblem, saveStructured, savePreferences, changeProvider, saveConnection,
@@ -538,6 +620,27 @@ function onTopModelSelect() {
 }
 const schemaExamplePending = ref(false)
 const systemPreset = ref('')
+const editingPresetScope = ref<ChatPresetScope>(activePresetScope.value)
+watch(activePresetScope, next => {
+  if (!showSystem.value) editingPresetScope.value = next
+})
+const activeScopeMeta = computed(() => presetScopeMeta(activePresetScope.value))
+const editingScopeMeta = computed(() => presetScopeMeta(editingPresetScope.value))
+const editorPromptLabel = computed(() => editingPresetScope.value === 'default'
+  ? '지침 — 공통 (기본) · 모든 대화의 맨 앞에 붙습니다'
+  : `지침 — ${editingScopeMeta.value.shortLabel} 전용 프리셋 · 적용 시 ${editingScopeMeta.value.shortLabel} 모델만 사용`)
+const editorSystemPrompt = computed({
+  get: () => editingPresetScope.value === 'default'
+    ? systemPrompt.value
+    : modelPresetPrompt(editingPresetScope.value, systemPrompt.value, modelPresets.value),
+  set: (value: string) => {
+    if (editingPresetScope.value === 'default') {
+      systemPrompt.value = value
+    } else {
+      modelPresets.value = { ...modelPresets.value, [editingPresetScope.value]: value }
+    }
+  },
+})
 const customSystemPresets = ref<InstructionPreset[]>([])
 const chatPresetsRef = ref<{ refresh: () => Promise<void>; busy: boolean } | null>(null)
 const selectedCustomPresetId = computed(() => systemPreset.value.startsWith('custom:') ? systemPreset.value.slice(7) : '')
@@ -774,10 +877,36 @@ onMounted(() => {
 onUnmounted(() => { _bottomObserver?.disconnect(); _bottomObserver = null })
 
 // ── 설정 화면 — 지침 프리셋 · 스키마 예제 (값 자체는 useChatPreferences) ──
+function selectEditingPresetScope(scope: ChatPresetScope) {
+  editingPresetScope.value = normalizePresetScope(scope)
+  systemPreset.value = ''
+}
+function onPresetScopeSelect(e: Event) {
+  const next = normalizePresetScope((e.target as HTMLSelectElement).value)
+  selectPresetScope(next)
+  editingPresetScope.value = next
+}
+function saveEditorSystemPrompt() {
+  if (editingPresetScope.value === 'default') saveSystemPrompt()
+  else setModelPresetPrompt(editingPresetScope.value, editorSystemPrompt.value)
+}
+function resetEditingModelPreset() {
+  if (editingPresetScope.value !== 'default') {
+    resetModelPresetPrompt(editingPresetScope.value)
+    systemPreset.value = ''
+  }
+}
 function applySystemPreset() {
   if (selectedCustomPresetId.value) {
     const preset = customSystemPresets.value.find(item => item.id === selectedCustomPresetId.value)
-    if (preset && typeof preset.instructions === 'string') { systemPrompt.value = preset.instructions; saveSystemPrompt() }
+    if (preset && typeof preset.instructions === 'string') {
+      setModelPresetPrompt(editingPresetScope.value, preset.instructions)
+    }
+    return
+  }
+  if (editingPresetScope.value !== 'default') {
+    const builtIn = CHAT_SYSTEM_PRESETS.find(item => item.id === systemPreset.value)
+    if (builtIn) setModelPresetPrompt(editingPresetScope.value, builtIn.prompt)
     return
   }
   const selected = selectSystemPreset(systemPreset.value, systemPrompt.value, personalSystemPrompt.value)
@@ -932,6 +1061,21 @@ onUnmounted(() => {
 .cm-opt-range input { width: 140px; accent-color: var(--accent); }
 .cm-opt-hint { flex-basis: 100%; font-size: var(--fs-label); color: var(--text-muted); }
 .cm-settings-hint { margin: 3px 0; color: var(--text-secondary); font-size: var(--fs-label); line-height: 1.6; }
+.cm-preset-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.cm-preset-switch { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: var(--radius-pill); border: 1px solid var(--border-strong); background: var(--bg-button); color: var(--text-secondary); font: inherit; font-size: var(--fs-label); font-weight: var(--fw-medium); white-space: nowrap; cursor: pointer; transition: background 140ms ease, border-color 140ms ease, color 140ms ease; }
+.cm-preset-switch:hover:not(:disabled) { border-color: var(--accent); color: var(--text-primary); }
+.cm-preset-switch.on { border-color: var(--accent); background: var(--accent-dim); color: var(--accent); font-weight: var(--fw-bold); }
+.cm-switch-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted); flex-shrink: 0; }
+.cm-preset-switch.on .cm-switch-dot { background: var(--accent); }
+.cm-scope-tabs { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.cm-scope-tab { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: var(--radius-pill); border: 1px solid var(--border); background: var(--bg-input); color: var(--text-secondary); font: inherit; font-size: var(--fs-label); white-space: nowrap; cursor: pointer; transition: background 140ms ease, border-color 140ms ease, color 140ms ease; }
+.cm-scope-tab:hover { border-color: var(--edge); color: var(--text-primary); }
+.cm-scope-tab.editing { border-color: var(--accent); background: var(--accent-dim); color: var(--text-primary); font-weight: var(--fw-bold); }
+.cm-scope-tab.applied:not(.editing) { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); color: var(--accent); }
+.cm-scope-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
+.cm-scope-action { height: 26px; padding: 0 9px; border-radius: var(--radius-base); border: 1px solid var(--border-strong); background: var(--bg-button); color: var(--text-primary); font: inherit; font-size: var(--fs-label); white-space: nowrap; cursor: pointer; }
+.cm-scope-action:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.cm-system textarea.dimmed { opacity: 0.6; }
 .cm-preset-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .cm-preset-row small { color: var(--text-muted); font-size: var(--fs-label); }
 .cm-preset-row select, .cm-thinking-level select { max-width: 100%; height: 28px; padding: 0 8px; color: var(--text-primary); background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-base); font: inherit; }
@@ -1037,7 +1181,12 @@ onUnmounted(() => {
 .cmp-send { width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; border-radius: 50%; border: 0; background: var(--accent-fill); color: var(--on-accent); cursor: pointer; }
 .cmp-send:disabled { opacity: .3; cursor: default; }
 .cmp-send.stop { background: var(--state-alert); color: white; }
-.cmp-generation-options { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.cmp-generation-options { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.cmp-preset-toggle { display: inline-flex; align-items: center; gap: 5px; min-height: 27px; padding: 0 10px; border-radius: var(--radius-pill); border: 1px solid var(--border-strong); background: var(--bg-input); color: var(--text-muted); font: inherit; font-size: var(--fs-label); font-weight: var(--fw-medium); white-space: nowrap; cursor: pointer; transition: background 140ms ease, border-color 140ms ease, color 140ms ease; }
+.cmp-preset-toggle:hover:not(:disabled) { border-color: var(--accent); color: var(--text-primary); }
+.cmp-preset-toggle.on { border-color: var(--accent); background: var(--accent-dim); color: var(--accent); font-weight: var(--fw-bold); }
+.cmp-preset-toggle:disabled { opacity: 0.45; cursor: default; }
+.cmp-lock-badge { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 0 8px; border-radius: var(--radius-pill); border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); background: var(--accent-dim); color: var(--accent); font-size: var(--fs-label); font-weight: var(--fw-medium); white-space: nowrap; }
 .cmp-generation-options label { display: flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: var(--fs-label); white-space: nowrap; }
 .cmp-generation-options select, .cmp-generation-options input { max-width: 230px; min-height: 27px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg-input); color: var(--text-primary); font: inherit; }
 .cmp-generation-options input { width: 64px; }

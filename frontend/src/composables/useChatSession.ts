@@ -5,6 +5,7 @@ import { applyGenerationEvent, MAX_CHAT_IMAGES, type ChatArtifact, type ChatExtr
   type GenerationRequest, type GenerationState } from '../utils/chatGeneration'
 import { appendPromptText } from '../utils/promptComments'
 import { createRefCountedSingleton } from '../utils/refCountedSingleton'
+import { presetScopeMeta } from '../utils/chatSettings'
 import { useChatPreferences } from './useChatPreferences'
 
 /**
@@ -162,15 +163,16 @@ function createChatSession() {
   /** 사용자 메시지를 붙이고 답을 요청한다. 스키마 검사 · 입력칸 비우기는 부르는 화면이 한다. */
   function sendMessage(thread: ChatThread, text: string, images: string[], request: GenerationRequest) {
     if (busyId.value) return false
-    if (images.length > MAX_CHAT_IMAGES || (request.mode === 'extract_prompt' && !images.length)) {
+    const effective = prefs.enforcePresetRequest(request)
+    if (images.length > MAX_CHAT_IMAGES || (effective.mode === 'extract_prompt' && !images.length)) {
       requestAction('show_toast', { type: 'warning', msg: images.length
         ? `이미지는 최대 ${MAX_CHAT_IMAGES}장까지 첨부할 수 있습니다.` : '프롬프트를 추출할 이미지를 첨부하세요.' })
       return false
     }
     const user: ChatMessage = { id: chatUid(), role: 'user', content: text, createdAt: Date.now() }
-    user.generationRequest = { ...request, hadImage: images.length > 0 }
+    user.generationRequest = { ...effective, hadImage: images.length > 0 }
     user.generationRequest.tagger ??= prefs.defaultTagger.value
-    if (request.mode === 'extract_prompt' && (request.family === 'current' || request.family === 'sdxl')) user.generationRequest.family = 'anima'
+    if (effective.mode === 'extract_prompt' && (effective.family === 'current' || effective.family === 'sdxl')) user.generationRequest.family = 'anima'
     if (images.length) user.images = [...images]
     thread.messages.push(user)
     if (!thread.title) thread.title = (text || '이미지').replace(/\s+/g, ' ').slice(0, 36)
@@ -182,6 +184,16 @@ function createChatSession() {
     const item = message.extractions?.[index]
     const thread = threads.value.find(t => t.messages.some(m => m.id === message.id))
     if (!thread || !item?.prompt || busyId.value) return false
+    const locked = prefs.activeModelLock.value
+    if (locked && locked !== item.family) {
+      const lockLabel = presetScopeMeta(locked).shortLabel
+      const itemLabel = presetScopeMeta(item.family).shortLabel
+      requestAction('show_toast', {
+        type: 'warning',
+        msg: `${lockLabel} 프리셋 적용 중에는 ${lockLabel} 모델만 사용할 수 있습니다. 프리셋을 공통 또는 ${itemLabel}로 바꾸세요.`,
+      })
+      return false
+    }
     return sendMessage(thread, item.prompt, [], {
       mode: item.family === 'h3' ? 'video' : 'image', family: item.family,
       duration: prefs.generationRequest.value.duration, denoise: prefs.generationRequest.value.denoise,
