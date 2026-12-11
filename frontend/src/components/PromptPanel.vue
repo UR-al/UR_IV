@@ -1237,8 +1237,8 @@ summary::-webkit-details-marker { display: none; }
 .neg-prompt { min-height: 30px; color: var(--state-alert-fg); border-color: color-mix(in srgb, var(--state-alert-fg) 32%, transparent); }
 .auto-grow { resize: none; overflow: hidden; min-height: 32px; }
 .token-info { font-size: var(--fs-label); color: var(--text-muted); }
-.prompt-actions { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
-.optimize-btn { height: 28px; padding: 0 12px; background: var(--bg-button); border: 1px solid var(--border); border-radius: var(--radius-base); color: var(--text-secondary); font-size: var(--fs-meta); font-weight: var(--fw-bold); cursor: pointer; display: inline-flex; align-items: center; gap: 5px; transition: background 140ms ease, border-color 140ms ease, color 140ms ease; }
+.prompt-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.optimize-btn { min-height: 28px; padding: 4px 10px; background: var(--bg-button); border: 1px solid var(--border); border-radius: var(--radius-base); color: var(--text-secondary); font-size: var(--fs-meta); font-weight: var(--fw-bold); cursor: pointer; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; flex-shrink: 0; line-height: 1.2; transition: background 140ms ease, border-color 140ms ease, color 140ms ease; }
 .optimize-btn:hover { border-color: var(--accent); color: var(--accent); }
 .optimize-btn.accent-tint { background: var(--accent-dim); border-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--accent); }
 .optimize-btn.accent-tint:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); border-color: var(--accent); }

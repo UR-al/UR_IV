@@ -37,7 +37,7 @@
           <span class="ws-left-title">프롬프트</span>
           <div class="ws-panel-actions">
             <button type="button" class="ws-panel-toggle" :class="{ active: isZen }" title="집중 모드 (좌·우 패널 접기/복원)" aria-label="집중 모드 전환" @click="toggleZen">
-              <Icon name="maximize" :size="12" /><span>집중</span>
+              <Icon name="target" :size="12" /><span>집중</span>
             </button>
             <button type="button" class="ws-panel-toggle" title="좌측 패널 접기" aria-label="좌측 패널 접기" @click="toggleLeft">
               <Icon name="chevron-left" :size="13" />

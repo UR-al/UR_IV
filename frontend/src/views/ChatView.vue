@@ -67,8 +67,26 @@
           <label>대화 공급자 <select v-model="provider" :disabled="!!busyId" @change="changeProvider"><option v-for="p in CHAT_PROVIDERS" :key="p.id" :value="p.id">{{ p.label }}</option></select></label>
           <label>서버 주소 <input v-model.trim="url" :disabled="!!busyId" :readonly="isCloudProvider && !canManageKeys" aria-label="대화 서버 주소"
             :placeholder="providerInfo.defaultUrl" :title="isCloudProvider && !canManageKeys ? '웹 모드는 공급자의 기본 주소를 사용합니다.' : undefined" @input="markPreferencesEdited" @change="saveConnection" /></label>
-          <label>모델 <input v-model.lazy.trim="model" list="chat-provider-models" :disabled="!!busyId" aria-label="대화 모델 이름" @input="markPreferencesEdited" @change="saveModel" /></label>
-          <datalist id="chat-provider-models"><option v-for="name in models" :key="name" :value="name"></option></datalist>
+          <div class="cm-model-field">
+            <span class="cm-field-label">모델</span>
+            <CustomSelect
+              v-if="topModelOptions.length"
+              v-model="model"
+              :options="topModelOptions"
+              :disabled="!!busyId"
+              placeholder="모델 선택..."
+              @update:modelValue="onTopModelSelect"
+            />
+            <input
+              v-else
+              v-model.lazy.trim="model"
+              :disabled="!!busyId"
+              aria-label="대화 모델 이름"
+              placeholder="모델 이름 입력..."
+              @input="markPreferencesEdited"
+              @change="saveModel"
+            />
+          </div>
           <button type="button" :disabled="modelsLoading || !!busyId" @click="requestModels">모델 목록 새로고침</button>
           <button type="button" class="cm-conn-test-btn" :disabled="connTesting || !!busyId" @click="testChatConnection">{{ connTesting ? '테스트 중…' : '연결 테스트' }}</button>
         </div>
@@ -508,6 +526,16 @@ const capabilityBadges = computed<CapabilityBadge[]>(() => {
   }
   return badges
 })
+const topModelOptions = computed<string[]>(() => {
+  const list = [...models.value]
+  const current = (model.value || '').trim()
+  if (current && !list.includes(current)) list.unshift(current)
+  return list
+})
+function onTopModelSelect() {
+  markPreferencesEdited()
+  saveModel()
+}
 const schemaExamplePending = ref(false)
 const systemPreset = ref('')
 const customSystemPresets = ref<InstructionPreset[]>([])
@@ -818,11 +846,13 @@ onUnmounted(() => {
 <style scoped>
 .chat-view { height: 100%; display: flex; position: relative; background: var(--bg-primary); overflow: hidden; }
 .cm-provider-row { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
-.cm-provider-row label { display: flex; flex: 1 1 180px; min-width: 0; flex-direction: column; gap: 4px; }
+.cm-provider-row label, .cm-provider-row .cm-model-field { display: flex; flex: 1 1 180px; min-width: 0; flex-direction: column; gap: 4px; }
+.cm-provider-row .cm-model-field { flex: 1 1 220px; }
+.cm-provider-row .cm-field-label { font-size: var(--fs-label); color: var(--text-muted); }
 .cm-provider-row input, .cm-provider-row select { min-width: 0; width: 100%; box-sizing: border-box; }
-.cm-provider-row input, .cm-provider-row select, .cm-provider-row button, .cm-structured button { padding: 7px 9px; color: var(--text-primary); background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-base); font: inherit; font-size: 12px; }
-.cm-provider-row button, .cm-structured button { background: var(--bg-button); cursor: pointer; transition: background 140ms ease, border-color 140ms ease; }
-.cm-provider-row button:hover:not(:disabled), .cm-structured button:hover:not(:disabled) { background: var(--bg-button-hover); border-color: var(--edge); }
+.cm-provider-row input, .cm-provider-row select, .cm-provider-row > button, .cm-structured button { padding: 7px 9px; color: var(--text-primary); background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-base); font: inherit; font-size: 12px; }
+.cm-provider-row > button, .cm-structured button { background: var(--bg-button); cursor: pointer; transition: background 140ms ease, border-color 140ms ease; }
+.cm-provider-row > button:hover:not(:disabled), .cm-structured button:hover:not(:disabled) { background: var(--bg-button-hover); border-color: var(--edge); }
 .cm-key-row { padding: 8px 0; }
 .cm-key-row span { align-self: center; font-size: var(--fs-label); color: var(--text-secondary); }
 .cm-key-row .cm-schema-error { color: var(--state-alert-fg); }
