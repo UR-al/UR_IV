@@ -117,6 +117,27 @@ describe('BackendGate.vue', () => {
       url: 'http://127.0.0.1:8188',
       workflowPath: '',
     })
+
+    // Selecting an unreachable backend passes allowOffline=true so UI entry succeeds immediately
+    const webuiStart = goButtons.find((b) => b.textContent.includes('WebUI 로 시작'))
+    expect(webuiStart).toBeDefined()
+    webuiStart!.props.onClick()
+    expect(onSelect).toHaveBeenCalledWith({
+      type: 'webui',
+      url: 'http://127.0.0.1:7860',
+      workflowPath: '',
+      allowOffline: true,
+    })
+
+    // Footer '백엔드 없이 시작' emits type='skip'
+    const skipBtn = byClass(mounted.root, 'gate-skip-btn')[0]
+    expect(skipBtn).toBeDefined()
+    skipBtn.props.onClick()
+    expect(onSelect).toHaveBeenCalledWith({
+      type: 'skip',
+      url: '',
+      workflowPath: '',
+    })
   })
 
   it('still shows workflow analysis summary when a custom workflow path is set', async () => {

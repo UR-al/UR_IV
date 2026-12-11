@@ -665,6 +665,21 @@ class WebUIMixin:
             self._emit_backend_selected(False, f'백엔드 설정 실패: {exc}')
             return
 
+        if bool(payload.get('allowOffline')):
+            # 응답이 없는 백엔드를 의도적으로 선택해 진입할 때는 info worker 실패로 게이트를
+            # 막지 않고 선택만 저장한 뒤 즉시 UI로 들어간다(나중에 켜면 상태바/진단에서 이어짐).
+            self._backend_gate_pending = False
+            self._backend_gate_awaiting = False
+            self._backend_startup_result = 'skipped'
+            try:
+                if hasattr(self, 'save_settings'):
+                    self.save_settings()
+            except Exception:
+                pass
+            self._apply_backend_startup_result()
+            self._emit_backend_selected(True)
+            return
+
         self._backend_gate_awaiting = True
         try:
             if hasattr(self, 'save_settings'):

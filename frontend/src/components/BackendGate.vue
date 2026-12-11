@@ -30,6 +30,9 @@
         <div v-if="error" class="gate-error" role="alert">
           <span class="gate-error-tag">연결 실패</span>
           <span class="gate-error-msg selectable">{{ error }}</span>
+          <button type="button" class="fld-btn gate-error-skip" :disabled="busy" @click="skipBackend">
+            연결 없이 열기
+          </button>
         </div>
 
         <!-- ── 1. URL 직접 연결 (WebUI / ComfyUI) ── -->
@@ -253,9 +256,14 @@
 
         <!-- ── 꼬리말 ── -->
         <footer class="gate-foot">
-          <button type="button" class="btn-quiet" :disabled="busy" @click="probeNow">
-            다시 확인
-          </button>
+          <div class="gate-foot-actions">
+            <button type="button" class="btn-quiet" :disabled="busy" @click="probeNow">
+              다시 확인
+            </button>
+            <button type="button" class="btn-quiet gate-skip-btn" :disabled="busy" @click="skipBackend">
+              백엔드 없이 시작
+            </button>
+          </div>
           <span v-if="busy || anyRuntimeBusy" class="gate-progress" role="status">
             {{ anyRuntimeBusy ? '백엔드 런타임을 준비하는 중…' : '연결하는 중…' }}
           </span>
@@ -327,7 +335,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   probe: [payload: { webuiUrl: string; comfyUrl: string }]
-  select: [payload: { type: 'webui' | 'comfyui'; url: string; workflowPath: string }]
+  select: [payload: { type: 'webui' | 'comfyui' | 'skip'; url: string; workflowPath: string; allowOffline?: boolean }]
   'pick-workflow': []
   'open-diagnostics': []
   dismiss: []
@@ -574,11 +582,19 @@ function probeNow() {
 
 function choose(type: 'webui' | 'comfyui') {
   if (props.busy) return
-  emit('select', {
+  const tone = type === 'webui' ? webui.value.tone : comfy.value.tone
+  const payload: { type: 'webui' | 'comfyui'; url: string; workflowPath: string; allowOffline?: boolean } = {
     type,
     url: (type === 'webui' ? webuiUrlLocal.value : comfyUrlLocal.value).trim(),
     workflowPath: workflowPathLocal.value.trim(),
-  })
+  }
+  if (tone === 'alert') payload.allowOffline = true
+  emit('select', payload)
+}
+
+function skipBackend() {
+  if (props.busy) return
+  emit('select', { type: 'skip', url: '', workflowPath: '' })
 }
 
 function onBackdrop() {
@@ -931,6 +947,8 @@ onUnmounted(() => {
 
 /* ── 꼬리말 ── */
 .gate-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+.gate-foot-actions { display: flex; align-items: center; gap: var(--sp-4); flex-wrap: wrap; }
+.gate-error-skip { margin-left: auto; flex-shrink: 0; }
 .gate-progress { font-size: var(--fs-label); color: var(--text-secondary); }
 
 .btn-quiet {

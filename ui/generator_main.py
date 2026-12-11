@@ -2999,8 +2999,8 @@ class GeneratorMainUI(
                 worker.cancel()
         except Exception:
             pass
-        # QThread 워커들 정지·짧게 대기 — Python 데몬 스레드가 아니므로 그냥 두고 종료하면
-        # 실행 중 파괴로 Qt 경고/드문 크래시 가능. 각 ~0.5초만 기다리고 안 끝나면 포기(워치독).
+        # QThread 워커들 정지·짧게 대기 — info_worker 같은 읽기 전용 HTTP 폴러는 취소 훅이 없고
+        # 곧장 os._exit(0)로 프로세스를 정리하므로 500ms씩 붙잡아 종료 체감을 늦추지 않는다.
         for _name in ('gen_worker', '_search_worker', 'info_worker',
                       '_vue_i2i_worker', '_vue_inpaint_worker',
                       '_ad_worker', '_ad_batch_worker', '_sam3_worker', '_sam3_batch_worker', '_refine_worker'):
@@ -3008,13 +3008,17 @@ class GeneratorMainUI(
                 w = getattr(self, _name, None)
                 if w is None or not hasattr(w, 'isRunning') or not w.isRunning():
                     continue
+                stopped = False
                 for _stopper in ('cancel', 'stop'):
                     fn = getattr(w, _stopper, None)
                     if callable(fn):
+                        stopped = True
                         try: fn()
                         except Exception: pass
                 try: w.quit()
                 except Exception: pass
+                if _name == 'info_worker' and not stopped:
+                    continue
                 try: w.wait(500)
                 except Exception: pass
             except Exception:
@@ -3032,6 +3036,16 @@ class GeneratorMainUI(
             pass
 
     def _quit_app(self):
+        # 사용자가 '종료'를 누른 즉시 창을 숨겨 체감 종료 지연을 없앤 뒤 백그라운드 정리를 마친다.
+        try:
+            hide_fn = getattr(self, 'hide', None)
+            if callable(hide_fn) and not getattr(self, 'web_mode', False):
+                hide_fn()
+                app = QApplication.instance()
+                if app is not None:
+                    app.processEvents()
+        except Exception:
+            pass
         # 덱 진행도는 뽑을 때마다 쓰지 않고 모아 둔다 — 종료 전에 남은 것을 저장한다.
         try:
             flush_deck = getattr(self, '_flush_deck_state', None)
@@ -3067,9 +3081,11 @@ class GeneratorMainUI(
     def _stop_owned_backend_runtimes(self) -> None:
         """앱이 시작한 process만 종료한다. 외부 URL/process는 절대 건드리지 않는다."""
         try:
-            from core.backend_runtime import get_backend_runtime_manager
+            from core.backend_runtime import peek_backend_runtime_manager
 
-            manager = get_backend_runtime_manager()
+            manager = peek_backend_runtime_manager()
+            if manager is None:
+                return
             # manager는 이 프로세스가 만든 live Popen handle만 보관하므로 외부
             # Forge/ComfyUI를 건드릴 수 없다.
             manager.stop_all_owned()

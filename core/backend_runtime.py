@@ -3426,6 +3426,12 @@ _MANAGER: BackendRuntimeManager | None = None
 _MANAGER_LOCK = threading.Lock()
 
 
+def peek_backend_runtime_manager() -> BackendRuntimeManager | None:
+    """Return the already-created singleton without lazily initializing it."""
+    with _MANAGER_LOCK:
+        return _MANAGER
+
+
 def get_backend_runtime_manager() -> BackendRuntimeManager:
     """Process-wide manager preserving the owned ``Popen`` handles."""
     global _MANAGER

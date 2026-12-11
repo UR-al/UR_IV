@@ -459,9 +459,10 @@ export interface BackendSelectionRequired {
 
 /** select_backend 페이로드 — url 은 고른 쪽 주소 하나만 보낸다 */
 export interface SelectBackendPayload {
-  type: 'webui' | 'comfyui'
+  type: 'webui' | 'comfyui' | 'skip'
   url: string
   workflowPath?: string
+  allowOffline?: boolean
 }
 
 /** backendSelected 이벤트 — 실패해도 게이트는 떠 있어야 하므로 error 를 함께 싣는다 */
