@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import inspect
 import io
 import secrets
 from collections.abc import Mapping
@@ -81,7 +82,7 @@ def needs_workspace_graph(settings, *, checkpoint="", comfy=False):
     if family in ("moss", "qwen", "krea2") or settings["reference_images"]:
         return True
     acceleration = settings.get("acceleration", {})
-    if acceleration.get("attention_mode", "sdpa") != "sdpa" or acceleration.get("torch_compile", "off") != "off":
+    if acceleration.get("attention_mode", "sdpa") != "sdpa":
         return True
     if family == "anima":
         return bool(settings.get("model_preset") or acceleration.get("spectrum")
@@ -233,7 +234,20 @@ def run_workspace_generation(backend, operation, payload, progress_callback=None
         check_required_nodes(built, set(schema))
         resolve_choices(built, schema)
         check_cancelled()
-        result = call_with_optional_cancel(backend.run_workflow, built["workflow"], progress_callback,
+        disable_preview = bool((settings.get("acceleration") or {}).get("disable_live_preview", False))
+        run_fn = backend.run_workflow
+        if disable_preview:
+            try:
+                sig = inspect.signature(run_fn)
+                if "disable_preview" in sig.parameters or any(
+                    p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+                ):
+                    def _run_no_preview(wf, cb=None, cc=None):
+                        return backend.run_workflow(wf, cb, cc, disable_preview=True)
+                    run_fn = _run_no_preview
+            except (TypeError, ValueError):
+                pass
+        result = call_with_optional_cancel(run_fn, built["workflow"], progress_callback,
                                            cancel_check=cancel_check)
         if not result.success:
             return result

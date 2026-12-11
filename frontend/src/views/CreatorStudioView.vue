@@ -647,6 +647,9 @@ function generateKrea() {
     use_textfusion: form.useTextFusion,
     attention_mode: activeFamily.value === 'krea2' ? acceleration.value.attention_mode : globalAcceleration.value.attention_mode,
     torch_compile: activeFamily.value === 'krea2' ? acceleration.value.torch_compile : globalAcceleration.value.torch_compile,
+    compile_vae: activeFamily.value === 'krea2' ? acceleration.value.compile_vae : globalAcceleration.value.compile_vae,
+    fast_png_transfer: activeFamily.value === 'krea2' ? acceleration.value.fast_png_transfer : globalAcceleration.value.fast_png_transfer,
+    disable_live_preview: activeFamily.value === 'krea2' ? acceleration.value.disable_live_preview : globalAcceleration.value.disable_live_preview,
     hires: form.hires, hiresScale: form.hiresScale, hiresDenoise: form.hiresDenoise,
   })
 }

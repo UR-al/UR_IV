@@ -633,8 +633,15 @@
                     type="button"
                     class="btn-pill compact"
                     :disabled="runtimeMutationDisabled(engineId)"
-                    title="32GB 이상 VRAM에서 모델 CPU 스왑 제거 (대형 영상 모델 실행 시 OOM 주의)"
-                    @click="applyComfyLosslessArgs('--use-pytorch-cross-attention --highvram --fast autotune')"
+                    title="SDXL·VAE Conv2d 최적화용 channels-last 메모리 레이아웃 추가 (완전 무손실)"
+                    @click="applyComfyLosslessArgs('--use-pytorch-cross-attention --fast autotune --force-channels-last')"
+                  >SDXL · VAE 특화 (+channels-last)</button>
+                  <button
+                    type="button"
+                    class="btn-pill compact"
+                    :disabled="runtimeMutationDisabled(engineId)"
+                    title="32GB 이상 VRAM에서 모델 CPU 스왑 제거 + channels-last (대형 영상 모델 실행 시 VRAM 주의)"
+                    @click="applyComfyLosslessArgs('--use-pytorch-cross-attention --highvram --fast autotune --force-channels-last')"
                   >무손실 32GB 상주 (+highvram)</button>
                 </div>
               </section>
@@ -1598,6 +1605,9 @@ function applyComfyLosslessArgs(presetArgs: string) {
   runtimeExtraArgsDirty.comfyui = presetArgs.trim() !== (runtimeEngines.comfyui.extraArgs || '').trim()
 }
 const accelerationSwitches = [
+  { key: 'compile_vae', label: 'VAE 전용 torch.compile (무손실 · LoRA 변경 무관)' },
+  { key: 'fast_png_transfer', label: '빠른 PNG 전송 (무손실 · ComfyUI 중복 저장 생략)' },
+  { key: 'disable_live_preview', label: '생성 중 중간 프리뷰 끄기 (무손실 · GPU 동기화 제거)' },
   { key: 'fp32_stream', label: 'MOSS FP32 Stream' },
   { key: 'spectrum', label: 'Spectrum 가속 (Opt-in)' },
   { key: 'qwen2d_vae', label: 'Anima Qwen2D VAE' },

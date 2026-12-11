@@ -390,7 +390,9 @@ class CreatorActionsMixin:
                 hires_params = {
                     **{key: params[key] for key in ("model_preset", "modelPreset", "sampler", "steps",
                                                     "cfg", "textfusion_strength", "textFusionStrength",
-                                                    "attention_mode", "torch_compile", "acceleration") if key in params},
+                                                    "attention_mode", "torch_compile", "compile_vae",
+                                                    "fast_png_transfer", "disable_live_preview",
+                                                    "acceleration") if key in params},
                     "use_textfusion": params.get("use_textfusion", params.get("useTextFusion", params.get("useTextFusionLora", False))),
                     "input_image": hires_name,
                     "source_size": self._creator_image_size(primary.data),
@@ -481,7 +483,8 @@ class CreatorActionsMixin:
         # V2V에는 네이티브 4스텝 경로가 없으므로 기본 PDMD를 적용하지 않는다.
         stored = prefs.get("workspaceAcceleration")
         if isinstance(stored, dict):
-            defaults = {key: stored[key] for key in ("h3_first_block_cache", "h3_motion_booster", "h3_pdmd_4step")
+            defaults = {key: stored[key] for key in ("h3_first_block_cache", "h3_motion_booster", "h3_pdmd_4step",
+                                                     "compile_vae", "fast_png_transfer", "disable_live_preview")
                         if type(stored.get(key)) is bool}
             if stored.get("attention_mode") in {"sage", "sdpa"}:
                 defaults["attention_mode"] = stored["attention_mode"]

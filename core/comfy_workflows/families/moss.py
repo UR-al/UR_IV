@@ -6,7 +6,9 @@ import math
 from collections.abc import Mapping
 
 from core.comfy_workflows import shared_edits
-from core.comfy_workflows.graph import WorkflowGraph, apply_attention, model_choice
+from core.comfy_workflows.graph import (
+    WorkflowGraph, add_image_output, apply_attention, apply_vae_compile, model_choice,
+)
 from core.creator_workflows import (
     CreatorWorkflowError, _choice, _integer, _number, _relative_filename, _text, workflow_result,
 )
@@ -78,6 +80,7 @@ def build(mode, params, object_info=None):
                   ("*9b*moss*image*.safetensors",), "CLIPLoader", "clip_name"), type="moss_image", device="default")
     vae = linked(graph, "VAELoader", vae_name=asset("moss_vae", "moss_image_vae_fp32.safetensors",
                  ("moss*vae*.safetensors",), "VAELoader", "vae_name"))
+    vae = apply_vae_compile(graph, vae, params, object_info)
     if flag(params, "fp32_stream", True):
         model = linked(graph, "MOSSStreamFP32", model=model)
     model = apply_attention(graph, model, params, object_info)
@@ -156,11 +159,12 @@ def build(mode, params, object_info=None):
                                                      object_info=object_info)
     image = generated_image(graph, params, sample, vae, source, mask, dims, object_info, fit_canvas=adapter_edit)
     prefix = _relative_filename(params.get("output_prefix", "Creator/MOSS"), "output_prefix")
-    output = graph.add_node("SaveImage", images=image, filename_prefix=prefix)
+    output = add_image_output(graph, image, prefix, params)
     metadata = dict(controls, **dimension_metadata(params, dims, source, mask),
                     uses_reference_image=bool(filenames), i2i_reference=adapter_edit)
     custom = ("MOSSStreamFP32", "MOSSi2iReference", "MOSSi2iTextEncode", "MOSSCaptionHelper",
               "SnapRefMossAdvanced", "MOSSImageLayoutStudio", "MossSpectrumKSampler",
-              "PathchSageAttentionKJ", "TorchCompileModelAdvanced", "LanPaint_KSampler", "URIVClothingComposite", "GemmaMossClothingComposite")
+              "PathchSageAttentionKJ", "TorchCompileModelAdvanced", "TorchCompileVAE",
+              "LanPaint_KSampler", "URIVClothingComposite", "GemmaMossClothingComposite")
     return workflow_result("moss_" + mode, graph.to_prompt(), [output], metadata, models=models,
                            family="moss", inputs=mode_inputs(mode), custom_node_types=custom)

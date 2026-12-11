@@ -113,6 +113,54 @@ def check_model_inputs(graph, object_info):
                     raise CreatorWorkflowError(f"{cls}.{key}: model {value!r} unavailable in /object_info")
 
 
+def apply_vae_compile(graph, vae_ref, params, object_info=None):
+    """Lossless VAE torch.compile (KJNodes TorchCompileVAE). Unaffected by LoRA weight changes."""
+    if not params.get("compile_vae", False):
+        return vae_ref
+    name = "TorchCompileVAE"
+    if object_info is not None and name not in object_info:
+        raise CreatorWorkflowError(f"VAE torch.compile requires {name}")
+    return graph.link(graph.add_node(
+        name,
+        vae=vae_ref,
+        backend="inductor",
+        fullgraph=False,
+        mode="default",
+        compile_encoder=True,
+        compile_decoder=True,
+    ))
+
+
+def rewire_vae_compile(prompt_dict, vae_node_id, params, object_info=None):
+    """Insert TorchCompileVAE after an existing VAELoader node in a template graph."""
+    if not params.get("compile_vae", False):
+        return prompt_dict
+    vae_id = str(vae_node_id)
+    if vae_id not in prompt_dict:
+        return prompt_dict
+    extended = WorkflowGraph(prompt_dict)
+    compiled = apply_vae_compile(extended, [vae_id, 0], params, object_info)
+    compile_id = compiled[0]
+    updated = extended.to_prompt()
+    for node_id, node in updated.items():
+        if node_id == compile_id:
+            continue
+        inputs = node.get("inputs")
+        if not isinstance(inputs, dict):
+            continue
+        for key, value in list(inputs.items()):
+            if isinstance(value, list) and len(value) == 2 and str(value[0]) == vae_id and value[1] == 0:
+                inputs[key] = list(compiled)
+    return updated
+
+
+def add_image_output(graph, image_ref, prefix, params):
+    """Emit PreviewImage (compress_level=1, no duplicate output/ write) when fast_png_transfer is enabled."""
+    if params.get("fast_png_transfer", False):
+        return graph.add_node("PreviewImage", images=image_ref)
+    return graph.add_node("SaveImage", images=image_ref, filename_prefix=prefix)
+
+
 def apply_torch_compile(graph, model_ref, params, object_info=None):
     """Lossless torch.compile kernel fusion (Inductor). Prefers KJNodes TorchCompileModelAdvanced."""
     mode = params.get("torch_compile", "off")

@@ -13,6 +13,9 @@ TORCH_COMPILE_MODES = ("off", "inductor_dynamic", "inductor_static")
 class AccelerationPolicy:
     attention_mode: str = "sdpa"
     torch_compile: str = "off"
+    compile_vae: bool = False
+    fast_png_transfer: bool = False
+    disable_live_preview: bool = False
     fp32_stream: bool = True
     spectrum: bool = False
     qwen2d_vae: bool = True
@@ -28,6 +31,22 @@ class AccelerationPolicy:
         for name, value in vars(self).items():
             if name not in ("attention_mode", "torch_compile") and type(value) is not bool:
                 raise ValueError(f"{name} must be a boolean")
+
+
+def lossless_acceleration_payload_from_prefs(prefs) -> dict:
+    """Extract lossless ComfyUI acceleration toggles stored in ui_prefs['workspaceAcceleration']."""
+    if not isinstance(prefs, dict):
+        return {}
+    stored = prefs.get("workspaceAcceleration")
+    if not isinstance(stored, dict):
+        return {}
+    out = {}
+    if stored.get("torch_compile") in TORCH_COMPILE_MODES and stored["torch_compile"] != "off":
+        out["torch_compile"] = stored["torch_compile"]
+    for key in ("compile_vae", "fast_png_transfer", "disable_live_preview"):
+        if stored.get(key) is True:
+            out[key] = True
+    return out
 
 
 @dataclass(frozen=True)
@@ -85,6 +104,7 @@ def _node_features(key):
         **common,
         "sage_attention": (("PathchSageAttentionKJ",),),
         "torch_compile": (("TorchCompileModelAdvanced",), ("TorchCompileModel",)),
+        "torch_compile_vae": (("TorchCompileVAE",),),
         **_FAMILY_FEATURES[key],
     }
 

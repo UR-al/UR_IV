@@ -47,6 +47,11 @@ _logger = get_logger('comfyui')
 _WS_IDLE_TIMEOUT_S = 600.0
 _WS_RECV_POLL_S = 1.0
 _HISTORY_POLL_S = 0.5
+# ComfyUI emits execution_success milliseconds before task_done registers /history.
+# Start at 20ms instead of sleeping a flat 500ms on every image.
+_HISTORY_POLL_SCHEDULE = (0.02, 0.05, 0.1, 0.25, _HISTORY_POLL_S)
+_REAL_REQUESTS_GET = requests.get
+_REAL_REQUESTS_POST = requests.post
 
 _MEDIA_OUTPUT_FIELDS = {
     'images': 'image',
@@ -309,6 +314,33 @@ class ComfyUIBackend(AbstractBackend):
         # schema at most once per distinct cause (see _schema_checked_causes).
         self._schema_causes_url = ""
         self._schema_causes: set = set()
+        self._http = requests.Session()
+
+    def _http_get(self, url: str, **kwargs):
+        if requests.get is _REAL_REQUESTS_GET:
+            return self._http.get(url, **kwargs)
+        return requests.get(url, **kwargs)
+
+    def _http_post(self, url: str, **kwargs):
+        if requests.post is _REAL_REQUESTS_POST:
+            return self._http.post(url, **kwargs)
+        return requests.post(url, **kwargs)
+
+    @staticmethod
+    def _payload_disables_preview(payload: Optional[Dict]) -> bool:
+        if not isinstance(payload, dict):
+            return False
+        if payload.get('disable_live_preview') is True:
+            return True
+        accel = payload.get('acceleration')
+        if isinstance(accel, dict) and accel.get('disable_live_preview') is True:
+            return True
+        ws = payload.get('_workspace_params')
+        if isinstance(ws, dict):
+            ws_accel = ws.get('acceleration')
+            if isinstance(ws_accel, dict) and ws_accel.get('disable_live_preview') is True:
+                return True
+        return False
 
     def _configured_workflow_path(self, mode: str) -> str:
         if mode == 'img2img':
@@ -796,7 +828,8 @@ class ComfyUIBackend(AbstractBackend):
     def _queue_and_wait(self, workflow: dict,
                         progress_callback: Optional[ProgressCallback] = None,
                         cancel_check: Optional[Callable[[], bool]] = None,
-                        *, allow_empty_outputs: bool = False) -> GenerationResult:
+                        *, allow_empty_outputs: bool = False,
+                        disable_preview: bool = False) -> GenerationResult:
         """워크플로우를 큐에 넣고 WebSocket으로 결과 대기"""
         ws = None
         try:
@@ -828,7 +861,7 @@ class ComfyUIBackend(AbstractBackend):
                 f'{ws_url}/ws?clientId={client_id}',
                 **ws_kwargs,
             )
-            if progress_callback:
+            if progress_callback and not disable_preview:
                 # New servers can attach prompt IDs to binary previews. Older
                 # servers ignore feature negotiation and retain event-1 frames.
                 ws.send(json.dumps({
@@ -840,11 +873,16 @@ class ComfyUIBackend(AbstractBackend):
             if cancel_check and cancel_check():
                 return GenerationResult(success=False, error="사용자가 작업을 취소했습니다.")
             _logger.info("프롬프트 제출 중...")
-            prompt_response = requests.post(
+            extra_data: Optional[dict] = None
+            if disable_preview:
+                extra_data = {'preview_method': 'none'}
+            elif progress_callback:
+                extra_data = {'preview_method': 'auto'}
+            prompt_response = self._http_post(
                 f'{self.api_url}/prompt',
                 json={
                     'prompt': workflow, 'client_id': client_id,
-                    **({'extra_data': {'preview_method': 'auto'}} if progress_callback else {}),
+                    **({'extra_data': extra_data} if extra_data else {}),
                 },
                 timeout=30
             )
@@ -1086,18 +1124,21 @@ class ComfyUIBackend(AbstractBackend):
         _logger.info(f"결과 미디어 다운로드 중... (prompt_id={prompt_id})")
 
         deadline = time.monotonic() + _WS_IDLE_TIMEOUT_S if wait_for_history else None
+        poll_attempt = 0
         while True:
             if cancel_check and cancel_check():
                 self._cancel_prompt(prompt_id)
                 return GenerationResult(success=False, error="사용자가 작업을 취소했습니다.")
-            history_response = requests.get(f'{self.api_url}/history/{prompt_id}', timeout=10)
+            history_response = self._http_get(f'{self.api_url}/history/{prompt_id}', timeout=10)
             history_response.raise_for_status()
             history = history_response.json()
             if deadline is None or not isinstance(history, dict) or prompt_id in history:
                 break
             if time.monotonic() >= deadline:
                 return GenerationResult(success=False, error="ComfyUI 실행 완료 후 히스토리 등록 대기 시간 초과")
-            time.sleep(_HISTORY_POLL_S)
+            delay = _HISTORY_POLL_SCHEDULE[min(poll_attempt, len(_HISTORY_POLL_SCHEDULE) - 1)]
+            poll_attempt += 1
+            time.sleep(delay)
 
         prompt_history = history.get(prompt_id, {}) if isinstance(history, dict) else {}
         if not isinstance(prompt_history, dict):
@@ -1170,7 +1211,7 @@ class ComfyUIBackend(AbstractBackend):
 
                     media_response = None
                     try:
-                        media_response = requests.get(
+                        media_response = self._http_get(
                             f'{self.api_url}/view',
                             params={
                                 'filename': filename,
@@ -1263,7 +1304,8 @@ class ComfyUIBackend(AbstractBackend):
     def run_workflow(self, workflow: Dict,
                      progress_callback: Optional[ProgressCallback] = None,
                      cancel_check: Optional[Callable[[], bool]] = None,
-                     *, allow_empty_outputs: bool = False) -> GenerationResult:
+                     *, allow_empty_outputs: bool = False,
+                     disable_preview: bool = False) -> GenerationResult:
         """Run an already prepared API-format workflow.
 
         Model-specific workflow packs can use this seam without depending on
@@ -1277,10 +1319,13 @@ class ComfyUIBackend(AbstractBackend):
                 success=False,
                 error="ComfyUI API 형식의 워크플로우가 필요합니다.",
             )
+        extra_kwargs: Dict = {}
         if allow_empty_outputs:
-            return self._queue_and_wait(
-                workflow, progress_callback, cancel_check, allow_empty_outputs=True,
-            )
+            extra_kwargs['allow_empty_outputs'] = True
+        if disable_preview:
+            extra_kwargs['disable_preview'] = True
+        if extra_kwargs:
+            return self._queue_and_wait(workflow, progress_callback, cancel_check, **extra_kwargs)
         if cancel_check is None:
             return self._queue_and_wait(workflow, progress_callback)
         return self._queue_and_wait(workflow, progress_callback, cancel_check)
@@ -1502,7 +1547,10 @@ class ComfyUIBackend(AbstractBackend):
             self._last_generation_context = {
                 'model_name': model_name, 'payload': copy.deepcopy(dict(payload)),
             }
-            if cancel_check is None:
+            disable_preview = self._payload_disables_preview(job_payload)
+            if disable_preview:
+                result = self._queue_and_wait(workflow, progress_callback, cancel_check, disable_preview=True)
+            elif cancel_check is None:
                 result = self._queue_and_wait(workflow, progress_callback)
             else:
                 result = self._queue_and_wait(workflow, progress_callback, cancel_check)
@@ -1671,7 +1719,10 @@ class ComfyUIBackend(AbstractBackend):
                 'model_name': model_name, 'payload': copy.deepcopy(dict(payload)),
             }
 
-            if cancel_check is None:
+            disable_preview = self._payload_disables_preview(job_payload)
+            if disable_preview:
+                result = self._queue_and_wait(workflow, progress_callback, cancel_check, disable_preview=True)
+            elif cancel_check is None:
                 result = self._queue_and_wait(workflow, progress_callback)
             else:
                 result = self._queue_and_wait(workflow, progress_callback, cancel_check)

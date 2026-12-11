@@ -9,7 +9,9 @@ from core.creator_workflows import (
     _hires_size, _integer, _node, _normalize_params, _number, _ref,
     _relative_filename, _resolve_model_preset, _size, _text, workflow_result,
 )
-from core.comfy_workflows.graph import WorkflowGraph, apply_attention, resolve_creator_models
+from core.comfy_workflows.graph import (
+    WorkflowGraph, apply_attention, resolve_creator_models, rewire_vae_compile,
+)
 from core.generation_family import KREA2_SEED_MAX
 from core.comfy_workflows import shared_edits
 
@@ -157,12 +159,19 @@ def build(mode, params, object_info=None):
         model = apply_attention(extended, prompt[sampler]["inputs"]["model"], params, object_info)
         extended.set_input(sampler, "model", model)
         prompt = extended.to_prompt()
+    prompt = rewire_vae_compile(prompt, "3", params, object_info)
+    if params.get("fast_png_transfer", False):
+        for out_id in outputs:
+            node = prompt.get(str(out_id))
+            if isinstance(node, dict) and node.get("class_type") == "SaveImage":
+                node["class_type"] = "PreviewImage"
+                node["inputs"] = {"images": node["inputs"]["images"]}
     return workflow_result(mode, prompt, outputs, metadata, models=models, family="krea2",
                            inputs=["prompt", "reference_images?"], outputs=["image"],
                            custom_node_types=(_GUIDE_CARD, _GUIDE_STACK, _SLIDER_CARD, _SLIDER_STACK,
                                               "Krea2EditGroundedEncode", "Krea2EditModelPatch",
                                               "LanPaint_KSampler", "URIVClothingComposite", "GemmaMossClothingComposite",
-                                              "PathchSageAttentionKJ", "TorchCompileModelAdvanced"))
+                                              "PathchSageAttentionKJ", "TorchCompileModelAdvanced", "TorchCompileVAE"))
 
 
 def _build_krea2_t2i(

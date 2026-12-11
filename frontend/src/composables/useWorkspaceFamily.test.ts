@@ -79,10 +79,33 @@ describe('image workspaces', () => {
     expect(state.openHubOnStart.value).toBe(true)
     expect(state.h3Acceleration.value.h3_pdmd_4step).toBe(false)
     expect(state.acceleration.value.torch_compile).toBe('off')
-    state.setAcceleration({ torch_compile: 'inductor_dynamic' })
-    expect(state.acceleration.value.torch_compile).toBe('inductor_dynamic')
-    expect(state.h3Acceleration.value.torch_compile).toBe('inductor_dynamic')
-    expect(state.workspaceParams()).toMatchObject({ torch_compile: 'inductor_dynamic' })
+    expect(state.acceleration.value.compile_vae).toBe(false)
+    expect(state.acceleration.value.fast_png_transfer).toBe(false)
+    expect(state.acceleration.value.disable_live_preview).toBe(false)
+    state.setAcceleration({
+      torch_compile: 'inductor_dynamic',
+      compile_vae: true,
+      fast_png_transfer: true,
+      disable_live_preview: true,
+    })
+    expect(state.acceleration.value).toMatchObject({
+      torch_compile: 'inductor_dynamic',
+      compile_vae: true,
+      fast_png_transfer: true,
+      disable_live_preview: true,
+    })
+    expect(state.h3Acceleration.value).toMatchObject({
+      torch_compile: 'inductor_dynamic',
+      compile_vae: true,
+      fast_png_transfer: true,
+      disable_live_preview: true,
+    })
+    expect(state.workspaceParams()).toMatchObject({
+      torch_compile: 'inductor_dynamic',
+      compile_vae: true,
+      fast_png_transfer: true,
+      disable_live_preview: true,
+    })
     state.restoreWorkspacePrefs({ workspaceAcceleration: { torch_compile: 'invalid_mode' } })
     expect(state.acceleration.value.torch_compile).toBe('inductor_dynamic')
   })

@@ -3,7 +3,7 @@ from core.creator_workflows import (
     CreatorWorkflowError, _IMAGE_EXTENSIONS, _boolean, _integer, _number,
     _relative_filename, _size, workflow_result,
 )
-from ..graph import WorkflowGraph, apply_attention, model_choice
+from ..graph import WorkflowGraph, add_image_output, apply_attention, apply_vae_compile, model_choice
 from ..shared_edits import apply_lanpaint_sampler, finish_edit, prepare_edit, reference_images
 
 
@@ -21,7 +21,7 @@ def build(mode, params, object_info=None):
     graph = WorkflowGraph()
     loader = graph.add_node("CheckpointLoaderSimple", ckpt_name=checkpoint)
     model = apply_attention(graph, graph.link(loader), params, object_info)
-    clip, vae = graph.link(loader, 1), graph.link(loader, 2)
+    clip, vae = graph.link(loader, 1), apply_vae_compile(graph, graph.link(loader, 2), params, object_info)
     pos = graph.link(graph.add_node("CLIPTextEncode", clip=clip, text=params.get("prompt", "")))
     neg = graph.link(graph.add_node("CLIPTextEncode", clip=clip, text=params.get("negative_prompt", "")))
     if refs:
@@ -62,7 +62,7 @@ def build(mode, params, object_info=None):
     decoded = graph.link(graph.add_node("VAEDecode", samples=graph.link(sampler), vae=vae))
     image = finish_edit(graph, params, original, decoded, mask, object_info)
     prefix = _relative_filename(params.get("output_prefix", "SDXL/image"), "output_prefix")
-    save = graph.add_node("SaveImage", images=image, filename_prefix=prefix)
+    save = add_image_output(graph, image, prefix, params)
     return workflow_result("sdxl_" + mode, graph.to_prompt(), [save],
                            {"seed": sampler_inputs["seed"], "steps": sampler_inputs["steps"]},
                            models={"checkpoint": checkpoint}, family="sdxl")

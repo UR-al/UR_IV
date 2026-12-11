@@ -9,7 +9,9 @@ from core.creator_workflows import (
     _relative_filename, _requested_frames, _resolve_model_preset, _size, _text,
     workflow_result,
 )
-from core.comfy_workflows.graph import WorkflowGraph, apply_attention, choices_for, model_choice, resolve_creator_models
+from core.comfy_workflows.graph import (
+    WorkflowGraph, apply_attention, choices_for, model_choice, resolve_creator_models, rewire_vae_compile,
+)
 from core.h3_conditioning_cache import DEFAULT_MAX_BYTES, DEFAULT_MAX_ENTRIES, split_workflow
 
 
@@ -33,6 +35,7 @@ _CUSTOM = {
     "GemmaPersonSwapAutoPrompt", "ForgeNeoH3ConditioningCachePrepare", "ForgeNeoH3ConditioningCacheLoad",
     "PathchSageAttentionKJ",
     "TorchCompileModelAdvanced",
+    "TorchCompileVAE",
 }
 
 
@@ -303,6 +306,7 @@ def build(mode, params=None, object_info=None):
         prompt_graph.set_input("8", "model", patched)
         prompt_graph.set_input("10", "model", patched)
         graph = prompt_graph.to_prompt()
+    graph = rewire_vae_compile(graph, "3", params, object_info)
     metadata = dict(width=width, height=height, frames=frames, requested_frames=requested_frames,
                     duration=seconds, fps=fps, quality=quality, steps=steps, seed=seed, audio=audio is not None)
     if swap:

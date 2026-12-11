@@ -6,7 +6,9 @@ from collections.abc import Mapping
 
 from core.comfy_workflows import shared_edits
 from core.comfy_workflows.shared_edits import restore_png_alpha
-from core.comfy_workflows.graph import WorkflowGraph, apply_attention, model_choice
+from core.comfy_workflows.graph import (
+    WorkflowGraph, add_image_output, apply_attention, apply_vae_compile, model_choice,
+)
 from core.creator_workflows import (
     CreatorWorkflowError, _IMAGE_EXTENSIONS, _SAMPLERS, _align, _boolean,
     _choice, _integer, _normalize_params, _number, _relative_filename, _size,
@@ -102,6 +104,7 @@ def build(mode, params, object_info=None):
     model = graph.add_node("UNETLoader", unet_name=models["qwen21_unet"], weight_dtype="default")
     clip = graph.add_node("CLIPLoader", clip_name=models["qwen21_clip"], type="qwen_image", device="default")
     vae = graph.link(graph.add_node("VAELoader", vae_name=models["qwen21_vae"]))
+    vae = apply_vae_compile(graph, vae, params, object_info)
     encode_inputs = dict(clip=graph.link(clip), prompt=prompt, negative_prompt=negative, resolution=resolution)
     original = alpha = mask = None
     for index, filename in enumerate(filenames, 1):
@@ -157,9 +160,10 @@ def build(mode, params, object_info=None):
         edited = graph.link(graph.add_node("ImageCrop", image=edited, width=width, height=height,
                                            x=(_align(width, 32) - width) // 2,
                                            y=(_align(height, 32) - height) // 2))
-    output = graph.add_node("SaveImage", images=edited, filename_prefix=prefix)
+    output = add_image_output(graph, edited, prefix, params)
     return workflow_result(mode, graph.to_prompt(), [output], metadata, models=models,
                            family="qwen", inputs=["prompt", "input_image?", "reference_images?"]
                            if filenames else ["prompt"], outputs=["image"],
                            custom_node_types=("LanPaint_KSampler", "URIVClothingComposite",
-                                              "GemmaMossClothingComposite", "PathchSageAttentionKJ", "TorchCompileModelAdvanced"))
+                                              "GemmaMossClothingComposite", "PathchSageAttentionKJ",
+                                              "TorchCompileModelAdvanced", "TorchCompileVAE"))

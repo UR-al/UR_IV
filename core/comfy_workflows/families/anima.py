@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 from core.comfy_workflows import shared_edits
-from core.comfy_workflows.graph import WorkflowGraph, apply_attention, model_choice
+from core.comfy_workflows.graph import (
+    WorkflowGraph, add_image_output, apply_attention, apply_vae_compile, model_choice,
+)
 from core.creator_workflows import (
     CreatorWorkflowError, _choice, _relative_filename, _text, workflow_result,
 )
@@ -112,6 +114,7 @@ def build(mode, params, object_info=None):
         vae_default, vae_patterns = "qwen_image_vae.safetensors", ()
     vae = linked(graph, "VAELoader", vae_name=asset("anima_vae", vae_default, vae_patterns,
                                                     "VAELoader", "vae_name"))
+    vae = apply_vae_compile(graph, vae, params, object_info)
     dims = canvas(params)
     _, _, iw, ih = dims
     source, mask = edit_source(graph, params, mode, object_info)
@@ -154,14 +157,15 @@ def build(mode, params, object_info=None):
                                                      object_info=object_info)
     image = generated_image(graph, params, sample, vae, source, mask, dims, object_info)
     prefix = _relative_filename(params.get("output_prefix", "Creator/Anima"), "output_prefix")
-    output_ids = [graph.add_node("SaveImage", images=image, filename_prefix=prefix)]
+    output_ids = [add_image_output(graph, image, prefix, params)]
     if heatmap:
-        output_ids.append(graph.add_node("SaveImage", images=heatmap, filename_prefix=prefix + "_attention"))
+        output_ids.append(add_image_output(graph, heatmap, prefix + "_attention", params))
     metadata = dict(controls, **dimension_metadata(params, dims, source, mask),
                     anima_variant=variant, uses_reference_image=bool(filenames))
     custom = ("ForgeNeoAnima38V2Loader", "ForgeNeoAnimaQwen35Loader", "ForgeNeoAnima38V2Prompt",
               "GemmaAnimaIPAdapterLoader", "GemmaAnimaIPAdapterApply", "GemmaAnimaIPAdapterVisualize",
               "SnapRef", "SnapRefMixSockets", "SpectrumKSampler", "AnimaPromptFormatter",
-              "PathchSageAttentionKJ", "TorchCompileModelAdvanced", "LanPaint_KSampler", "URIVClothingComposite", "GemmaMossClothingComposite")
+              "PathchSageAttentionKJ", "TorchCompileModelAdvanced", "TorchCompileVAE",
+              "LanPaint_KSampler", "URIVClothingComposite", "GemmaMossClothingComposite")
     return workflow_result("anima_" + mode, graph.to_prompt(), output_ids, metadata, models=assets,
                            family="anima", inputs=mode_inputs(mode), custom_node_types=custom)

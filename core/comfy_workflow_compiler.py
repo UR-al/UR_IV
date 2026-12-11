@@ -1143,6 +1143,8 @@ class ComfyWorkflowCompiler:
             # HiFlow 는 txt2img Hires.fix 의 hires 패스에서만 돈다(sam-extra _hiflow_attach)
             hiflow_pass=mode == "txt2img" and _bool(payload.get("enable_hr")),
         )
+        model = self._add_torch_compile(graph, model, payload, warnings)
+        vae = self._add_vae_compile(graph, vae, payload, warnings)
         latent = self._add_latent(
             graph, mode, vae, payload,
             uploaded_image=uploaded_image, uploaded_mask=uploaded_mask,
@@ -1475,6 +1477,76 @@ class ComfyWorkflowCompiler:
         model, clip = self._add_loras(graph, model, clip, loras, anima_plan)
         return self._add_negpip(graph, model, clip, payload)
 
+    def _add_torch_compile(
+        self,
+        graph: _Graph,
+        model: list,
+        payload: Mapping[str, Any],
+        warnings: Optional[list] = None,
+    ) -> list:
+        """Apply lossless Inductor torch.compile after LoRAs/base patches when opted in."""
+        accel = payload.get("acceleration") if isinstance(payload.get("acceleration"), Mapping) else {}
+        mode = str(payload.get("torch_compile") or accel.get("torch_compile") or "off").strip()
+        if mode not in ("inductor_dynamic", "inductor_static"):
+            return model
+        info = self.object_info
+        if info is None or "TorchCompileModelAdvanced" in info:
+            is_dynamic = mode == "inductor_dynamic"
+            node_id = graph.add("TorchCompileModelAdvanced", {
+                "model": model,
+                "backend": "inductor",
+                "fullgraph": False,
+                "mode": "default" if is_dynamic else "max-autotune-no-cudagraphs",
+                "dynamic": "true" if is_dynamic else "false",
+                "compile_transformer_blocks_only": True,
+                "dynamo_cache_size_limit": 64,
+                "debug_compile_keys": False,
+                "disable_dynamic_vram": True,
+            }, "Lossless torch.compile")
+            return [node_id, 0]
+        if "TorchCompileModel" in info:
+            node_id = graph.add("TorchCompileModel", {
+                "model": model,
+                "backend": "inductor",
+            }, "Lossless torch.compile")
+            return [node_id, 0]
+        if isinstance(warnings, list):
+            warnings.append({
+                "code": "torch_compile_unavailable",
+                "message": "ComfyUI에 TorchCompileModelAdvanced/TorchCompileModel 노드가 없어 일반 모드로 실행합니다.",
+            })
+        return model
+
+    def _add_vae_compile(
+        self,
+        graph: _Graph,
+        vae: list,
+        payload: Mapping[str, Any],
+        warnings: Optional[list] = None,
+    ) -> list:
+        """Apply lossless TorchCompileVAE when opted in (unaffected by LoRA swaps)."""
+        accel = payload.get("acceleration") if isinstance(payload.get("acceleration"), Mapping) else {}
+        enabled = payload.get("compile_vae") is True or accel.get("compile_vae") is True
+        if not enabled:
+            return vae
+        info = self.object_info
+        if info is None or "TorchCompileVAE" in info:
+            node_id = graph.add("TorchCompileVAE", {
+                "vae": vae,
+                "backend": "inductor",
+                "fullgraph": False,
+                "mode": "default",
+                "compile_encoder": True,
+                "compile_decoder": True,
+            }, "Lossless VAE torch.compile")
+            return [node_id, 0]
+        if isinstance(warnings, list):
+            warnings.append({
+                "code": "vae_compile_unavailable",
+                "message": "ComfyUI에 TorchCompileVAE 노드(KJNodes)가 없어 일반 VAE로 실행합니다.",
+            })
+        return vae
+
     @staticmethod
     def _add_output_image(
         graph: _Graph, image: list, payload: Mapping[str, Any],
@@ -1487,8 +1559,12 @@ class ComfyWorkflowCompiler:
         other callers send False or omit it (Forge's API default), so their
         result is returned through ComfyUI's temp ``PreviewImage`` instead of
         accumulating in ComfyUI/output.  Both are read back the same way.
+        When ``fast_png_transfer`` is enabled, always use ``PreviewImage``
+        (``compress_level=1``, bit-exact pixels without duplicate output/ disk write).
         """
-        if _bool(payload.get("save_images"), False):
+        accel = payload.get("acceleration") if isinstance(payload.get("acceleration"), Mapping) else {}
+        fast_png = payload.get("fast_png_transfer") is True or accel.get("fast_png_transfer") is True
+        if not fast_png and _bool(payload.get("save_images"), False):
             return graph.add("SaveImage", {
                 "images": image,
                 "filename_prefix": str(payload.get("filename_prefix") or default_prefix),

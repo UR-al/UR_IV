@@ -2015,12 +2015,17 @@ class BackendRuntimeLaunchArgsImportTests(BackendRuntimeTestCase):
         self.manager.execute("comfyui", "install")
         with mock.patch.dict(os.environ, {}, clear=False):
             for key in ("TORCHINDUCTOR_FX_GRAPH_CACHE", "TORCHINDUCTOR_AUTOGRAD_CACHE",
+                        "TORCHINDUCTOR_BUNDLE_TRITON_INTO_FX_GRAPH_CACHE",
+                        "TORCHINDUCTOR_USE_STATIC_CUDA_LAUNCHER", "TORCHINDUCTOR_SHAPE_PADDING",
                         "TORCHINDUCTOR_CACHE_DIR", "PYTORCH_CUDA_ALLOC_CONF"):
                 os.environ.pop(key, None)
             self.manager.execute("comfyui", "start")
         env = self.adapter.start_calls[-1]["env"]
         self.assertEqual(env["TORCHINDUCTOR_FX_GRAPH_CACHE"], "1")
         self.assertEqual(env["TORCHINDUCTOR_AUTOGRAD_CACHE"], "1")
+        self.assertEqual(env["TORCHINDUCTOR_BUNDLE_TRITON_INTO_FX_GRAPH_CACHE"], "1")
+        self.assertEqual(env["TORCHINDUCTOR_USE_STATIC_CUDA_LAUNCHER"], "1")
+        self.assertEqual(env["TORCHINDUCTOR_SHAPE_PADDING"], "1")
         self.assertEqual(env["PYTORCH_CUDA_ALLOC_CONF"], "expandable_segments:True")
         self.assertTrue(env["TORCHINDUCTOR_CACHE_DIR"].endswith("torchinductor_cache"))
         self.assertTrue(Path(env["TORCHINDUCTOR_CACHE_DIR"]).is_dir())

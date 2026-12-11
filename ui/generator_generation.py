@@ -427,11 +427,14 @@ class GenerationMixin:
             payload['_workspace_params'] = copy.deepcopy(workspace)
             payload['_generation_family'] = workspace['family']
         elif get_backend_type() == BackendType.COMFYUI and not self._is_krea2_generation():
+            from core.model_capabilities import lossless_acceleration_payload_from_prefs
             from core.ui_prefs import read_ui_prefs
             from core.spectrum_settings import spectrum_payload_from_prefs
             from ui.comfy_workflow_actions import quality_preset_payload
             try:
-                payload.update(spectrum_payload_from_prefs(read_ui_prefs()))
+                prefs = read_ui_prefs()
+                payload.update(spectrum_payload_from_prefs(prefs))
+                payload.update(lossless_acceleration_payload_from_prefs(prefs))
                 payload.update(quality_preset_payload(payload, host=self, endpoint=get_backend().api_url))
                 if prompt_override is None:
                     if comfy_workflow_snapshot is not None:
@@ -858,7 +861,10 @@ class GenerationMixin:
         self._apply_postprocess_chain(payload, target='i2i')
         from backends import BackendType, get_backend_type, get_backend
         if get_backend_type() == BackendType.COMFYUI and not self._is_krea2_generation():
+            from core.model_capabilities import lossless_acceleration_payload_from_prefs
+            from core.ui_prefs import read_ui_prefs
             from core.comfy_workflow_controls import snapshot_comfy_payload
+            payload.update(lossless_acceleration_payload_from_prefs(read_ui_prefs()))
             payload.update(snapshot_comfy_payload(get_backend(), payload, 'img2img'))
         return payload
 
