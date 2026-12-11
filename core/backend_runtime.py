@@ -2750,6 +2750,17 @@ class BackendRuntimeManager:
                         seen[flag].add(marker)
                         argv.extend([flag, path])
         else:
+            # 무손실 추론 최적화 환경변수:
+            # - TORCHINDUCTOR_*_CACHE: torch.compile 그래프를 디스크에 영구 보존해 재시작 시 리컴파일 방지
+            # - PYTORCH_CUDA_ALLOC_CONF: expandable_segments로 VRAM 파편화 감소 (수치 동일 · 100% 무손실)
+            # setdefault로 사용자가 시스템/배치에서 지정한 값은 그대로 존중한다.
+            inductor_cache = data / "torchinductor_cache"
+            if materialize:
+                inductor_cache.mkdir(parents=True, exist_ok=True)
+            env.setdefault("TORCHINDUCTOR_FX_GRAPH_CACHE", "1")
+            env.setdefault("TORCHINDUCTOR_AUTOGRAD_CACHE", "1")
+            env.setdefault("TORCHINDUCTOR_CACHE_DIR", str(inductor_cache))
+            env.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
             extra_paths = (
                 self._write_comfy_model_paths()
                 if materialize

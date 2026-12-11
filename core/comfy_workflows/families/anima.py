@@ -162,6 +162,6 @@ def build(mode, params, object_info=None):
     custom = ("ForgeNeoAnima38V2Loader", "ForgeNeoAnimaQwen35Loader", "ForgeNeoAnima38V2Prompt",
               "GemmaAnimaIPAdapterLoader", "GemmaAnimaIPAdapterApply", "GemmaAnimaIPAdapterVisualize",
               "SnapRef", "SnapRefMixSockets", "SpectrumKSampler", "AnimaPromptFormatter",
-              "PathchSageAttentionKJ", "LanPaint_KSampler", "URIVClothingComposite", "GemmaMossClothingComposite")
+              "PathchSageAttentionKJ", "TorchCompileModelAdvanced", "LanPaint_KSampler", "URIVClothingComposite", "GemmaMossClothingComposite")
     return workflow_result("anima_" + mode, graph.to_prompt(), output_ids, metadata, models=assets,
                            family="anima", inputs=mode_inputs(mode), custom_node_types=custom)

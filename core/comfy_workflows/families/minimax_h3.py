@@ -32,6 +32,7 @@ _CUSTOM = {
     "GemmaH3LoadConditioning", "GemmaVideoReferencePreprocessor", "GemmaPersonSwapVideo",
     "GemmaPersonSwapAutoPrompt", "ForgeNeoH3ConditioningCachePrepare", "ForgeNeoH3ConditioningCacheLoad",
     "PathchSageAttentionKJ",
+    "TorchCompileModelAdvanced",
 }
 
 
@@ -296,7 +297,7 @@ def build(mode, params=None, object_info=None):
     if save_file:
         graph["30"] = _node("GemmaH3SaveConditioning", filename=save_file, conditioning=positive)
         outputs.append("30")
-    if params.get("attention_mode", "sdpa") != "sdpa":
+    if params.get("attention_mode", "sdpa") != "sdpa" or params.get("torch_compile", "off") != "off":
         prompt_graph = WorkflowGraph(graph)
         patched = apply_attention(prompt_graph, model, params, object_info)
         prompt_graph.set_input("8", "model", patched)

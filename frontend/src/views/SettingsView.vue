@@ -56,6 +56,18 @@
                   <option value="sage">SageAttention (Opt-in, 품질 저하 주의)</option>
                 </select>
               </div>
+              <div class="toggle-row">
+                <div class="def-field">
+                  <label for="workspace-torch-compile">torch.compile 무손실 커널 퓨전</label>
+                  <small class="hint-inline">수학적 손실 없이 연산 커널을 합쳐 가속합니다. 동적 해상도 모드는 해상도가 바뀌어도 리컴파일을 방지하며, Inductor 디스크 캐시를 자동 사용합니다.</small>
+                </div>
+                <select id="workspace-torch-compile" class="policy-select" :value="acceleration.torch_compile"
+                  @change="setAcceleration({ torch_compile: normalizeTorchCompileMode(($event.target as HTMLSelectElement).value) })">
+                  <option value="off">끔 (기본)</option>
+                  <option value="inductor_dynamic">Inductor 동적 해상도 (권장 · 해상도 변경 지원)</option>
+                  <option value="inductor_static">Inductor 고정 해상도 최대 속도 (Max-Autotune)</option>
+                </select>
+              </div>
               <div v-for="option in accelerationSwitches" :key="option.key" class="toggle-row">
                 <span>{{ option.label }}</span>
                 <ToggleSwitch :model-value="acceleration[option.key]" :aria-label="option.label"
@@ -607,6 +619,23 @@
                     :title="runtimeMutationTitle"
                     @click="saveRuntimeExtraArgs(engineId)"
                   >저장</button>
+                </div>
+                <div v-if="engineId === 'comfyui'" class="runtime-arg-presets">
+                  <span class="runtime-arg-presets-label">무손실 추천 프리셋</span>
+                  <button
+                    type="button"
+                    class="btn-pill compact"
+                    :disabled="runtimeMutationDisabled(engineId)"
+                    title="PyTorch cuDNN SDPA 무손실 + cuDNN Conv 벤치마크 (대형 모델 포함 안전)"
+                    @click="applyComfyLosslessArgs('--use-pytorch-cross-attention --fast autotune')"
+                  >무손실 기본 (SDPA + Autotune)</button>
+                  <button
+                    type="button"
+                    class="btn-pill compact"
+                    :disabled="runtimeMutationDisabled(engineId)"
+                    title="32GB 이상 VRAM에서 모델 CPU 스왑 제거 (대형 영상 모델 실행 시 OOM 주의)"
+                    @click="applyComfyLosslessArgs('--use-pytorch-cross-attention --highvram --fast autotune')"
+                  >무손실 32GB 상주 (+highvram)</button>
                 </div>
               </section>
 
@@ -1560,6 +1589,14 @@ const subTabs: SubTab[] = [
 const currentTab = ref('general')
 const activeSubTab = computed(() => subTabs.find(t => t.id === currentTab.value) ?? subTabs[0])
 const { globalAcceleration: acceleration, setAcceleration, openHubOnStart, setOpenHubOnStart } = useWorkspaceFamily()
+function normalizeTorchCompileMode(value: string): 'off' | 'inductor_dynamic' | 'inductor_static' {
+  if (value === 'inductor_dynamic' || value === 'inductor_static') return value
+  return 'off'
+}
+function applyComfyLosslessArgs(presetArgs: string) {
+  runtimeExtraArgsDrafts.comfyui = presetArgs
+  runtimeExtraArgsDirty.comfyui = presetArgs.trim() !== (runtimeEngines.comfyui.extraArgs || '').trim()
+}
 const accelerationSwitches = [
   { key: 'fp32_stream', label: 'MOSS FP32 Stream' },
   { key: 'spectrum', label: 'Spectrum 가속 (Opt-in)' },
@@ -1642,10 +1679,15 @@ function indexSettingLabels() {
   // The download panel is deliberately lazy so searching never queries disks.
   for (const title of ['기능별 모델 다운로드', 'H3 인코딩 캐시', '최대 용량 (GB)', '최대 항목 수', '캐시 비우기',
     'Spectrum 가속 · 실험 기능', 'ComfyUI 호환 조합 안내', 'ComfyUI 워크플로 도구', 'ComfyUI 모델 가속 · 정밀도 정책',
-    '어텐션 모드', ...accelerationSwitches.map(o => o.label),
+    '어텐션 모드', 'torch.compile 무손실 커널 퓨전', ...accelerationSwitches.map(o => o.label),
     '앱 시작 시 모델 허브 먼저 열기', '확장 노드 팩 (ur_iv_creator_pack)', '데스크톱 동기화']) {
     if (!entries.some(entry => entry.tab === 'models' && entry.title === title)) entries.push({
-      id: `models-${title}`, tab: 'models', title, keywords: title === '어텐션 모드' ? 'attention SDPA 무손실 SageAttention 품질' : undefined,
+      id: `models-${title}`, tab: 'models', title,
+      keywords: title === '어텐션 모드'
+        ? 'attention SDPA 무손실 SageAttention 품질'
+        : title === 'torch.compile 무손실 커널 퓨전'
+          ? 'torch.compile inductor dynamic autotune 속도 무손실 컴파일'
+          : undefined,
     })
   }
   settingEntries.value = entries
@@ -3663,6 +3705,19 @@ function handleOllamaModels(json: string) {
 .policy-select:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent-dim);
+}
+.runtime-arg-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.runtime-arg-presets-label {
+  font-size: var(--fs-label);
+  font-weight: var(--fw-medium);
+  color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .settings-workspace {

@@ -646,6 +646,7 @@ function generateKrea() {
     sampler: form.sampler, steps: form.steps, cfg: form.cfg, model_preset: { ...form.modelPreset },
     use_textfusion: form.useTextFusion,
     attention_mode: activeFamily.value === 'krea2' ? acceleration.value.attention_mode : globalAcceleration.value.attention_mode,
+    torch_compile: activeFamily.value === 'krea2' ? acceleration.value.torch_compile : globalAcceleration.value.torch_compile,
     hires: form.hires, hiresScale: form.hiresScale, hiresDenoise: form.hiresDenoise,
   })
 }

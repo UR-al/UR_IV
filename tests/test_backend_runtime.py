@@ -2009,6 +2009,28 @@ class BackendRuntimeLaunchArgsImportTests(BackendRuntimeTestCase):
         self.assertEqual(argv[-2:], ["--fast", "fp16_accumulation"])
         self.assertTrue(self.manager.snapshot()["engines"]["comfyui"]["fastFp16"])
 
+    def test_comfy_start_sets_lossless_inductor_cache_and_allocator_env_defaults(self):
+        from unittest import mock
+
+        self.manager.execute("comfyui", "install")
+        with mock.patch.dict(os.environ, {}, clear=False):
+            for key in ("TORCHINDUCTOR_FX_GRAPH_CACHE", "TORCHINDUCTOR_AUTOGRAD_CACHE",
+                        "TORCHINDUCTOR_CACHE_DIR", "PYTORCH_CUDA_ALLOC_CONF"):
+                os.environ.pop(key, None)
+            self.manager.execute("comfyui", "start")
+        env = self.adapter.start_calls[-1]["env"]
+        self.assertEqual(env["TORCHINDUCTOR_FX_GRAPH_CACHE"], "1")
+        self.assertEqual(env["TORCHINDUCTOR_AUTOGRAD_CACHE"], "1")
+        self.assertEqual(env["PYTORCH_CUDA_ALLOC_CONF"], "expandable_segments:True")
+        self.assertTrue(env["TORCHINDUCTOR_CACHE_DIR"].endswith("torchinductor_cache"))
+        self.assertTrue(Path(env["TORCHINDUCTOR_CACHE_DIR"]).is_dir())
+
+        self.manager.execute("comfyui", "stop")
+        custom_cache = str(Path(env["TORCHINDUCTOR_CACHE_DIR"]).parent / "custom_inductor")
+        with mock.patch.dict(os.environ, {"TORCHINDUCTOR_CACHE_DIR": custom_cache}, clear=False):
+            self.manager.execute("comfyui", "start")
+        self.assertEqual(self.adapter.start_calls[-1]["env"]["TORCHINDUCTOR_CACHE_DIR"], custom_cache)
+
 
 if __name__ == "__main__":
     unittest.main()

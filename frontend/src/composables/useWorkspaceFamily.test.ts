@@ -78,6 +78,13 @@ describe('image workspaces', () => {
     state.restoreWorkspacePrefs({ openHubOnStart: true, workspaceAcceleration: { h3_pdmd_4step: false } })
     expect(state.openHubOnStart.value).toBe(true)
     expect(state.h3Acceleration.value.h3_pdmd_4step).toBe(false)
+    expect(state.acceleration.value.torch_compile).toBe('off')
+    state.setAcceleration({ torch_compile: 'inductor_dynamic' })
+    expect(state.acceleration.value.torch_compile).toBe('inductor_dynamic')
+    expect(state.h3Acceleration.value.torch_compile).toBe('inductor_dynamic')
+    expect(state.workspaceParams()).toMatchObject({ torch_compile: 'inductor_dynamic' })
+    state.restoreWorkspacePrefs({ workspaceAcceleration: { torch_compile: 'invalid_mode' } })
+    expect(state.acceleration.value.torch_compile).toBe('inductor_dynamic')
   })
   it('uses checked node registration and preserves legacy Krea2 before an explicit family choice', async () => {
     Object.assign(live, { generation_family_combo: 'Krea2', steps_input: '13' })

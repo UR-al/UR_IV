@@ -162,4 +162,4 @@ def build(mode, params, object_info=None):
                            family="qwen", inputs=["prompt", "input_image?", "reference_images?"]
                            if filenames else ["prompt"], outputs=["image"],
                            custom_node_types=("LanPaint_KSampler", "URIVClothingComposite",
-                                              "GemmaMossClothingComposite", "PathchSageAttentionKJ"))
+                                              "GemmaMossClothingComposite", "PathchSageAttentionKJ", "TorchCompileModelAdvanced"))

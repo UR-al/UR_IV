@@ -81,7 +81,7 @@ def needs_workspace_graph(settings, *, checkpoint="", comfy=False):
     if family in ("moss", "qwen", "krea2") or settings["reference_images"]:
         return True
     acceleration = settings.get("acceleration", {})
-    if acceleration.get("attention_mode", "sdpa") != "sdpa":
+    if acceleration.get("attention_mode", "sdpa") != "sdpa" or acceleration.get("torch_compile", "off") != "off":
         return True
     if family == "anima":
         return bool(settings.get("model_preset") or acceleration.get("spectrum")

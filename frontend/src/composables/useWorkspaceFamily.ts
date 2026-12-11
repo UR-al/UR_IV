@@ -15,8 +15,11 @@ export const FAMILY_INFO = {
   sdxl: { label: 'SDXL · 기타', tagline: '체크포인트로 생성', steps: 30, cfg: 7, icon: 'image', modelKey: 'checkpoint' },
 } as const
 
+export type TorchCompileMode = 'off' | 'inductor_dynamic' | 'inductor_static'
+
 export interface WorkspaceAcceleration {
   attention_mode: 'sdpa' | 'sage'
+  torch_compile: TorchCompileMode
   fp32_stream: boolean
   spectrum: boolean
   qwen2d_vae: boolean
@@ -25,10 +28,10 @@ export interface WorkspaceAcceleration {
   h3_motion_booster: boolean
 }
 const accelerationDefaults: WorkspaceAcceleration = {
-  attention_mode: 'sdpa', fp32_stream: true, spectrum: false, qwen2d_vae: true,
+  attention_mode: 'sdpa', torch_compile: 'off', fp32_stream: true, spectrum: false, qwen2d_vae: true,
   h3_first_block_cache: true, h3_pdmd_4step: false, h3_motion_booster: false,
 }
-const imageAccelerationKeys = ['attention_mode', 'fp32_stream', 'spectrum', 'qwen2d_vae'] as const
+const imageAccelerationKeys = ['attention_mode', 'torch_compile', 'fp32_stream', 'spectrum', 'qwen2d_vae'] as const
 const h3Keys = ['h3_first_block_cache', 'h3_pdmd_4step', 'h3_motion_booster'] as const
 const widgetKeys = [
   'char_count_input', 'character_input', 'copyright_input', 'artist_input',
@@ -75,6 +78,9 @@ function accelerationPatch(value: unknown): Partial<WorkspaceAcceleration> {
   const item = value as Record<string, unknown>
   const result: Partial<WorkspaceAcceleration> = {}
   if (item.attention_mode === 'sage' || item.attention_mode === 'sdpa') result.attention_mode = item.attention_mode
+  if (item.torch_compile === 'off' || item.torch_compile === 'inductor_dynamic' || item.torch_compile === 'inductor_static') {
+    result.torch_compile = item.torch_compile
+  }
   for (const key of ['fp32_stream', 'spectrum', 'qwen2d_vae', ...h3Keys] as const) {
     if (typeof item[key] === 'boolean') result[key] = item[key]
   }

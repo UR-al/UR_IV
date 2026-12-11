@@ -390,7 +390,7 @@ class CreatorActionsMixin:
                 hires_params = {
                     **{key: params[key] for key in ("model_preset", "modelPreset", "sampler", "steps",
                                                     "cfg", "textfusion_strength", "textFusionStrength",
-                                                    "attention_mode", "acceleration") if key in params},
+                                                    "attention_mode", "torch_compile", "acceleration") if key in params},
                     "use_textfusion": params.get("use_textfusion", params.get("useTextFusion", params.get("useTextFusionLora", False))),
                     "input_image": hires_name,
                     "source_size": self._creator_image_size(primary.data),
@@ -485,6 +485,8 @@ class CreatorActionsMixin:
                         if type(stored.get(key)) is bool}
             if stored.get("attention_mode") in {"sage", "sdpa"}:
                 defaults["attention_mode"] = stored["attention_mode"]
+            if stored.get("torch_compile") in {"off", "inductor_dynamic", "inductor_static"}:
+                defaults["torch_compile"] = stored["torch_compile"]
             if mode == "h3_v2v":
                 defaults.pop("h3_pdmd_4step", None)
             if defaults:

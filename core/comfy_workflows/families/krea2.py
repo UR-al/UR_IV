@@ -151,7 +151,7 @@ def build(mode, params, object_info=None):
             metadata.update(reference_count=len(refs), concept_slider_count=len(params.get("concept_sliders", [])))
     else:
         raise CreatorWorkflowError(f"Unsupported Krea 2 mode {mode!r}")
-    if params.get("attention_mode", "sdpa") != "sdpa":
+    if params.get("attention_mode", "sdpa") != "sdpa" or params.get("torch_compile", "off") != "off":
         extended = WorkflowGraph(prompt)
         sampler = "11" if mode == "krea2_edit" else "12" if mode == "krea2_hires" else "8"
         model = apply_attention(extended, prompt[sampler]["inputs"]["model"], params, object_info)
@@ -162,7 +162,7 @@ def build(mode, params, object_info=None):
                            custom_node_types=(_GUIDE_CARD, _GUIDE_STACK, _SLIDER_CARD, _SLIDER_STACK,
                                               "Krea2EditGroundedEncode", "Krea2EditModelPatch",
                                               "LanPaint_KSampler", "URIVClothingComposite", "GemmaMossClothingComposite",
-                                              "PathchSageAttentionKJ"))
+                                              "PathchSageAttentionKJ", "TorchCompileModelAdvanced"))
 
 
 def _build_krea2_t2i(

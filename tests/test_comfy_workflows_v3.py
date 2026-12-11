@@ -107,6 +107,40 @@ class CapabilitiesAndModelsTests(unittest.TestCase):
                 _, inputs = one(graph, sampler)
                 self.assertIn(patch, ancestors(graph, inputs["model"][0]))
 
+    def test_torch_compile_opt_in_reaches_sampling_and_supports_dynamic_and_builtin_fallback(self):
+        for family in (*IMAGE_FAMILIES, "minimax_h3"):
+            mode = "t2v" if family == "minimax_h3" else "t2i"
+            with self.subTest(family=family):
+                self.assertFalse(nodes(build(family, mode).workflow, "TorchCompileModelAdvanced"))
+                graph = build(family, mode, torch_compile="inductor_dynamic").workflow
+                compile_id, compile_inputs = one(graph, "TorchCompileModelAdvanced")
+                self.assertEqual(compile_inputs["backend"], "inductor")
+                self.assertEqual(compile_inputs["dynamic"], "true")
+                self.assertEqual(compile_inputs["mode"], "default")
+                self.assertTrue(compile_inputs["compile_transformer_blocks_only"])
+                self.assertTrue(compile_inputs["disable_dynamic_vram"])
+                sampler = "BasicGuider" if family == "minimax_h3" else "KSampler"
+                _, inputs = one(graph, sampler)
+                self.assertIn(compile_id, ancestors(graph, inputs["model"][0]))
+
+        static_graph = build("anima", "t2i", torch_compile="inductor_static").workflow
+        _, static_inputs = one(static_graph, "TorchCompileModelAdvanced")
+        self.assertEqual(static_inputs["dynamic"], "false")
+        self.assertEqual(static_inputs["mode"], "max-autotune-no-cudagraphs")
+
+        combo_graph = build("moss", "t2i", attention_mode="sage", torch_compile="inductor_dynamic").workflow
+        _, sage_inputs = one(combo_graph, SAGE)
+        self.assertTrue(sage_inputs["allow_compile"])
+
+        fallback_info = {"TorchCompileModel": {}, "CheckpointLoaderSimple": schema({"ckpt_name": [["sdxl.safetensors"]]})}
+        fallback_graph = build("sdxl", "t2i", checkpoint="sdxl.safetensors",
+                               torch_compile="inductor_dynamic", object_info=fallback_info).workflow
+        _, builtin_inputs = one(fallback_graph, "TorchCompileModel")
+        self.assertEqual(builtin_inputs["backend"], "inductor")
+
+        with self.assertRaises(ValueError):
+            build("sdxl", "t2i", acceleration={"torch_compile": "invalid"})
+
     def test_available_nodes_and_missing_models_are_distinguished(self):
         self.assertFalse(check_family_availability("sdxl", None)["checked"])
         missing = check_family_availability("sdxl", {})

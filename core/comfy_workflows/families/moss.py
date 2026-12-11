@@ -161,6 +161,6 @@ def build(mode, params, object_info=None):
                     uses_reference_image=bool(filenames), i2i_reference=adapter_edit)
     custom = ("MOSSStreamFP32", "MOSSi2iReference", "MOSSi2iTextEncode", "MOSSCaptionHelper",
               "SnapRefMossAdvanced", "MOSSImageLayoutStudio", "MossSpectrumKSampler",
-              "PathchSageAttentionKJ", "LanPaint_KSampler", "URIVClothingComposite", "GemmaMossClothingComposite")
+              "PathchSageAttentionKJ", "TorchCompileModelAdvanced", "LanPaint_KSampler", "URIVClothingComposite", "GemmaMossClothingComposite")
     return workflow_result("moss_" + mode, graph.to_prompt(), [output], metadata, models=models,
                            family="moss", inputs=mode_inputs(mode), custom_node_types=custom)

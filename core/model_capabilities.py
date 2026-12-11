@@ -6,9 +6,13 @@ from dataclasses import dataclass
 from core.generation_family import WORKSPACE_FAMILIES, canonical_workspace_family, family_display_label
 
 
+TORCH_COMPILE_MODES = ("off", "inductor_dynamic", "inductor_static")
+
+
 @dataclass(frozen=True)
 class AccelerationPolicy:
     attention_mode: str = "sdpa"
+    torch_compile: str = "off"
     fp32_stream: bool = True
     spectrum: bool = False
     qwen2d_vae: bool = True
@@ -19,8 +23,10 @@ class AccelerationPolicy:
     def __post_init__(self):
         if self.attention_mode not in ("sdpa", "sage", "sageattention"):
             raise ValueError("attention_mode must be sdpa or sage")
+        if self.torch_compile not in TORCH_COMPILE_MODES:
+            raise ValueError("torch_compile must be off, inductor_dynamic or inductor_static")
         for name, value in vars(self).items():
-            if name != "attention_mode" and type(value) is not bool:
+            if name not in ("attention_mode", "torch_compile") and type(value) is not bool:
                 raise ValueError(f"{name} must be a boolean")
 
 
@@ -75,7 +81,12 @@ _FAMILY_FEATURES = {
 
 def _node_features(key):
     common = _IMAGE_EDIT_FEATURES if key in WORKSPACE_FAMILIES else {}
-    return {**common, "sage_attention": (("PathchSageAttentionKJ",),), **_FAMILY_FEATURES[key]}
+    return {
+        **common,
+        "sage_attention": (("PathchSageAttentionKJ",),),
+        "torch_compile": (("TorchCompileModelAdvanced",), ("TorchCompileModel",)),
+        **_FAMILY_FEATURES[key],
+    }
 
 
 def get_family_capabilities(family) -> ModelFamilyCapabilities:

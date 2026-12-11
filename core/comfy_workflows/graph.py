@@ -113,17 +113,48 @@ def check_model_inputs(graph, object_info):
                     raise CreatorWorkflowError(f"{cls}.{key}: model {value!r} unavailable in /object_info")
 
 
+def apply_torch_compile(graph, model_ref, params, object_info=None):
+    """Lossless torch.compile kernel fusion (Inductor). Prefers KJNodes TorchCompileModelAdvanced."""
+    mode = params.get("torch_compile", "off")
+    if mode == "off":
+        return model_ref
+    if mode not in ("inductor_dynamic", "inductor_static"):
+        raise CreatorWorkflowError("torch_compile must be off, inductor_dynamic or inductor_static")
+    advanced = "TorchCompileModelAdvanced"
+    builtin = "TorchCompileModel"
+    use_advanced = object_info is None or advanced in object_info
+    if use_advanced:
+        is_dynamic = mode == "inductor_dynamic"
+        return graph.link(graph.add_node(
+            advanced,
+            model=model_ref,
+            backend="inductor",
+            fullgraph=False,
+            mode="default" if is_dynamic else "max-autotune-no-cudagraphs",
+            dynamic="true" if is_dynamic else "false",
+            compile_transformer_blocks_only=True,
+            dynamo_cache_size_limit=64,
+            debug_compile_keys=False,
+            disable_dynamic_vram=True,
+        ))
+    if builtin in object_info:
+        return graph.link(graph.add_node(builtin, model=model_ref, backend="inductor"))
+    raise CreatorWorkflowError(f"torch.compile requires {advanced} or {builtin}")
+
+
 def apply_attention(graph, model_ref, params, object_info=None):
     """SageAttention requires an explicit Settings opt-in and an installed KJ patch."""
     mode = params.get("attention_mode", "sdpa")
+    compile_enabled = params.get("torch_compile", "off") != "off"
     if mode == "sdpa":
-        return model_ref
+        return apply_torch_compile(graph, model_ref, params, object_info)
     if mode not in ("sage", "sageattention"):
         raise CreatorWorkflowError("attention_mode must be sdpa or sage")
     name = "PathchSageAttentionKJ"
     if object_info is not None and name not in object_info:
         raise CreatorWorkflowError(f"SageAttention requires {name}")
-    return graph.link(graph.add_node(name, model=model_ref, sage_attention="auto", allow_compile=False))
+    patched = graph.link(graph.add_node(name, model=model_ref, sage_attention="auto", allow_compile=compile_enabled))
+    return apply_torch_compile(graph, patched, params, object_info)
 
 
 class WorkflowGraph:
