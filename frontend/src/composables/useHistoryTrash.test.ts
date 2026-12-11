@@ -44,8 +44,8 @@ describe('useHistoryTrash', () => {
     expect(h.api.pending.value).toBe(false)
     expect(h.api.canUndo.value).toBe(true)
     expect(h.history.value).toEqual([a, c])
-    expect(h.current.value).toBe(a)
-    expect(h.onSelection).toHaveBeenCalledExactlyOnceWith(a)
+    expect(h.current.value).toBe(c)
+    expect(h.onSelection).toHaveBeenCalledExactlyOnceWith(c)
     expect(h.onChanged).toHaveBeenCalledOnce()
   })
 
@@ -115,6 +115,17 @@ describe('useHistoryTrash', () => {
     expect(h.api.pending.value).toBe(true)
     h.deleted()
     expect(h.api.pending.value).toBe(false)
+  })
+
+  it('stays on the current page with the adjacent neighbor when deleting deep in history', () => {
+    const paths = Array.from({ length: 6 }, (_, i) => `C:/out/${i}.png`)
+    const h = harness(paths, paths[2], 2)
+    h.page.value = 1
+    h.api.deleteImage(paths[2])
+    h.deleted()
+    expect(h.current.value).toBe(paths[3])
+    expect(h.page.value).toBe(1)
+    expect(h.onSelection).toHaveBeenCalledExactlyOnceWith(paths[3])
   })
 
   it('restores in original order and reselects the restored image with its EXIF and page', () => {
