@@ -94,6 +94,8 @@ class VueBridge(QObject):
     # 실행 중 시작 버튼을 막고 취소 버튼(cancel_i2i)을 보여 준다.
     i2iJobState = pyqtSignal(str)
     galleryFolderLoaded = pyqtSignal(str)  # folder path
+    # gallery_batch_move / gallery_batch_favorite / gallery_batch_trash 결과 JSON — ui/gallery_batch_actions.py
+    galleryBatchResult = pyqtSignal(str)
     # delete_image 결과 1건 — JSON {path(요청 원문), ok, removed, level, message}.
     # 프론트는 removed 가 참일 때만 갤러리·폴더 캐시·히스토리에서 뺀다(core/image_delete.py).
     imageDeleteResult = pyqtSignal(str)
@@ -221,6 +223,8 @@ class VueBridge(QObject):
     #   error?: str,                                     # connected=false 일 때만
     # }
     backendStatus = pyqtSignal(str)
+    # 백엔드 진단 및 ComfyUI 노드 팩 동기화 결과 — ui/backend_diagnostics_actions.py
+    backendDiagnosticsResult = pyqtSignal(str)
 
     # 위젯 값/속성 동기화 (Python → Vue)
     widgetValueChanged = pyqtSignal(str, str)       # (widget_id, value)
@@ -1856,20 +1860,27 @@ class VueBridge(QObject):
 
     @pyqtSlot(str, str, str)
     def ollamaEnhance(self, tags: str, mode: str, extra_json: str):
-        """Ollama로 태그 강화 (비동기). 슬롯은 워커만 띄우고 곧바로 돌아온다 —
+        """AI Assist 태그 강화 (비동기 — Ollama + 5-LLM 공용). 슬롯은 워커만 띄우고 곧바로 돌아온다 —
         설치 모델 대조(/api/tags, core.ollama_client.resolve_model)도 워커 스레드에서 한다."""
         try:
-            from workers.ollama_worker import OllamaWorker, detach_result_signals, release_when_done
+            from core.ui_prefs import read_ui_prefs
+            from workers.ollama_worker import (
+                OllamaWorker, detach_result_signals, release_when_done, resolve_ai_assist_config,
+            )
             # 이전 요청의 결과 연결만 끊는다(HTTP 는 취소 불가). 끝나면 워커가 스스로 정리된다.
             detach_result_signals(getattr(self, '_ollama_worker', None))
             extra = json.loads(extra_json) if extra_json else {}
-            url = str(extra.get('url') or '').strip() or DEFAULT_OLLAMA_URL
-            model = str(extra.get('model') or '').strip()   # 비면 워커가 설치 모델로 정한다
+            cfg = resolve_ai_assist_config(extra, read_ui_prefs())
+            url = cfg['url']
+            model = cfg['model']   # 비면 워커가 설치/기본 모델로 정한다
             extra_prompt = extra.get('prompt', '')
             if mode == 'creative':
                 # 창의 모드: 캐릭터의 실제 외견 태그를 DB에서 조회해 입력에 포함
                 tags, extra_prompt = self._build_creative_input(tags, extra.get('character', ''))
-            worker = OllamaWorker(url, model, tags, mode, extra_prompt, self, resolve_installed=True)
+            worker = OllamaWorker(
+                url, model, tags, mode, extra_prompt, self, resolve_installed=True,
+                provider=cfg['provider'], images=cfg.get('images') or None,
+            )
             worker.finished.connect(lambda r: self.ollamaResult.emit(r))
             worker.error.connect(lambda e: self.ollamaResult.emit(json.dumps({'error': e})))
             release_when_done(worker, self, '_ollama_worker')
@@ -1884,14 +1895,18 @@ class VueBridge(QObject):
         PromptPanel의 ollamaResult 리스너와 충돌하지 않도록 별도 채널을 사용한다.
         모델 대조는 ollamaEnhance 와 같이 워커 스레드에서 한다."""
         try:
-            from workers.ollama_worker import OllamaWorker, detach_result_signals, release_when_done
+            from core.ui_prefs import read_ui_prefs
+            from workers.ollama_worker import (
+                OllamaWorker, detach_result_signals, release_when_done, resolve_ai_assist_config,
+            )
             detach_result_signals(getattr(self, '_gennl_worker', None))
             extra = json.loads(extra_json) if extra_json else {}
-            url = str(extra.get('url') or '').strip() or DEFAULT_OLLAMA_URL
-            model = str(extra.get('model') or '').strip()
+            cfg = resolve_ai_assist_config(extra, read_ui_prefs())
+            url = cfg['url']
+            model = cfg['model']
             worker = OllamaWorker(
                 url, model, text, 'nl_caption', '', self, instruction_feature='auto_nl',
-                resolve_installed=True,
+                resolve_installed=True, provider=cfg['provider'], images=cfg.get('images') or None,
             )
             worker.finished.connect(lambda r: self.genNlResult.emit(r))
             worker.error.connect(lambda e: self.genNlResult.emit(json.dumps({'error': e})))

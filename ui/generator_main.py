@@ -55,6 +55,7 @@ from ui.hand_reconstruction_actions import HandReconstructionActionsMixin
 from ui.event_search_actions import EventSearchActionsMixin
 from ui.sam_extra_capabilities_actions import SamExtraCapabilitiesActionsMixin
 from ui.memo_actions import MemoActionsMixin
+from ui.backend_diagnostics_actions import BackendDiagnosticsActionsMixin
 from widgets.queue_panel import QueuePanel
 from widgets.queue_manager import QueueManager
 from utils.prompt_cleaner import get_prompt_cleaner
@@ -95,6 +96,7 @@ class GeneratorMainUI(
     RelatedTagsActionsMixin,
     SamExtraCapabilitiesActionsMixin,
     HandReconstructionActionsMixin, EventSearchActionsMixin, MemoActionsMixin,
+    BackendDiagnosticsActionsMixin,
 ):
     _IMAGE_EXTS = ('.png', '.jpg', '.jpeg', '.webp', '.bmp')
     animaForgeImportReady = pyqtSignal(object)
@@ -257,6 +259,11 @@ class GeneratorMainUI(
         if self._handle_chat_action(action, payload):
             return
         if MemoActionsMixin._handle_memo_action(self, action, payload):
+            return
+        if BackendDiagnosticsActionsMixin._handle_backend_diagnostics_action(self, action, payload):
+            return
+        from ui.gallery_batch_actions import handle_gallery_batch_action
+        if handle_gallery_batch_action(self, action, payload):
             return
         if self._handle_creator_action(action, payload):
             return
@@ -1474,13 +1481,34 @@ class GeneratorMainUI(
                         self.queue_panel.move_item_down(iid)
 
             elif action == 'update_queue_item':
-                # payload: { item_id: str, prompt?: str, negative_prompt?: str } — 큐 항목 편집
+                # payload: { item_id: str, prompt?, negative_prompt?, negative?, seed?, steps?, cfg?, cfg_scale? }
                 if hasattr(self, 'queue_panel'):
+                    from ui.queue_coordination import (
+                        EDIT_LOCKED_ITEM_NOTICE, announce, update_pending_queue_item,
+                    )
                     iid = payload.get('item_id', '')
-                    fields = {key: payload.get(key, '') for key in ('prompt', 'negative_prompt')
-                              if key in payload}
-                    if self.queue_panel.update_item(iid, fields):
+                    fields = {
+                        key: payload[key]
+                        for key in ('prompt', 'negative_prompt', 'negative', 'seed', 'steps', 'cfg', 'cfg_scale')
+                        if key in payload
+                    }
+                    if update_pending_queue_item(self.queue_panel, iid, fields):
                         self.show_status("큐 항목 수정됨")
+                    else:
+                        announce(self, EDIT_LOCKED_ITEM_NOTICE)
+
+            elif action == 'retry_queue_item':
+                if hasattr(self, 'queue_panel'):
+                    from ui.queue_coordination import retry_queue_item
+                    if retry_queue_item(self.queue_panel, payload.get('item_id', '')):
+                        self.show_status("실패 항목 재시도 예약됨")
+
+            elif action == 'retry_failed_queue':
+                if hasattr(self, 'queue_panel'):
+                    from ui.queue_coordination import retry_failed_queue_items
+                    retried = retry_failed_queue_items(self.queue_panel)
+                    if retried > 0:
+                        self.show_status(f"실패 항목 {retried}건 재시도 예약됨")
 
             elif action == 'clear_queue':
                 # 전체 삭제 — 확인 다이얼로그 우회 (Vue 측에서 이미 확인 받음). 생성 중인 항목은 남는다 —
@@ -2955,7 +2983,7 @@ class GeneratorMainUI(
             '_shutdown_model_downloads', '_chat_stop',
             '_shutdown_comfy_compatibility', '_shutdown_comfy_workflow_controls',
             '_shutdown_relight', '_shutdown_tile_repair', '_shutdown_hand_reconstruction',
-            '_shutdown_memo_sync', '_shutdown_related_tags',
+            '_shutdown_memo_sync', '_shutdown_related_tags', '_shutdown_backend_diagnostics',
         ):
             stop = getattr(self, hook_name, None)
             if not callable(stop):

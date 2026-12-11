@@ -34,6 +34,7 @@ export type ActionName =
   | 'export_event_results' | 'import_event_results'
   | 'start_queue' | 'stop_queue' | 'pause_queue' | 'resume_queue' | 'clear_queue'
   | 'remove_queue_items' | 'move_queue_item' | 'update_queue_item' | 'add_image_to_queue'
+  | 'retry_queue_item' | 'retry_failed_queue'
   | 'sync_queue_state'
   | 'editor_open_file' | 'editor_save' | 'editor_save_as' | 'editor_add_yolo_model'
   | 'editor_clear_yolo_models' | 'editor_load_watermark_image' | 'editor_load_color_reference'
@@ -41,7 +42,7 @@ export type ActionName =
   | 'pnginfo_transplant_meta' | 'sam_extra_import'
   | 'pull_prompt_from_image' | 'explore_seed' | 'copy_to_clipboard'
   | 'gallery_open_folder' | 'gallery_send_exif_to_t2i' | 'add_favorite' | 'remove_favorite' | 'delete_image'
-  | 'restore_image'
+  | 'restore_image' | 'gallery_batch_move' | 'gallery_batch_favorite' | 'gallery_batch_trash'
   | 'toggle_automation' | 'stop_automation' | 'set_automation_settings'
   | 'automation_override_next' | 'pause_automation' | 'resume_automation'
   | 'workflow_profile_list' | 'workflow_profile_save' | 'workflow_profile_load'
@@ -51,7 +52,7 @@ export type ActionName =
   | 'show_prompt_history' | 'show_api_manager' | 'open_url'
   | 'import_anima_from_forge' | 'reset_anima_guidance' | 'unload_model_request' | 'show_toast'
   | 'chat_send' | 'chat_stop' | 'chat_load' | 'chat_save' | 'chat_export' | 'chat_model_info'
-  | 'chat_models' | 'chat_save_api_key' | 'chat_delete_api_key' | 'chat_get_provider_status' | 'chat_extract_prompt'
+  | 'chat_models' | 'chat_save_api_key' | 'chat_delete_api_key' | 'chat_get_provider_status' | 'chat_test_connection' | 'chat_extract_prompt'
   | 'memo_list' | 'memo_save' | 'memo_delete' | 'memo_sync'
   | 'get_xyz_capabilities'
   | 'sam_extra_capabilities_get'
@@ -64,6 +65,7 @@ export type ActionName =
   | 'hand_reconstruction_generate' | 'hand_reconstruction_export' | 'hand_reconstruction_cancel'
   | 'native_tab_switch' | 'vue_tab_switch'
   | 'probe_backend' | 'select_backend' | 'pick_comfy_workflow'
+  | 'backend_diagnostics_refresh' | 'backend_diagnostics_sync_packs'
   | 'creator_get_state' | 'creator_select_media' | 'creator_generate' | 'creator_cancel'
   | 'creator_h3_cache_status' | 'creator_h3_cache_clear'
   | 'creator_pack_status' | 'creator_pack_sync' | 'workspace_capabilities' | 'set_workspace_state' | 'qwen_clothing_swap_prompt'
@@ -82,7 +84,7 @@ export type BackendEvent =
   | 'pngInfoImageLoaded'
   | 'compareImageLoaded' | 'galleryFolderLoaded' | 'galleryImagesReady' | 'thumbnailReady'
   | 'imageSearchTextsReady'
-  | 'imageDeleteResult' | 'imageRestoreResult'
+  | 'imageDeleteResult' | 'imageRestoreResult' | 'galleryBatchResult'
   | 'upscalersReady' | 'ollamaModelsReady' | 'adetailerModelsReady'
   | 'chatToken' | 'chatDone' | 'chatThreads'
   | 'chatGenerationEvent' | 'modelDownloadEvent' | 'creatorCacheEvent' | 'chatModelInfo'
@@ -97,7 +99,7 @@ export type BackendEvent =
   | 'eventSearchProgress' | 'eventSearchResults' | 'eventImportResults' | 'eventLoadStatus'
   | 'ollamaResult' | 'genNlResult' | 'vramUpdated' | 'showNotification' | 'tabChanged'
   | 'backendSelectionRequired' | 'backendProbeResult' | 'backendSelected' | 'comfyWorkflowPicked'
-  | 'backendStatus'
+  | 'backendStatus' | 'backendDiagnosticsResult'
   | 'creatorStateChanged' | 'creatorProgress' | 'creatorResult' | 'creatorMediaSelected'
   | 'creatorPackStatus' | 'workspaceCapabilities' | 'qwenClothingSwapPrompt'
   | 'comicStoryboardReady' | 'comicDocumentChanged'
@@ -570,8 +572,13 @@ export interface StartXyzPlotPayload {
 
 export interface UpdateQueueItemPayload {
   item_id: string
-  prompt: string
-  negative_prompt: string
+  prompt?: string
+  negative_prompt?: string
+  negative?: string
+  seed?: number | string
+  steps?: number
+  cfg?: number
+  cfg_scale?: number
 }
 
 export interface RemoveQueueItemsPayload {
@@ -596,6 +603,12 @@ export interface ChatProviderStatusEvent extends ChatProviderRequest {
   ok: boolean
   configured: boolean
   masked: string
+  source?: 'vault' | 'env' | 'none'
+  kind?: 'connection_test'
+  model?: string
+  latencyMs?: number
+  modelCount?: number
+  message?: string
   error?: string
 }
 
@@ -617,12 +630,16 @@ export interface ActionPayloads {
   workspace_capabilities: { requestId?: string; refresh?: boolean }
   qwen_clothing_swap_prompt: { scope: 'full' | 'top' | 'bottom'; custom_note?: string; requestId?: string }
   chat_get_provider_status: ChatProviderRequest
+  chat_test_connection: ChatProviderRequest & { url?: string; model?: string }
   chat_save_api_key: ChatProviderRequest & { key: string }
   chat_delete_api_key: ChatProviderRequest
   chat_send: ChatSendPayload
   chat_extract_prompt: ChatSendPayload
   delete_image: { path: string; undoable?: boolean; request_id?: string }
   restore_image: { undo_token: string; request_id: string }
+  gallery_batch_move: { paths: string[]; dest_dir?: string; request_id?: string }
+  gallery_batch_favorite: { paths: string[]; add: boolean; request_id?: string }
+  gallery_batch_trash: { paths: string[]; undoable?: boolean; request_id?: string }
   show_toast: ShowToastPayload
   set_rating_filter: SetRatingFilterPayload
   set_high_res_factor: SetHighResPayload
@@ -645,10 +662,14 @@ export interface ActionPayloads {
   start_upscale: StartUpscalePayload
   start_xyz_plot: StartXyzPlotPayload
   update_queue_item: UpdateQueueItemPayload
+  retry_queue_item: { item_id: string }
+  retry_failed_queue: Record<string, never>
   remove_queue_items: RemoveQueueItemsPayload
   move_queue_item: MoveQueueItemPayload
   probe_backend: ProbeBackendPayload
   select_backend: SelectBackendPayload
+  backend_diagnostics_refresh: { requestId?: string; probeLive?: boolean; logLimit?: number }
+  backend_diagnostics_sync_packs: { requestId?: string; logLimit?: number }
   sam_extra_capabilities_get: SamExtraCapabilitiesGetPayload
   memo_list: MemoEmptyPayload
   memo_save: MemoSavePayload

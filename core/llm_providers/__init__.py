@@ -14,6 +14,7 @@ from core.llm_providers.base import (
     LLMResponse,
     ProviderInfo,
     detect_image_mime_and_b64,
+    diagnose_http_error,
     extract_system_and_messages,
     gemini_response_schema,
     prepare_schema,
@@ -24,6 +25,9 @@ from core.llm_providers.gemini_provider import (
     DEFAULT_GEMINI_BASE_URL,
     DEFAULT_GEMINI_MODELS,
     GeminiProvider,
+    is_gemini_chat_model,
+    model_requires_thinking,
+    model_supports_thinking,
 )
 from core.llm_providers.openai_provider import (
     DEFAULT_OPENAI_BASE_URL,
@@ -35,6 +39,7 @@ from core.llm_providers.registry import (
     PROMPT_EXTRACTION_SCHEMAS,
     PROMPT_EXTRACTION_SYSTEM_PROMPTS,
     SUPPORTED_EXTRACTION_FAMILIES,
+    LLMRegistry,
     LMStudioProviderAdapter,
     OllamaProviderAdapter,
     ProviderRegistry,
@@ -45,6 +50,7 @@ from core.llm_providers.registry import (
     list_providers,
     normalize_extraction_family,
     stream_chat,
+    test_connection,
 )
 
 __all__ = [
@@ -64,6 +70,7 @@ __all__ = [
     "LLMChunk",
     "LLMProvider",
     "LLMProviderError",
+    "LLMRegistry",
     "LLMRequest",
     "LLMResponse",
     "LMStudioProviderAdapter",
@@ -73,15 +80,20 @@ __all__ = [
     "ProviderRegistry",
     "build_prompt_extraction_schema",
     "detect_image_mime_and_b64",
+    "diagnose_http_error",
     "extract_prompt_with_llm",
     "extract_system_and_messages",
     "fetch_models",
     "gemini_response_schema",
     "get_registry",
+    "is_gemini_chat_model",
     "list_providers",
+    "model_requires_thinking",
+    "model_supports_thinking",
     "normalize_extraction_family",
     "prepare_schema",
     "stream_chat",
     "strict_openai_schema",
+    "test_connection",
     "validate_base_url",
 ]

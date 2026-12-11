@@ -157,3 +157,146 @@ details[open] > summary.card-header::before {
     width: 176px;
   }
 }
+
+/* ── 워크스페이스 좌·우 패널 스플리터 · 접기/복원 필 (composables/useWorkspacePanels.ts) ── */
+
+body.ws-resizing {
+  cursor: col-resize !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
+.main-workspace > .side-panel {
+  flex-shrink: 0;
+  transition: width 140ms ease, opacity 140ms ease;
+}
+body.ws-resizing .main-workspace > .side-panel {
+  transition: none;
+}
+
+.main-workspace > .side-panel.ws-panel-collapsed {
+  display: none !important;
+}
+
+.ws-splitter {
+  position: relative;
+  width: 6px;
+  margin: 0 -3px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  z-index: 15;
+  touch-action: none;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.ws-splitter::before {
+  content: '';
+  width: 2px;
+  height: 100%;
+  background: transparent;
+  transition: background 140ms ease, box-shadow 140ms ease;
+}
+.ws-splitter::after {
+  content: '';
+  position: absolute;
+  width: 3px;
+  height: 36px;
+  border-radius: var(--radius-pill);
+  background: var(--border-strong);
+  opacity: 0;
+  transition: opacity 140ms ease, background 140ms ease;
+}
+.ws-splitter:hover::before,
+.ws-splitter:focus-visible::before,
+.ws-splitter.dragging::before {
+  background: var(--accent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 36%, transparent);
+}
+.ws-splitter:hover::after,
+.ws-splitter:focus-visible::after,
+.ws-splitter.dragging::after {
+  opacity: 1;
+  background: var(--accent);
+}
+
+/* 접힌 패널 복원 필 — 캔버스 가장자리에 떠서 한 번 클릭으로 복원 */
+.ws-rail-restore {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: var(--sp-2) var(--sp-1);
+  background: color-mix(in srgb, var(--bg-secondary) 86%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid var(--border-strong);
+  color: var(--text-secondary);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-bold);
+  cursor: pointer;
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--bg-primary) 42%, transparent);
+  transition: color 140ms ease, border-color 140ms ease, background 140ms ease, transform 140ms ease;
+}
+.ws-rail-restore.left {
+  left: 0;
+  border-left: none;
+  border-radius: 0 var(--radius-base) var(--radius-base) 0;
+  padding-right: var(--sp-2);
+}
+.ws-rail-restore.right {
+  right: 0;
+  border-right: none;
+  border-radius: var(--radius-base) 0 0 var(--radius-base);
+  padding-left: var(--sp-2);
+}
+.ws-rail-restore:hover,
+.ws-rail-restore:focus-visible {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--bg-secondary);
+}
+
+/* 패널 헤더 접기 · Zen 집중 모드 미니 버튼 */
+.ws-panel-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-1);
+  min-width: 26px;
+  height: 26px;
+  padding: 0 var(--sp-1);
+  background: var(--bg-button);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-base);
+  color: var(--text-secondary);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+  transition: color 140ms ease, border-color 140ms ease, background 140ms ease;
+}
+.ws-panel-toggle:hover,
+.ws-panel-toggle:focus-visible {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--bg-button-hover);
+}
+.ws-panel-toggle.active {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-dim);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .main-workspace > .side-panel,
+  .ws-splitter::before,
+  .ws-splitter::after,
+  .ws-rail-restore,
+  .ws-panel-toggle {
+    transition: none;
+  }
+}

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from typing import Any
 
 import requests
@@ -18,13 +19,14 @@ from core.llm_providers.base import (
     TokenCallback,
     anthropic_output_schema,
     detect_image_mime_and_b64,
+    diagnose_http_error,
     extract_system_and_messages,
     format_http_error,
     prepare_schema,
     thinking_budget_for,
     validate_base_url,
 )
-from core.secrets_store import get_api_key
+from core.secrets_store import get_api_key, redact_secrets
 
 
 DEFAULT_ANTHROPIC_BASE_URL = "https://api.anthropic.com"
@@ -121,6 +123,113 @@ class AnthropicProvider(LLMProvider):
             )
         )
         return discovered or list(DEFAULT_ANTHROPIC_MODELS)
+
+    def test_connection(
+        self,
+        *,
+        base_url: str = "",
+        model: str = "",
+        api_key: str = "",
+        timeout: int = 15,
+    ) -> dict[str, Any]:
+        started = time.monotonic()
+        chosen_model = (model or "").strip() or DEFAULT_ANTHROPIC_MODELS[0]
+        try:
+            v1_url = _normalize_anthropic_v1_url(base_url)
+        except Exception as exc:
+            return {
+                "ok": False,
+                "provider": "anthropic",
+                "model": chosen_model,
+                "latencyMs": max(1, int((time.monotonic() - started) * 1000)),
+                "modelCount": 0,
+                "message": "",
+                "error": redact_secrets(str(exc), extra_secrets=(api_key,) if api_key else ()),
+            }
+        key = self._resolve_key(api_key)
+        if not key:
+            return {
+                "ok": False,
+                "provider": "anthropic",
+                "model": chosen_model,
+                "latencyMs": max(1, int((time.monotonic() - started) * 1000)),
+                "modelCount": 0,
+                "message": "",
+                "error": "Anthropic API 키가 설정되지 않았습니다. 설정에서 API 키를 입력하거나 ANTHROPIC_API_KEY 환경변수를 설정해 주세요.",
+            }
+        try:
+            with requests.get(
+                f"{v1_url}/models",
+                headers=self._headers(key),
+                allow_redirects=False,
+                timeout=(5, timeout),
+            ) as response:
+                latency_ms = max(1, int((time.monotonic() - started) * 1000))
+                if response.status_code != 200:
+                    return {
+                        "ok": False,
+                        "provider": "anthropic",
+                        "model": chosen_model,
+                        "latencyMs": latency_ms,
+                        "modelCount": 0,
+                        "message": "",
+                        "error": diagnose_http_error(
+                            "Anthropic",
+                            response.status_code,
+                            getattr(response, "text", ""),
+                            secrets=(key,),
+                        ),
+                    }
+                data = response.json()
+        except requests.Timeout:
+            return {
+                "ok": False,
+                "provider": "anthropic",
+                "model": chosen_model,
+                "latencyMs": max(1, int((time.monotonic() - started) * 1000)),
+                "modelCount": 0,
+                "message": "",
+                "error": f"Anthropic 응답 시간 초과 ({timeout}초)",
+            }
+        except requests.RequestException as exc:
+            return {
+                "ok": False,
+                "provider": "anthropic",
+                "model": chosen_model,
+                "latencyMs": max(1, int((time.monotonic() - started) * 1000)),
+                "modelCount": 0,
+                "message": "",
+                "error": redact_secrets(f"Anthropic 연결 오류: {exc}", extra_secrets=(key,)),
+            }
+        except ValueError:
+            return {
+                "ok": False,
+                "provider": "anthropic",
+                "model": chosen_model,
+                "latencyMs": max(1, int((time.monotonic() - started) * 1000)),
+                "modelCount": 0,
+                "message": "",
+                "error": "Anthropic 모델 목록 응답(JSON)을 해석하지 못했습니다.",
+            }
+        items = data.get("data") if isinstance(data, dict) and isinstance(data.get("data"), list) else []
+        models = list(
+            dict.fromkeys(
+                item["id"].strip()
+                for item in items
+                if isinstance(item, dict)
+                and isinstance(item.get("id"), str)
+                and item["id"].strip()
+            )
+        )
+        return {
+            "ok": True,
+            "provider": "anthropic",
+            "model": chosen_model,
+            "latencyMs": latency_ms,
+            "modelCount": len(models),
+            "message": f"Anthropic 연결 성공 · {len(models)}개 모델 ({latency_ms}ms)",
+            "error": "",
+        }
 
     @staticmethod
     def _build_messages(turns: list[dict[str, Any]]) -> list[dict[str, Any]]:

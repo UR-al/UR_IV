@@ -6,6 +6,7 @@ import base64
 import copy
 import json
 import re
+import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -176,12 +177,51 @@ class LLMProvider(ABC):
                     ("completion", True),
                     ("vision", self.info.supports_vision),
                     ("thinking", self.info.supports_thinking),
+                    ("structured", self.info.supports_structured_output),
                 )
                 if enabled
             ],
             "thinkingMode": "levels" if self.info.supports_thinking else "none",
             "vision": self.info.supports_vision,
         }
+
+    def test_connection(
+        self,
+        *,
+        base_url: str = "",
+        model: str = "",
+        api_key: str = "",
+        timeout: int = 15,
+    ) -> dict[str, Any]:
+        """Verify endpoint/credentials without loading local weights or spending tokens."""
+        started = time.monotonic()
+        chosen_model = (model or "").strip() or (
+            self.info.default_models[0] if self.info.default_models else ""
+        )
+        try:
+            models = self.list_models(base_url=base_url, api_key=api_key, timeout=timeout)
+            latency_ms = max(1, int((time.monotonic() - started) * 1000))
+            return {
+                "ok": True,
+                "provider": self.info.id,
+                "model": chosen_model or (models[0] if models else ""),
+                "latencyMs": latency_ms,
+                "modelCount": len(models),
+                "message": f"{self.info.label} 연결 성공 · {len(models)}개 모델 ({latency_ms}ms)",
+                "error": "",
+            }
+        except Exception as exc:
+            latency_ms = max(1, int((time.monotonic() - started) * 1000))
+            err = redact_secrets(str(exc), extra_secrets=(api_key,) if api_key else ())[:400]
+            return {
+                "ok": False,
+                "provider": self.info.id,
+                "model": chosen_model,
+                "latencyMs": latency_ms,
+                "modelCount": 0,
+                "message": "",
+                "error": err or f"{self.info.label} 연결에 실패했습니다.",
+            }
 
 
 # ---------------------------------------------------------------------------
@@ -359,6 +399,48 @@ def thinking_budget_for(think: bool | str | None, *, default_budget: int = 2048)
     raise ValueError(f"지원하지 않는 추론 설정입니다: {think!r}")
 
 
+def diagnose_http_error(
+    provider: str,
+    status_code: int,
+    body_text: str = "",
+    *,
+    secrets: Iterable[str] = (),
+) -> str:
+    """Return a concise Korean diagnostic for HTTP status codes with secret redaction."""
+    detail = ""
+    try:
+        parsed = json.loads(body_text or "")
+        if isinstance(parsed, dict):
+            err = parsed.get("error")
+            if isinstance(err, dict):
+                detail = str(err.get("message") or err.get("status") or err)
+            elif isinstance(err, str):
+                detail = err
+            elif parsed.get("message"):
+                detail = str(parsed["message"])
+    except Exception:
+        pass
+    if not detail:
+        detail = (body_text or "").strip()
+    detail = redact_secrets(detail, extra_secrets=secrets)[:240]
+
+    hints = {
+        400: "요청 형식 또는 모델/주소가 올바르지 않습니다(400)",
+        401: "API 키가 유효하지 않거나 만료되었습니다(401)",
+        403: "API 키 권한, 결제 상태 또는 지역 제한으로 거부되었습니다(403)",
+        404: "API 엔드포인트 또는 선택한 모델을 찾을 수 없습니다(404)",
+        429: "요청 한도 또는 할당량을 초과했습니다(429)",
+    }
+    prefix = hints.get(status_code)
+    if not prefix:
+        if 500 <= status_code <= 599:
+            prefix = f"공급자 서버 일시 오류입니다({status_code})"
+        else:
+            prefix = f"HTTP 오류({status_code})"
+    msg = f"{provider} {prefix}: {detail}" if detail else f"{provider} {prefix}"
+    return redact_secrets(msg, extra_secrets=secrets)
+
+
 def format_http_error(
     provider: str,
     status_code: int,
@@ -403,6 +485,7 @@ __all__ = [
     "StopCallback",
     "TokenCallback",
     "detect_image_mime_and_b64",
+    "diagnose_http_error",
     "extract_system_and_messages",
     "format_http_error",
     "gemini_response_schema",

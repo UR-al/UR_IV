@@ -20,6 +20,7 @@
       <div class="prompt-actions">
         <button class="optimize-btn accent-tint" @click="optimizePrompt" title="메인 태그의 중복(다른 칸과 겹친 태그 포함)을 지우고 순서를 정리합니다"><Icon name="wand" /> 최적화</button>
         <button class="optimize-btn info-tint" @click="toggleSeparate" title="표정/배경/포즈/사물/메타 태그를 분류해서 제거하거나 추출"><Icon name="tag" /> 분류</button>
+        <button class="optimize-btn history-tint" @click="openPromptHistory" title="프롬프트 스냅숏 기록 · 비교 · 복원"><Icon name="history" /> 기록<span v-if="promptHistoryCount" class="hist-count">{{ promptHistoryCount }}</span></button>
         <span class="opt-result" v-if="optResult">{{ optResult }}</span>
       </div>
       <!-- 🧹 OPTIMIZE before/after 미리보기 → [적용] 클릭 시 반영 -->
@@ -323,6 +324,14 @@
         </div>
       </div>
     </transition>
+
+    <!-- 프롬프트 스냅숏 기록 · 비교 · 복원 모달 -->
+    <PromptHistoryModal
+      v-if="showPromptHistory"
+      @close="closePromptHistory"
+      @restore-prompt="restoreHistoryPrompt"
+      @restore-all="restoreHistoryAll"
+    />
   </div>
 </template>
 
@@ -339,6 +348,12 @@ import { getBackend, onBackendEvent } from '../bridge.js'
 import { isCaretMoveKey, isSameTagQuery, replaceTagToken, tagQueryAt, tagTokenAt, type TagQuery } from '../utils/tagSuggest'
 import { useTagAutocomplete } from '../composables/useTagAutocomplete'
 import { usePromptUndo } from '../composables/usePromptUndo'
+import {
+  applySnapshotToWidgets,
+  usePromptHistory,
+  type PromptHistorySnapshot,
+} from '../composables/usePromptHistory'
+import PromptHistoryModal from './PromptHistoryModal.vue'
 import { isImeComposing } from '../utils/imeComposition'
 import { isPanelOnTop, promptUndoCommand } from '../utils/promptUndoKeys'
 import { createExcludeMatchRequests, parseExcludeMatches } from '../utils/excludeMatches'
@@ -576,6 +591,39 @@ const performRedo = promptUndo.redo
 const commitUndoSnapshot = promptUndo.commit
 /** 초기값이 들어온 지금 상태를 Undo 의 출발점으로 — 그 전(빈 칸)으로는 되돌아가지 않는다 */
 const resetUndoBaseline = promptUndo.resetBaseline
+
+// ── 프롬프트 스냅숏 기록 · 비교 · 복원 ──
+const promptHistory = usePromptHistory()
+const showPromptHistory = promptHistory.showPromptHistory
+const openPromptHistory = promptHistory.openPromptHistory
+const closePromptHistory = promptHistory.closePromptHistory
+const promptHistoryCount = computed(() => promptHistory.snapshots.value.length)
+
+function recordCurrentSnapshot(label = '') {
+  const modelName = managedModel.value ? workspaceModel.value : (widgets.model_combo || '')
+  return promptHistory.recordFromWidgets(widgets, { label, model: modelName })
+}
+
+function restoreHistoryPrompt(snapshot: PromptHistorySnapshot) {
+  commitUndoSnapshot()
+  applySnapshotToWidgets(widgets, snapshot, false)
+  commitUndoSnapshot()
+  growAll()
+  closePromptHistory()
+  requestAction('show_toast', { type: 'success', msg: '프롬프트를 스냅숏에서 복원했습니다' })
+}
+
+function restoreHistoryAll(snapshot: PromptHistorySnapshot) {
+  commitUndoSnapshot()
+  applySnapshotToWidgets(widgets, snapshot, true)
+  if (managedModel.value && snapshot.model) workspaceModel.value = snapshot.model
+  commitUndoSnapshot()
+  growAll()
+  closePromptHistory()
+  requestAction('show_toast', { type: 'success', msg: '프롬프트와 파라미터를 스냅숏에서 복원했습니다' })
+}
+
+defineExpose({ recordCurrentSnapshot, openPromptHistory })
 
 // 키보드 단축키 (Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z)
 // 이 패널은 v-show 로 늘 마운트돼 있다. 패널이 보이고 포커스가 프롬프트 필드([data-prompt-undo])
@@ -822,6 +870,7 @@ function applyOptimize() {
   commitUndoSnapshot()
   widgets.main_prompt_text = p.after
   commitUndoSnapshot()
+  recordCurrentSnapshot()
   promptConflicts.value = p.conflicts || []
   optResult.value = `${p.removed}개 중복 제거, ${p.tagCount}개 태그`
   optPreview.value = null
@@ -873,6 +922,7 @@ async function applySeparate(mode: string) {
         sepResult.value = `${picked.length}개만 남김`
       }
       refreshSepCounts()
+      recordCurrentSnapshot()
       nextTick(() => { if (mainRef.value) autoGrow(mainRef.value) })
       setTimeout(() => { sepResult.value = '' }, 4000)
     } catch {}
@@ -1001,6 +1051,7 @@ function useNlAsMain() {
   widgets.main_prompt_text = appendPromptText(cur, add)
   nlResult.value = ''
   nlRes.value = null
+  recordCurrentSnapshot()
   nextTick(() => { if (mainRef.value) autoGrow(mainRef.value) })
   requestAction('show_toast', { type: 'success', msg: '메인 프롬프트 끝에 추가' })
 }
@@ -1107,6 +1158,8 @@ function growAll() { nextTick(() => { ;[totalPromptRef, negRef, artistRef, prefi
 
 onMounted(() => {
   setTimeout(growAll, 500); setTimeout(growAll, 1500)
+  // 생성 시작 시 프롬프트 스냅숏 자동 기록 (연속 동일 항목은 usePromptHistory 가 자동 중복 제거)
+  _backendUnsubs.push(onBackendEvent('generationStarted', () => { recordCurrentSnapshot() }))
   // 블록 모드의 재시작 복원·localStorage 미러는 App.vue uiPrefsLoaded 한 곳이 맡는다(composables/uiPrefs).
   _backendUnsubs.push(onBackendEvent('ollamaResult', (json: string) => {
     ollamaLoading.value = false
@@ -1191,6 +1244,9 @@ summary::-webkit-details-marker { display: none; }
 .optimize-btn.accent-tint:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); border-color: var(--accent); }
 .optimize-btn.info-tint { background: color-mix(in srgb, var(--state-info-fg) 12%, transparent); border-color: color-mix(in srgb, var(--state-info-fg) 40%, transparent); color: var(--state-info-fg); }
 .optimize-btn.info-tint:hover { background: color-mix(in srgb, var(--state-info-fg) 20%, transparent); border-color: var(--state-info-fg); color: var(--state-info-fg); }
+.optimize-btn.history-tint { margin-left: auto; background: var(--bg-button); border-color: var(--border); color: var(--text-secondary); }
+.optimize-btn.history-tint:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-dim); }
+.hist-count { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 5px; border-radius: var(--radius-pill); background: var(--accent-dim); color: var(--accent); font-size: var(--fs-label); font-weight: var(--fw-bold); }
 .opt-result { font-size: var(--fs-label); color: var(--state-ok-fg); }
 .opt-preview { margin-top: 6px; background: var(--bg-secondary); border: 1px solid var(--accent); border-radius: 8px; padding: 9px; }
 .opt-prev-head { display: flex; justify-content: space-between; align-items: center; font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--accent); margin-bottom: 7px; }

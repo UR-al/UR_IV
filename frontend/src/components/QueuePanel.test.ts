@@ -6,6 +6,7 @@ import ts from 'typescript'
 import source from './QueuePanel.vue?raw'
 import * as queueLocks from '../utils/queueLocks'
 import * as modalLayer from '../composables/useModalLayer'
+import * as imeComposition from '../utils/imeComposition'
 
 /**
  * 대기열 패널 — 실제 bridge.js · widgetStore.js 로, App 과 같은 순서(패널 마운트 → initBridge)에서.
@@ -31,6 +32,7 @@ function compile(bridge: unknown, store: unknown) {
     if (name === '../stores/widgetStore.js') return store
     if (name === '../utils/queueLocks') return queueLocks
     if (name === '../composables/useModalLayer') return modalLayer
+    if (name === '../utils/imeComposition') return imeComposition
     throw Error(`Unexpected component dependency: ${name}`)
   }, compiled)
   return compiled.default
@@ -214,4 +216,105 @@ it('only opens row edit on Enter when focused on the row itself, not inner butto
   await nextTick()
   expect(byClass(root, 'qe-modal')).toHaveLength(1)
   expect(selfEnter.preventDefault).toHaveBeenCalledTimes(1)
+})
+
+it('shows formatted ETA badge on floating pill and drawer header from backend etaSeconds', async () => {
+  const { bridge, backend, root } = await mountBeforeBridge()
+  await bridge.initBridge()
+  backend.queueUpdated.emit(QUEUE_STATE({ running: true, avgDurationSec: 40, etaSeconds: 80 }))
+  await nextTick()
+
+  // 드로어가 닫혀 있을 때 플로팅 ETA 배지가 표시된다
+  const pill = byClass(root, 'queue-eta-pill')[0]
+  expect(pill).toBeDefined()
+  expect(pill.textContent).toContain('~1분 20초')
+
+  // 드로어를 열면 헤더에도 ETA 배지가 표시된다
+  await openDrawer(root)
+  expect(byClass(root, 'queue-eta-pill')).toHaveLength(0)
+  const badge = byClass(root, 'eta-badge')[0]
+  expect(badge).toBeDefined()
+  expect(badge.textContent).toContain('~1분 20초')
+})
+
+it('shows retry-all header action and per-row retry button for failed items', async () => {
+  const { bridge, backend, actions, root } = await mountBeforeBridge()
+  await bridge.initBridge()
+  backend.queueUpdated.emit(JSON.stringify({
+    items: [
+      { id: 'f1', prompt: 'broken one', status: 'failed', error: 'VRAM OOM' },
+      { id: 'p1', prompt: 'pending two', status: 'pending' },
+      { id: 'f2', prompt: 'broken two', status: 'failed', error: 'timeout' },
+    ],
+    running: false, paused: false, current_index: -1, completed: 0, processing_index: -1,
+  }))
+  await openDrawer(root)
+
+  const retryAllBtn = byClass(root, 'btn').find(node => node.textContent.includes('실패 2건 재시도'))
+  expect(retryAllBtn).toBeDefined()
+  retryAllBtn!.props.onClick()
+  expect(actions).toContainEqual(['retry_failed_queue', {}])
+
+  actions.length = 0
+  const retryBtns = byClass(root, 'retry')
+  expect(retryBtns).toHaveLength(2)
+  retryBtns[0].props.onClick()
+  expect(actions).toContainEqual(['retry_queue_item', { item_id: 'f1' }])
+})
+
+it('supports inline editing on pending rows with IME-safe Escape and blocks editing on running/done rows', async () => {
+  const { bridge, backend, actions, root } = await mountBeforeBridge()
+  await bridge.initBridge()
+  backend.queueUpdated.emit(JSON.stringify({
+    items: [
+      { id: 'run1', prompt: 'generating now', status: 'running' },
+      { id: 'pend1', prompt: 'editable prompt', negative_prompt: 'bad', seed: 42, steps: 25, cfg_scale: 7, status: 'pending' },
+      { id: 'done1', prompt: 'already done', _done: true, status: 'done' },
+    ],
+    running: true, paused: false, current_index: 0, completed: 0, processing_index: 0,
+  }))
+  await openDrawer(root)
+
+  const editBtns = byClass(root, 'edit-inline')
+  expect(editBtns).toHaveLength(3)
+  expect(editBtns[0].props.disabled).toBe(true)   // running 잠금
+  expect(editBtns[1].props.disabled).toBe(false)  // pending 편집 가능
+  expect(editBtns[2].props.disabled).toBe(true)   // done 잠금
+
+  // 인라인 편집 시작
+  editBtns[1].props.onClick()
+  await nextTick()
+  expect(byClass(root, 'q-inline-edit')).toHaveLength(1)
+
+  // IME 조합 중 Escape 는 인라인 편집을 닫지 않는다
+  const inlineBox = byClass(root, 'q-inline-edit')[0]
+  const imeEsc = { key: 'Escape', isComposing: true, preventDefault: vi.fn(), stopPropagation: vi.fn() }
+  inlineBox.props.onKeydown(imeEsc)
+  await nextTick()
+  expect(byClass(root, 'q-inline-edit')).toHaveLength(1)
+
+  // 일반 Escape 는 드로어를 닫지 않고 인라인 편집만 닫는다
+  const plainEsc = { key: 'Escape', isComposing: false, preventDefault: vi.fn(), stopPropagation: vi.fn() }
+  inlineBox.props.onKeydown(plainEsc)
+  await nextTick()
+  expect(byClass(root, 'q-inline-edit')).toHaveLength(0)
+  expect(plainEsc.stopPropagation).toHaveBeenCalledTimes(1)
+  expect(byClass(root, 'queue-drawer')).toHaveLength(1)
+
+  // 다시 열어 저장하면 prompt/negative/seed/steps/cfg 를 update_queue_item 으로 보낸다
+  byClass(root, 'edit-inline')[1].props.onClick()
+  await nextTick()
+  const saveBtn = byClass(root, 'qi-btn').find(node => node.textContent.includes('저장'))!
+  saveBtn.props.onClick()
+  await nextTick()
+  expect(byClass(root, 'q-inline-edit')).toHaveLength(0)
+  expect(actions).toContainEqual(['update_queue_item', {
+    item_id: 'pend1',
+    prompt: 'editable prompt',
+    negative_prompt: 'bad',
+    seed: 42,
+    steps: 25,
+    cfg: 7,
+    cfg_scale: 7,
+  }])
 })

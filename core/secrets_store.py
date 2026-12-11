@@ -30,6 +30,11 @@ from utils.atomic_json import atomic_write_json, load_json_safe
 
 SECRETS_FILENAME = "llm_secrets.json"
 KNOWN_SECRET_PROVIDERS: tuple[str, ...] = ("openai", "anthropic", "gemini")
+ENV_API_KEY_VARS: dict[str, tuple[str, ...]] = {
+    "gemini": ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
+    "openai": ("OPENAI_API_KEY",),
+    "anthropic": ("ANTHROPIC_API_KEY",),
+}
 DPAPI_PREFIX = "dpapi:"
 PLAIN_PREFIX = "plain:"
 REDACTED = "[REDACTED]"
@@ -266,14 +271,48 @@ def mask_secret(key: str | None) -> str:
     return f"{cleaned[:3]}...{cleaned[-4:]}"
 
 
-def get_api_key(provider: str, *, path: PathInput | None = None) -> str:
-    """Retrieve the decrypted API key for ``provider``, or ``""`` if absent."""
+def _env_api_key(provider: str) -> str:
+    """Return the first non-empty standard environment API key for ``provider``."""
+    for env_name in ENV_API_KEY_VARS.get(provider, ()):
+        raw = os.environ.get(env_name)
+        if isinstance(raw, str):
+            cleaned = raw.strip()
+            if cleaned:
+                return cleaned
+    return ""
+
+
+def get_api_key_with_source(
+    provider: str,
+    *,
+    path: PathInput | None = None,
+    allow_env: bool = True,
+) -> tuple[str, str]:
+    """Return ``(decrypted_key, source)`` where ``source`` is ``'vault' | 'env' | 'none'``."""
     prov = _normalize_provider(provider)
     target = _resolve_path(path)
     with _LOCK:
         entries = _load_raw_entries(target)
         stored = entries.get(prov, "")
-    return _decode_secret(stored).strip()
+    vault_key = _decode_secret(stored).strip()
+    if vault_key:
+        return vault_key, "vault"
+    if allow_env:
+        env_key = _env_api_key(prov)
+        if env_key:
+            return env_key, "env"
+    return "", "none"
+
+
+def get_api_key(
+    provider: str,
+    *,
+    path: PathInput | None = None,
+    allow_env: bool = True,
+) -> str:
+    """Retrieve the API key for ``provider`` (vault first, then standard env vars), or ``""``."""
+    key, _source = get_api_key_with_source(provider, path=path, allow_env=allow_env)
+    return key
 
 
 def set_api_key(
@@ -319,21 +358,28 @@ def delete_api_key(provider: str, *, path: PathInput | None = None) -> bool:
         return True
 
 
-def has_api_key(provider: str, *, path: PathInput | None = None) -> bool:
-    """Return True iff ``provider`` has a non-empty decryptable API key."""
-    return bool(get_api_key(provider, path=path))
+def has_api_key(
+    provider: str,
+    *,
+    path: PathInput | None = None,
+    allow_env: bool = True,
+) -> bool:
+    """Return True iff ``provider`` has a non-empty decryptable vault or env API key."""
+    return bool(get_api_key(provider, path=path, allow_env=allow_env))
 
 
 def masked_provider_keys(
     providers: Iterable[str] | None = None,
     *,
     path: PathInput | None = None,
+    allow_env: bool = True,
 ) -> dict[str, str]:
     """Return a mapping of provider id -> masked secret string.
 
-    When ``providers`` is omitted, returns all stored providers (plus empty
-    entries are omitted). When ``providers`` is explicitly given, every listed
-    provider is included with ``""`` when unset.
+    When ``providers`` is omitted, returns all stored vault providers (plus any
+    known providers configured via environment variables when ``allow_env=True``).
+    When ``providers`` is explicitly given, every listed provider is included
+    with ``""`` when unset.
     """
     target = _resolve_path(path)
     with _LOCK:
@@ -344,11 +390,19 @@ def masked_provider_keys(
                 plain = _decode_secret(stored).strip()
                 if plain:
                     result[prov] = mask_secret(plain)
+            if allow_env:
+                for prov in KNOWN_SECRET_PROVIDERS:
+                    if prov not in result:
+                        env_key = _env_api_key(prov)
+                        if env_key:
+                            result[prov] = mask_secret(env_key)
             return result
         result = {}
         for raw_prov in providers:
             prov = _normalize_provider(raw_prov)
             plain = _decode_secret(entries.get(prov, "")).strip()
+            if not plain and allow_env:
+                plain = _env_api_key(prov)
             result[prov] = mask_secret(plain) if plain else ""
         return result
 
@@ -357,14 +411,17 @@ def provider_key_status(
     providers: Iterable[str] | None = None,
     *,
     path: PathInput | None = None,
+    allow_env: bool = True,
 ) -> dict[str, dict[str, Any]]:
-    """UI-safe key presence + masked preview payload per provider."""
+    """UI-safe key presence + masked preview + source payload per provider."""
     target_providers = tuple(providers) if providers is not None else KNOWN_SECRET_PROVIDERS
-    masked = masked_provider_keys(target_providers, path=path)
-    return {
-        prov: {"hasKey": bool(preview), "masked": preview}
-        for prov, preview in masked.items()
-    }
+    out: dict[str, dict[str, Any]] = {}
+    for raw_prov in target_providers:
+        prov = _normalize_provider(raw_prov)
+        key, source = get_api_key_with_source(prov, path=path, allow_env=allow_env)
+        preview = mask_secret(key) if key else ""
+        out[prov] = {"hasKey": bool(preview), "masked": preview, "source": source}
+    return out
 
 
 def redact_secrets(
@@ -386,6 +443,17 @@ def redact_secrets(
             cleaned = secret.strip()
             if len(cleaned) >= 4:
                 known.add(cleaned)
+
+    try:
+        for env_names in ENV_API_KEY_VARS.values():
+            for env_name in env_names:
+                raw_env = os.environ.get(env_name)
+                if isinstance(raw_env, str):
+                    cleaned = raw_env.strip()
+                    if len(cleaned) >= 4:
+                        known.add(cleaned)
+    except Exception:
+        pass
 
     try:
         target = _resolve_path(path)
@@ -411,6 +479,7 @@ def redact_secrets(
 
 __all__ = [
     "DPAPI_PREFIX",
+    "ENV_API_KEY_VARS",
     "KNOWN_SECRET_PROVIDERS",
     "PLAIN_PREFIX",
     "REDACTED",
@@ -418,6 +487,7 @@ __all__ = [
     "default_secrets_path",
     "delete_api_key",
     "get_api_key",
+    "get_api_key_with_source",
     "has_api_key",
     "mask_secret",
     "masked_provider_keys",

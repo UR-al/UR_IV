@@ -1,8 +1,9 @@
 import { computed, ref, watch } from 'vue'
 import { getBackend, onBackendEvent } from '../bridge.js'
-import { requestAction } from '../stores/widgetStore.js'
+import { requestAction, useWidgetStore } from '../stores/widgetStore.js'
 import { applyGenerationEvent, MAX_CHAT_IMAGES, type ChatArtifact, type ChatExtraction,
   type GenerationRequest, type GenerationState } from '../utils/chatGeneration'
+import { appendPromptText } from '../utils/promptComments'
 import { createRefCountedSingleton } from '../utils/refCountedSingleton'
 import { useChatPreferences } from './useChatPreferences'
 
@@ -56,6 +57,7 @@ export interface ChatThread {
  * - `stream`: 답이 자랐다(토큰 · 생각 · 생성 진행 · 끝) — 맨 아래를 보고 있었으면 계속 맨 아래.
  */
 export type ChatActivity = 'thread-opened' | 'asked' | 'stream'
+export type T2iPromptTransferMode = 'overwrite' | 'append'
 
 export const chatUid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
 
@@ -185,6 +187,34 @@ function createChatSession() {
       duration: prefs.generationRequest.value.duration, denoise: prefs.generationRequest.value.denoise,
       negativePrompt: item.negativePrompt,
     })
+  }
+  function sendPromptToT2i(prompt: string, negativePrompt = '', mode: T2iPromptTransferMode = 'overwrite') {
+    const cleaned = String(prompt || '').trim()
+    const cleanedNeg = String(negativePrompt || '').trim()
+    if (!cleaned) {
+      requestAction('show_toast', { type: 'warning', msg: '전송할 프롬프트가 비어 있습니다.' })
+      return false
+    }
+    if (mode === 'append') {
+      const store = typeof useWidgetStore === 'function' ? useWidgetStore() : null
+      if (store?.widgets) {
+        const current = String(store.widgets.main_prompt_text || '').trim().replace(/[,\s]+$/, '')
+        store.widgets.main_prompt_text = appendPromptText(current, cleaned)
+        if (cleanedNeg) {
+          const currentNeg = String(store.widgets.neg_prompt_text || '').trim().replace(/[,\s]+$/, '')
+          store.widgets.neg_prompt_text = appendPromptText(currentNeg, cleanedNeg)
+        }
+        requestAction('show_toast', { type: 'success', msg: 'T2I 기존 프롬프트에 추가했습니다.' })
+        return true
+      }
+    }
+    requestAction('pnginfo_send_prompt', { prompt: cleaned, negative: cleanedNeg })
+    return true
+  }
+  function sendExtractionToT2i(message: ChatMessage, index = 0, mode: T2iPromptTransferMode = 'overwrite') {
+    const item = message.extractions?.[index]
+    if (!item?.prompt) return false
+    return sendPromptToT2i(item.prompt, item.negativePrompt || '', mode)
   }
   function ask(thread: ChatThread, retryRequest?: GenerationRequest) {
     const requestId = chatUid()
@@ -345,7 +375,8 @@ function createChatSession() {
     api: {
       threads, activeId, busyId, active, sortedThreads,
       onChatActivity, newThread, clearThread, removeThread,
-      sendMessage, stop, regenerate, flushSave, elapsedSeconds, generateFromExtraction,
+      sendMessage, stop, regenerate, flushSave, elapsedSeconds,
+      generateFromExtraction, sendPromptToT2i, sendExtractionToT2i,
     },
     dispose,
   }

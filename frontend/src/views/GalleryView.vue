@@ -1,5 +1,5 @@
 <template>
-  <div class="gallery-workspace">
+  <div class="gallery-workspace" @keydown.capture="onWorkspaceKeyDownCapture">
     <!-- Top Filter & Action Bar -->
     <header class="gallery-toolbar">
       <div class="folder-info" role="button" tabindex="0" aria-label="출력 폴더 선택" v-host-dialog="'gallery_open_folder'" @click="openFolder" @keydown.enter.prevent="openFolder" @keydown.space.prevent="openFolder">
@@ -39,15 +39,29 @@
     </header>
 
     <!-- Masonry-style Grid -->
-    <section class="gallery-content" ref="galleryContentRef" @scroll="onGalleryScroll">
-      <div class="masonry-grid" :style="{ '--thumb-size': `${thumbSize}px` }">
+    <section class="gallery-content" :class="{ 'has-batch-bar': selection.hasSelection.value }" ref="galleryContentRef" @scroll="onGalleryScroll">
+      <div class="masonry-grid" :class="{ 'selection-active': selection.hasSelection.value }" :style="{ '--thumb-size': `${thumbSize}px` }">
         <div v-for="img in displayImages" :key="img" class="gallery-card"
+          :class="{ selected: selection.isSelected(img) }"
+          :data-path="img"
           role="button" tabindex="0" :aria-label="filenameOf(img)"
-          @click="viewImage(img)"
+          @focus="focusedPath = img"
+          @click="onCardClick($event, img)"
           @keydown.enter.self.prevent="viewImage(img)"
           @keydown.space.self.prevent="viewImage(img)"
           @contextmenu.prevent="showMenu($event, img)"
         >
+          <button
+            type="button"
+            class="card-select-check"
+            :class="{ checked: selection.isSelected(img) }"
+            :aria-label="selection.isSelected(img) ? '선택 해제' : '이미지 선택'"
+            :aria-pressed="selection.isSelected(img)"
+            :title="selection.isSelected(img) ? '선택 해제 (Ctrl+클릭 / Shift+클릭)' : '선택 (Ctrl+클릭 / Shift+클릭)'"
+            @click.stop="onCardCheckboxClick($event, img)"
+          >
+            <Icon v-if="selection.isSelected(img)" name="check" :size="13" />
+          </button>
           <video v-if="isVideo(img)" class="gallery-media" :src="mediaUrl(img)"
             muted preload="metadata" playsinline />
           <div v-else-if="isAudio(img)" class="audio-card">
@@ -60,7 +74,7 @@
             {{ mediaLabel(img) }}
           </span>
           <div class="card-hover-actions">
-            <button class="tiny-btn" @click.stop="quickAction('add_favorite', img)" title="즐겨찾기 추가" aria-label="즐겨찾기 추가"><Icon name="star" /></button>
+            <button class="tiny-btn" :class="{ 'fav-active': isFavoritePath(img) }" @click.stop="toggleFavoriteSingle(img)" :title="isFavoritePath(img) ? '즐겨찾기 해제' : '즐겨찾기 추가'" :aria-label="isFavoritePath(img) ? '즐겨찾기 해제' : '즐겨찾기 추가'"><Icon name="star" /></button>
             <button v-if="isImage(img)" class="tiny-btn" @click.stop="copyImageAndNotify(img)" title="이미지 복사" aria-label="이미지 복사"><Icon name="clipboard" /></button>
           </div>
         </div>
@@ -205,6 +219,7 @@
     <!-- Context Menu -->
     <transition name="pop">
       <div v-if="ctxMenu.show" ref="ctxMenuEl" class="modern-ctx-menu" :style="ctxMenuStyle">
+        <div class="ctx-item" @click="ctxQuickLook"><Icon name="search" /> 빠른 보기 (Space)</div>
         <div class="ctx-item" @click="ctx('add_favorite')"><Icon name="star" /> 즐겨찾기 추가</div>
         <div class="ctx-item" @click="ctx('gallery_load_exif')"><Icon name="clipboard" /> 정보 보기</div>
         <div v-if="isImage(ctxMenu.path)" class="ctx-item" @click="ctx('send_to_i2i')"><Icon name="image" /> I2I로 보내기</div>
@@ -217,6 +232,82 @@
         <div class="ctx-item delete" @click="ctx('delete_image')"><Icon name="trash" /> 휴지통으로 이동</div>
       </div>
     </transition>
+
+    <!-- 플로팅 프로스트 일괄 작업 바 -->
+    <transition name="batch-bar">
+      <div
+        v-if="selection.hasSelection.value"
+        class="batch-action-bar"
+        role="toolbar"
+        aria-label="선택한 이미지 일괄 작업"
+      >
+        <span class="batch-count-pill">{{ selection.selectedCount.value }}장 선택됨</span>
+        <span class="batch-sep" aria-hidden="true"></span>
+        <button type="button" class="batch-btn" :disabled="selection.isAllSelected.value" @click="selection.selectAll()">전체 선택</button>
+        <button type="button" class="batch-btn" @click="selection.clear()">선택 해제</button>
+        <span class="batch-sep" aria-hidden="true"></span>
+        <button
+          type="button"
+          class="batch-btn"
+          :disabled="batchBusy"
+          @click="runBatchFavorite(!allSelectedAreFavorites)"
+        >
+          <Icon name="star" />
+          <span>{{ allSelectedAreFavorites ? '즐겨찾기 해제' : '★ 즐겨찾기' }}</span>
+        </button>
+        <button
+          type="button"
+          class="batch-btn"
+          :disabled="batchBusy"
+          @click="runBatchMove"
+        >
+          <Icon name="folder" />
+          <span>폴더 이동</span>
+        </button>
+        <button
+          type="button"
+          class="batch-btn"
+          :class="{ 'compare-ready': selection.canCompare.value }"
+          :disabled="!selection.canCompare.value"
+          :title="selection.canCompare.value ? '선택한 이미지 2장을 슬라이더로 비교' : '이미지 2장을 선택하면 비교할 수 있습니다'"
+          @click="openBatchCompare"
+        >
+          <Icon name="arrows-horizontal" />
+          <span>2장 비교</span>
+        </button>
+        <span class="batch-sep" aria-hidden="true"></span>
+        <button
+          type="button"
+          class="batch-btn danger"
+          :disabled="batchBusy"
+          @click="runBatchTrash"
+        >
+          <Icon name="trash" />
+          <span>휴지통 삭제</span>
+        </button>
+      </div>
+    </transition>
+
+    <!-- 2장 A/B 비교 모달 -->
+    <GalleryCompareModal
+      :open="compareOpen"
+      :before-path="comparePaths[0]"
+      :after-path="comparePaths[1]"
+      @close="compareOpen = false"
+    />
+
+    <!-- Spacebar 빠른 보기 모달 -->
+    <QuickLookModal
+      :open="quickLookOpen"
+      :items="displaySource"
+      :current-index="quickLookIndex"
+      :favorite-set="favoriteSet"
+      @close="closeQuickLook"
+      @update:current-index="(idx) => { quickLookIndex = idx }"
+      @toggle-favorite="toggleFavoriteSingle"
+      @delete-item="deleteFromQuickLook"
+      @send-to="onQuickLookSendTo"
+    />
   </div>
 </template>
 
@@ -228,7 +319,7 @@ import { requestAction } from '../stores/widgetStore.js'
 import { copyImageAndNotify } from '../utils/clipboardImageCopy'
 import { vHostDialog } from '../utils/hostDialogs'
 import { isImeComposing } from '../utils/imeComposition'
-import { isSameImagePath, parseImageDeleteResult, withoutImagePath } from '../utils/imageDeleteResult'
+import { imagePathKey, isSameImagePath, parseImageDeleteResult, withoutImagePath } from '../utils/imageDeleteResult'
 import { mediaUrl, thumbnailUrl, withUrlVersion } from '../utils/media.js'
 import { bumpMediaVersion, mediaVersion, recordListedMediaVersions } from '../utils/mediaVersions'
 import { fallbackToOriginal } from '../utils/thumbFallback'
@@ -238,13 +329,17 @@ import {
 } from '../utils/mediaKind'
 import { createSearchTextFetcher } from '../utils/imageSearchTexts'
 import { resolveExifSaveResponse, type ExifSaveRequest } from '../utils/exifSaveResponse'
+import { appModalStack } from '../utils/modalStack'
 import { useExifSearch } from '../composables/useExifSearch'
+import { useGallerySelection } from '../composables/useGallerySelection'
 import { useGridPaging } from '../composables/useGridPaging'
 import { useContextMenu } from '../composables/useContextMenu'
 import { useModalLayer } from '../composables/useModalLayer'
 import { galleryShowMetadata } from '../composables/uiPrefs'
-import type { ActionName, ActionPayload } from '../types/bridge'
+import type { ActionName, ActionPayload, BackendEvent } from '../types/bridge'
 import ComfyMetadataDetails from '../components/ComfyMetadataDetails.vue'
+import GalleryCompareModal from '../components/GalleryCompareModal.vue'
+import QuickLookModal, { type QuickLookSendTarget } from '../components/QuickLookModal.vue'
 import OrganicThemeBorder from '../components/OrganicThemeBorder.vue'
 import { IMPORT_LABELS, IMPORT_TITLE, importSamExtra, importText, importableFeatures } from '../utils/samExtraImport'
 
@@ -328,6 +423,255 @@ const paging = useGridPaging({
 const { visibleCount, fillViewport, onScroll: onGalleryScroll } = paging
 const displayImages = computed(() => displaySource.value.slice(0, visibleCount.value))
 
+// 다중 선택 · 즐겨찾기 상태 · 빠른 보기 · 2장 비교
+const selection = useGallerySelection({
+  orderedItems: () => displaySource.value,
+  isComparable: isImage,
+})
+const focusedPath = ref('')
+const favoriteKeys = ref<Set<string>>(new Set())
+const favoriteSet = computed(() => favoriteKeys.value)
+const isFavoritePath = (path: string) => Boolean(path) && favoriteKeys.value.has(imagePathKey(path))
+const allSelectedAreFavorites = computed(() => {
+  const list = selection.selectedOrdered.value
+  return list.length > 0 && list.every(isFavoritePath)
+})
+
+const batchBusy = ref(false)
+let batchSeq = 0
+let activeBatchReqId = ''
+const compareOpen = ref(false)
+const comparePaths = ref<[string, string]>(['', ''])
+const quickLookOpen = ref(false)
+const quickLookIndex = ref(0)
+let isViewActive = true
+
+async function loadFavoriteSet() {
+  try {
+    const bk: any = await getBackend()
+    if (!bk?.getFavorites) return
+    bk.getFavorites((json: string) => {
+      try {
+        const list = JSON.parse(json)
+        if (!Array.isArray(list)) return
+        const next = new Set<string>()
+        for (const item of list) {
+          if (typeof item === 'string' && item.trim()) next.add(imagePathKey(item))
+        }
+        favoriteKeys.value = next
+      } catch {}
+    })
+  } catch {}
+}
+
+function toggleFavoriteSingle(path: string) {
+  if (!path) return
+  const key = imagePathKey(path)
+  const next = new Set(favoriteKeys.value)
+  if (next.has(key)) {
+    next.delete(key)
+    favoriteKeys.value = next
+    requestAction('remove_favorite', { path })
+  } else {
+    next.add(key)
+    favoriteKeys.value = next
+    requestAction('add_favorite', { path })
+  }
+}
+
+function onCardCheckboxClick(e: MouseEvent, path: string) {
+  focusedPath.value = path
+  selection.handleCheckboxClick(path, e)
+}
+
+function onCardClick(e: MouseEvent, path: string) {
+  focusedPath.value = path
+  if (selection.handleItemClick(path, e)) return
+  void viewImage(path)
+}
+
+function openQuickLookFor(path: string) {
+  const idx = displaySource.value.findIndex(item => isSameImagePath(item, path))
+  if (idx < 0) return
+  focusedPath.value = displaySource.value[idx]
+  quickLookIndex.value = idx
+  quickLookOpen.value = true
+}
+
+function closeQuickLook() {
+  quickLookOpen.value = false
+}
+
+function deleteFromQuickLook(path: string) {
+  if (!path) return
+  requestAction('delete_image', { path, undoable: true })
+}
+
+function onQuickLookSendTo(payload: { target: QuickLookSendTarget; path: string }) {
+  const { target, path } = payload
+  if (!path) return
+  if (target === 'editor') requestAction('send_to_editor', { path })
+  else if (target === 'i2i') requestAction('send_to_i2i', { path })
+  else if (target === 'prompt') requestAction('gallery_send_exif_to_t2i', { path })
+  closeQuickLook()
+}
+
+function openBatchCompare() {
+  const pair = selection.comparePair.value
+  if (!pair) return
+  comparePaths.value = pair
+  compareOpen.value = true
+}
+
+function nextBatchRequestId(): string {
+  activeBatchReqId = `gal-${++batchSeq}`
+  return activeBatchReqId
+}
+
+function runBatchFavorite(add: boolean) {
+  const paths = selection.selectedOrdered.value
+  if (!paths.length || batchBusy.value) return
+  batchBusy.value = true
+  const sent = requestAction('gallery_batch_favorite' as ActionName, {
+    paths,
+    add,
+    request_id: nextBatchRequestId(),
+  } as any)
+  if (!sent) batchBusy.value = false
+}
+
+function runBatchMove() {
+  const paths = selection.selectedOrdered.value
+  if (!paths.length || batchBusy.value) return
+  batchBusy.value = true
+  const sent = requestAction('gallery_batch_move' as ActionName, {
+    paths,
+    request_id: nextBatchRequestId(),
+  } as any)
+  if (!sent) batchBusy.value = false
+}
+
+function runBatchTrash() {
+  const paths = selection.selectedOrdered.value
+  if (!paths.length || batchBusy.value) return
+  batchBusy.value = true
+  const sent = requestAction('gallery_batch_trash' as ActionName, {
+    paths,
+    undoable: true,
+    request_id: nextBatchRequestId(),
+  } as any)
+  if (!sent) batchBusy.value = false
+}
+
+function applyGalleryBatchResult(raw: unknown) {
+  let data: any = raw
+  if (typeof raw === 'string') {
+    try { data = JSON.parse(raw) } catch { return }
+  }
+  if (!data || typeof data !== 'object') return
+  if (!data.request_id || data.request_id === activeBatchReqId) {
+    batchBusy.value = false
+  }
+  if (data.action === 'gallery_batch_favorite') {
+    if (Array.isArray(data.favorites)) {
+      const next = new Set<string>()
+      for (const item of data.favorites) {
+        if (typeof item === 'string' && item.trim()) next.add(imagePathKey(item))
+      }
+      favoriteKeys.value = next
+    }
+    return
+  }
+  if (data.action === 'gallery_batch_move' && Array.isArray(data.moved) && data.moved.length) {
+    const movedOld = data.moved.map((m: any) => String(m?.old || '')).filter(Boolean)
+    const dropKeys = new Set(movedOld.map(imagePathKey))
+    const remaining = images.value.filter(item => !dropKeys.has(imagePathKey(item)))
+    if (remaining.length !== images.value.length) images.value = remaining
+    for (const oldPath of movedOld) {
+      exifSearchState.forget(listPathOf(oldPath))
+      if (isSameImagePath(largeView.value?.path, oldPath)) closeLargeView()
+      if (isSameImagePath(exifData.value?.path, oldPath)) exifData.value = null
+    }
+    selection.removePaths(movedOld)
+    return
+  }
+  if (data.action === 'gallery_batch_trash' && Array.isArray(data.removed) && data.removed.length) {
+    const removedList = data.removed.map((p: unknown) => String(p || '')).filter(Boolean)
+    const dropKeys = new Set(removedList.map(imagePathKey))
+    const remaining = images.value.filter(item => !dropKeys.has(imagePathKey(item)))
+    if (remaining.length !== images.value.length) images.value = remaining
+    for (const p of removedList) {
+      exifSearchState.forget(listPathOf(p))
+      if (isSameImagePath(largeView.value?.path, p)) closeLargeView()
+      if (isSameImagePath(exifData.value?.path, p)) exifData.value = null
+    }
+    selection.removePaths(removedList)
+  }
+}
+
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!target || typeof target !== 'object') return false
+  const el = target as HTMLElement
+  const tag = String(el.tagName || '').toUpperCase()
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable === true
+}
+
+function onWorkspaceKeyDownCapture(e: KeyboardEvent) {
+  if (!isViewActive || e.defaultPrevented || isImeComposing(e)) return
+  if (e.ctrlKey || e.metaKey || e.altKey) return
+  if (e.key !== ' ' && e.code !== 'Space') return
+  if (quickLookOpen.value || compareOpen.value || largeView.value || appModalStack.isAnyOpen()) return
+  const target = e.target as HTMLElement | null
+  if (!target || isEditableElement(target)) return
+  const tag = String(target.tagName || '').toUpperCase()
+  if (tag === 'BUTTON' || tag === 'A' || tag === 'AUDIO' || tag === 'VIDEO') return
+  if (target.classList.contains('gallery-card')) {
+    const path = target.dataset.path
+    if (!path) return
+    e.preventDefault()
+    e.stopPropagation()
+    openQuickLookFor(path)
+    return
+  }
+  if (target.getAttribute('role') === 'button' || target.closest('[role="button"], button, input, textarea, select')) return
+  const candidate = selection.anchorPath.value || selection.selectedOrdered.value[0] || focusedPath.value
+  if (candidate && displaySource.value.some(p => isSameImagePath(p, candidate))) {
+    e.preventDefault()
+    e.stopPropagation()
+    openQuickLookFor(candidate)
+  }
+}
+
+function onWindowKeyDown(e: KeyboardEvent) {
+  if (!isViewActive || e.defaultPrevented || isImeComposing(e)) return
+  if (quickLookOpen.value || compareOpen.value || largeView.value || appModalStack.isAnyOpen()) return
+  if (isEditableElement(e.target)) return
+
+  if (e.key === 'Escape' && selection.hasSelection.value) {
+    e.preventDefault()
+    selection.clear()
+    return
+  }
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'a' || e.key === 'A')) {
+    if (displaySource.value.length > 0) {
+      e.preventDefault()
+      selection.selectAll()
+    }
+    return
+  }
+  if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === ' ' || e.code === 'Space')) {
+    const target = e.target as HTMLElement | null
+    const tag = String(target?.tagName || '').toUpperCase()
+    if (tag === 'BUTTON' || tag === 'A' || tag === 'AUDIO' || tag === 'VIDEO') return
+    if (target?.getAttribute?.('role') === 'button' || target?.closest?.('[role="button"], button, input, textarea, select')) return
+    const candidate = selection.anchorPath.value || selection.selectedOrdered.value[0] || focusedPath.value
+    if (candidate && displaySource.value.some(p => isSameImagePath(p, candidate))) {
+      e.preventDefault()
+      openQuickLookFor(candidate)
+    }
+  }
+}
+
 const exifData = ref<ExifData | null>(null)
 // sam-extra 카드 기능(Colorcraft·Anima SPEED) 값이 이미지에 있으면 그 카드로 가져온다(액션 sam_extra_import — 계획 X3c)
 const importable = computed(() => importableFeatures(exifData.value?.parameters))
@@ -381,6 +725,7 @@ function applyRename(oldPath: string, newPath: string) {
   if (next) images.value = next
   // 새 이름에는 목록 버전이 없다 — 예전에 같은 이름이던(지운) 파일의 캐시된 카드 URL 과 겹치지 않게
   bumpMediaVersion(newPath)
+  selection.renamePath(oldPath, newPath)
   exifSearchState.rename(listed, newPath)
   for (const view of [largeView.value, exifData.value]) {
     if (view && isSameImagePath(view.path, oldPath)) {
@@ -531,11 +876,13 @@ function applyImageDeleteResult(raw: unknown) {
   const listed = listPathOf(result.path)
   const next = withoutImagePath(images.value, result.path)
   if (next) images.value = next   // EXIF 필터 결과는 현재 목록과의 교집합이라 함께 빠진다
+  selection.removePaths([result.path])
   exifSearchState.forget(listed)
   if (isSameImagePath(largeView.value?.path, result.path)) largeView.value = null
   if (isSameImagePath(exifData.value?.path, result.path)) exifData.value = null
 }
 const quickAction = (name: ActionName, path: string) => requestAction(name, { path })
+const ctxQuickLook = () => { const path = ctxMenu.value.path; hideMenu(); openQuickLookFor(path) }
 const sendToCompare = (slot: string) => { requestAction('send_to_compare', { path: ctxMenu.value.path, slot }); hideMenu() }
 const ctxAdetailer = () => { requestAction('run_adetailer_single', { path: ctxMenu.value.path, settings: { ad_model: 'face_yolov8n.pt', ad_confidence: 0.3, ad_denoise: 0.4 } }); hideMenu() }
 /** 확대 뷰(편집한 프롬프트 포함)의 core 파싱 결과를 그대로 보낸다 — 백엔드가 raw 를 다시 쪼개지 않는다 */
@@ -549,24 +896,32 @@ const action = <K extends ActionName>(name: K, payload?: ActionPayload<K>) => re
 let _galleryFolderUnsub: (() => void) | null = null
 let _galleryImagesUnsub: (() => void) | null = null
 let _imageDeleteUnsub: (() => void) | null = null
+let _galleryBatchUnsub: (() => void) | null = null
 let initialFolderLoaded = false
 
 onMounted(async () => {
+  isViewActive = true
+  window.addEventListener('keydown', onWindowKeyDown)
   _galleryImagesUnsub = onBackendEvent('galleryImagesReady', (json: string) => {
     try {
       const payload = JSON.parse(json)
       applyGalleryImages(payload.folder || '', payload.files, payload.versions)
     } catch {}
   })
-  // 삭제 결과는 await 전에 구독한다 — 늦게 붙으면 먼저 온 결과를 놓친다.
+  // 삭제·일괄 결과는 await 전에 구독한다 — 늦게 붙으면 먼저 온 결과를 놓친다.
   _imageDeleteUnsub = onBackendEvent('imageDeleteResult', applyImageDeleteResult)
-  // 폴더가 바뀌면 옛 폴더의 검색 결과를 남기지 않는다
+  _galleryBatchUnsub = onBackendEvent('galleryBatchResult' as BackendEvent, applyGalleryBatchResult)
+  // 폴더가 바뀌면 옛 폴더의 검색 결과·선택을 남기지 않는다
   _galleryFolderUnsub = onBackendEvent('galleryFolderLoaded', (f: string) => {
     currentFolder.value = f
+    selection.clear()
+    closeQuickLook()
+    compareOpen.value = false
     clearExifSearch()
     paging.reset()
     loadImages()
   })
+  void loadFavoriteSet()
   // 마지막 폴더 경로 로드 후 이미지 로드
   const bk: any = await getBackend()
   if (bk.getLastGalleryFolder) {
@@ -582,16 +937,24 @@ onMounted(async () => {
 })
 // keep-alive 재진입마다 새로 읽는다 — 최초 마운트 직후의 중복 호출은 initialFolderLoaded 로 방지
 onActivated(() => {
+  isViewActive = true
   if (initialFolderLoaded) loadImages()
+  if (initialFolderLoaded) void loadFavoriteSet()
   fillViewport()
 })
 onDeactivated(() => {
   paging.reset()
+  isViewActive = false
+  closeQuickLook()
+  compareOpen.value = false
 })
 onUnmounted(() => {
+  isViewActive = false
+  window.removeEventListener('keydown', onWindowKeyDown)
   if (_galleryFolderUnsub) _galleryFolderUnsub()
   if (_galleryImagesUnsub) _galleryImagesUnsub()
   if (_imageDeleteUnsub) _imageDeleteUnsub()
+  if (_galleryBatchUnsub) _galleryBatchUnsub()
   searchTexts.dispose()
 })
 </script>

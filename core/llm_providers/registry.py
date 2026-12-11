@@ -7,9 +7,12 @@ import copy
 import json
 import os
 import re
+import time
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
+
+import requests
 
 from core.llm_providers.anthropic_provider import AnthropicProvider
 from core.llm_providers.base import (
@@ -21,13 +24,16 @@ from core.llm_providers.base import (
     StopCallback,
     TokenCallback,
     detect_image_mime_and_b64,
+    diagnose_http_error,
     extract_system_and_messages,
     prepare_schema,
+    validate_base_url,
 )
 from core.llm_providers.gemini_provider import GeminiProvider
 from core.llm_providers.openai_provider import OpenAIProvider
 from core.lmstudio_client import LMStudioClient
 from core.ollama_client import DEFAULT_OLLAMA_MODEL, DEFAULT_OLLAMA_URL, OllamaClient
+from core.secrets_store import redact_secrets
 from core.structured_output import validate_output
 
 
@@ -311,6 +317,74 @@ class OllamaProviderAdapter(LLMProvider):
         client = OllamaClient(base_url=(base_url or DEFAULT_OLLAMA_URL))
         return client.list_models()
 
+    def test_connection(
+        self,
+        *,
+        base_url: str = "",
+        model: str = "",
+        api_key: str = "",
+        timeout: int = 15,
+    ) -> dict[str, Any]:
+        """Read-only /api/tags ping (never loads any model into VRAM)."""
+        started = time.monotonic()
+        chosen_model = (model or "").strip() or DEFAULT_OLLAMA_MODEL
+        try:
+            url = validate_base_url(base_url, DEFAULT_OLLAMA_URL, provider="ollama")
+            with requests.get(
+                f"{url}/api/tags",
+                allow_redirects=False,
+                timeout=(3, timeout),
+            ) as response:
+                latency_ms = max(1, int((time.monotonic() - started) * 1000))
+                if response.status_code != 200:
+                    return {
+                        "ok": False,
+                        "provider": "ollama",
+                        "model": chosen_model,
+                        "latencyMs": latency_ms,
+                        "modelCount": 0,
+                        "message": "",
+                        "error": diagnose_http_error(
+                            "Ollama", response.status_code, getattr(response, "text", "")
+                        ),
+                    }
+                data = response.json()
+        except requests.Timeout:
+            return {
+                "ok": False,
+                "provider": "ollama",
+                "model": chosen_model,
+                "latencyMs": max(1, int((time.monotonic() - started) * 1000)),
+                "modelCount": 0,
+                "message": "",
+                "error": f"Ollama 응답 시간 초과 ({timeout}초) — 서버 상태를 확인해 주세요.",
+            }
+        except Exception as exc:
+            return {
+                "ok": False,
+                "provider": "ollama",
+                "model": chosen_model,
+                "latencyMs": max(1, int((time.monotonic() - started) * 1000)),
+                "modelCount": 0,
+                "message": "",
+                "error": redact_secrets(f"Ollama 서버에 연결할 수 없습니다: {exc}"),
+            }
+        raw_models = data.get("models") if isinstance(data, dict) else []
+        models = [
+            m.get("name", "")
+            for m in (raw_models if isinstance(raw_models, list) else [])
+            if isinstance(m, dict) and m.get("name")
+        ]
+        return {
+            "ok": True,
+            "provider": "ollama",
+            "model": chosen_model,
+            "latencyMs": latency_ms,
+            "modelCount": len(models),
+            "message": f"Ollama 연결 성공 · {len(models)}개 모델 ({latency_ms}ms)",
+            "error": "",
+        }
+
     def get_model_info(
         self,
         model: str,
@@ -381,6 +455,74 @@ class LMStudioProviderAdapter(LLMProvider):
     ) -> list[str]:
         client = LMStudioClient(base_url=(base_url or DEFAULT_LMSTUDIO_URL))
         return client.list_models()
+
+    def test_connection(
+        self,
+        *,
+        base_url: str = "",
+        model: str = "",
+        api_key: str = "",
+        timeout: int = 15,
+    ) -> dict[str, Any]:
+        """Read-only /v1/models ping (never loads any model into VRAM)."""
+        started = time.monotonic()
+        chosen_model = (model or "").strip()
+        try:
+            client = LMStudioClient(base_url=(base_url or DEFAULT_LMSTUDIO_URL), model=chosen_model)
+            with requests.get(
+                f"{client.base_url}/models",
+                allow_redirects=False,
+                timeout=(3, timeout),
+            ) as response:
+                latency_ms = max(1, int((time.monotonic() - started) * 1000))
+                if response.status_code != 200:
+                    return {
+                        "ok": False,
+                        "provider": "lmstudio",
+                        "model": chosen_model,
+                        "latencyMs": latency_ms,
+                        "modelCount": 0,
+                        "message": "",
+                        "error": diagnose_http_error(
+                            "LM Studio", response.status_code, getattr(response, "text", "")
+                        ),
+                    }
+                data = response.json()
+        except requests.Timeout:
+            return {
+                "ok": False,
+                "provider": "lmstudio",
+                "model": chosen_model,
+                "latencyMs": max(1, int((time.monotonic() - started) * 1000)),
+                "modelCount": 0,
+                "message": "",
+                "error": f"LM Studio 응답 시간 초과 ({timeout}초) — 로컬 서버를 확인해 주세요.",
+            }
+        except Exception as exc:
+            return {
+                "ok": False,
+                "provider": "lmstudio",
+                "model": chosen_model,
+                "latencyMs": max(1, int((time.monotonic() - started) * 1000)),
+                "modelCount": 0,
+                "message": "",
+                "error": redact_secrets(f"LM Studio 서버에 연결할 수 없습니다: {exc}"),
+            }
+        raw_data = data.get("data") if isinstance(data, dict) else []
+        models = [
+            item["id"]
+            for item in (raw_data if isinstance(raw_data, list) else [])
+            if isinstance(item, dict) and isinstance(item.get("id"), str) and item["id"]
+        ]
+        return {
+            "ok": True,
+            "provider": "lmstudio",
+            "model": chosen_model or (models[0] if models else ""),
+            "latencyMs": latency_ms,
+            "modelCount": len(models),
+            "message": f"LM Studio 연결 성공 · {len(models)}개 모델 ({latency_ms}ms)",
+            "error": "",
+        }
 
     def get_model_info(
         self,
@@ -510,6 +652,46 @@ class ProviderRegistry:
     ) -> dict[str, Any]:
         backend = self.get_provider(provider)
         return backend.get_model_info(model, base_url=base_url, api_key=api_key)
+
+    def test_connection(
+        self,
+        provider: str,
+        *,
+        base_url: str = "",
+        model: str = "",
+        api_key: str = "",
+        timeout: int = 15,
+    ) -> dict[str, Any]:
+        """Run a lightweight zero-token connection & auth test for ``provider``."""
+        started = time.monotonic()
+        try:
+            backend = self.get_provider(provider)
+        except Exception as exc:
+            return {
+                "ok": False,
+                "provider": str(provider or "").strip().lower(),
+                "model": (model or "").strip(),
+                "latencyMs": max(1, int((time.monotonic() - started) * 1000)),
+                "modelCount": 0,
+                "message": "",
+                "error": redact_secrets(str(exc), extra_secrets=(api_key,) if api_key else ()),
+            }
+        result = backend.test_connection(
+            base_url=base_url,
+            model=model,
+            api_key=api_key,
+            timeout=timeout,
+        )
+        secrets = (api_key,) if api_key else ()
+        return {
+            "ok": bool(result.get("ok")),
+            "provider": str(result.get("provider") or backend.info.id),
+            "model": str(result.get("model") or model or ""),
+            "latencyMs": int(result.get("latencyMs") or max(1, int((time.monotonic() - started) * 1000))),
+            "modelCount": int(result.get("modelCount") or 0),
+            "message": redact_secrets(str(result.get("message") or ""), extra_secrets=secrets),
+            "error": redact_secrets(str(result.get("error") or ""), extra_secrets=secrets),
+        }
 
     def stream_chat(
         self,
@@ -696,8 +878,29 @@ def extract_prompt_with_llm(provider: str, **kwargs: Any) -> dict[str, Any]:
     return _DEFAULT_REGISTRY.extract_prompt_with_llm(provider, **kwargs)
 
 
+def test_connection(
+    provider: str,
+    *,
+    base_url: str = "",
+    model: str = "",
+    api_key: str = "",
+    timeout: int = 15,
+) -> dict[str, Any]:
+    return _DEFAULT_REGISTRY.test_connection(
+        provider,
+        base_url=base_url,
+        model=model,
+        api_key=api_key,
+        timeout=timeout,
+    )
+
+
+LLMRegistry = ProviderRegistry
+
+
 __all__ = [
     "DEFAULT_LMSTUDIO_URL",
+    "LLMRegistry",
     "LMStudioProviderAdapter",
     "OllamaProviderAdapter",
     "PROMPT_EXTRACTION_SCHEMAS",
@@ -711,4 +914,5 @@ __all__ = [
     "list_providers",
     "normalize_extraction_family",
     "stream_chat",
+    "test_connection",
 ]

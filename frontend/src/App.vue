@@ -24,14 +24,26 @@
       @select="onGateSelect"
       @pick-workflow="onGatePickWorkflow"
       @dismiss="onGateDismiss"
+      @open-diagnostics="showBackendDiagnostics = true"
     />
 
     <NavRail @tab-changed="onTabChanged" />
 
     <main class="main-workspace" :data-tab="activeTabName">
       <!-- Left Panel -->
-      <aside class="side-panel left" v-show="showLeftPanel">
+      <aside class="side-panel left" v-show="showLeftPanel" :class="{ 'ws-panel-collapsed': leftCollapsed }" :style="leftPanelStyle">
         <OrganicThemeBorder variant="panel" inset-mode="inside" :seed="101" />
+        <div class="ws-left-bar" v-show="panelMode === 'prompt'">
+          <span class="ws-left-title">프롬프트</span>
+          <div class="ws-panel-actions">
+            <button type="button" class="ws-panel-toggle" :class="{ active: isZen }" title="집중 모드 (좌·우 패널 접기/복원)" aria-label="집중 모드 전환" @click="toggleZen">
+              <Icon name="maximize" :size="12" /><span>집중</span>
+            </button>
+            <button type="button" class="ws-panel-toggle" title="좌측 패널 접기" aria-label="좌측 패널 접기" @click="toggleLeft">
+              <Icon name="chevron-left" :size="13" />
+            </button>
+          </div>
+        </div>
         <div class="panel-scroll" v-show="panelMode === 'prompt'" v-scroll-memory="'leftPanel'">
           <PromptPanel @open-wildcard="openWildcardByName" />
           <!-- 워크플로우 프로필 -->
@@ -69,7 +81,12 @@
         <div class="extend-overlay" v-show="panelMode === 'params'">
           <div class="extend-header">
             <h3>파라미터</h3>
-            <button class="close-btn" @click="showExtendPanel = false" title="프롬프트로 (ESC)" aria-label="파라미터 닫기"><Icon name="close" /></button>
+            <div class="ws-panel-actions">
+              <button type="button" class="ws-panel-toggle" title="좌측 패널 접기" aria-label="좌측 패널 접기" @click="toggleLeft">
+                <Icon name="chevron-left" :size="13" />
+              </button>
+              <button class="close-btn" @click="showExtendPanel = false" title="프롬프트로 (ESC)" aria-label="파라미터 닫기"><Icon name="close" /></button>
+            </div>
           </div>
           <div class="extend-scroll" v-scroll-memory="'extendPanel'">
             <!-- 카드마다 components/params/*.vue — 위젯 키·클래스·문구는 예전 그대로 옮겼다(App.vue 분할 ④).
@@ -156,6 +173,8 @@
           <div class="gen-eta" v-if="isGenerating && genEta">{{ genEta }}</div>
         </div>
       </aside>
+      <div v-if="showLeftPanel && !leftCollapsed" class="ws-splitter left" :class="{ dragging: dragging === 'left' }" role="separator" aria-orientation="vertical" aria-label="좌측 패널 너비 조절" @pointerdown="startDragLeft" @dblclick="resetLeft"></div>
+      <button v-if="showLeftPanel && leftCollapsed" type="button" class="ws-rail-restore left" title="좌측 프롬프트 패널 펼치기" @click="toggleLeft"><Icon name="chevron-right" :size="14" /> 프롬프트</button>
 
 
       <!-- Center: Viewport + EXIF Bar -->
@@ -202,19 +221,26 @@
       </section>
 
       <!-- Right: History -->
-      <aside ref="historyPanel" class="side-panel right" v-show="showLeftPanel"
-        tabindex="-1" aria-label="히스토리 — Delete로 휴지통 이동, Ctrl+Z로 복구" @keydown="onHistoryTrashKeydown">
+      <div v-if="showLeftPanel && !rightCollapsed" class="ws-splitter right" :class="{ dragging: dragging === 'right' }" role="separator" aria-orientation="vertical" aria-label="우측 패널 너비 조절" @pointerdown="startDragRight" @dblclick="resetRight"></div>
+      <button v-if="showLeftPanel && rightCollapsed" type="button" class="ws-rail-restore right" title="우측 히스토리 패널 펼치기" @click="toggleRight">히스토리 <Icon name="chevron-left" :size="14" /></button>
+      <aside ref="historyPanel" class="side-panel right" v-show="showLeftPanel" :class="{ 'ws-panel-collapsed': rightCollapsed }" :style="rightPanelStyle"
+        tabindex="-1" aria-label="히스토리 — Delete로 휴지통 이동, Ctrl+Z로 복구, Space로 빠른 보기" @keydown="onHistoryTrashKeydown">
         <OrganicThemeBorder variant="panel" inset-mode="inside" :seed="173" />
         <div class="hist-header">
-          <h3>히스토리</h3>
-          <span class="count-badge">{{ historyImages.length }}</span>
+          <div class="hist-header-left">
+            <h3>히스토리</h3>
+            <span class="count-badge">{{ historyImages.length }}</span>
+          </div>
+          <button type="button" class="ws-panel-toggle" title="우측 히스토리 패널 접기" aria-label="우측 히스토리 패널 접기" @click="toggleRight">
+            <Icon name="chevron-right" :size="13" />
+          </button>
         </div>
         <button class="hist-nav-btn" @click="histPage = Math.max(0, histPage - 1)" :disabled="histPage <= 0" title="이전 히스토리 페이지" aria-label="이전 히스토리 페이지"><Icon name="chevron-up" /></button>
         <div class="hist-scroll" v-scroll-memory="'history'">
           <div v-for="(img, index) in visibleHistory" :key="img" class="hist-card"
             tabindex="0" role="button" :aria-label="`히스토리 이미지 ${histPage * histPerPage + index + 1}`" :aria-pressed="currentImage === img"
             @click="pickHistoryImage(img)"
-            @keydown.enter.prevent="pickHistoryImage(img)" @keydown.space.prevent="pickHistoryImage(img)"
+            @keydown.enter.prevent="pickHistoryImage(img)" @keydown.space.prevent="openHistoryQuickLook(img)"
             @contextmenu.prevent="showHistoryMenu($event, img)"
             :class="{ selected: currentImage === img, blink: historyBlink && currentImage === img }"
             draggable="true" @dragstart="onDragStart($event, img)"
@@ -257,7 +283,9 @@
          예전 VRAM 바는 `v-if="vramInfo.total > 0"` 이라 백엔드가 없으면 통째로
          사라졌고, 그래서 개발 서버에서는 아무것도 안 보였다. -->
     <StatusStrip :backend="backendStatus" :vram="vramInfo" :vram-level="vramClass"
-      :vram-tooltip="vramTooltip" @vram-click="onVramClick" />
+      :vram-tooltip="vramTooltip" @vram-click="onVramClick"
+      @open-diagnostics="showBackendDiagnostics = true"
+      @open-settings="router.push('/settings')" />
 
     <!-- 스튜디오 도구 매니저 모달 7종 — components/managers/*.vue 는 표시만 한다. 상태와 백엔드 리스너는
          composables(모듈 싱글턴)에 있어 닫혀 있는 동안에도 목록·가중치·프로파일을 받는다.
@@ -272,6 +300,18 @@
     <CharFeatureOverrideModal v-if="uiModals.charOverride" @close="closeCharOverrideModal" />
     <LoraManagerModal v-if="showLoraModal" @close="showLoraModal = false" @add="onLoraAdd" />
     <CondPromptModal v-if="showCondModal" @close="showCondModal = false" />
+    <BackendDiagnosticsModal v-if="showBackendDiagnostics" @close="showBackendDiagnostics = false" />
+    <QuickLookModal
+      :open="historyQuickLookOpen"
+      :items="historyImages"
+      :current-index="historyQuickLookIndex"
+      :favorite-set="historyFavoriteSet"
+      @close="historyQuickLookOpen = false"
+      @update:current-index="onHistoryQuickLookIndex"
+      @toggle-favorite="onHistoryQuickLookToggleFavorite"
+      @delete-item="onHistoryQuickLookDelete"
+      @send-to="onHistoryQuickLookSendTo"
+    />
 
     <!-- 세션 복구 배너 (크래시/OOM 후) -->
     <!-- z-index 9999 라 게이트(900) 위로 뜬다. 시작 직후 1.2초 뒤에 나타나므로
@@ -360,6 +400,8 @@ import { useSessionRestore } from './composables/useSessionRestore'
 import { createPendingRequest } from './utils/pendingRequest'
 import { useHistoryTrash } from './composables/useHistoryTrash'
 import { createHistoryTrashKeydownHandler } from './utils/historyTrashShortcuts'
+import { useWorkspacePanels } from './composables/useWorkspacePanels'
+import { recordCurrentSnapshot } from './composables/usePromptHistory'
 import type { ActionName, ActionPayload, AutomationSettings, AutomationStatusEvent } from './types/bridge'
 
 const wStore = useWidgetStore()
@@ -418,6 +460,8 @@ import ABTestModal from './components/ABTestModal.vue'
 import CharFeatureOverrideModal from './components/CharFeatureOverrideModal.vue'
 import LoraManagerModal from './components/LoraManagerModal.vue'
 import CondPromptModal from './components/CondPromptModal.vue'
+import BackendDiagnosticsModal from './components/BackendDiagnosticsModal.vue'
+import QuickLookModal, { type QuickLookSendTarget } from './components/QuickLookModal.vue'
 import ToggleSwitch from './components/ToggleSwitch.vue'
 import AutomationPanel from './components/AutomationPanel.vue'
 import AnimaGuidancePanel from './components/AnimaGuidancePanel.vue'
@@ -655,6 +699,71 @@ function applyOllamaModels(json: string) {
 }
 
 const showCondModal = ref(false)   // 조건부 프롬프트 모달 (showLoraModal/onLoraAdd/세트/드래그는 useLoraStack)
+const showBackendDiagnostics = ref(false)
+
+// 워크스페이스 좌·우 패널 크기 조절 · 접기 · 집중 모드 (composables/useWorkspacePanels.ts)
+const {
+  leftCollapsed, rightCollapsed, dragging, isZen,
+  leftPanelStyle, rightPanelStyle,
+  toggleLeft, toggleRight, toggleZen,
+  startDragLeft, startDragRight, resetLeft, resetRight,
+  clampToViewport, stopDrag,
+} = useWorkspacePanels()
+
+// 우측 히스토리 빠른 보기 모달 (Spacebar QuickLook)
+const historyQuickLookOpen = ref(false)
+const historyQuickLookIndex = ref(0)
+const historyFavoriteSet = ref<Set<string>>(new Set())
+
+function syncHistoryFavorites() {
+  void getBackend().then((bk) => {
+    if (!bk?.getFavorites) return
+    bk.getFavorites((json: string) => {
+      try {
+        const list = JSON.parse(json)
+        if (Array.isArray(list)) {
+          historyFavoriteSet.value = new Set(list.filter((p): p is string => typeof p === 'string' && !!p))
+        }
+      } catch {}
+    })
+  }).catch(() => {})
+}
+
+function openHistoryQuickLook(path?: string) {
+  if (gateOpen.value || appModalStack.isAnyOpen()) return
+  if (!historyImages.value.length) return
+  const target = path || currentImage.value || historyImages.value[0]
+  if (target && currentImage.value !== target) void selectHistoryImage(target)
+  const idx = target ? historyImages.value.indexOf(target) : 0
+  historyQuickLookIndex.value = idx >= 0 ? idx : 0
+  historyQuickLookOpen.value = true
+  syncHistoryFavorites()
+}
+
+function onHistoryQuickLookIndex(index: number) {
+  historyQuickLookIndex.value = index
+  if (historyImages.value[index]) goToHistoryIndex(index)
+}
+
+function onHistoryQuickLookToggleFavorite(path: string) {
+  const has = historyFavoriteSet.value.has(path)
+  action(has ? 'remove_favorite' : 'add_favorite', { path })
+  const next = new Set(historyFavoriteSet.value)
+  if (has) next.delete(path)
+  else next.add(path)
+  historyFavoriteSet.value = next
+}
+
+function onHistoryQuickLookDelete(path: string) {
+  historyTrash.deleteImage(path)
+}
+
+function onHistoryQuickLookSendTo({ target, path }: { target: QuickLookSendTarget; path: string }) {
+  if (target === 'editor') action('send_to_editor', { path })
+  else if (target === 'i2i') action('send_to_i2i', { path })
+  else action('pull_prompt_from_image', { path })
+  historyQuickLookOpen.value = false
+}
 
 // History pagination
 const visibleHistory = computed(() => historyPageSlice(historyImages.value, histPage.value, histPerPage))
@@ -743,6 +852,7 @@ function _doGenerateNow() {
   // Python 은 이 _vue_lora_entries 하나에서 LoRA 텍스트를 파생한다 (useLoraStack / core/lora_stack.py).
   syncLoraStack()
   syncAutomationSettings()
+  recordCurrentSnapshot(storeWidgets)
   genStartTime.value = Date.now()
   genEta.value = ''
   action('generate', recent.value ? { workspace: workspaceParams() } : {})
@@ -790,13 +900,30 @@ const historyTrash = useHistoryTrash({
   onTimeout: () => addToast('warning', '휴지통 작업의 응답이 없습니다. 연결을 확인하고 F5로 히스토리를 새로고침해 주세요.'),
 })
 onUnmounted(() => historyTrash.dispose())
-const onHistoryTrashKeydown = createHistoryTrashKeydownHandler({
+const _baseHistoryTrashKeydown = createHistoryTrashKeydownHandler({
   isEnabled: () => showLeftPanel.value && !gateOpen.value && !ctxMenu.value.show,
   hasModal: () => appModalStack.isAnyOpen(),
   activeElement: () => document.activeElement as HTMLElement | null,
   deleteSelected: () => historyTrash.deleteImage(currentImage.value),
   undo: () => historyTrash.undo(),
 })
+function onHistoryTrashKeydown(e: KeyboardEvent) {
+  if (
+    !e.defaultPrevented && !e.repeat && !e.isComposing && e.keyCode !== 229
+    && e.key === ' ' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey
+    && showLeftPanel.value && !gateOpen.value && !ctxMenu.value.show && !appModalStack.isAnyOpen()
+  ) {
+    const active = document.activeElement as HTMLElement | null
+    const tag = (active?.tagName || '').toLowerCase()
+    if (tag !== 'input' && tag !== 'textarea' && tag !== 'select' && !active?.isContentEditable && historyImages.value.length > 0) {
+      e.preventDefault()
+      e.stopPropagation()
+      openHistoryQuickLook()
+      return
+    }
+  }
+  _baseHistoryTrashKeydown(e)
+}
 const applyImageDeleteToHistory = historyTrash.onDeleteResult
 
 function keepHistoryFocus() {
@@ -950,6 +1077,7 @@ function _trackUnsub(fn: unknown) {
 onUnmounted(() => {
   _appAbort.abort()
   unbindHistoryThumbs()
+  stopDrag()
   if (_ollamaFallbackTimer) { clearTimeout(_ollamaFallbackTimer); _ollamaFallbackTimer = null }
   if (_profilesLoadTimer) { clearTimeout(_profilesLoadTimer); _profilesLoadTimer = null }
   while (_appUnsubs.length) {
@@ -963,6 +1091,7 @@ onMounted(async () => {
   bindHistoryThumbs()
   setPreviewThumbWidth(normalizePreviewThumbWidth(window.localStorage.getItem('previewThumbWidth')), historyImages.value)
   window.addEventListener('previewThumbWidthChanged', onPreviewThumbWidthChanged, { signal })
+  window.addEventListener('resize', clampToViewport, { signal })
   if (!await connectAppBridge(signal, addToast)) return
   // 게이트를 가장 먼저 붙인다. 파이썬은 Vue 로드 직후 backendSelectionRequired 를
   // 보내기 시작하므로(0.3초 뒤 첫 재전송), 다른 구독보다 늦으면 첫 신호를 흘린다.
@@ -1259,6 +1388,10 @@ onMounted(async () => {
 
 .side-panel { position: relative; width: 360px; display: flex; flex-direction: column; background: var(--bg-secondary); border-right: 1px solid var(--border); z-index: 10; }
 .side-panel.right { width: 220px; border-right: none; border-left: 1px solid var(--border); }
+.ws-left-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--border); flex-shrink: 0; }
+.ws-left-title { font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--text-muted); }
+.ws-panel-actions { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.hist-header-left { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .panel-scroll { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
 
 /* 파라미터 — 왼쪽 열 안에서 .panel-scroll 과 자리를 번갈아 쓴다.

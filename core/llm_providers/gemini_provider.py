@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+import time
 from typing import Any
 from urllib.parse import quote, urlsplit
 
@@ -17,6 +19,7 @@ from core.llm_providers.base import (
     StopCallback,
     TokenCallback,
     detect_image_mime_and_b64,
+    diagnose_http_error,
     extract_system_and_messages,
     format_http_error,
     gemini_response_schema,
@@ -24,7 +27,7 @@ from core.llm_providers.base import (
     thinking_budget_for,
     validate_base_url,
 )
-from core.secrets_store import get_api_key
+from core.secrets_store import get_api_key, redact_secrets
 
 
 DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
@@ -33,6 +36,27 @@ DEFAULT_GEMINI_MODELS: tuple[str, ...] = (
     "gemini-2.5-flash",
     "gemini-2.5-flash-lite",
 )
+
+
+_NON_CHAT_MODEL_MARKERS: tuple[str, ...] = (
+    "embedding",
+    "aqa",
+    "imagen",
+    "veo",
+    "tts",
+    "audio",
+    "robotics",
+    "computer-use",
+    "image-generation",
+    "-image",
+    "learnlm",
+    "bisheng",
+    "tuning",
+)
+
+_THINKING_GEN_RE = re.compile(r"^gemini-(?:2\.5|[3-9](?:\.\d+)?)(?:[-.]|$)")
+_VERSION_RE = re.compile(r"^gemini-(\d+)(?:\.(\d+))?")
+_DATED_OR_PINNED_RE = re.compile(r"(?:-\d{3}$|-\d{2}-\d{2}|-\d{4}$)")
 
 
 def _normalize_gemini_base_url(base_url: str | None) -> str:
@@ -48,6 +72,104 @@ def _strip_model_prefix(model: str) -> str:
     if cleaned.startswith("models/"):
         return cleaned[len("models/"):]
     return cleaned
+
+
+def model_supports_thinking(model: str) -> bool:
+    """Return True iff the Gemini model accepts ``generationConfig.thinkingConfig``."""
+    low = _strip_model_prefix(model).lower()
+    if not low:
+        return False
+    if any(marker in low for marker in _NON_CHAT_MODEL_MARKERS):
+        return False
+    if "thinking" in low:
+        return True
+    return bool(_THINKING_GEN_RE.match(low))
+
+
+def model_requires_thinking(model: str) -> bool:
+    """Return True for Gemini thinking models that reject ``thinkingBudget: 0`` (e.g. 2.5-pro)."""
+    low = _strip_model_prefix(model).lower()
+    if not model_supports_thinking(low):
+        return False
+    if "thinking" in low:
+        return True
+    return bool(re.match(r"^gemini-(?:2\.5|[3-9](?:\.\d+)?)-pro(?:[-.]|$)", low))
+
+
+def is_gemini_chat_model(model_id: str) -> bool:
+    """Return True if ``model_id`` is a general chat/multimodal Gemini model."""
+    low = _strip_model_prefix(model_id).lower()
+    if not low:
+        return False
+    return not any(marker in low for marker in _NON_CHAT_MODEL_MARKERS)
+
+
+def _gemini_model_sort_key(model_id: str) -> tuple[int, int, int, int, str]:
+    """Order latest Gemini 3.x / 2.5 / 2.0 chat models cleanly, stable aliases first."""
+    low = _strip_model_prefix(model_id).lower()
+    ver = _VERSION_RE.match(low)
+    if ver:
+        major = int(ver.group(1))
+        minor = int(ver.group(2) or 0)
+        if major >= 3:
+            tier = 0
+        elif (major, minor) == (2, 5):
+            tier = 1
+        elif (major, minor) == (2, 0):
+            tier = 2
+        elif (major, minor) == (1, 5):
+            tier = 3
+        else:
+            tier = 4
+        minor_rank = -(major * 100 + minor)
+    else:
+        tier = 5
+        minor_rank = 0
+
+    if "exp" in low:
+        stability = 3
+    elif "preview" in low:
+        stability = 2
+    elif _DATED_OR_PINNED_RE.search(low):
+        stability = 4
+    elif "latest" in low:
+        stability = 1
+    else:
+        stability = 0
+
+    if "pro" in low and "flash" not in low:
+        variant = 0
+    elif "flash-lite" in low or "8b" in low:
+        variant = 2
+    elif "flash" in low:
+        variant = 1
+    else:
+        variant = 3
+
+    return (tier, stability, variant, minor_rank, low)
+
+
+def _extract_chat_models(data: Any) -> list[str]:
+    if not isinstance(data, dict) or not isinstance(data.get("models"), list):
+        return []
+    discovered: list[str] = []
+    seen: set[str] = set()
+    for item in data["models"]:
+        if not isinstance(item, dict):
+            continue
+        methods = item.get("supportedGenerationMethods")
+        if isinstance(methods, list) and "generateContent" not in methods:
+            continue
+        raw_name = item.get("name")
+        if not isinstance(raw_name, str) or not raw_name.strip():
+            continue
+        model_id = _strip_model_prefix(raw_name)
+        if not model_id or model_id in seen or not is_gemini_chat_model(model_id):
+            continue
+        seen.add(model_id)
+        discovered.append(model_id)
+    discovered.sort(key=_gemini_model_sort_key)
+    return discovered
 
 
 def _normalize_finish_reason(raw: Any) -> str | None:
@@ -101,6 +223,7 @@ class GeminiProvider(LLMProvider):
             with requests.get(
                 f"{url}/models",
                 headers=self._headers(key),
+                params={"pageSize": 100},
                 allow_redirects=False,
                 timeout=(5, timeout),
             ) as response:
@@ -110,25 +233,142 @@ class GeminiProvider(LLMProvider):
         except Exception:
             return list(DEFAULT_GEMINI_MODELS)
 
-        if not isinstance(data, dict) or not isinstance(data.get("models"), list):
-            return list(DEFAULT_GEMINI_MODELS)
-
-        discovered: list[str] = []
-        seen: set[str] = set()
-        for item in data["models"]:
-            if not isinstance(item, dict):
-                continue
-            methods = item.get("supportedGenerationMethods")
-            if isinstance(methods, list) and "generateContent" not in methods:
-                continue
-            raw_name = item.get("name")
-            if not isinstance(raw_name, str) or not raw_name.strip():
-                continue
-            model_id = _strip_model_prefix(raw_name)
-            if model_id and model_id not in seen:
-                seen.add(model_id)
-                discovered.append(model_id)
+        discovered = _extract_chat_models(data)
         return discovered or list(DEFAULT_GEMINI_MODELS)
+
+    def get_model_info(
+        self,
+        model: str,
+        *,
+        base_url: str = "",
+        api_key: str = "",
+    ) -> dict[str, Any]:
+        cleaned = _strip_model_prefix(model) or DEFAULT_GEMINI_MODELS[0]
+        supports_think = model_supports_thinking(cleaned)
+        requires_think = model_requires_thinking(cleaned)
+        thinking_mode = "levels" if requires_think else ("boolean" if supports_think else "none")
+        return {
+            "architecture": "gemini",
+            "parameterSize": "",
+            "quantization": "",
+            "contextLength": None,
+            "experts": None,
+            "activeExperts": None,
+            "moe": None,
+            "capabilities": [
+                cap
+                for cap, enabled in (
+                    ("completion", True),
+                    ("vision", True),
+                    ("thinking", supports_think),
+                    ("structured", True),
+                )
+                if enabled
+            ],
+            "thinkingMode": thinking_mode,
+            "vision": True,
+        }
+
+    def test_connection(
+        self,
+        *,
+        base_url: str = "",
+        model: str = "",
+        api_key: str = "",
+        timeout: int = 15,
+    ) -> dict[str, Any]:
+        started = time.monotonic()
+        chosen_model = _strip_model_prefix(model) or DEFAULT_GEMINI_MODELS[0]
+        try:
+            url = _normalize_gemini_base_url(base_url)
+        except Exception as exc:
+            return {
+                "ok": False,
+                "provider": "gemini",
+                "model": chosen_model,
+                "latencyMs": max(1, int((time.monotonic() - started) * 1000)),
+                "modelCount": 0,
+                "message": "",
+                "error": redact_secrets(str(exc), extra_secrets=(api_key,) if api_key else ()),
+            }
+        key = self._resolve_key(api_key)
+        if not key:
+            return {
+                "ok": False,
+                "provider": "gemini",
+                "model": chosen_model,
+                "latencyMs": max(1, int((time.monotonic() - started) * 1000)),
+                "modelCount": 0,
+                "message": "",
+                "error": "Google Gemini API 키가 설정되지 않았습니다. 설정에서 API 키를 입력하거나 GEMINI_API_KEY 환경변수를 설정해 주세요.",
+            }
+        try:
+            with requests.get(
+                f"{url}/models",
+                headers=self._headers(key),
+                params={"pageSize": 100},
+                allow_redirects=False,
+                timeout=(5, timeout),
+            ) as response:
+                latency_ms = max(1, int((time.monotonic() - started) * 1000))
+                if response.status_code != 200:
+                    return {
+                        "ok": False,
+                        "provider": "gemini",
+                        "model": chosen_model,
+                        "latencyMs": latency_ms,
+                        "modelCount": 0,
+                        "message": "",
+                        "error": diagnose_http_error(
+                            "Google Gemini",
+                            response.status_code,
+                            getattr(response, "text", ""),
+                            secrets=(key,),
+                        ),
+                    }
+                data = response.json()
+        except requests.Timeout:
+            return {
+                "ok": False,
+                "provider": "gemini",
+                "model": chosen_model,
+                "latencyMs": max(1, int((time.monotonic() - started) * 1000)),
+                "modelCount": 0,
+                "message": "",
+                "error": f"Google Gemini 응답 시간 초과 ({timeout}초) — 네트워크 상태를 확인해 주세요.",
+            }
+        except requests.RequestException as exc:
+            return {
+                "ok": False,
+                "provider": "gemini",
+                "model": chosen_model,
+                "latencyMs": max(1, int((time.monotonic() - started) * 1000)),
+                "modelCount": 0,
+                "message": "",
+                "error": redact_secrets(f"Google Gemini 연결 오류: {exc}", extra_secrets=(key,)),
+            }
+        except ValueError:
+            return {
+                "ok": False,
+                "provider": "gemini",
+                "model": chosen_model,
+                "latencyMs": max(1, int((time.monotonic() - started) * 1000)),
+                "modelCount": 0,
+                "message": "",
+                "error": "Google Gemini 모델 목록 응답(JSON)을 해석하지 못했습니다.",
+            }
+
+        models = _extract_chat_models(data)
+        resolved_model = chosen_model if (not models or chosen_model in models) else models[0]
+        return {
+            "ok": True,
+            "provider": "gemini",
+            "model": resolved_model,
+            "latencyMs": latency_ms,
+            "modelCount": len(models),
+            "message": f"Google Gemini 연결 성공 · {len(models)}개 모델 ({latency_ms}ms)",
+            "error": "",
+        }
 
     @staticmethod
     def _build_contents(turns: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -185,11 +425,16 @@ class GeminiProvider(LLMProvider):
             gen_config["maxOutputTokens"] = int(request.max_tokens)
 
         thinking_budget = thinking_budget_for(request.think)
-        if thinking_budget is not None:
-            gen_config["thinkingConfig"] = {
-                "includeThoughts": True,
-                "thinkingBudget": thinking_budget,
-            }
+        if model_supports_thinking(model):
+            if thinking_budget is not None:
+                gen_config["thinkingConfig"] = {
+                    "includeThoughts": True,
+                    "thinkingBudget": thinking_budget,
+                }
+            elif request.think is False and not model_requires_thinking(model):
+                # Flash / Flash-Lite support disabling thinking with budget 0;
+                # Pro / mandatory-thinking models reject 0 so omit thinkingConfig there.
+                gen_config["thinkingConfig"] = {"thinkingBudget": 0}
 
         if schema_obj is not None:
             gen_config["responseMimeType"] = "application/json"
@@ -321,4 +566,7 @@ __all__ = [
     "DEFAULT_GEMINI_BASE_URL",
     "DEFAULT_GEMINI_MODELS",
     "GeminiProvider",
+    "is_gemini_chat_model",
+    "model_requires_thinking",
+    "model_supports_thinking",
 ]

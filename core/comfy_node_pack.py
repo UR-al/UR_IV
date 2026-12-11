@@ -199,6 +199,20 @@ def bundled_node_pack_path(project_root: Path | str | None = None) -> Path:
     return root / "comfy_custom_nodes" / PACK_ID
 
 
+def resolve_custom_nodes_dir(comfy_root: Path | str) -> Path:
+    """Resolve ``custom_nodes`` from a ComfyUI root, portable root, or custom_nodes path."""
+    root = Path(comfy_root).expanduser().resolve()
+    if root.name.casefold() == "custom_nodes" and root.is_dir():
+        return root
+    direct = root / "custom_nodes"
+    if direct.is_dir():
+        return direct
+    nested = root / "ComfyUI" / "custom_nodes"
+    if nested.is_dir():
+        return nested
+    raise ComfyNodePackError(f"ComfyUI custom_nodes 폴더를 찾을 수 없습니다: {root}")
+
+
 def pack_files(source: Path | str, *, runtime_only: bool = False) -> list[Path]:
     """Return the fingerprinted pack files in a stable, platform-neutral order."""
 
@@ -365,3 +379,73 @@ def install_bundled_node_pack(
         target=target, fingerprint=fingerprint, changed=True,
         restart_required=restart_required,
     )
+
+
+def _safe_fingerprint(target: Path, *, runtime_only: bool = False) -> str:
+    try:
+        return node_pack_fingerprint(target, runtime_only=runtime_only)
+    except (ComfyNodePackError, OSError):
+        return ""
+
+
+def inspect_bundled_node_pack_status(
+    comfy_root: Path | str | None,
+    *,
+    source: Path | str | None = None,
+) -> dict[str, Any]:
+    """Read-only inspection of ``ai_studio_forge_parity`` install and sync status."""
+    source_path = Path(source).resolve() if source is not None else bundled_node_pack_path()
+    source_fp = _safe_fingerprint(source_path)
+    source_runtime_fp = _safe_fingerprint(source_path, runtime_only=True)
+
+    custom_nodes: Path | None = None
+    if comfy_root is not None and str(comfy_root).strip():
+        try:
+            custom_nodes = resolve_custom_nodes_dir(comfy_root)
+        except ComfyNodePackError:
+            custom_nodes = None
+
+    target = (custom_nodes / PACK_ID) if custom_nodes is not None else None
+    installed = bool(target is not None and target.is_dir())
+    marker = _read_marker(target) if installed and target is not None else None
+    owned = marker is not None
+    installed_fp = _safe_fingerprint(target) if installed and target is not None else ""
+    installed_runtime_fp = (
+        _safe_fingerprint(target, runtime_only=True)
+        if installed and target is not None
+        else ""
+    )
+    in_sync = bool(owned and source_fp and installed_fp == source_fp)
+    runtime_in_sync = bool(
+        owned and source_runtime_fp and installed_runtime_fp == source_runtime_fp
+    )
+
+    if custom_nodes is None:
+        status = "no_comfy_root"
+    elif not installed:
+        status = "missing"
+    elif not owned:
+        status = "unowned_conflict"
+    elif in_sync:
+        status = "up_to_date"
+    elif marker and marker.get("fingerprint") == source_fp:
+        status = "tampered"
+    else:
+        status = "outdated"
+
+    return {
+        "packId": PACK_ID,
+        "version": PACK_VERSION,
+        "installedVersion": marker.get("version") if marker else None,
+        "source": str(source_path),
+        "target": str(target) if target is not None else None,
+        "installed": installed,
+        "owned": owned,
+        "inSync": in_sync,
+        "runtimeInSync": runtime_in_sync,
+        "restartRequired": bool(installed and owned and not runtime_in_sync),
+        "sourceFingerprint": source_fp or None,
+        "installedFingerprint": installed_fp or None,
+        "status": status,
+        "syncNeeded": status in {"missing", "outdated", "tampered"},
+    }

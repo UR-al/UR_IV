@@ -36,7 +36,18 @@
         <div class="cm-title-wrap">
           <input v-if="renaming" ref="renameRef" v-model="renameDraft" class="cm-rename" @keydown.enter="onRenameEnter" @keydown.esc="renaming = false" @blur="finishRename" />
           <h2 v-else class="cm-title" @dblclick="startRename" :title="'더블클릭해서 이름 바꾸기'">{{ active?.title || '새 대화' }}</h2>
-          <span class="cm-sub">{{ model || '모델 없음' }}<template v-if="active?.messages.length"> · {{ active.messages.length }}개 메시지</template></span>
+          <div class="cm-sub-row">
+            <span class="cm-sub">{{ model || '모델 없음' }}<template v-if="active?.messages.length"> · {{ active.messages.length }}개 메시지</template></span>
+            <span v-if="capabilityBadges.length" class="cm-cap-badges" aria-label="모델 지원 기능">
+              <span
+                v-for="badge in capabilityBadges"
+                :key="badge.id"
+                class="cm-cap-badge"
+                :class="badge.tone"
+                :title="badge.title"
+              >{{ badge.label }}</span>
+            </span>
+          </div>
         </div>
         <div class="cm-tools">
           <select v-model="provider" class="cm-provider-badge" :disabled="!!busyId" aria-label="대화 공급자 빠른 전환" @change="changeProvider">
@@ -59,6 +70,17 @@
           <label>모델 <input v-model.lazy.trim="model" list="chat-provider-models" :disabled="!!busyId" aria-label="대화 모델 이름" @input="markPreferencesEdited" @change="saveModel" /></label>
           <datalist id="chat-provider-models"><option v-for="name in models" :key="name" :value="name"></option></datalist>
           <button type="button" :disabled="modelsLoading || !!busyId" @click="requestModels">모델 목록 새로고침</button>
+          <button type="button" class="cm-conn-test-btn" :disabled="connTesting || !!busyId" @click="testChatConnection">{{ connTesting ? '테스트 중…' : '연결 테스트' }}</button>
+        </div>
+        <div
+          v-if="connTestResult"
+          class="cm-conn-pill"
+          :class="{ ok: connTestResult.ok, fail: !connTestResult.ok }"
+          role="status"
+        >
+          <span class="cm-conn-dot" aria-hidden="true"></span>
+          <span class="cm-conn-msg">{{ connTestResult.ok ? connTestResult.message : connTestResult.error }}</span>
+          <span v-if="connTestResult.ok && connTestResult.latencyMs > 0" class="cm-conn-latency">{{ connTestResult.latencyMs }}ms</span>
         </div>
         <label class="cm-default-tagger">기본 추출 방식 <select v-model="defaultTagger" :disabled="!!busyId" @change="saveDefaultTagger"><option v-for="t in CHAT_TAGGERS" :key="t.id" :value="t.id">{{ t.label }}</option></select></label>
         <form v-if="isCloudProvider && showSystem" :key="provider" class="cm-provider-row cm-key-row" @submit.prevent="submitKey">
@@ -67,8 +89,8 @@
               :disabled="!canManageKeys || keyPending || !!busyId" :placeholder="keyConfigured ? keyMasked || '••••••••' : 'API 키 입력'" />
           </label>
           <button type="submit" :disabled="!canManageKeys || keyPending || !!busyId">키 저장</button>
-          <button type="button" :disabled="!canManageKeys || !keyConfigured || keyPending || !!busyId" @click="removeKey">키 삭제</button>
-          <span role="status">{{ !canManageKeys ? '데스크톱 앱에서 키를 관리할 수 있습니다.' : keyPending ? '처리 중…' : keyConfigured ? '키 저장됨' : '저장된 키 없음' }}</span>
+          <button type="button" :disabled="!canManageKeys || !keyConfigured || keySource === 'env' || keyPending || !!busyId" @click="removeKey">키 삭제</button>
+          <span role="status">{{ keyStatusText }}</span>
           <span v-if="keyError" role="alert" class="cm-schema-error">{{ keyError }}</span>
         </form>
         <p v-if="modelsError" class="cm-schema-error" role="alert">{{ modelsError }}</p>
@@ -172,7 +194,9 @@
                 <pre>{{ m.thinking }}</pre>
               </details>
               <ChatExtractionCard v-if="m.role === 'assistant' && (m.generation?.kind === 'extract_prompt' || m.generationRequest?.mode === 'extract_prompt' || m.extractions?.length)"
-                :message="m" :elapsed="session.elapsedSeconds(m)" :busy="!!busyId" @cancel="stop" @copy="copyText" @generate="session.generateFromExtraction(m, $event)" />
+                :message="m" :elapsed="session.elapsedSeconds(m)" :busy="!!busyId" @cancel="stop" @copy="copyText"
+                @generate="session.generateFromExtraction(m, $event)"
+                @send-to-t2i="(idx, mode) => session.sendExtractionToT2i(m, idx, mode)" />
               <pre v-else-if="m.role === 'assistant' && m.structured" class="msg-content msg-json">{{ m.content }}</pre>
               <div v-else-if="m.role === 'assistant'" class="msg-content md" v-html="markdownOf(m)"></div>
               <div v-else class="msg-content plain">{{ m.content }}</div>
@@ -198,6 +222,10 @@
               <div v-else-if="m.doneReason === 'length' && !m.pending" class="msg-cut">답변 최대 토큰에 걸려 잘렸습니다 — 톱니(설정)에서 늘릴 수 있습니다</div>
               <div class="msg-actions" v-if="!m.pending">
                 <button type="button" title="복사" @click="copyText(m.content)"><Icon name="clipboard" size="13" /></button>
+                <template v-if="m.role === 'assistant' && m.content.trim() && !m.extractions?.length">
+                  <button type="button" class="msg-action-pill" title="이 답변으로 T2I 프롬프트 덮어쓰기" @click="session.sendPromptToT2i(m.content, '', 'overwrite')">T2I 덮어쓰기</button>
+                  <button type="button" class="msg-action-pill" title="이 답변을 T2I 기존 프롬프트에 추가" @click="session.sendPromptToT2i(m.content, '', 'append')">T2I 추가</button>
+                </template>
                 <button v-if="m.role === 'assistant' && isLast(m)" type="button" title="같은 요청 · 현재 모델 설정으로 다시 생성" :disabled="!!busyId" @click="regenerate"><Icon name="refresh" size="13" /></button>
               </div>
             </div>
@@ -281,6 +309,7 @@
 <script setup lang="ts">
 /** 대화 탭과 도크는 세션·공급자·생성 옵션을 공유하고, 각 입력창은 자신의 초안과 첨부를 관리한다. */
 import { computed, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
+import { onBackendEvent } from '../bridge.js'
 import { requestAction } from '../stores/widgetStore.js'
 import { vHostDialog } from '../utils/hostDialogs'
 import { mediaUrl } from '../utils/media.js'
@@ -300,7 +329,7 @@ import { PROMPT_JSON_SCHEMA } from '../utils/chatStructuredOutput'
 import { isImeComposing } from '../utils/imeComposition'
 import { CTX_CHOICES, PREDICT_CHOICES, useChatPreferences } from '../composables/useChatPreferences'
 import { useChatSession, type ChatMessage, type ChatThread } from '../composables/useChatSession'
-import type { AiAssistInstructions, InstructionPreset } from '../types/bridge'
+import type { ActionName, AiAssistInstructions, InstructionPreset } from '../types/bridge'
 
 const HERO_CARDS = [
   { mode: 'image', label: '이미지 만들기', icon: 'image', hint: '장면을 묘사하거나 참조 이미지를 첨부하세요.' },
@@ -330,6 +359,155 @@ const { attachments, preparingImages, addImageFiles, addImagePath, pasteImages, 
 const fileInput = ref<HTMLInputElement | null>(null)
 const keyInput = ref<HTMLInputElement | null>(null)
 const providerInfo = computed(() => getProviderInfo(provider.value))
+const keySource = ref<'vault' | 'env' | 'none'>('none')
+const keyStatusText = computed(() => {
+  if (!canManageKeys) return '데스크톱 앱에서 키를 관리할 수 있습니다.'
+  if (keyPending.value) return '처리 중…'
+  if (keySource.value === 'env') return '환경변수 (ENV) 키 사용 중'
+  if (keyConfigured.value) return '보안 저장소 (Vault) 키 저장됨'
+  return '저장된 키 없음'
+})
+interface ChatConnTestResult {
+  ok: boolean
+  provider: string
+  model: string
+  latencyMs: number
+  modelCount: number
+  message: string
+  error: string
+}
+const connTesting = ref(false)
+const connTestResult = ref<ChatConnTestResult | null>(null)
+let connTestReqId = ''
+let connTestTimer: ReturnType<typeof setTimeout> | null = null
+
+function testChatConnection() {
+  if (connTesting.value || busyId.value) return
+  connTestReqId = `chat-conn-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
+  const reqId = connTestReqId
+  connTesting.value = true
+  connTestResult.value = null
+  if (connTestTimer) clearTimeout(connTestTimer)
+  connTestTimer = setTimeout(() => {
+    if (connTestReqId !== reqId) return
+    connTesting.value = false
+    connTestResult.value = {
+      ok: false,
+      provider: provider.value,
+      model: model.value,
+      latencyMs: 0,
+      modelCount: 0,
+      message: '',
+      error: '연결 테스트 응답 시간이 초과되었습니다.',
+    }
+  }, 16000)
+  requestAction('chat_test_connection' as ActionName, {
+    id: reqId,
+    provider: provider.value,
+    url: url.value,
+    model: model.value,
+  })
+}
+
+watch([provider, url], () => {
+  connTestResult.value = null
+  if (connTestTimer) { clearTimeout(connTestTimer); connTestTimer = null }
+  connTesting.value = false
+  connTestReqId = ''
+})
+watch(provider, () => { keySource.value = 'none' })
+watch(keyConfigured, configured => {
+  if (!configured) keySource.value = 'none'
+  else if (keySource.value === 'none') keySource.value = 'vault'
+})
+
+const offProviderStatus = onBackendEvent('chatProviderStatus', (raw: string) => {
+  try {
+    const ev = JSON.parse(raw)
+    if (!ev || typeof ev !== 'object') return
+    if (ev.kind === 'connection_test') {
+      if (!connTestReqId || ev.id !== connTestReqId) return
+      if (connTestTimer) { clearTimeout(connTestTimer); connTestTimer = null }
+      connTestReqId = ''
+      connTesting.value = false
+      connTestResult.value = {
+        ok: ev.ok === true,
+        provider: String(ev.provider || provider.value),
+        model: String(ev.model || model.value),
+        latencyMs: Number(ev.latencyMs) || 0,
+        modelCount: Number(ev.modelCount) || 0,
+        message: String(ev.message || ''),
+        error: String(ev.error || '연결에 실패했습니다.'),
+      }
+      if (connTestResult.value.ok) requestModels()
+      return
+    }
+    if (ev.ok && ev.provider === provider.value) {
+      const src = ev.source
+      keySource.value = src === 'vault' || src === 'env' || src === 'none'
+        ? src
+        : (ev.configured ? 'vault' : 'none')
+    }
+  } catch {}
+})
+
+interface CapabilityBadge {
+  id: string
+  label: string
+  tone: 'cloud' | 'local' | 'vision' | 'thinking' | 'json' | 'json-on'
+  title: string
+}
+function inferCloudThinking(prov: string, modelName: string): boolean {
+  const low = (modelName || '').trim().toLowerCase()
+  if (prov === 'gemini') {
+    if (!low) return true
+    return low.includes('thinking') || /^gemini-(?:2\.5|[3-9](?:\.\d+)?)(?:[-.]|$)/.test(low)
+  }
+  if (prov === 'openai') return /^o[134](?:$|-)/.test(low) || /^gpt-[5-9](?:[.-]|$)/.test(low)
+  if (prov === 'anthropic') return !low || /claude-(?:sonnet|opus|haiku)-4|claude-3-7/.test(low)
+  return false
+}
+const capabilityBadges = computed<CapabilityBadge[]>(() => {
+  const badges: CapabilityBadge[] = []
+  const info = modelInfo.value
+  const cloud = providerInfo.value.cloud
+  badges.push({
+    id: 'locality',
+    label: cloud ? '클라우드' : '로컬',
+    tone: cloud ? 'cloud' : 'local',
+    title: cloud ? '클라우드 API 공급자 (로컬 GPU 미사용)' : '로컬 LLM 서버',
+  })
+  const hasVision = info ? info.vision === true : cloud
+  if (hasVision) {
+    badges.push({
+      id: 'vision',
+      label: '비전',
+      tone: 'vision',
+      title: '이미지 첨부 및 시각 이해 지원',
+    })
+  }
+  const hasThinking = info
+    ? (info.thinkingMode === 'boolean' || info.thinkingMode === 'levels' || !!info.capabilities?.includes('thinking'))
+    : (cloud && inferCloudThinking(provider.value, model.value))
+  if (hasThinking) {
+    badges.push({
+      id: 'thinking',
+      label: '사고',
+      tone: 'thinking',
+      title: info?.thinkingMode === 'levels' ? '단계별 추론 지원' : '깊은 추론(사고) 지원',
+    })
+  }
+  const hasStructured = info?.capabilities ? info.capabilities.includes('structured') || true : true
+  if (hasStructured && (model.value || cloud)) {
+    badges.push({
+      id: 'json',
+      label: 'JSON',
+      tone: structuredEnabled.value ? 'json-on' : 'json',
+      title: structuredEnabled.value ? '구조화된 JSON 출력 활성화됨' : 'JSON 스키마 구조화 출력 지원',
+    })
+  }
+  return badges
+})
 const schemaExamplePending = ref(false)
 const systemPreset = ref('')
 const customSystemPresets = ref<InstructionPreset[]>([])
@@ -629,6 +807,8 @@ onDeactivated(schemaAutosave.flush)
 onDeactivated(flushSave)   // keep-alive 탭 전환 — 대기 중인 대화 저장을 미루지 않는다
 onUnmounted(() => {
   offActivity()
+  offProviderStatus()
+  if (connTestTimer) { clearTimeout(connTestTimer); connTestTimer = null }
   deactivateShortcuts()
   // 대기 중인 대화 저장 · 스키마 저장 flush 와 백엔드 구독 해제는 공유 상태가 마지막 사용자와 함께 한다
   // (도크 대화 패널이 아직 쓰고 있으면 살아서 계속 저장한다)
@@ -646,9 +826,9 @@ onUnmounted(() => {
 .cm-key-row { padding: 8px 0; }
 .cm-key-row span { align-self: center; font-size: var(--fs-label); color: var(--text-secondary); }
 .cm-key-row .cm-schema-error { color: var(--state-alert-fg); }
-.cm-default-tagger { display: flex; align-items: center; gap: 8px; }
-.cm-default-tagger select { padding: 4px 6px; color: var(--text-primary); background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-base); }
-.cm-provider-badge { max-width: 135px; padding: 4px 6px; border: 1px solid var(--border); border-radius: var(--radius-pill); color: var(--text-primary); background: var(--bg-input); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
+.cm-default-tagger { display: flex; align-items: center; gap: 8px; white-space: nowrap; flex-wrap: nowrap; }
+.cm-default-tagger select { width: auto; flex-shrink: 0; padding: 4px 6px; color: var(--text-primary); background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-base); }
+.cm-provider-badge { max-width: 135px; flex-shrink: 0; padding: 4px 6px; border: 1px solid var(--border); border-radius: var(--radius-pill); color: var(--text-primary); background: var(--bg-input); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
 .cm-structured, .cm-assist-link { border-top: 1px solid var(--border); padding: 10px 0; min-width: 0; color: var(--text-primary); }
 .cm-structured summary, .cm-assist-link summary { cursor: pointer; font-size: 12px; line-height: 1.7; }
 .cm-schema-toggle { display: flex; align-items: center; gap: 8px; margin: 12px 0; }
@@ -684,13 +864,28 @@ onUnmounted(() => {
 .chat-main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; container-type: inline-size; }
 /* 오른쪽 여백은 알림 종 자리다 (style.css --notif-gutter) */
 .cm-head { height: 52px; flex-shrink: 0; display: flex; align-items: center; gap: 12px; padding: 0 var(--notif-gutter) 0 20px; border-bottom: 1px solid var(--border); }
-.cm-title-wrap { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.cm-title-wrap { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .cm-title { margin: 0; font-size: 14px; font-weight: var(--fw-bold); color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: text; }
 .cm-rename { font: inherit; font-size: 14px; font-weight: var(--fw-bold); color: var(--text-primary); background: var(--bg-input); border: 1px solid var(--accent); border-radius: 4px; padding: 2px 6px; outline: 0; }
+.cm-sub-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .cm-sub { font-size: var(--fs-label); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cm-tools { display: flex; align-items: center; gap: 6px; }
-.cm-status { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: var(--radius-pill); background: var(--bg-button); color: var(--text-secondary); font-size: var(--fs-label); }
-.cm-status .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--state-ok-fg); }
+.cm-cap-badges { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.cm-cap-badge { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: var(--radius-pill); border: 1px solid var(--border); background: var(--bg-button); color: var(--text-secondary); font-size: var(--fs-label); font-weight: var(--fw-medium); line-height: 1; white-space: nowrap; }
+.cm-cap-badge.cloud { color: var(--state-info-fg); border-color: color-mix(in srgb, var(--state-info-fg) 42%, var(--border)); background: color-mix(in srgb, var(--state-info-fg) 12%, transparent); }
+.cm-cap-badge.local { color: var(--state-ok-fg); border-color: color-mix(in srgb, var(--state-ok-fg) 42%, var(--border)); background: color-mix(in srgb, var(--state-ok-fg) 12%, transparent); }
+.cm-cap-badge.vision { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 42%, var(--border)); background: var(--accent-dim); }
+.cm-cap-badge.thinking { color: var(--state-warn-fg); border-color: color-mix(in srgb, var(--state-warn-fg) 42%, var(--border)); background: color-mix(in srgb, var(--state-warn-fg) 12%, transparent); }
+.cm-cap-badge.json-on { color: var(--on-accent); border-color: var(--accent); background: var(--accent-fill); font-weight: var(--fw-bold); }
+.cm-conn-test-btn { border-color: var(--accent); color: var(--accent); font-weight: var(--fw-medium); }
+.cm-conn-pill { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: var(--radius-base); border: 1px solid var(--border); background: var(--bg-input); font-size: var(--fs-label); color: var(--text-secondary); }
+.cm-conn-pill.ok { border-color: color-mix(in srgb, var(--state-ok-fg) 45%, var(--border)); background: color-mix(in srgb, var(--state-ok-fg) 10%, var(--bg-input)); color: var(--state-ok-fg); }
+.cm-conn-pill.fail { border-color: color-mix(in srgb, var(--state-alert-fg) 45%, var(--border)); background: color-mix(in srgb, var(--state-alert-fg) 10%, var(--bg-input)); color: var(--state-alert-fg); }
+.cm-conn-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: currentColor; }
+.cm-conn-msg { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.cm-conn-latency { flex-shrink: 0; padding: 1px 7px; border-radius: var(--radius-pill); border: 1px solid var(--border); background: var(--bg-button); color: var(--text-secondary); font-family: ui-monospace, Consolas, monospace; font-weight: var(--fw-bold); }
+.cm-tools { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.cm-status { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: var(--radius-pill); background: var(--bg-button); color: var(--text-secondary); font-size: var(--fs-label); white-space: nowrap; flex-shrink: 0; }
+.cm-status .dot { width: 7px; height: 7px; flex-shrink: 0; border-radius: 50%; background: var(--state-ok-fg); }
 .cm-status.busy .dot { background: var(--accent); animation: chat-pulse 1s ease-in-out infinite; }
 .cm-status.off .dot { background: var(--state-alert-fg); }
 @keyframes chat-pulse { 50% { opacity: .35; } }
@@ -764,9 +959,10 @@ onUnmounted(() => {
 .msg-thinking span { width: 6px; height: 6px; border-radius: 50%; background: var(--text-muted); animation: chat-dots 1.2s ease-in-out infinite; }
 .msg-thinking span:nth-child(2) { animation-delay: .2s; } .msg-thinking span:nth-child(3) { animation-delay: .4s; }
 @keyframes chat-dots { 0%, 80%, 100% { opacity: .25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
-.msg-actions { display: flex; gap: 4px; opacity: 0; transition: opacity .15s; }
+.msg-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; opacity: 0; transition: opacity .15s; }
 .msg:hover .msg-actions, .msg:focus-within .msg-actions { opacity: 1; }
 .msg-actions button { width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 4px; background: var(--bg-button); color: var(--text-muted); cursor: pointer; }
+.msg-actions button.msg-action-pill { width: auto; padding: 0 7px; font-size: var(--fs-label); color: var(--text-secondary); }
 .msg-actions button:hover { color: var(--text-primary); border-color: var(--text-muted); }
 
 /* 마크다운 — v-html 로 들어오는 태그들 (chatMarkdown.ts 가 만드는 것만) */

@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => {
   return {
     handlers,
     actionSpy: vi.fn(),
+    widgets: { main_prompt_text: '', neg_prompt_text: '' } as Record<string, string>,
     onBackendEvent: vi.fn((event: string, fn: (json: string) => void) => {
       if (!handlers.has(event)) handlers.set(event, new Set())
       handlers.get(event)!.add(fn)
@@ -19,13 +20,18 @@ const mocks = vi.hoisted(() => {
 })
 
 vi.mock('../bridge.js', () => ({ onBackendEvent: mocks.onBackendEvent, getBackend: async () => null }))
-vi.mock('../stores/widgetStore.js', () => ({ requestAction: mocks.actionSpy }))
+vi.mock('../stores/widgetStore.js', () => ({
+  requestAction: mocks.actionSpy,
+  useWidgetStore: () => ({ widgets: mocks.widgets, requestAction: mocks.actionSpy }),
+}))
 
 describe('useChatSession save throttling (P-01)', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     mocks.handlers.clear()
     mocks.actionSpy.mockReset()
+    mocks.widgets.main_prompt_text = ''
+    mocks.widgets.neg_prompt_text = ''
     const storage = { getItem: () => null, setItem: () => {}, removeItem: () => {} }
     vi.stubGlobal('localStorage', storage)
     vi.stubGlobal('window', {
@@ -135,6 +141,25 @@ describe('useChatSession save throttling (P-01)', () => {
       const writes = mocks.actionSpy.mock.calls.filter(([name]) => name === 'chat_save')
       expect(writes).toHaveLength(1)
       expect(writes[0]![1].threads.map((thread: { id: string }) => thread.id)).toEqual([local.id, 'history'])
+    } finally { scope.stop() }
+  })
+
+  it('sends prompts to T2I in explicit overwrite vs append modes', async () => {
+    const { useChatSession } = await import('./useChatSession')
+    const scope = effectScope()
+    try {
+      const session = scope.run(useChatSession)!
+      expect(session.sendPromptToT2i('1girl, moonlit_garden', 'bad_hands', 'overwrite')).toBe(true)
+      expect(mocks.actionSpy).toHaveBeenCalledWith('pnginfo_send_prompt', {
+        prompt: '1girl, moonlit_garden',
+        negative: 'bad_hands',
+      })
+
+      mocks.widgets.main_prompt_text = 'best_quality, solo'
+      mocks.widgets.neg_prompt_text = 'lowres'
+      expect(session.sendPromptToT2i('silver_hair, blue_eyes', 'blurry', 'append')).toBe(true)
+      expect(mocks.widgets.main_prompt_text).toBe('best_quality, solo, silver_hair, blue_eyes')
+      expect(mocks.widgets.neg_prompt_text).toBe('lowres, blurry')
     } finally { scope.stop() }
   })
 })

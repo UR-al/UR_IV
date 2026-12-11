@@ -22,6 +22,27 @@
       </details>
       <div class="extract-actions">
         <button type="button" @click="emit('copy', result.prompt)"><Icon name="clipboard" size="13" /> 프롬프트 복사</button>
+        <div class="extract-t2i-group" role="group" aria-label="T2I 프롬프트 전송 방식">
+          <button
+            type="button"
+            class="extract-mode-btn"
+            :class="{ active: t2iMode === 'overwrite' }"
+            :aria-pressed="t2iMode === 'overwrite'"
+            @click="t2iMode = 'overwrite'"
+          >덮어쓰기</button>
+          <button
+            type="button"
+            class="extract-mode-btn"
+            :class="{ active: t2iMode === 'append' }"
+            :aria-pressed="t2iMode === 'append'"
+            @click="t2iMode = 'append'"
+          >기존에 추가</button>
+          <button
+            type="button"
+            class="extract-t2i-send"
+            @click="emit('sendToT2i', i, t2iMode)"
+          ><Icon name="arrow-up" size="13" /> T2I로 보내기</button>
+        </div>
         <button type="button" :disabled="busy" @click="emit('generate', i)"><Icon :name="result.family === 'h3' ? 'video' : 'image'" size="13" /> {{ result.family === 'h3' ? '이 프롬프트로 영상 생성' : '이 프롬프트로 이미지 생성' }}</button>
       </div>
     </section>
@@ -29,12 +50,18 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
-import type { ChatMessage } from '../composables/useChatSession'
+import { computed, ref } from 'vue'
+import type { ChatMessage, T2iPromptTransferMode } from '../composables/useChatSession'
 import { EXTRACTION_FAMILIES } from '../utils/chatGeneration'
 
 const props = defineProps<{ message: ChatMessage; elapsed: number; busy: boolean }>()
-const emit = defineEmits<{ cancel: []; copy: [prompt: string]; generate: [index: number] }>()
+const emit = defineEmits<{
+  cancel: []
+  copy: [prompt: string]
+  generate: [index: number]
+  sendToT2i: [index: number, mode: T2iPromptTransferMode]
+}>()
+const t2iMode = ref<T2iPromptTransferMode>('overwrite')
 const allStages = [
   { phase: 'prepare', label: '모델 준비' }, { phase: 'tagging', label: '이미지 태그 분석' },
   { phase: 'writing', label: '프롬프트 작성' }, { phase: 'complete', label: '완료' },
@@ -73,7 +100,12 @@ function familyLabel(family: string) {
 .extract-result .prompt, .extract-result pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; user-select: text; }
 .extract-result summary { cursor: pointer; }
 .extract-actions { flex-wrap: wrap; }
+.extract-t2i-group { display: inline-flex; align-items: center; gap: 4px; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-base); background: var(--bg-input); }
 .extract-card button { padding: 5px 9px; cursor: pointer; border: 1px solid var(--border); border-radius: var(--radius-base); background: var(--bg-button); color: var(--text-primary); font: inherit; font-size: var(--fs-meta); }
 .extract-card button:hover, .extract-card button:focus-visible { border-color: var(--accent); }
 .extract-card button:disabled { opacity: .5; cursor: default; }
+.extract-card .extract-mode-btn { padding: 4px 8px; border-color: transparent; background: transparent; color: var(--text-secondary); font-size: var(--fs-label); }
+.extract-card .extract-mode-btn.active { border-color: var(--accent); background: var(--accent-dim); color: var(--accent); font-weight: var(--fw-bold); }
+.extract-card .extract-t2i-send { padding: 4px 9px; border-color: var(--accent); background: var(--accent-fill); color: var(--on-accent); font-weight: var(--fw-medium); }
+.extract-card .extract-t2i-send:hover { background: var(--accent-fill-hover); }
 </style>

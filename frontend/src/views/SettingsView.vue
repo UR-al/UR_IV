@@ -1229,35 +1229,129 @@
           <SettingsDataBackup />
         </div>
 
-        <!-- 9. AI Assist (Ollama) -->
+        <!-- 9. AI Assist (5-LLM) -->
         <div v-show="currentTab === 'ollama'" data-settings-tab="ollama" class="section-fade">
           <div class="glass-card">
-            <label>Ollama 설정</label>
+            <label>AI 어시스트 공급자 설정</label>
             <div class="input-stack">
               <div class="input-unit">
+                <span class="unit-label">공급자</span>
+                <select
+                  v-model="aiAssistProvider"
+                  class="policy-select ai-provider-select"
+                  aria-label="AI 어시스트 공급자"
+                  @change="onAiAssistProviderChange"
+                >
+                  <option v-for="item in AI_ASSIST_PROVIDERS" :key="item.id" :value="item.id">
+                    {{ item.label }}
+                  </option>
+                </select>
+              </div>
+              <div class="input-unit mt-12">
                 <span class="unit-label">서버 URL</span>
-                <input v-model="ollamaUrl" @change="saveOllamaUrl" :placeholder="DEFAULT_OLLAMA_URL" />
+                <input
+                  v-if="aiAssistProvider === 'ollama'"
+                  v-model="ollamaUrl"
+                  @change="saveOllamaUrl"
+                  :placeholder="DEFAULT_OLLAMA_URL"
+                />
+                <input
+                  v-else
+                  v-model.trim="aiAssistUrl"
+                  :readonly="aiAssistIsCloud && !aiAssistCanManageKeys"
+                  :placeholder="aiAssistProviderInfo.defaultUrl"
+                  :title="aiAssistIsCloud && !aiAssistCanManageKeys ? '웹 모드에서는 기본 API 주소를 사용합니다.' : undefined"
+                  @change="saveAiAssistProfile"
+                />
               </div>
               <div class="input-unit mt-12">
                 <span class="unit-label">모델</span>
-                <CustomSelect v-if="ollamaModels.length" v-model="ollamaModel" :options="ollamaModels" placeholder="모델 선택..." @update:modelValue="saveOllamaModel" />
-                <input v-else v-model="ollamaModel" @change="saveOllamaModel" placeholder="gemma4:e4b, qwen3.5:9b 등" />
+                <template v-if="aiAssistProvider === 'ollama'">
+                  <CustomSelect v-if="ollamaModels.length" v-model="ollamaModel" :options="ollamaModels" placeholder="모델 선택..." @update:modelValue="saveOllamaModel" />
+                  <input v-else v-model="ollamaModel" @change="saveOllamaModel" placeholder="gemma4:e4b, qwen3.5:9b 등" />
+                </template>
+                <template v-else>
+                  <CustomSelect
+                    v-if="aiAssistModels.length"
+                    v-model="aiAssistModel"
+                    :options="aiAssistModels"
+                    placeholder="모델 선택..."
+                    @update:modelValue="saveAiAssistProfile"
+                  />
+                  <input
+                    v-else
+                    v-model.trim="aiAssistModel"
+                    :placeholder="aiAssistProviderInfo.modelPlaceholder"
+                    @change="saveAiAssistProfile"
+                  />
+                </template>
               </div>
-              <label class="ollama-unload-row mt-12">
+
+              <div v-if="aiAssistIsCloud" class="ai-key-box mt-12">
+                <div class="ai-key-status-row">
+                  <span class="unit-label">API 키 상태</span>
+                  <span class="ai-key-badge" :class="aiKeySourceClass" role="status">
+                    {{ aiKeySourceLabel }}<template v-if="aiKeyMasked"> · {{ aiKeyMasked }}</template>
+                  </span>
+                </div>
+                <form v-if="aiAssistCanManageKeys" class="ai-key-form" @submit.prevent="submitAiAssistKey">
+                  <input
+                    ref="aiKeyInputRef"
+                    type="password"
+                    required
+                    autocomplete="new-password"
+                    spellcheck="false"
+                    aria-label="AI 어시스트 API 키"
+                    :disabled="aiKeyPending"
+                    :placeholder="aiKeyConfigured ? (aiKeyMasked || '••••••••') : 'API 키 입력 (로컬 보안 저장소)'"
+                  />
+                  <button type="submit" class="btn-pill compact primary" :disabled="aiKeyPending">키 저장</button>
+                  <button
+                    type="button"
+                    class="btn-pill compact"
+                    :disabled="aiKeyPending || aiKeySource !== 'vault'"
+                    @click="removeAiAssistKey"
+                  >키 삭제</button>
+                </form>
+                <p v-else class="rec-note">API 키 저장·삭제는 데스크톱 앱에서 관리할 수 있습니다.</p>
+                <p v-if="aiKeyError" class="ai-conn-error" role="alert">{{ aiKeyError }}</p>
+              </div>
+
+              <label v-if="aiAssistProvider === 'ollama'" class="ollama-unload-row mt-12">
                 <input type="checkbox" v-model="ollamaUnloadOnGen" @change="saveOllamaUnloadOnGen" />
                 <span>이미지 생성 시 LLM 언로드 (VRAM 확보) — 12B 등 큰 모델 + SD 공유 시 권장</span>
               </label>
             </div>
             <div class="btn-row-2 mt-16">
-              <button class="btn-pill primary" :disabled="ollamaTesting || ollamaLoadingModels" @click="testOllama">{{ ollamaTesting ? '테스트 중…' : '연결 테스트' }}</button>
-              <button class="btn-pill" :disabled="ollamaTesting || ollamaLoadingModels" @click="loadOllamaModels">{{ ollamaLoadingModels ? '불러오는 중…' : '모델 새로고침' }}</button>
+              <button
+                type="button"
+                class="btn-pill primary"
+                :disabled="ollamaTesting || ollamaLoadingModels"
+                @click="testAiAssistConnection"
+              >{{ ollamaTesting ? '테스트 중…' : '연결 테스트' }}</button>
+              <button
+                type="button"
+                class="btn-pill"
+                :disabled="ollamaTesting || ollamaLoadingModels"
+                @click="refreshAiAssistModels"
+              >{{ ollamaLoadingModels ? '불러오는 중…' : '모델 새로고침' }}</button>
             </div>
-            <div class="info-row mt-12" v-if="ollamaModels.length">
-              <span class="desc">사용 가능한 모델 ({{ ollamaModels.length }})</span>
-              <span class="val-badge">{{ ollamaModel }}</span>
+            <div
+              v-if="aiConnResult"
+              class="ai-conn-pill mt-12"
+              :class="{ ok: aiConnResult.ok, fail: !aiConnResult.ok }"
+              role="status"
+            >
+              <span class="ai-conn-dot" aria-hidden="true"></span>
+              <span class="ai-conn-text">{{ aiConnResult.ok ? aiConnResult.message : aiConnResult.error }}</span>
+              <span v-if="aiConnResult.ok && aiConnResult.latencyMs > 0" class="ai-conn-latency">{{ aiConnResult.latencyMs }}ms</span>
+            </div>
+            <div class="info-row mt-12" v-if="activeAiAssistModels.length">
+              <span class="desc">사용 가능한 모델 ({{ activeAiAssistModels.length }})</span>
+              <span class="val-badge">{{ activeAiAssistModel || activeAiAssistModels[0] }}</span>
             </div>
           </div>
-          <div class="glass-card mt-16">
+          <div v-if="aiAssistProvider === 'ollama'" class="glass-card mt-16">
             <label>추천 모델 — 전부 이미지를 보는(vision) 모델</label>
             <div class="recommend-grid">
               <button v-for="rec in OLLAMA_RECOMMENDED" :key="rec.name" type="button" class="rec-item"
@@ -2148,10 +2242,11 @@ function applyUiPrefs(prefs: any) {
   animaGuardMaxAreaSide.value = normalizeGuardDimension(prefs.animaGuardMaxAreaSide, 1536)
   animaGuardMaxSide.value = normalizeGuardDimension(prefs.animaGuardMaxSide, 2048)
   if (mirrored.has('tabOrder')) tabOrder.value = completeTabOrder(prefs.tabOrder)
-  // Ollama 설정 복원
+  // Ollama / AI 어시스트 설정 복원
   if (mirrored.has('ollamaUrl')) ollamaUrl.value = prefs.ollamaUrl
   if (mirrored.has('ollamaModel')) ollamaModel.value = prefs.ollamaModel
   if (typeof prefs.ollamaUnloadOnGen === 'boolean') ollamaUnloadOnGen.value = prefs.ollamaUnloadOnGen
+  restoreAiAssistPrefs(prefs)
   if (typeof prefs.unloadModelsAfterGen === 'boolean') unloadModelsAfterGen.value = prefs.unloadModelsAfterGen
   if (typeof prefs.forgeSaveOutputs === 'boolean') forgeSaveOutputs.value = prefs.forgeSaveOutputs
   if (typeof prefs.comfySam3KeepInRam === 'boolean') comfySam3KeepInRam.value = prefs.comfySam3KeepInRam
@@ -2735,12 +2830,16 @@ let disconnectBackendRuntimeEvent: (() => void) | null = null
 let disconnectGenerationApiEvent: (() => void) | null = null
 let disconnectModelPathsEvent: (() => void) | null = null
 let disconnectOllamaModelsEvent: (() => void) | null = null
+let disconnectAiModelsEvent: (() => void) | null = null
+let disconnectAiProviderStatusEvent: (() => void) | null = null
 let disconnectUiPrefsEvent: (() => void) | null = null
 let settingsDisposed = false
 onMounted(async () => {
   settingsDisposed = false
   void initialiseAppUpdates(false)
   disconnectOllamaModelsEvent = onBackendEvent('ollamaModelsReady', handleOllamaModels)
+  disconnectAiModelsEvent = onBackendEvent('chatModelsReady', handleAiAssistModelsReady)
+  disconnectAiProviderStatusEvent = onBackendEvent('chatProviderStatus', handleAiAssistProviderStatus)
   let studio: StudioClient
   try {
     studio = await studioClient()
@@ -2783,6 +2882,10 @@ onMounted(async () => {
   }))
   disconnectModelPathsEvent = studio.subscribe('model_paths', event => handleModelPathsEvent(event.data))
   autoLoadOllamaModels()   // AI Assistant 모델 목록 시작 시 자동 로드
+  if (aiAssistProvider.value !== 'ollama') {
+    requestAiAssistKeyStatus()
+    requestAiAssistModels()
+  }
   // defaults 로드
   const bk: any = await getBackend()
   if (settingsDisposed) return
@@ -2823,8 +2926,13 @@ onUnmounted(() => {
   disconnectModelPathsEvent = null
   disconnectOllamaModelsEvent?.()
   disconnectOllamaModelsEvent = null
+  disconnectAiModelsEvent?.()
+  disconnectAiModelsEvent = null
+  disconnectAiProviderStatusEvent?.()
+  disconnectAiProviderStatusEvent = null
   disconnectUiPrefsEvent?.()
   disconnectUiPrefsEvent = null
+  clearAiAssistTimers()
 })
 // keep-alive 로 남은 이 화면의 Ollama URL·모델은 마운트 시점 값에 머문다 — 대화 탭(ChatView.saveModel)
 // 이나 부팅 자동 교체(App ensureOllamaModel)가 바꾼 뒤 여기서 저장하면 옛 모델로 되돌렸다(감사 #41).
@@ -3140,6 +3248,332 @@ function saveOllamaModel() {
 }
 function saveOllamaUnloadOnGen() {
   persistUiPrefs({ ollamaUnloadOnGen: ollamaUnloadOnGen.value })
+}
+
+// ── AI 어시스트 5-LLM 공급자 설정 ──
+type AiAssistProviderId = 'ollama' | 'lmstudio' | 'gemini' | 'openai' | 'anthropic'
+interface AiAssistProviderDef {
+  id: AiAssistProviderId
+  label: string
+  defaultUrl: string
+  cloud: boolean
+  defaultModel: string
+  modelPlaceholder: string
+}
+const AI_ASSIST_PROVIDERS: readonly AiAssistProviderDef[] = [
+  { id: 'ollama', label: 'Ollama (로컬)', defaultUrl: DEFAULT_OLLAMA_URL, cloud: false, defaultModel: '', modelPlaceholder: 'gemma4:e4b, qwen3.5:9b 등' },
+  { id: 'lmstudio', label: 'LM Studio (로컬)', defaultUrl: 'http://localhost:1234', cloud: false, defaultModel: '', modelPlaceholder: '로컬 모델 ID 입력' },
+  { id: 'gemini', label: 'Google Gemini', defaultUrl: 'https://generativelanguage.googleapis.com/v1beta', cloud: true, defaultModel: 'gemini-2.5-flash', modelPlaceholder: 'gemini-2.5-flash, gemini-2.5-pro 등' },
+  { id: 'openai', label: 'OpenAI', defaultUrl: 'https://api.openai.com/v1', cloud: true, defaultModel: 'gpt-4.1-mini', modelPlaceholder: 'gpt-4.1-mini, gpt-5.2 등' },
+  { id: 'anthropic', label: 'Anthropic', defaultUrl: 'https://api.anthropic.com', cloud: true, defaultModel: 'claude-sonnet-4-6', modelPlaceholder: 'claude-sonnet-4-6, claude-haiku-4-5 등' },
+]
+
+function _safeStorageGet(key: string): string {
+  try { return String(window?.localStorage?.getItem?.(key) || '').trim() } catch { return '' }
+}
+function _safeStorageSet(key: string, value: string): void {
+  try { window?.localStorage?.setItem?.(key, value) } catch {}
+}
+function _normalizeAiAssistProvider(raw: unknown): AiAssistProviderId {
+  const id = String(raw || '').trim().toLowerCase()
+  return AI_ASSIST_PROVIDERS.some(p => p.id === id) ? (id as AiAssistProviderId) : 'ollama'
+}
+function _providerDef(id: AiAssistProviderId): AiAssistProviderDef {
+  return AI_ASSIST_PROVIDERS.find(p => p.id === id) || AI_ASSIST_PROVIDERS[0]
+}
+function _isDesktopKeyHost(): boolean {
+  try {
+    const host = window as Window & { qt?: { webChannelTransport?: unknown }; __AISTUDIO_WS_PORT__?: unknown; __AISTUDIO_WS_URL__?: unknown }
+    return !!host?.qt?.webChannelTransport && !host.__AISTUDIO_WS_PORT__ && !host.__AISTUDIO_WS_URL__
+  } catch {
+    return false
+  }
+}
+function _readAiAssistProfile(id: AiAssistProviderId): { url: string; model: string } {
+  const def = _providerDef(id)
+  if (id === 'ollama') return { url: ollamaUrl.value || DEFAULT_OLLAMA_URL, model: ollamaModel.value }
+  const url = _safeStorageGet(`aiAssist.${id}.url`) || def.defaultUrl
+  const model = _safeStorageGet(`aiAssist.${id}.model`) || def.defaultModel
+  return { url, model }
+}
+
+const aiAssistProvider = ref<AiAssistProviderId>(_normalizeAiAssistProvider(_safeStorageGet('aiAssistProvider')))
+const _initialAiProfile = _readAiAssistProfile(aiAssistProvider.value)
+const aiAssistUrl = ref(_initialAiProfile.url)
+const aiAssistModel = ref(_initialAiProfile.model)
+const aiAssistModels = ref<string[]>([])
+const aiAssistCanManageKeys = _isDesktopKeyHost()
+const aiAssistProviderInfo = computed(() => _providerDef(aiAssistProvider.value))
+const aiAssistIsCloud = computed(() => aiAssistProviderInfo.value.cloud)
+const activeAiAssistUrl = computed(() => aiAssistProvider.value === 'ollama' ? ollamaUrl.value : aiAssistUrl.value)
+const activeAiAssistModel = computed(() => aiAssistProvider.value === 'ollama' ? ollamaModel.value : aiAssistModel.value)
+const activeAiAssistModels = computed(() => aiAssistProvider.value === 'ollama' ? ollamaModels.value : aiAssistModels.value)
+
+const aiKeyInputRef = ref<HTMLInputElement | null>(null)
+const aiKeyConfigured = ref(false)
+const aiKeyMasked = ref('')
+const aiKeySource = ref<'vault' | 'env' | 'none'>('none')
+const aiKeyPending = ref(false)
+const aiKeyError = ref('')
+const aiKeySourceLabel = computed(() => {
+  if (aiKeyPending.value) return '확인 중…'
+  if (aiKeySource.value === 'vault') return '보안 저장소 (Vault)'
+  if (aiKeySource.value === 'env') return '환경변수 (ENV)'
+  return aiKeyConfigured.value ? '보안 저장소 (Vault)' : '미등록'
+})
+const aiKeySourceClass = computed(() => ({
+  ok: aiKeySource.value === 'vault' || (aiKeyConfigured.value && aiKeySource.value !== 'env'),
+  info: aiKeySource.value === 'env',
+  warn: !aiKeyConfigured.value && aiKeySource.value === 'none',
+}))
+
+interface AiConnTestResult {
+  ok: boolean
+  provider: string
+  model: string
+  latencyMs: number
+  modelCount: number
+  message: string
+  error: string
+}
+const aiConnResult = ref<AiConnTestResult | null>(null)
+let _aiKeyReqId = ''
+let _aiKeyMutated = false
+let _aiKeyTimer: ReturnType<typeof setTimeout> | null = null
+let _aiModelsReqId = ''
+let _aiModelsTimer: ReturnType<typeof setTimeout> | null = null
+let _aiConnReqId = ''
+let _aiConnTimer: ReturnType<typeof setTimeout> | null = null
+
+function _aiUid(prefix: string): string {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
+}
+function clearAiAssistTimers() {
+  if (_aiKeyTimer) { clearTimeout(_aiKeyTimer); _aiKeyTimer = null }
+  if (_aiModelsTimer) { clearTimeout(_aiModelsTimer); _aiModelsTimer = null }
+  if (_aiConnTimer) { clearTimeout(_aiConnTimer); _aiConnTimer = null }
+}
+function _buildAiAssistProfilesPayload(): Record<string, { url?: string; model: string }> {
+  const out: Record<string, { url?: string; model: string }> = {}
+  for (const def of AI_ASSIST_PROVIDERS) {
+    const prof = _readAiAssistProfile(def.id)
+    out[def.id] = def.cloud ? { model: prof.model } : prof
+  }
+  return out
+}
+function saveAiAssistProfile() {
+  const id = aiAssistProvider.value
+  _safeStorageSet('aiAssistProvider', id)
+  if (id !== 'ollama') {
+    const def = _providerDef(id)
+    const nextUrl = (aiAssistUrl.value || '').trim() || def.defaultUrl
+    aiAssistUrl.value = nextUrl
+    _safeStorageSet(`aiAssist.${id}.url`, nextUrl)
+    _safeStorageSet(`aiAssist.${id}.model`, aiAssistModel.value.trim())
+  }
+  persistUiPrefs({
+    aiAssistProvider: id,
+    aiAssistUrl: aiAssistIsCloud.value ? _providerDef(id).defaultUrl : activeAiAssistUrl.value,
+    aiAssistModel: activeAiAssistModel.value,
+    aiAssistProfiles: _buildAiAssistProfilesPayload(),
+  })
+}
+function restoreAiAssistPrefs(prefs: Record<string, any>) {
+  if (!prefs || typeof prefs !== 'object') return
+  const profiles = prefs.aiAssistProfiles
+  if (profiles && typeof profiles === 'object') {
+    for (const def of AI_ASSIST_PROVIDERS) {
+      if (def.id === 'ollama') continue
+      const p = profiles[def.id]
+      if (!p || typeof p !== 'object') continue
+      if (typeof p.model === 'string') _safeStorageSet(`aiAssist.${def.id}.model`, p.model.trim())
+      if (!def.cloud && typeof p.url === 'string' && p.url.trim()) _safeStorageSet(`aiAssist.${def.id}.url`, p.url.trim())
+    }
+  }
+  if (typeof prefs.aiAssistProvider === 'string') {
+    const nextProv = _normalizeAiAssistProvider(prefs.aiAssistProvider)
+    aiAssistProvider.value = nextProv
+    _safeStorageSet('aiAssistProvider', nextProv)
+  }
+  const restored = _readAiAssistProfile(aiAssistProvider.value)
+  if (aiAssistProvider.value !== 'ollama') {
+    aiAssistUrl.value = restored.url
+    aiAssistModel.value = (typeof prefs.aiAssistModel === 'string' && prefs.aiAssistModel.trim()) || restored.model
+    requestAiAssistKeyStatus()
+    requestAiAssistModels()
+  }
+}
+function onAiAssistProviderChange() {
+  aiConnResult.value = null
+  aiAssistModels.value = []
+  const next = _readAiAssistProfile(aiAssistProvider.value)
+  if (aiAssistProvider.value !== 'ollama') {
+    aiAssistUrl.value = next.url
+    aiAssistModel.value = next.model
+  }
+  saveAiAssistProfile()
+  if (aiAssistProvider.value === 'ollama') {
+    void autoLoadOllamaModels()
+  } else {
+    requestAiAssistKeyStatus()
+    requestAiAssistModels()
+  }
+}
+function requestAiAssistKeyStatus() {
+  if (_aiKeyTimer) { clearTimeout(_aiKeyTimer); _aiKeyTimer = null }
+  _aiKeyReqId = ''
+  aiKeyConfigured.value = false
+  aiKeyMasked.value = ''
+  aiKeySource.value = 'none'
+  aiKeyError.value = ''
+  aiKeyPending.value = false
+  if (!aiAssistIsCloud.value) return
+  _aiKeyReqId = _aiUid('ai-key')
+  _aiKeyMutated = false
+  aiKeyPending.value = true
+  const reqId = _aiKeyReqId
+  _aiKeyTimer = setTimeout(() => {
+    if (_aiKeyReqId !== reqId) return
+    aiKeyPending.value = false
+    aiKeyError.value = 'API 키 상태 응답이 없습니다.'
+  }, 10000)
+  requestAction('chat_get_provider_status', { id: reqId, provider: aiAssistProvider.value })
+}
+function submitAiAssistKey() {
+  const input = aiKeyInputRef.value
+  const raw = input?.value?.trim() || ''
+  if (!aiAssistIsCloud.value || !aiAssistCanManageKeys || !raw || aiKeyPending.value) return
+  if (input) input.value = ''
+  _aiKeyReqId = _aiUid('ai-key-save')
+  _aiKeyMutated = true
+  aiKeyPending.value = true
+  aiKeyError.value = ''
+  const reqId = _aiKeyReqId
+  if (_aiKeyTimer) clearTimeout(_aiKeyTimer)
+  _aiKeyTimer = setTimeout(() => {
+    if (_aiKeyReqId !== reqId) return
+    aiKeyPending.value = false
+    aiKeyError.value = 'API 키 저장 응답이 없습니다.'
+  }, 12000)
+  requestAction('chat_save_api_key', { id: reqId, provider: aiAssistProvider.value, key: raw })
+}
+function removeAiAssistKey() {
+  if (!aiAssistIsCloud.value || !aiAssistCanManageKeys || aiKeyPending.value || aiKeySource.value !== 'vault') return
+  if (aiKeyInputRef.value) aiKeyInputRef.value.value = ''
+  _aiKeyReqId = _aiUid('ai-key-del')
+  _aiKeyMutated = true
+  aiKeyPending.value = true
+  aiKeyError.value = ''
+  const reqId = _aiKeyReqId
+  if (_aiKeyTimer) clearTimeout(_aiKeyTimer)
+  _aiKeyTimer = setTimeout(() => {
+    if (_aiKeyReqId !== reqId) return
+    aiKeyPending.value = false
+    aiKeyError.value = 'API 키 삭제 응답이 없습니다.'
+  }, 12000)
+  requestAction('chat_delete_api_key', { id: reqId, provider: aiAssistProvider.value })
+}
+function requestAiAssistModels() {
+  if (aiAssistProvider.value === 'ollama') { void loadOllamaModels(); return }
+  _aiModelsReqId = _aiUid('ai-models')
+  const reqId = _aiModelsReqId
+  ollamaLoadingModels.value = true
+  if (_aiModelsTimer) clearTimeout(_aiModelsTimer)
+  _aiModelsTimer = setTimeout(() => {
+    if (_aiModelsReqId !== reqId) return
+    ollamaLoadingModels.value = false
+  }, 12000)
+  requestAction('chat_models', { id: reqId, provider: aiAssistProvider.value, url: aiAssistUrl.value })
+}
+function refreshAiAssistModels() {
+  if (aiAssistProvider.value === 'ollama') { void loadOllamaModels(); return }
+  requestAiAssistModels()
+}
+function testAiAssistConnection() {
+  if (ollamaTesting.value || ollamaLoadingModels.value) return
+  _aiConnReqId = _aiUid('ai-conn')
+  const reqId = _aiConnReqId
+  ollamaTesting.value = true
+  aiConnResult.value = null
+  if (_aiConnTimer) clearTimeout(_aiConnTimer)
+  _aiConnTimer = setTimeout(() => {
+    if (_aiConnReqId !== reqId) return
+    ollamaTesting.value = false
+    aiConnResult.value = {
+      ok: false,
+      provider: aiAssistProvider.value,
+      model: activeAiAssistModel.value,
+      latencyMs: 0,
+      modelCount: 0,
+      message: '',
+      error: '연결 테스트 응답 시간이 초과되었습니다.',
+    }
+  }, 16000)
+  requestAction('chat_test_connection' as ActionName, {
+    id: reqId,
+    provider: aiAssistProvider.value,
+    url: activeAiAssistUrl.value,
+    model: activeAiAssistModel.value,
+  })
+}
+function handleAiAssistModelsReady(raw: string) {
+  try {
+    const ev = JSON.parse(raw)
+    if (!ev || ev.id !== _aiModelsReqId || (ev.provider && ev.provider !== aiAssistProvider.value)) return
+    if (_aiModelsTimer) { clearTimeout(_aiModelsTimer); _aiModelsTimer = null }
+    ollamaLoadingModels.value = false
+    if (!ev.ok || !Array.isArray(ev.models)) return
+    const list = ev.models.filter((item: unknown): item is string => typeof item === 'string' && !!item.trim())
+    aiAssistModels.value = list
+    if (list.length && !aiAssistModel.value) {
+      aiAssistModel.value = list[0]
+      saveAiAssistProfile()
+    }
+  } catch {}
+}
+function handleAiAssistProviderStatus(raw: string) {
+  try {
+    const ev = JSON.parse(raw)
+    if (!ev || typeof ev !== 'object') return
+    if (ev.kind === 'connection_test') {
+      if (!_aiConnReqId || ev.id !== _aiConnReqId) return
+      if (_aiConnTimer) { clearTimeout(_aiConnTimer); _aiConnTimer = null }
+      _aiConnReqId = ''
+      ollamaTesting.value = false
+      aiConnResult.value = {
+        ok: ev.ok === true,
+        provider: String(ev.provider || aiAssistProvider.value),
+        model: String(ev.model || activeAiAssistModel.value),
+        latencyMs: Number(ev.latencyMs) || 0,
+        modelCount: Number(ev.modelCount) || 0,
+        message: String(ev.message || ''),
+        error: String(ev.error || '연결에 실패했습니다.'),
+      }
+      if (aiConnResult.value.ok) {
+        requestAction('show_toast', { type: 'success', msg: aiConnResult.value.message })
+        refreshAiAssistModels()
+      } else {
+        requestAction('show_toast', { type: 'error', msg: aiConnResult.value.error })
+      }
+      return
+    }
+    if (!_aiKeyReqId || ev.id !== _aiKeyReqId || ev.provider !== aiAssistProvider.value) return
+    if (_aiKeyTimer) { clearTimeout(_aiKeyTimer); _aiKeyTimer = null }
+    _aiKeyReqId = ''
+    aiKeyPending.value = false
+    if (!ev.ok) { aiKeyError.value = String(ev.error || 'API 키 상태를 확인하지 못했습니다.'); return }
+    aiKeyError.value = ''
+    aiKeyConfigured.value = ev.configured === true
+    aiKeyMasked.value = aiKeyConfigured.value && typeof ev.masked === 'string' ? ev.masked : ''
+    const src = ev.source
+    aiKeySource.value = src === 'vault' || src === 'env' || src === 'none'
+      ? src
+      : (aiKeyConfigured.value ? 'vault' : 'none')
+    if (_aiKeyMutated) {
+      _aiKeyMutated = false
+      requestAiAssistModels()
+    }
+  } catch {}
 }
 
 const ollamaTesting = ref(false)
@@ -4741,7 +5175,113 @@ kbd {
   font-weight: var(--fw-bold);
 }
 
-/* ── Ollama ── */
+/* ── Ollama / AI Assist ── */
+.ai-provider-select {
+  width: 100%;
+  max-width: none;
+}
+.ai-key-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-input) 82%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--border));
+}
+.ai-key-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ai-key-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-bold);
+  background: var(--bg-button);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+.ai-key-badge.ok {
+  color: var(--state-ok-fg);
+  border-color: color-mix(in srgb, var(--state-ok-fg) 42%, var(--border));
+  background: color-mix(in srgb, var(--state-ok-fg) 12%, transparent);
+}
+.ai-key-badge.info {
+  color: var(--state-info-fg);
+  border-color: color-mix(in srgb, var(--state-info-fg) 42%, var(--border));
+  background: color-mix(in srgb, var(--state-info-fg) 12%, transparent);
+}
+.ai-key-badge.warn {
+  color: var(--state-warn-fg);
+  border-color: color-mix(in srgb, var(--state-warn-fg) 42%, var(--border));
+  background: color-mix(in srgb, var(--state-warn-fg) 12%, transparent);
+}
+.ai-key-form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.ai-key-form input {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.ai-conn-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  font-size: var(--fs-meta);
+  color: var(--text-primary);
+}
+.ai-conn-pill.ok {
+  border-color: color-mix(in srgb, var(--state-ok-fg) 45%, var(--border));
+  background: color-mix(in srgb, var(--state-ok-fg) 10%, var(--bg-input));
+  color: var(--state-ok-fg);
+}
+.ai-conn-pill.fail {
+  border-color: color-mix(in srgb, var(--state-alert-fg) 45%, var(--border));
+  background: color-mix(in srgb, var(--state-alert-fg) 10%, var(--bg-input));
+  color: var(--state-alert-fg);
+}
+.ai-conn-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: currentColor;
+}
+.ai-conn-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ai-conn-latency {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-button);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: var(--fs-label);
+  font-family: var(--font-mono);
+  font-weight: var(--fw-bold);
+}
+.ai-conn-error {
+  margin: 0;
+  font-size: var(--fs-label);
+  color: var(--state-alert-fg);
+  overflow-wrap: anywhere;
+}
 .ollama-unload-row {
   display: flex;
   align-items: center;

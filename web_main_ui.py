@@ -214,7 +214,7 @@ _WEB_SIGNALS = frozenset({
     # I2I 진행 — 빠지면 웹 모드에서 I2I 취소 버튼이 뜨지 않아 멈춘 생성을 멈출 길이 없다.
     "i2iJobState",
     # 삭제 결과 — 빠지면 웹 모드에서 휴지통으로 옮겨도 목록에서 영영 안 빠진다.
-    "imageDeleteResult", "imageRestoreResult",
+    "imageDeleteResult", "imageRestoreResult", "galleryBatchResult",
     "inpaintImageLoaded", "inpaintMaskLoaded", "searchStatus", "searchResultLineage", "loraStackLoaded",
     # PNG Info '열기' 전용 — inpaintImageLoaded 와 분리(인페인트 캔버스를 날리지 않게).
     "pngInfoImageLoaded",
@@ -263,6 +263,8 @@ _WEB_SIGNALS = frozenset({
     # 하단 계기 스트립의 백엔드 칸. 빠지면 웹 모드에서만 스트립이 영영 비어 있고
     # 데스크톱은 멀쩡해 눈치채기 어렵다(게이트 4종과 같은 함정).
     "backendStatus",
+    # 백엔드 진단 결과 — 웹 모드에서는 호스트 경로를 마스킹하고 sync 는 거부한다.
+    "backendDiagnosticsResult",
     # 하단 계기 스트립의 상태 한 줄(show_status) — 빠지면 웹 모드에서만 상태 문구가 사라진다.
     "statusMessage",
     # 비동기 조회 결과(request* 짝) — 빠지면 웹 모드에서 LoRA 매니저·danbooru·GIF 가 '불러오는 중'에 멈춘다.

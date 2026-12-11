@@ -31,6 +31,7 @@ const bridge = vi.hoisted(() => ({
   handlers: new Map<string, (raw: string) => void>(),
   listeners: new Map<string, Set<(raw: string) => void>>(),
   action: vi.fn(),
+  widgets: { main_prompt_text: '', neg_prompt_text: '' } as Record<string, string>,
   backend: null as any,
 }))
 vi.mock('../bridge.js', () => ({
@@ -42,7 +43,10 @@ vi.mock('../bridge.js', () => ({
     return () => { listeners.delete(callback); if (!listeners.size) { bridge.listeners.delete(name); bridge.handlers.delete(name) } }
   },
 }))
-vi.mock('../stores/widgetStore.js', () => ({ requestAction: bridge.action }))
+vi.mock('../stores/widgetStore.js', () => ({
+  requestAction: bridge.action,
+  useWidgetStore: () => ({ widgets: bridge.widgets, requestAction: bridge.action }),
+}))
 
 // Vitest's node environment normally compiles SFCs for SSR, which cannot mount.
 // Compile their current source for this renderer, using the installed compiler.
@@ -131,6 +135,8 @@ beforeEach(() => {
   bridge.handlers.clear()
   bridge.listeners.clear()
   bridge.action.mockClear()
+  bridge.widgets.main_prompt_text = ''
+  bridge.widgets.neg_prompt_text = ''
   bridge.backend = null
   body.children = []
   const storage = new Map([['ollamaModel', 'selected-model']])
@@ -648,4 +654,78 @@ it('re-renders only the streaming answer while token packets arrive', async () =
   ])
   expect(render.mock.calls.filter(([source]) => source === OLD)).toHaveLength(1)
   expect(render.mock.calls.filter(([source]) => String(source).startsWith('조각0')).length).toBeGreaterThanOrEqual(5)
+})
+
+it('runs connection test with latency pill, renders capability badges, and sends extraction to T2I in overwrite or append mode', async () => {
+  vi.stubGlobal('window', { addEventListener() {}, removeEventListener() {}, qt: { webChannelTransport: {} } })
+  const root = await mountChat()
+  find(root, n => String(n.props.title || '').startsWith('대화 설정'))!.props.onClick()
+  await nextTick()
+
+  // Switch to Gemini and verify capability badges + connection test feedback
+  const provSelect = find(root, n => n.props['aria-label'] === '대화 공급자 빠른 전환')!
+  provSelect.props['onUpdate:modelValue']('gemini')
+  provSelect.props.onChange()
+  await nextTick()
+
+  const badges = find(root, n => n.props['aria-label'] === '모델 지원 기능')!
+  expect(badges.textContent).toContain('클라우드')
+  expect(badges.textContent).toContain('비전')
+  expect(badges.textContent).toContain('JSON')
+
+  const testBtn = button(root, '연결 테스트')
+  testBtn.props.onClick()
+  await nextTick()
+  const testCall = bridge.action.mock.calls.find(call => call[0] === 'chat_test_connection')
+  expect(testCall).toBeDefined()
+  expect(testCall![1].provider).toBe('gemini')
+  bridge.handlers.get('chatProviderStatus')!(JSON.stringify({
+    id: testCall![1].id,
+    kind: 'connection_test',
+    ok: true,
+    provider: 'gemini',
+    model: 'gemini-2.5-flash',
+    latencyMs: 142,
+    modelCount: 6,
+    message: 'Google Gemini 연결 성공 · 6개 모델 (142ms)',
+    error: '',
+  }))
+  await nextTick()
+  expect(root.textContent).toContain('142ms')
+  expect(root.textContent).toContain('연결 성공')
+
+  // Extraction card T2I overwrite vs append mode
+  button(root, 'WD SwinV2').props.onClick()
+  await nextTick()
+  find(root, n => n.props.class === 'chat-view')!.props.onDrop({
+    preventDefault() {},
+    dataTransfer: { files: [], getData: () => 'C:/fixture/sample.png' },
+  })
+  await nextTick()
+  find(root, n => n.props.title === '보내기 (Enter)')!.props.onClick()
+  await nextTick()
+  const extractReq = bridge.action.mock.calls.find(call => call[0] === 'chat_extract_prompt')![1]
+  bridge.handlers.get('chatGenerationEvent')!(JSON.stringify({
+    id: extractReq.id,
+    kind: 'extract_prompt',
+    phase: 'complete',
+    done: true,
+    ok: true,
+    results: [{ targetFamily: 'anima', prompt: '1girl, starry_sky', negativePrompt: 'blurry' }],
+  }))
+  await nextTick()
+  const card = find(root, n => n.props['aria-label'] === '프롬프트 추출')!
+  button(card, 'T2I로 보내기').props.onClick()
+  expect(bridge.action).toHaveBeenCalledWith('pnginfo_send_prompt', {
+    prompt: '1girl, starry_sky',
+    negative: 'blurry',
+  })
+
+  bridge.widgets.main_prompt_text = 'masterpiece'
+  bridge.widgets.neg_prompt_text = 'lowres'
+  button(card, '기존에 추가').props.onClick()
+  await nextTick()
+  button(card, 'T2I로 보내기').props.onClick()
+  expect(bridge.widgets.main_prompt_text).toBe('masterpiece, 1girl, starry_sky')
+  expect(bridge.widgets.neg_prompt_text).toBe('lowres, blurry')
 })

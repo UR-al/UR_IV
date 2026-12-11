@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -11,11 +12,13 @@ from unittest import mock
 
 from core.secrets_store import (
     DPAPI_PREFIX,
+    ENV_API_KEY_VARS,
     PLAIN_PREFIX,
     REDACTED,
     default_secrets_path,
     delete_api_key,
     get_api_key,
+    get_api_key_with_source,
     has_api_key,
     mask_secret,
     masked_provider_keys,
@@ -46,6 +49,12 @@ class MaskSecretTests(unittest.TestCase):
 
 
 class SecretsStoreRoundTripTests(unittest.TestCase):
+    def setUp(self):
+        cleared = {name: "" for names in ENV_API_KEY_VARS.values() for name in names}
+        self._env_patch = mock.patch.dict(os.environ, cleared, clear=False)
+        self._env_patch.start()
+        self.addCleanup(self._env_patch.stop)
+
     def test_dpapi_or_fallback_roundtrip_and_crud(self):
         with tempfile.TemporaryDirectory() as tmp:
             store_path = Path(tmp) / "llm_secrets.json"
@@ -72,8 +81,8 @@ class SecretsStoreRoundTripTests(unittest.TestCase):
             self.assertEqual(
                 status,
                 {
-                    "openai": {"hasKey": True, "masked": "sk-...a1b2"},
-                    "anthropic": {"hasKey": False, "masked": ""},
+                    "openai": {"hasKey": True, "masked": "sk-...a1b2", "source": "vault"},
+                    "anthropic": {"hasKey": False, "masked": "", "source": "none"},
                 },
             )
 
@@ -105,6 +114,34 @@ class SecretsStoreRoundTripTests(unittest.TestCase):
                 set_api_key("../evil", "sk-1234567890abcdef", path=store_path)
             with self.assertRaises(ValueError):
                 set_api_key("openai", "sk-bad\nnewline", path=store_path)
+
+    def test_env_fallback_precedence_source_and_redaction(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store_path = Path(tmp) / "llm_secrets.json"
+            google_key = "AIzaSyGoogleFallbackKey1234567890"
+            gemini_key = "AIzaSyGeminiPrimaryKey9876543210"
+            vault_key = "AIzaSyVaultOverridesEnv1122334455"
+
+            with mock.patch.dict(os.environ, {"GOOGLE_API_KEY": google_key}, clear=False):
+                self.assertEqual(get_api_key("gemini", path=store_path), google_key)
+                self.assertEqual(get_api_key_with_source("gemini", path=store_path), (google_key, "env"))
+                status = provider_key_status(("gemini", "openai"), path=store_path)
+                self.assertEqual(status["gemini"]["source"], "env")
+                self.assertTrue(status["gemini"]["hasKey"])
+                self.assertNotIn(google_key, json.dumps(status))
+                self.assertEqual(status["openai"], {"hasKey": False, "masked": "", "source": "none"})
+                # Redaction also scrubs env-sourced keys.
+                self.assertNotIn(google_key, redact_secrets(f"err={google_key}", path=store_path))
+
+            with mock.patch.dict(
+                os.environ,
+                {"GEMINI_API_KEY": gemini_key, "GOOGLE_API_KEY": google_key},
+                clear=False,
+            ):
+                self.assertEqual(get_api_key("gemini", path=store_path), gemini_key)
+                set_api_key("gemini", vault_key, path=store_path, use_dpapi=False)
+                self.assertEqual(get_api_key("gemini", path=store_path), vault_key)
+                self.assertEqual(provider_key_status(("gemini",), path=store_path)["gemini"]["source"], "vault")
 
 
 class SecretRedactionAndIsolationTests(unittest.TestCase):

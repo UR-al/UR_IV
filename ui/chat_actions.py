@@ -77,6 +77,7 @@ class ChatActionsMixin:
             "chat_model_info": self._chat_model_info,
             "chat_models": self._chat_models,
             "chat_extract_prompt": self._chat_extract_prompt,
+            "chat_test_connection": self._chat_test_connection,
         }
         if action not in handlers:
             return False
@@ -86,7 +87,7 @@ class ChatActionsMixin:
     def _chat_provider_status(self, action: str, payload: dict) -> None:
         provider = payload.get('provider')
         event = {'id': str(payload.get('id') or '')[:100], 'provider': '', 'ok': False,
-                 'configured': False, 'masked': ''}
+                 'configured': False, 'masked': '', 'source': 'none'}
         try:
             if provider not in secrets_store.KNOWN_SECRET_PROVIDERS:
                 raise ValueError('클라우드 공급자를 선택해 주세요')
@@ -99,7 +100,12 @@ class ChatActionsMixin:
             elif action == 'chat_delete_api_key':
                 secrets_store.delete_api_key(provider)
             status = secrets_store.provider_key_status((provider,))[provider]
-            event.update(ok=True, configured=status['hasKey'], masked=status['masked'])
+            event.update(
+                ok=True,
+                configured=status['hasKey'],
+                masked=status['masked'],
+                source=status.get('source', 'none'),
+            )
         except OSError:
             event['error'] = '로컬 보안 저장소에 접근하지 못했습니다. 저장 권한과 Windows 암호화 상태를 확인해 주세요.'
         except Exception:
@@ -113,6 +119,67 @@ class ChatActionsMixin:
             self._chat_reject(str(payload.get('id') or ''), '추출 옵션 형식이 올바르지 않습니다')
             return
         self._chat_send({**payload, 'generation': {**options, 'mode': 'extract_prompt'}})
+
+    def _chat_test_connection(self, payload: dict) -> None:
+        """Lightweight zero-token connection check for any registered LLM provider."""
+        if not hasattr(self, '_chat_test_lock'):
+            self._chat_test_lock = threading.Lock()
+            self._chat_test_running = False
+        request = (
+            str(payload.get('id') or '')[:100],
+            str(payload.get('model') or '')[:300],
+            {key: payload.get(key) for key in ('provider', 'url', 'base_url')},
+        )
+        with self._chat_test_lock:
+            self._chat_test_pending = request
+            if self._chat_test_running:
+                return
+            self._chat_test_running = True
+
+        def work():
+            while True:
+                with self._chat_test_lock:
+                    current = self._chat_test_pending
+                    self._chat_test_pending = None
+                    if current is None:
+                        self._chat_test_running = False
+                        return
+                request_id, model, selection = current
+                event: dict[str, Any] = {
+                    'id': request_id,
+                    'kind': 'connection_test',
+                    'ok': False,
+                    'provider': str(selection.get('provider') or 'ollama'),
+                    'model': model,
+                    'latencyMs': 0,
+                    'modelCount': 0,
+                    'message': '',
+                    'error': '',
+                }
+                try:
+                    provider, url = _provider_endpoint(selection, getattr(self, 'web_mode', False))
+                    result = get_registry().test_connection(
+                        provider,
+                        base_url=url,
+                        model=model,
+                        timeout=15,
+                    )
+                    event.update(
+                        ok=bool(result.get('ok')),
+                        provider=str(result.get('provider') or provider),
+                        model=str(result.get('model') or model),
+                        latencyMs=int(result.get('latencyMs') or 0),
+                        modelCount=int(result.get('modelCount') or 0),
+                        message=sanitize_for_ui(secrets_store.redact_secrets(result.get('message') or ''), 500),
+                        error=sanitize_for_ui(secrets_store.redact_secrets(result.get('error') or ''), 500),
+                    )
+                except Exception as exc:
+                    event['error'] = sanitize_for_ui(secrets_store.redact_secrets(exc), 500)
+                try:
+                    self.vue_bridge.chatProviderStatus.emit(json.dumps(event, ensure_ascii=False))
+                except RuntimeError:
+                    return
+        threading.Thread(target=work, daemon=True, name='chat-test-connection').start()
 
     def _chat_model_info(self, payload):
         """Coalesce rapid model changes into one read-only metadata worker."""
