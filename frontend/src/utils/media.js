@@ -1,7 +1,7 @@
 /**
  * 이미지/미디어 URL 헬퍼 — 실행 모드에 맞는 src 생성.
  *
- *  - Qt 임베드 모드(run_gui.bat): QWebEngineView 는 로컬 file:/// 를 직접 로드.
+ *  - Qt 임베드 모드(new_run_main_ui.bat): QWebEngineView 는 로컬 file:/// 를 직접 로드.
  *    → 기존과 100% 동일하게 `file:///<path>` 반환 (동작 보존).
  *  - 웹 모드(run_WEB_gui.bat): 원격 브라우저는 file:/// 를 못 읽으므로
  *    Python 정적 서버의 `/file?path=` 엔드포인트로 HTTP 서빙.

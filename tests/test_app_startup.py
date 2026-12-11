@@ -41,7 +41,7 @@ class AppStartupTests(unittest.TestCase):
                     source.index("from config import"),
                 )
 
-        for launcher in ("new_run_main_ui.bat", "run_gui.bat", "run_WEB_gui.bat"):
+        for launcher in ("new_run_main_ui.bat", "run_WEB_gui.bat"):
             source = (ROOT / launcher).read_text(encoding="utf-8")
             data = (ROOT / launcher).read_bytes()
             with self.subTest(launcher=launcher):
@@ -67,7 +67,7 @@ class AppStartupTests(unittest.TestCase):
 
 
 ENTRYPOINTS = ("new_main_ui.py", "web_main_ui.py")
-LAUNCHERS = ("new_run_main_ui.bat", "run_gui.bat", "run_WEB_gui.bat")
+LAUNCHERS = ("new_run_main_ui.bat", "run_WEB_gui.bat")
 
 
 def _gate_source(entrypoint: str) -> str:
@@ -82,7 +82,7 @@ def _gate_source(entrypoint: str) -> str:
 
 
 class UpdateMutexNameContractTests(unittest.TestCase):
-    """업데이트 뮤텍스 이름은 의도적으로 6곳에 복사돼 있다(게이트 전에는 프로젝트 코드를
+    """업데이트 뮤텍스 이름은 의도적으로 5곳에 복사돼 있다(게이트 전에는 프로젝트 코드를
     import 하지 않는다). 하나라도 어긋나면 업데이트 중 실행 방지가 조용히 깨지므로 고정한다."""
 
     def test_entrypoint_gates_use_the_updater_mutex_name(self) -> None:

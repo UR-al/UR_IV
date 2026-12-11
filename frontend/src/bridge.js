@@ -2,7 +2,7 @@
  * QWebChannel 브릿지 — Python(PyQt6) ↔ Vue 통신
  *
  * 두 가지 transport를 지원한다 (같은 vue_bridge 객체 / 같은 계약):
- *  1) Qt 임베드 모드(run_gui.bat) — QWebEngineView 안. 동일 프로세스 직통선
+ *  1) Qt 임베드 모드(new_run_main_ui.bat) — QWebEngineView 안. 동일 프로세스 직통선
  *     `window.qt.webChannelTransport`. qwebchannel.js는 Qt가 qrc로 주입.
  *  2) 웹 모드(run_WEB_gui.bat) — 일반 브라우저. WebSocket(`ws://host:port`)을
  *     transport로 사용. qwebchannel.js는 npm `qwebchannel` 패키지에서 import.

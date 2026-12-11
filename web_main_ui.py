@@ -2,7 +2,7 @@
 """
 AI Studio Pro — 웹(브라우저) 진입점.
 
-run_gui.bat(new_main_ui.py)는 PyQt 창 안의 QWebEngineView로 Vue를 띄운다.
+new_run_main_ui.bat(new_main_ui.py)는 PyQt 창 안의 QWebEngineView로 Vue를 띄운다.
 이 파일(run_WEB_gui.bat)은 **같은 백엔드/같은 vue_bridge**를 재사용하되,
 A1111처럼 localhost 포트를 열어 일반 브라우저(폰/타 PC 포함)로 접속하게 한다.
 
