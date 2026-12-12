@@ -30,6 +30,7 @@ export function loraApi(route, url) {
   return {
     index: (fresh) => route(fresh ? "/loras/index?fresh=1" : "/loras/index"),
     detail: (name) => route(`/loras/detail?name=${encodeURIComponent(name)}`),
+    routed: (name) => route(`/loras/routed?name=${encodeURIComponent(name)}`),
     thumbUrl: (name, kind, epoch, i) => url(thumbPath(name, kind, epoch, i)),
     savePrefs: (prefs) => route("/loras/prefs", prefs),
     setPreview: (runKey, image) => route("/loras/preview", { run_key: runKey, image }),

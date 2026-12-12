@@ -213,6 +213,11 @@
         "strength": 0.8
       }
     },
+    "routed": {
+      "on": false,
+      "cap": "auto",
+      "files": []
+    },
     "ext": {
       "guidance": {
         "on": false,
@@ -1676,6 +1681,1481 @@
         }
       },
       "expected": "(from front:5.00), (medium shot:3.00), <lora:cam:0.8>"
+    },
+    {
+      "state": {
+        "prompt": "1girl",
+        "unet": "anima-2.9b.safetensors",
+        "routed": {
+          "on": false,
+          "cap": "auto",
+          "files": [
+            {
+              "on": true,
+              "name": "multi7-000015",
+              "strength": 1.0,
+              "shared": "auto",
+              "artists": {
+                "@enaa97": 1
+              },
+              "meta": {
+                "triggers": [
+                  "@enaa97",
+                  "@taesol9743",
+                  "@oro9",
+                  "@na-eun (ejdbvaaqup08jfy)",
+                  "@uyouu19",
+                  "@uramorimorimori",
+                  "@mimummom"
+                ],
+                "labels": [
+                  "ena",
+                  "taesol",
+                  "oro9",
+                  "naeun",
+                  "illus",
+                  "fructua",
+                  "mimu"
+                ],
+                "strip_trigger": true,
+                "run": "multi7",
+                "parents": []
+              }
+            }
+          ]
+        },
+        "loras": [
+          {
+            "on": true,
+            "name": "multi7-000010",
+            "strength": 1.0
+          }
+        ]
+      },
+      "expected": "1girl <lora:multi7-000010:1>"
+    },
+    {
+      "state": {
+        "prompt": "1girl",
+        "unet": "anima-2.9b.safetensors",
+        "routed": {
+          "on": true,
+          "cap": "auto",
+          "files": [
+            {
+              "on": true,
+              "name": "multi7-000015",
+              "strength": 1.0,
+              "shared": "auto",
+              "artists": {
+                "@enaa97": 1
+              },
+              "meta": {
+                "triggers": [
+                  "@enaa97",
+                  "@taesol9743",
+                  "@oro9",
+                  "@na-eun (ejdbvaaqup08jfy)",
+                  "@uyouu19",
+                  "@uramorimorimori",
+                  "@mimummom"
+                ],
+                "labels": [
+                  "ena",
+                  "taesol",
+                  "oro9",
+                  "naeun",
+                  "illus",
+                  "fructua",
+                  "mimu"
+                ],
+                "strip_trigger": true,
+                "run": "multi7",
+                "parents": []
+              }
+            }
+          ]
+        },
+        "loras": [
+          {
+            "on": true,
+            "name": "multi7-000010",
+            "strength": 1.0
+          },
+          {
+            "on": true,
+            "name": "other",
+            "strength": 0.5
+          }
+        ]
+      },
+      "expected": "1girl <lora:other:0.5> <lora:multi7-000015:1:rc=1:sh=1:mf=1:e0=1>"
+    },
+    {
+      "state": {
+        "prompt": "1girl",
+        "unet": "anima-2.9b.safetensors",
+        "routed": {
+          "on": true,
+          "cap": "auto",
+          "files": [
+            {
+              "on": true,
+              "name": "multi7-000015",
+              "strength": 1.0,
+              "shared": "auto",
+              "artists": {
+                "@enaa97": 1
+              },
+              "meta": {
+                "triggers": [
+                  "@enaa97",
+                  "@taesol9743",
+                  "@oro9",
+                  "@na-eun (ejdbvaaqup08jfy)",
+                  "@uyouu19",
+                  "@uramorimorimori",
+                  "@mimummom"
+                ],
+                "labels": [
+                  "ena",
+                  "taesol",
+                  "oro9",
+                  "naeun",
+                  "illus",
+                  "fructua",
+                  "mimu"
+                ],
+                "strip_trigger": true,
+                "run": "multi7",
+                "parents": []
+              }
+            }
+          ]
+        },
+        "loras": [
+          {
+            "on": true,
+            "name": "multi7-000010",
+            "strength": 1.0
+          }
+        ]
+      },
+      "expected": "1girl <lora:multi7-000015:1:rc=1:sh=1:mf=1:e0=1>"
+    },
+    {
+      "state": {
+        "prompt": "1girl <lora:multi7-000012:1> <lora:keep:1> smile",
+        "unet": "anima-2.9b.safetensors",
+        "routed": {
+          "on": true,
+          "cap": "auto",
+          "files": [
+            {
+              "on": true,
+              "name": "multi7-000015",
+              "strength": 1.0,
+              "shared": "auto",
+              "artists": {
+                "@enaa97": 1
+              },
+              "meta": {
+                "triggers": [
+                  "@enaa97",
+                  "@taesol9743",
+                  "@oro9",
+                  "@na-eun (ejdbvaaqup08jfy)",
+                  "@uyouu19",
+                  "@uramorimorimori",
+                  "@mimummom"
+                ],
+                "labels": [
+                  "ena",
+                  "taesol",
+                  "oro9",
+                  "naeun",
+                  "illus",
+                  "fructua",
+                  "mimu"
+                ],
+                "strip_trigger": true,
+                "run": "multi7",
+                "parents": []
+              }
+            }
+          ]
+        }
+      },
+      "expected": "1girl <lora:keep:1> smile <lora:multi7-000015:1:rc=1:sh=1:mf=1:e0=1>"
+    },
+    {
+      "state": {
+        "prompt": "1girl, <lora:multi7-000012:1>, smile",
+        "unet": "anima-2.9b.safetensors",
+        "routed": {
+          "on": true,
+          "cap": "auto",
+          "files": [
+            {
+              "on": true,
+              "name": "multi7-000015",
+              "strength": 1.0,
+              "shared": "auto",
+              "artists": {
+                "@enaa97": 1
+              },
+              "meta": {
+                "triggers": [
+                  "@enaa97",
+                  "@taesol9743",
+                  "@oro9",
+                  "@na-eun (ejdbvaaqup08jfy)",
+                  "@uyouu19",
+                  "@uramorimorimori",
+                  "@mimummom"
+                ],
+                "labels": [
+                  "ena",
+                  "taesol",
+                  "oro9",
+                  "naeun",
+                  "illus",
+                  "fructua",
+                  "mimu"
+                ],
+                "strip_trigger": true,
+                "run": "multi7",
+                "parents": []
+              }
+            }
+          ]
+        }
+      },
+      "expected": "1girl, , smile <lora:multi7-000015:1:rc=1:sh=1:mf=1:e0=1>"
+    },
+    {
+      "state": {
+        "prompt": "<lora:multi7:0.5:era=0.3>\n1girl  smile <lora:multi7-000015>",
+        "unet": "anima-2.9b.safetensors",
+        "routed": {
+          "on": true,
+          "cap": "auto",
+          "files": [
+            {
+              "on": true,
+              "name": "multi7-000015",
+              "strength": 1.0,
+              "shared": "auto",
+              "artists": {
+                "@enaa97": 1
+              },
+              "meta": {
+                "triggers": [
+                  "@enaa97",
+                  "@taesol9743",
+                  "@oro9",
+                  "@na-eun (ejdbvaaqup08jfy)",
+                  "@uyouu19",
+                  "@uramorimorimori",
+                  "@mimummom"
+                ],
+                "labels": [
+                  "ena",
+                  "taesol",
+                  "oro9",
+                  "naeun",
+                  "illus",
+                  "fructua",
+                  "mimu"
+                ],
+                "strip_trigger": true,
+                "run": "multi7",
+                "parents": []
+              }
+            }
+          ]
+        }
+      },
+      "expected": "1girl smile <lora:multi7-000015:1:rc=1:sh=1:mf=1:e0=1>"
+    },
+    {
+      "state": {
+        "prompt": "1girl <lora:multi7-000012.safetensors:1> <lora:keep:1> smile",
+        "unet": "anima-2.9b.safetensors",
+        "routed": {
+          "on": true,
+          "cap": "auto",
+          "files": [
+            {
+              "on": true,
+              "name": "multi7-000015",
+              "strength": 1.0,
+              "shared": "auto",
+              "artists": {
+                "@enaa97": 1
+              },
+              "meta": {
+                "triggers": [
+                  "@enaa97",
+                  "@taesol9743",
+                  "@oro9",
+                  "@na-eun (ejdbvaaqup08jfy)",
+                  "@uyouu19",
+                  "@uramorimorimori",
+                  "@mimummom"
+                ],
+                "labels": [
+                  "ena",
+                  "taesol",
+                  "oro9",
+                  "naeun",
+                  "illus",
+                  "fructua",
+                  "mimu"
+                ],
+                "strip_trigger": true,
+                "run": "multi7",
+                "parents": []
+              }
+            }
+          ]
+        }
+      },
+      "expected": "1girl <lora:keep:1> smile <lora:multi7-000015:1:rc=1:sh=1:mf=1:e0=1>"
+    },
+    {
+      "state": {
+        "prompt": "1girl <lora:Multi7-000012:1> <lora:keep:1> smile",
+        "unet": "anima-2.9b.safetensors",
+        "routed": {
+          "on": true,
+          "cap": "auto",
+          "files": [
+            {
+              "on": true,
+              "name": "multi7-000015",
+              "strength": 1.0,
+              "shared": "auto",
+              "artists": {
+                "@enaa97": 1
+              },
+              "meta": {
+                "triggers": [
+                  "@enaa97",
+                  "@taesol9743",
+                  "@oro9",
+                  "@na-eun (ejdbvaaqup08jfy)",
+                  "@uyouu19",
+                  "@uramorimorimori",
+                  "@mimummom"
+                ],
+                "labels": [
+                  "ena",
+                  "taesol",
+                  "oro9",
+                  "naeun",
+                  "illus",
+                  "fructua",
+                  "mimu"
+                ],
+                "strip_trigger": true,
+                "run": "multi7",
+                "parents": []
+              }
+            }
+          ]
+        }
+      },
+      "expected": "1girl <lora:keep:1> smile <lora:multi7-000015:1:rc=1:sh=1:mf=1:e0=1>"
+    },
+    {
+      "state": {
+        "prompt": "1girl <lora:multi_routed/multi7/multi7-000012:1> <lora:keep:1> smile",
+        "unet": "anima-2.9b.safetensors",
+        "routed": {
+          "on": true,
+          "cap": "auto",
+          "files": [
+            {
+              "on": true,
+              "name": "multi7-000015",
+              "strength": 1.0,
+              "shared": "auto",
+              "artists": {
+                "@enaa97": 1
+              },
+              "meta": {
+                "triggers": [
+                  "@enaa97",
+                  "@taesol9743",
+                  "@oro9",
+                  "@na-eun (ejdbvaaqup08jfy)",
+                  "@uyouu19",
+                  "@uramorimorimori",
+                  "@mimummom"
+                ],
+                "labels": [
+                  "ena",
+                  "taesol",
+                  "oro9",
+                  "naeun",
+                  "illus",
+                  "fructua",
+                  "mimu"
+                ],
+                "strip_trigger": true,
+                "run": "multi7",
+                "parents": []
+              }
+            }
+          ]
+        }
+      },
+      "expected": "1girl <lora:keep:1> smile <lora:multi7-000015:1:rc=1:sh=1:mf=1:e0=1>"
+    },
+    {
+      "state": {
+        "prompt": "1girl  smile <lora:keep:1>",
+        "unet": "anima-2.9b.safetensors",
+        "routed": {
+          "on": true,
+          "cap": "auto",
+          "files": [
+            {
+              "on": true,
+              "name": "multi7-000015",
+              "strength": 1.0,
+              "shared": "auto",
+              "artists": {
+                "@enaa97": 1
+              },
+              "meta": {
+                "triggers": [
+                  "@enaa97",
+                  "@taesol9743",
+                  "@oro9",
+                  "@na-eun (ejdbvaaqup08jfy)",
+                  "@uyouu19",
+                  "@uramorimorimori",
+                  "@mimummom"
+                ],
+                "labels": [
+                  "ena",
+                  "taesol",
+                  "oro9",
+                  "naeun",
+                  "illus",
+                  "fructua",
+                  "mimu"
+                ],
+                "strip_trigger": true,
+                "run": "multi7",
+                "parents": []
+              }
+            }
+          ]
+        }
+      },
+      "expected": "1girl  smile <lora:keep:1> <lora:multi7-000015:1:rc=1:sh=1:mf=1:e0=1>"
+    },
+    {
+      "state": {
+        "prompt": "1girl",
+        "unet": "anima-2.9b.safetensors",
+        "routed": {
+          "on": true,
+          "cap": "auto",
+          "files": [
+            {
+              "on": true,
+              "name": "packed",
+              "strength": 1.0,
+              "shared": "auto",
+              "artists": {
+                "@enaa97": 1
+              },
+              "meta": {
+                "triggers": [
+                  "@enaa97",
+                  "@taesol9743",
+                  "@oro9",
+                  "@na-eun (ejdbvaaqup08jfy)",
+                  "@uyouu19",
+                  "@uramorimorimori",
+                  "@mimummom"
+                ],
+                "labels": [
+                  "ena",
+                  "taesol",
+                  "oro9",
+                  "naeun",
+                  "illus",
+                  "fructua",
+                  "mimu"
+                ],
+                "strip_trigger": false,
+                "run": "packed",
+                "parents": []
+              }
+            }
+          ]
+        }
+      },
+      "expected": "@enaa97, 1girl <lora:packed:1:rc=1:sh=1:mf=1:e0=1>"
+    },
+    {
+      "state": {
+        "prompt": "@enaa97, 1girl",
+        "unet": "anima-2.9b.safetensors",
+        "routed": {
+          "on": true,
+          "cap": "auto",
+          "files": [
+            {
+              "on": true,
+              "name": "packed",
+              "strength": 1.0,
+              "shared": "auto",
+              "artists": {
+                "@enaa97": 1
+              },
+              "meta": {
+                "triggers": [
+                  "@enaa97",
+                  "@taesol9743",
+                  "@oro9",
+                  "@na-eun (ejdbvaaqup08jfy)",
+                  "@uyouu19",
+                  "@uramorimorimori",
+                  "@mimummom"
+                ],
+                "labels": [
+                  "ena",
+                  "taesol",
+                  "oro9",
+                  "naeun",
+                  "illus",
+                  "fructua",
+                  "mimu"
+                ],
+                "strip_trigger": false,
+                "run": "packed",
+                "parents": []
+              }
+            }
+          ]
+        }
+      },
+      "expected": "@enaa97, 1girl <lora:packed:1:rc=1:sh=1:mf=1:e0=1>"
+    },
+    {
+      "state": {
+        "prompt": "",
+        "unet": "anima-2.9b.safetensors",
+        "routed": {
+          "on": true,
+          "cap": "auto",
+          "files": [
+            {
+              "on": true,
+              "name": "packed",
+              "strength": 1.0,
+              "shared": "auto",
+              "artists": {
+                "@enaa97": 1
+              },
+              "meta": {
+                "triggers": [
+                  "@enaa97",
+                  "@taesol9743",
+                  "@oro9",
+                  "@na-eun (ejdbvaaqup08jfy)",
+                  "@uyouu19",
+                  "@uramorimorimori",
+                  "@mimummom"
+                ],
+                "labels": [
+                  "ena",
+                  "taesol",
+                  "oro9",
+                  "naeun",
+                  "illus",
+                  "fructua",
+                  "mimu"
+                ],
+                "strip_trigger": false,
+                "run": "packed",
+                "parents": []
+              }
+            }
+          ]
+        }
+      },
+      "expected": "@enaa97 <lora:packed:1:rc=1:sh=1:mf=1:e0=1>"
+    },
+    {
+      "state": {
+        "prompt": "(@enaa97:1.2), 1girl",
+        "unet": "anima-2.9b.safetensors",
+        "routed": {
+          "on": true,
+          "cap": "auto",
+          "files": [
+            {
+              "on": true,
+              "name": "packed",
+              "strength": 1.0,
+              "shared": "auto",
+              "artists": {
+                "@enaa97": 1
+              },
+              "meta": {
+                "triggers": [
+                  "@enaa97",
+                  "@taesol9743",
+                  "@oro9",
+                  "@na-eun (ejdbvaaqup08jfy)",
+                  "@uyouu19",
+                  "@uramorimorimori",
+                  "@mimummom"
+                ],
+                "labels": [
+                  "ena",
+                  "taesol",
+                  "oro9",
+                  "naeun",
+                  "illus",
+                  "fructua",
+                  "mimu"
+                ],
+                "strip_trigger": false,
+                "run": "packed",
+                "parents": []
+              }
+            }
+          ]
+        }
+      },
+      "expected": "@enaa97, (@enaa97:1.2), 1girl <lora:packed:1:rc=1:sh=1:mf=1:e0=1>"
+    },
+    {
+      "state": {
+        "prompt": "1girl,  @enaa97 ,smile",
+        "unet": "anima-2.9b.safetensors",
+        "routed": {
+          "on": true,
+          "cap": "auto",
+          "files": [
+            {
+              "on": true,
+              "name": "packed",
+              "strength": 1.0,
+              "shared": "auto",
+              "artists": {
+                "@enaa97": 1
+              },
+              "meta": {
+                "triggers": [
+                  "@enaa97",
+                  "@taesol9743",
+                  "@oro9",
+                  "@na-eun (ejdbvaaqup08jfy)",
+                  "@uyouu19",
+                  "@uramorimorimori",
+                  "@mimummom"
+                ],
+                "labels": [
+                  "ena",
+                  "taesol",
+                  "oro9",
+                  "naeun",
+                  "illus",
+                  "fructua",
+                  "mimu"
+                ],
+                "strip_trigger": false,
+                "run": "packed",
+                "parents": []
+              }
+            }
+          ]
+        }
+      },
+      "expected": "1girl,  @enaa97 ,smile <lora:packed:1:rc=1:sh=1:mf=1:e0=1>"
+    },
+    {
+      "state": {
+        "prompt": "@bjunbae, 1girl",
+        "unet": "anima-2.9b.safetensors",
+        "routed": {
+          "on": true,
+          "cap": "auto",
+          "files": [
+            {
+              "on": true,
+              "name": "packed-000005",
+              "strength": 1.0,
+              "shared": "auto",
+              "artists": {
+                "@enaa97": 1.0,
+                "@bjunbae": 0.5
+              },
+              "meta": {
+                "triggers": [
+                  "@enaa97",
+                  "@bjunbae"
+                ],
+                "labels": [
+                  "ena",
+                  "bj"
+                ],
+                "strip_trigger": false,
+                "run": "packed",
+                "parents": []
+              }
+            }
+          ]
+        }
+      },
+      "expected": "@enaa97, @bjunbae, 1girl <lora:packed-000005:1:rc=1:sh=1:mf=0.745356:e0=0.894427:e1=0.447214>"
+    },
+    {
+      "state": {
+        "prompt": "1girl",
+        "unet": "anima-2.9b.safetensors",
+        "routed": {
+          "on": true,
+          "cap": "auto",
+          "files": [
+            {
+              "on": true,
+              "name": "packed-000005",
+              "strength": 1.0,
+              "shared": "auto",
+              "artists": {
+                "@enaa97": 1.0
+              },
+              "meta": {
+                "triggers": [
+                  "@enaa97",
+                  "@bjunbae"
+                ],
+                "labels": [
+                  "ena",
+                  "bj"
+                ],
+                "strip_trigger": false,
+                "run": "packed",
+                "parents": []
+              }
+            },
+            {
+              "on": true,
+              "name": "multi7-000015",
+              "strength": 1.0,
+              "shared": "auto",
+              "artists": {
+                "@enaa97": 1.0,
+                "@oro9": 1.0
+              },
+              "meta": {
+                "triggers": [
+                  "@enaa97",
+                  "@taesol9743",
+                  "@oro9",
+                  "@na-eun (ejdbvaaqup08jfy)",
+                  "@uyouu19",
+                  "@uramorimorimori",
+                  "@mimummom"
+                ],
+                "labels": [
+                  "ena",
+                  "taesol",
+                  "oro9",
+                  "naeun",
+                  "illus",
+                  "fructua",
+                  "mimu"
+                ],
+                "strip_trigger": true,
+                "run": "multi7",
+                "parents": []
+              }
+            }
+          ]
+        }
+      },
+      "expected": "@enaa97, 1girl <lora:packed-000005:0.707107:rc=1:sh=1:mf=1:e0=1> <lora:multi7-000015:0.707107:rc=1:sh=1:mf=0.707107:e0=0.707107:e2=0.707107>"
+    },
+    {
+      "state": {
+        "prompt": "1girl",
+        "unet": "moss_image.safetensors",
+        "routed": {
+          "on": true,
+          "cap": "auto",
+          "files": [
+            {
+              "on": true,
+              "name": "multi7-000015",
+              "strength": 1.0,
+              "shared": "auto",
+              "artists": {
+                "@enaa97": 1
+              },
+              "meta": {
+                "triggers": [
+                  "@enaa97",
+                  "@taesol9743",
+                  "@oro9",
+                  "@na-eun (ejdbvaaqup08jfy)",
+                  "@uyouu19",
+                  "@uramorimorimori",
+                  "@mimummom"
+                ],
+                "labels": [
+                  "ena",
+                  "taesol",
+                  "oro9",
+                  "naeun",
+                  "illus",
+                  "fructua",
+                  "mimu"
+                ],
+                "strip_trigger": true,
+                "run": "multi7",
+                "parents": []
+              }
+            }
+          ]
+        },
+        "loras": [
+          {
+            "on": true,
+            "name": "multi7-000010",
+            "strength": 1.0
+          }
+        ]
+      },
+      "expected": "1girl <lora:multi7-000010:1>"
+    },
+    {
+      "state": {
+        "prompt": "1girl",
+        "unet": "anima-2.9b.safetensors",
+        "routed": {
+          "on": true,
+          "cap": "auto",
+          "files": [
+            {
+              "on": false,
+              "name": "multi7-000015",
+              "strength": 1.0,
+              "shared": "auto",
+              "artists": {
+                "@enaa97": 1
+              },
+              "meta": {
+                "triggers": [
+                  "@enaa97",
+                  "@taesol9743",
+                  "@oro9",
+                  "@na-eun (ejdbvaaqup08jfy)",
+                  "@uyouu19",
+                  "@uramorimorimori",
+                  "@mimummom"
+                ],
+                "labels": [
+                  "ena",
+                  "taesol",
+                  "oro9",
+                  "naeun",
+                  "illus",
+                  "fructua",
+                  "mimu"
+                ],
+                "strip_trigger": true,
+                "run": "multi7",
+                "parents": []
+              }
+            }
+          ]
+        },
+        "loras": [
+          {
+            "on": true,
+            "name": "multi7-000010",
+            "strength": 1.0
+          }
+        ]
+      },
+      "expected": "1girl <lora:multi7-000010:1>"
+    },
+    {
+      "state": {
+        "prompt": "1girl",
+        "unet": "anima-2.9b.safetensors",
+        "routed": {
+          "on": true,
+          "cap": "auto",
+          "files": [
+            {
+              "on": true,
+              "name": "multi7-000015",
+              "strength": 1.0,
+              "shared": "auto",
+              "artists": {
+                "@enaa97": 0.3
+              },
+              "meta": {
+                "triggers": [
+                  "@enaa97",
+                  "@taesol9743",
+                  "@oro9",
+                  "@na-eun (ejdbvaaqup08jfy)",
+                  "@uyouu19",
+                  "@uramorimorimori",
+                  "@mimummom"
+                ],
+                "labels": [
+                  "ena",
+                  "taesol",
+                  "oro9",
+                  "naeun",
+                  "illus",
+                  "fructua",
+                  "mimu"
+                ],
+                "strip_trigger": true,
+                "run": "multi7",
+                "parents": []
+              }
+            },
+            {
+              "on": true,
+              "name": "bj-000010",
+              "strength": 1.0,
+              "shared": "auto",
+              "artists": {
+                "@bjunbae": 1.0
+              },
+              "meta": {
+                "triggers": [
+                  "@bjunbae"
+                ],
+                "labels": [
+                  "bj"
+                ],
+                "strip_trigger": true,
+                "run": "bj",
+                "parents": []
+              }
+            }
+          ]
+        },
+        "loras": [
+          {
+            "on": true,
+            "name": "bj-000005",
+            "strength": 0.7
+          },
+          {
+            "on": false,
+            "name": "x",
+            "strength": 1
+          }
+        ]
+      },
+      "expected": "1girl <lora:multi7-000015:0.957826:rc=1:sh=0.3:mf=1:e0=0.3> <lora:bj-000010:0.957826:rc=1:sh=1:mf=1:e0=1>"
+    },
+    {
+      "state": {
+        "prompt": "1girl",
+        "unet": "anima-2.9b.safetensors",
+        "routed": {
+          "on": true,
+          "cap": "auto",
+          "files": [
+            {
+              "on": true,
+              "name": "multi7-000015",
+              "strength": 1.0,
+              "shared": "auto",
+              "artists": {
+                "@enaa97": 1
+              },
+              "meta": {
+                "triggers": [
+                  "@enaa97",
+                  "@taesol9743",
+                  "@oro9",
+                  "@na-eun (ejdbvaaqup08jfy)",
+                  "@uyouu19",
+                  "@uramorimorimori",
+                  "@mimummom"
+                ],
+                "labels": [
+                  "ena",
+                  "taesol",
+                  "oro9",
+                  "naeun",
+                  "illus",
+                  "fructua",
+                  "mimu"
+                ],
+                "strip_trigger": true,
+                "run": "multi7",
+                "parents": []
+              }
+            }
+          ]
+        },
+        "camera": {
+          "on": true,
+          "lora": {
+            "on": true,
+            "name": "cam",
+            "strength": 0.8
+          }
+        },
+        "loras": [
+          {
+            "on": true,
+            "name": "style",
+            "strength": 0.6
+          }
+        ]
+      },
+      "expected": "(from front:5.00), (medium shot:3.00), 1girl <lora:style:0.6> <lora:cam:0.8> <lora:multi7-000015:1:rc=1:sh=1:mf=1:e0=1>"
+    },
+    {
+      "state": {
+        "prompt": "smile",
+        "unet": "anima-2.9b.safetensors",
+        "routed": {
+          "on": true,
+          "cap": "auto",
+          "files": [
+            {
+              "on": true,
+              "name": "packed",
+              "strength": 1.0,
+              "shared": "auto",
+              "artists": {
+                "@enaa97": 1
+              },
+              "meta": {
+                "triggers": [
+                  "@enaa97",
+                  "@taesol9743",
+                  "@oro9",
+                  "@na-eun (ejdbvaaqup08jfy)",
+                  "@uyouu19",
+                  "@uramorimorimori",
+                  "@mimummom"
+                ],
+                "labels": [
+                  "ena",
+                  "taesol",
+                  "oro9",
+                  "naeun",
+                  "illus",
+                  "fructua",
+                  "mimu"
+                ],
+                "strip_trigger": false,
+                "run": "packed",
+                "parents": []
+              }
+            }
+          ]
+        },
+        "prompt_prefix": "masterpiece",
+        "prompt_suffix": "highres"
+      },
+      "expected": "@enaa97, masterpiece, smile, highres <lora:packed:1:rc=1:sh=1:mf=1:e0=1>"
+    },
+    {
+      "state": {
+        "prompt": "1girl",
+        "unet": "anima-2.9b.safetensors",
+        "routed": {
+          "on": true,
+          "cap": "auto",
+          "files": [
+            {
+              "on": true,
+              "name": "multi7-000015",
+              "strength": 1.0,
+              "shared": 0.0,
+              "artists": {},
+              "meta": {
+                "triggers": [
+                  "@enaa97",
+                  "@taesol9743",
+                  "@oro9",
+                  "@na-eun (ejdbvaaqup08jfy)",
+                  "@uyouu19",
+                  "@uramorimorimori",
+                  "@mimummom"
+                ],
+                "labels": [
+                  "ena",
+                  "taesol",
+                  "oro9",
+                  "naeun",
+                  "illus",
+                  "fructua",
+                  "mimu"
+                ],
+                "strip_trigger": true,
+                "run": "multi7",
+                "parents": []
+              }
+            }
+          ]
+        },
+        "loras": [
+          {
+            "on": true,
+            "name": "multi7-000010",
+            "strength": 1.0
+          }
+        ]
+      },
+      "expected": "1girl"
+    },
+    {
+      "state": {
+        "prompt": "1girl <lora:multi7_bjunbae:1>",
+        "unet": "anima-2.9b.safetensors",
+        "routed": {
+          "on": true,
+          "cap": "auto",
+          "files": [
+            {
+              "on": true,
+              "name": "multi7-000015",
+              "strength": 1.0,
+              "shared": "auto",
+              "artists": {},
+              "meta": {
+                "triggers": [
+                  "@enaa97",
+                  "@taesol9743",
+                  "@oro9",
+                  "@na-eun (ejdbvaaqup08jfy)",
+                  "@uyouu19",
+                  "@uramorimorimori",
+                  "@mimummom"
+                ],
+                "labels": [
+                  "ena",
+                  "taesol",
+                  "oro9",
+                  "naeun",
+                  "illus",
+                  "fructua",
+                  "mimu"
+                ],
+                "strip_trigger": true,
+                "run": "multi7",
+                "parents": []
+              }
+            },
+            {
+              "on": true,
+              "name": "multi7_bjunbae",
+              "strength": 1.0,
+              "shared": "auto",
+              "artists": {
+                "@bjunbae": 1.0
+              },
+              "meta": {
+                "triggers": [
+                  "@enaa97",
+                  "@taesol9743",
+                  "@oro9",
+                  "@na-eun (ejdbvaaqup08jfy)",
+                  "@uyouu19",
+                  "@uramorimorimori",
+                  "@mimummom",
+                  "@bjunbae"
+                ],
+                "labels": [
+                  "ena",
+                  "taesol",
+                  "oro9",
+                  "naeun",
+                  "illus",
+                  "fructua",
+                  "mimu",
+                  "bj"
+                ],
+                "strip_trigger": true,
+                "run": "multi7_bjunbae",
+                "parents": [
+                  "multi7"
+                ]
+              }
+            }
+          ]
+        },
+        "loras": [
+          {
+            "on": true,
+            "name": "multi7-000015",
+            "strength": 1.0
+          }
+        ]
+      },
+      "expected": "1girl <lora:multi7_bjunbae:1:rc=1:sh=1:mf=1:e7=1>"
+    },
+    {
+      "state": {
+        "prompt": "1girl, <lora:multi7-000012:0.8>, smile",
+        "unet": "anima-2.9b.safetensors",
+        "routed": {
+          "on": true,
+          "cap": "auto",
+          "files": [
+            {
+              "on": true,
+              "name": "multi7_bjunbae",
+              "strength": 1.0,
+              "shared": "auto",
+              "artists": {
+                "@bjunbae": 1.0
+              },
+              "meta": {
+                "triggers": [
+                  "@enaa97",
+                  "@taesol9743",
+                  "@oro9",
+                  "@na-eun (ejdbvaaqup08jfy)",
+                  "@uyouu19",
+                  "@uramorimorimori",
+                  "@mimummom",
+                  "@bjunbae"
+                ],
+                "labels": [
+                  "ena",
+                  "taesol",
+                  "oro9",
+                  "naeun",
+                  "illus",
+                  "fructua",
+                  "mimu",
+                  "bj"
+                ],
+                "strip_trigger": true,
+                "run": "multi7_bjunbae",
+                "parents": [
+                  "multi7"
+                ]
+              }
+            }
+          ]
+        },
+        "loras": [
+          {
+            "on": true,
+            "name": "multi7-000015",
+            "strength": 1.0
+          },
+          {
+            "on": true,
+            "name": "keep",
+            "strength": 1.0
+          }
+        ]
+      },
+      "expected": "1girl, , smile <lora:keep:1> <lora:multi7_bjunbae:1:rc=1:sh=1:mf=1:e7=1>"
+    },
+    {
+      "state": {
+        "prompt": "1girl",
+        "unet": "anima-2.9b.safetensors",
+        "routed": {
+          "on": true,
+          "cap": "auto",
+          "files": [
+            {
+              "on": true,
+              "name": "bj-000010",
+              "strength": 0.0,
+              "shared": "auto",
+              "artists": {},
+              "meta": {
+                "triggers": [
+                  "@bjunbae"
+                ],
+                "labels": [
+                  "bj"
+                ],
+                "strip_trigger": true,
+                "run": "bj",
+                "parents": []
+              }
+            }
+          ]
+        },
+        "loras": [
+          {
+            "on": true,
+            "name": "bj-000010",
+            "strength": 1.0
+          }
+        ]
+      },
+      "expected": "1girl"
+    },
+    {
+      "state": {
+        "prompt": "1girl",
+        "unet": "anima-2.9b.safetensors",
+        "routed": {
+          "on": true,
+          "cap": "auto",
+          "files": [
+            {
+              "on": true,
+              "name": "nometa-000001",
+              "strength": 1.0,
+              "shared": "auto",
+              "artists": {},
+              "meta": {
+                "triggers": [],
+                "labels": [
+                  "ena",
+                  "taesol",
+                  "oro9",
+                  "naeun",
+                  "illus",
+                  "fructua",
+                  "mimu"
+                ],
+                "strip_trigger": true,
+                "run": "nometa",
+                "parents": []
+              }
+            }
+          ]
+        },
+        "loras": [
+          {
+            "on": true,
+            "name": "nometa-000002",
+            "strength": 1.0
+          }
+        ]
+      },
+      "expected": "1girl <lora:nometa-000002:1>"
+    },
+    {
+      "state": {
+        "prompt": "1girl <lora:multi7-000012:1>",
+        "unet": "anima-2.9b.safetensors",
+        "routed": {
+          "on": false,
+          "cap": "auto",
+          "files": [
+            {
+              "on": true,
+              "name": "multi7_bjunbae",
+              "strength": 1.0,
+              "shared": "auto",
+              "artists": {
+                "@bjunbae": 1.0
+              },
+              "meta": {
+                "triggers": [
+                  "@enaa97",
+                  "@taesol9743",
+                  "@oro9",
+                  "@na-eun (ejdbvaaqup08jfy)",
+                  "@uyouu19",
+                  "@uramorimorimori",
+                  "@mimummom",
+                  "@bjunbae"
+                ],
+                "labels": [
+                  "ena",
+                  "taesol",
+                  "oro9",
+                  "naeun",
+                  "illus",
+                  "fructua",
+                  "mimu",
+                  "bj"
+                ],
+                "strip_trigger": true,
+                "run": "multi7_bjunbae",
+                "parents": [
+                  "multi7"
+                ]
+              }
+            }
+          ]
+        },
+        "loras": [
+          {
+            "on": true,
+            "name": "multi7-000015",
+            "strength": 1.0
+          }
+        ]
+      },
+      "expected": "1girl <lora:multi7-000012:1> <lora:multi7-000015:1>"
+    },
+    {
+      "state": {
+        "prompt": "1girl",
+        "unet": "anima-2.9b.safetensors",
+        "routed": {
+          "on": true,
+          "cap": "auto",
+          "files": [
+            {
+              "on": true,
+              "name": "a",
+              "strength": 1.93,
+              "shared": 0.61,
+              "artists": {},
+              "meta": {
+                "triggers": [
+                  "@a"
+                ],
+                "labels": [
+                  "a"
+                ],
+                "strip_trigger": true,
+                "run": "a",
+                "parents": []
+              }
+            },
+            {
+              "on": true,
+              "name": "b",
+              "strength": 1.0,
+              "shared": 1.0,
+              "artists": {},
+              "meta": {
+                "triggers": [
+                  "@b"
+                ],
+                "labels": [
+                  "b"
+                ],
+                "strip_trigger": true,
+                "run": "b",
+                "parents": []
+              }
+            }
+          ]
+        }
+      },
+      "expected": "1girl <lora:a:1.24945:rc=1:sh=0.61:mf=1> <lora:b:0.647383:rc=1:sh=1:mf=1>"
     }
   ],
   "effective_negative": [
@@ -4361,6 +5841,4052 @@
           "strength": 10.0
         }
       }
+    }
+  ],
+  "routed_normalize": [
+    {
+      "routed": {
+        "on": 1,
+        "cap": "x",
+        "files": [
+          {
+            "name": "a",
+            "strength": 9,
+            "artists": {
+              "@x": 1,
+              "@enaa97": -1
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97"
+              ]
+            }
+          },
+          {
+            "name": "a",
+            "strength": 9,
+            "artists": {
+              "@x": 1,
+              "@enaa97": -1
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97"
+              ]
+            }
+          },
+          {
+            "name": "a",
+            "strength": 9,
+            "artists": {
+              "@x": 1,
+              "@enaa97": -1
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97"
+              ]
+            }
+          },
+          {
+            "name": "a",
+            "strength": 9,
+            "artists": {
+              "@x": 1,
+              "@enaa97": -1
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97"
+              ]
+            }
+          },
+          {
+            "name": "a",
+            "strength": 9,
+            "artists": {
+              "@x": 1,
+              "@enaa97": -1
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97"
+              ]
+            }
+          },
+          {
+            "name": "a",
+            "strength": 9,
+            "artists": {
+              "@x": 1,
+              "@enaa97": -1
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97"
+              ]
+            }
+          },
+          {
+            "name": "a",
+            "strength": 9,
+            "artists": {
+              "@x": 1,
+              "@enaa97": -1
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97"
+              ]
+            }
+          },
+          {
+            "name": "a",
+            "strength": 9,
+            "artists": {
+              "@x": 1,
+              "@enaa97": -1
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97"
+              ]
+            }
+          },
+          {
+            "name": "a",
+            "strength": 9,
+            "artists": {
+              "@x": 1,
+              "@enaa97": -1
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97"
+              ]
+            }
+          },
+          {
+            "name": "a",
+            "strength": 9,
+            "artists": {
+              "@x": 1,
+              "@enaa97": -1
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97"
+              ]
+            }
+          }
+        ]
+      },
+      "expected": {
+        "on": false,
+        "cap": "auto",
+        "files": [
+          {
+            "on": true,
+            "name": "a",
+            "strength": 2.0,
+            "shared": "auto",
+            "artists": {},
+            "meta": {
+              "triggers": [
+                "@enaa97"
+              ],
+              "labels": [],
+              "strip_trigger": true,
+              "run": "a",
+              "parents": []
+            }
+          },
+          {
+            "on": true,
+            "name": "a",
+            "strength": 2.0,
+            "shared": "auto",
+            "artists": {},
+            "meta": {
+              "triggers": [
+                "@enaa97"
+              ],
+              "labels": [],
+              "strip_trigger": true,
+              "run": "a",
+              "parents": []
+            }
+          },
+          {
+            "on": true,
+            "name": "a",
+            "strength": 2.0,
+            "shared": "auto",
+            "artists": {},
+            "meta": {
+              "triggers": [
+                "@enaa97"
+              ],
+              "labels": [],
+              "strip_trigger": true,
+              "run": "a",
+              "parents": []
+            }
+          },
+          {
+            "on": true,
+            "name": "a",
+            "strength": 2.0,
+            "shared": "auto",
+            "artists": {},
+            "meta": {
+              "triggers": [
+                "@enaa97"
+              ],
+              "labels": [],
+              "strip_trigger": true,
+              "run": "a",
+              "parents": []
+            }
+          },
+          {
+            "on": true,
+            "name": "a",
+            "strength": 2.0,
+            "shared": "auto",
+            "artists": {},
+            "meta": {
+              "triggers": [
+                "@enaa97"
+              ],
+              "labels": [],
+              "strip_trigger": true,
+              "run": "a",
+              "parents": []
+            }
+          },
+          {
+            "on": true,
+            "name": "a",
+            "strength": 2.0,
+            "shared": "auto",
+            "artists": {},
+            "meta": {
+              "triggers": [
+                "@enaa97"
+              ],
+              "labels": [],
+              "strip_trigger": true,
+              "run": "a",
+              "parents": []
+            }
+          },
+          {
+            "on": true,
+            "name": "a",
+            "strength": 2.0,
+            "shared": "auto",
+            "artists": {},
+            "meta": {
+              "triggers": [
+                "@enaa97"
+              ],
+              "labels": [],
+              "strip_trigger": true,
+              "run": "a",
+              "parents": []
+            }
+          },
+          {
+            "on": true,
+            "name": "a",
+            "strength": 2.0,
+            "shared": "auto",
+            "artists": {},
+            "meta": {
+              "triggers": [
+                "@enaa97"
+              ],
+              "labels": [],
+              "strip_trigger": true,
+              "run": "a",
+              "parents": []
+            }
+          }
+        ]
+      }
+    },
+    {
+      "routed": {
+        "on": true,
+        "cap": "auto",
+        "files": [
+          {
+            "on": true,
+            "name": "multi7-000015",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {
+              "@enaa97": 3
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu"
+              ],
+              "strip_trigger": true,
+              "run": "multi7",
+              "parents": []
+            }
+          }
+        ]
+      },
+      "expected": {
+        "on": true,
+        "cap": "auto",
+        "files": [
+          {
+            "on": true,
+            "name": "multi7-000015",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {
+              "@enaa97": 2.0
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu"
+              ],
+              "strip_trigger": true,
+              "run": "multi7",
+              "parents": []
+            }
+          }
+        ]
+      }
+    },
+    {
+      "routed": {
+        "on": true,
+        "cap": "off",
+        "files": [
+          {
+            "name": "  multi7-000015 \n",
+            "strength": " 1_5 ",
+            "shared": "0.5",
+            "on": 0,
+            "artists": {
+              "@a": "1.25",
+              "@b": true,
+              "@c": null,
+              "@d": "nan",
+              "@e": 0,
+              "@zz": 1
+            },
+            "meta": {
+              "triggers": [
+                "@a",
+                "@b",
+                "@c",
+                "@d",
+                "@e",
+                3
+              ],
+              "labels": [
+                "a",
+                null,
+                "c"
+              ],
+              "strip_trigger": 0,
+              "run": "",
+              "parents": [
+                "p",
+                1,
+                null
+              ]
+            }
+          },
+          {
+            "name": "",
+            "strength": 1
+          },
+          {
+            "name": 5
+          },
+          "junk",
+          null,
+          {
+            "name": "x-١٢٣٤٥٦",
+            "strength": -1,
+            "shared": -0.5,
+            "meta": {
+              "run": "given",
+              "strip_trigger": false
+            }
+          },
+          {
+            "name": "y",
+            "strength": "inf",
+            "shared": "auto",
+            "artists": [],
+            "meta": []
+          },
+          {
+            "name": "z　",
+            "strength": 2.5,
+            "shared": 3,
+            "on": false,
+            "artists": {
+              "@z": 2.5,
+              "@w": "0.5e0"
+            },
+            "meta": {
+              "triggers": [
+                "@z",
+                "@w"
+              ],
+              "parents": [
+                "multi7"
+              ]
+            }
+          },
+          {
+            "name": "w-000012\n",
+            "strength": ".5",
+            "shared": "1.",
+            "meta": {
+              "triggers": [
+                "@w"
+              ],
+              "labels": []
+            }
+          }
+        ]
+      },
+      "expected": {
+        "on": true,
+        "cap": "off",
+        "files": [
+          {
+            "on": true,
+            "name": "multi7-000015",
+            "strength": 2.0,
+            "shared": 0.5,
+            "artists": {
+              "@a": 1.25
+            },
+            "meta": {
+              "triggers": [
+                "@a",
+                "@b",
+                "@c",
+                "@d",
+                "@e"
+              ],
+              "labels": [
+                "a",
+                "c"
+              ],
+              "strip_trigger": true,
+              "run": "multi7",
+              "parents": [
+                "p"
+              ]
+            }
+          },
+          {
+            "on": true,
+            "name": "x-١٢٣٤٥٦",
+            "strength": 0.0,
+            "shared": 0.0,
+            "artists": {},
+            "meta": {
+              "triggers": [],
+              "labels": [],
+              "strip_trigger": false,
+              "run": "given",
+              "parents": []
+            }
+          },
+          {
+            "on": true,
+            "name": "y",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {},
+            "meta": {
+              "triggers": [],
+              "labels": [],
+              "strip_trigger": true,
+              "run": "y",
+              "parents": []
+            }
+          },
+          {
+            "on": false,
+            "name": "z",
+            "strength": 2.0,
+            "shared": 2.0,
+            "artists": {
+              "@z": 2.0,
+              "@w": 0.5
+            },
+            "meta": {
+              "triggers": [
+                "@z",
+                "@w"
+              ],
+              "labels": [],
+              "strip_trigger": true,
+              "run": "z",
+              "parents": [
+                "multi7"
+              ]
+            }
+          },
+          {
+            "on": true,
+            "name": "w-000012",
+            "strength": 0.5,
+            "shared": 1.0,
+            "artists": {},
+            "meta": {
+              "triggers": [
+                "@w"
+              ],
+              "labels": [],
+              "strip_trigger": true,
+              "run": "w",
+              "parents": []
+            }
+          }
+        ]
+      }
+    },
+    {
+      "routed": null,
+      "expected": {
+        "on": false,
+        "cap": "auto",
+        "files": []
+      }
+    },
+    {
+      "routed": [],
+      "expected": {
+        "on": false,
+        "cap": "auto",
+        "files": []
+      }
+    },
+    {
+      "routed": "routed",
+      "expected": {
+        "on": false,
+        "cap": "auto",
+        "files": []
+      }
+    },
+    {
+      "routed": {
+        "on": "true",
+        "cap": "off",
+        "files": {
+          "name": "a"
+        }
+      },
+      "expected": {
+        "on": false,
+        "cap": "off",
+        "files": []
+      }
+    },
+    {
+      "routed": {
+        "on": true
+      },
+      "expected": {
+        "on": true,
+        "cap": "auto",
+        "files": []
+      }
+    }
+  ],
+  "routed_plan": [
+    {
+      "name": "one artist at 1 is as trained",
+      "routed": {
+        "on": true,
+        "cap": "auto",
+        "files": [
+          {
+            "on": true,
+            "name": "multi7-000015",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {
+              "@enaa97": 1.0
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu"
+              ],
+              "strip_trigger": true,
+              "run": "multi7",
+              "parents": []
+            }
+          }
+        ]
+      },
+      "unet": "anima-2.9b.safetensors",
+      "plans": [
+        {
+          "name": "multi7-000015",
+          "run": "multi7",
+          "strength": 1.0,
+          "shared": 1.0,
+          "magnitudeFactor": 1.0,
+          "coefs": [
+            [
+              0,
+              1.0
+            ]
+          ],
+          "labels": [
+            "ena",
+            "taesol",
+            "oro9",
+            "naeun",
+            "illus",
+            "fructua",
+            "mimu"
+          ],
+          "triggers": [
+            "@enaa97",
+            "@taesol9743",
+            "@oro9",
+            "@na-eun (ejdbvaaqup08jfy)",
+            "@uyouu19",
+            "@uramorimorimori",
+            "@mimummom"
+          ],
+          "stripTrigger": true,
+          "note": ""
+        }
+      ],
+      "tags": [
+        "<lora:multi7-000015:1:rc=1:sh=1:mf=1:e0=1>"
+      ],
+      "packed": [],
+      "runs": [
+        "multi7"
+      ],
+      "summary": "multi7-000015: ena 1, shared 1"
+    },
+    {
+      "name": "two artists capped l2",
+      "routed": {
+        "on": true,
+        "cap": "auto",
+        "files": [
+          {
+            "on": true,
+            "name": "multi7-000015",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {
+              "@enaa97": 1.0,
+              "@oro9": 0.5
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu"
+              ],
+              "strip_trigger": true,
+              "run": "multi7",
+              "parents": []
+            }
+          }
+        ]
+      },
+      "unet": "anima-2.9b.safetensors",
+      "plans": [
+        {
+          "name": "multi7-000015",
+          "run": "multi7",
+          "strength": 1.0,
+          "shared": 1.0,
+          "magnitudeFactor": 0.7453559924999299,
+          "coefs": [
+            [
+              0,
+              0.8944271909999159
+            ],
+            [
+              2,
+              0.4472135954999579
+            ]
+          ],
+          "labels": [
+            "ena",
+            "taesol",
+            "oro9",
+            "naeun",
+            "illus",
+            "fructua",
+            "mimu"
+          ],
+          "triggers": [
+            "@enaa97",
+            "@taesol9743",
+            "@oro9",
+            "@na-eun (ejdbvaaqup08jfy)",
+            "@uyouu19",
+            "@uramorimorimori",
+            "@mimummom"
+          ],
+          "stripTrigger": true,
+          "note": ""
+        }
+      ],
+      "tags": [
+        "<lora:multi7-000015:1:rc=1:sh=1:mf=0.745356:e0=0.894427:e2=0.447214>"
+      ],
+      "packed": [],
+      "runs": [
+        "multi7"
+      ],
+      "summary": "multi7-000015: ena 0.894, oro9 0.447, shared 1"
+    },
+    {
+      "name": "a weak artist lowers shared",
+      "routed": {
+        "on": true,
+        "cap": "auto",
+        "files": [
+          {
+            "on": true,
+            "name": "multi7-000015",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {
+              "@enaa97": 0.3
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu"
+              ],
+              "strip_trigger": true,
+              "run": "multi7",
+              "parents": []
+            }
+          }
+        ]
+      },
+      "unet": "anima-2.9b.safetensors",
+      "plans": [
+        {
+          "name": "multi7-000015",
+          "run": "multi7",
+          "strength": 1.0,
+          "shared": 0.3,
+          "magnitudeFactor": 1.0,
+          "coefs": [
+            [
+              0,
+              0.3
+            ]
+          ],
+          "labels": [
+            "ena",
+            "taesol",
+            "oro9",
+            "naeun",
+            "illus",
+            "fructua",
+            "mimu"
+          ],
+          "triggers": [
+            "@enaa97",
+            "@taesol9743",
+            "@oro9",
+            "@na-eun (ejdbvaaqup08jfy)",
+            "@uyouu19",
+            "@uramorimorimori",
+            "@mimummom"
+          ],
+          "stripTrigger": true,
+          "note": ""
+        }
+      ],
+      "tags": [
+        "<lora:multi7-000015:1:rc=1:sh=0.3:mf=1:e0=0.3>"
+      ],
+      "packed": [],
+      "runs": [
+        "multi7"
+      ],
+      "summary": "multi7-000015: ena 0.3, shared 0.3"
+    },
+    {
+      "name": "no artist is shared only",
+      "routed": {
+        "on": true,
+        "cap": "auto",
+        "files": [
+          {
+            "on": true,
+            "name": "multi7-000015",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {},
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu"
+              ],
+              "strip_trigger": true,
+              "run": "multi7",
+              "parents": []
+            }
+          }
+        ]
+      },
+      "unet": "anima-2.9b.safetensors",
+      "plans": [
+        {
+          "name": "multi7-000015",
+          "run": "multi7",
+          "strength": 1.0,
+          "shared": 1.0,
+          "magnitudeFactor": 1.0,
+          "coefs": [],
+          "labels": [
+            "ena",
+            "taesol",
+            "oro9",
+            "naeun",
+            "illus",
+            "fructua",
+            "mimu"
+          ],
+          "triggers": [
+            "@enaa97",
+            "@taesol9743",
+            "@oro9",
+            "@na-eun (ejdbvaaqup08jfy)",
+            "@uyouu19",
+            "@uramorimorimori",
+            "@mimummom"
+          ],
+          "stripTrigger": true,
+          "note": ""
+        }
+      ],
+      "tags": [
+        "<lora:multi7-000015:1:rc=1:sh=1:mf=1>"
+      ],
+      "packed": [],
+      "runs": [
+        "multi7"
+      ],
+      "summary": "multi7-000015: shared 1"
+    },
+    {
+      "name": "cross-file cap uses S * a",
+      "routed": {
+        "on": true,
+        "cap": "auto",
+        "files": [
+          {
+            "on": true,
+            "name": "multi7-000015",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {
+              "@enaa97": 0.3
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu"
+              ],
+              "strip_trigger": true,
+              "run": "multi7",
+              "parents": []
+            }
+          },
+          {
+            "on": true,
+            "name": "bj-000010",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {
+              "@bjunbae": 1.0
+            },
+            "meta": {
+              "triggers": [
+                "@bjunbae"
+              ],
+              "labels": [
+                "bj"
+              ],
+              "strip_trigger": true,
+              "run": "bj",
+              "parents": []
+            }
+          }
+        ]
+      },
+      "unet": "anima-2.9b.safetensors",
+      "plans": [
+        {
+          "name": "multi7-000015",
+          "run": "multi7",
+          "strength": 0.9578262852211513,
+          "shared": 0.3,
+          "magnitudeFactor": 1.0,
+          "coefs": [
+            [
+              0,
+              0.3
+            ]
+          ],
+          "labels": [
+            "ena",
+            "taesol",
+            "oro9",
+            "naeun",
+            "illus",
+            "fructua",
+            "mimu"
+          ],
+          "triggers": [
+            "@enaa97",
+            "@taesol9743",
+            "@oro9",
+            "@na-eun (ejdbvaaqup08jfy)",
+            "@uyouu19",
+            "@uramorimorimori",
+            "@mimummom"
+          ],
+          "stripTrigger": true,
+          "note": ""
+        },
+        {
+          "name": "bj-000010",
+          "run": "bj",
+          "strength": 0.9578262852211513,
+          "shared": 1.0,
+          "magnitudeFactor": 1.0,
+          "coefs": [
+            [
+              0,
+              1.0
+            ]
+          ],
+          "labels": [
+            "bj"
+          ],
+          "triggers": [
+            "@bjunbae"
+          ],
+          "stripTrigger": true,
+          "note": ""
+        }
+      ],
+      "tags": [
+        "<lora:multi7-000015:0.957826:rc=1:sh=0.3:mf=1:e0=0.3>",
+        "<lora:bj-000010:0.957826:rc=1:sh=1:mf=1:e0=1>"
+      ],
+      "packed": [],
+      "runs": [
+        "bj",
+        "multi7"
+      ],
+      "summary": "multi7-000015: ena 0.3, shared 0.3 | bj-000010: bj 1, shared 1"
+    },
+    {
+      "name": "cap off keeps the written weights",
+      "routed": {
+        "on": true,
+        "cap": "off",
+        "files": [
+          {
+            "on": true,
+            "name": "multi7-000015",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {
+              "@enaa97": 1.5,
+              "@oro9": 1.0
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu"
+              ],
+              "strip_trigger": true,
+              "run": "multi7",
+              "parents": []
+            }
+          }
+        ]
+      },
+      "unet": "anima-2.9b.safetensors",
+      "plans": [
+        {
+          "name": "multi7-000015",
+          "run": "multi7",
+          "strength": 1.0,
+          "shared": 1.0,
+          "magnitudeFactor": 0.4,
+          "coefs": [
+            [
+              0,
+              1.5
+            ],
+            [
+              2,
+              1.0
+            ]
+          ],
+          "labels": [
+            "ena",
+            "taesol",
+            "oro9",
+            "naeun",
+            "illus",
+            "fructua",
+            "mimu"
+          ],
+          "triggers": [
+            "@enaa97",
+            "@taesol9743",
+            "@oro9",
+            "@na-eun (ejdbvaaqup08jfy)",
+            "@uyouu19",
+            "@uramorimorimori",
+            "@mimummom"
+          ],
+          "stripTrigger": true,
+          "note": ""
+        }
+      ],
+      "tags": [
+        "<lora:multi7-000015:1:rc=1:sh=1:mf=0.4:e0=1.5:e2=1>"
+      ],
+      "packed": [],
+      "runs": [
+        "multi7"
+      ],
+      "summary": "multi7-000015: ena 1.5, oro9 1, shared 1"
+    },
+    {
+      "name": "manual shared 0 and no artist makes no tag",
+      "routed": {
+        "on": true,
+        "cap": "auto",
+        "files": [
+          {
+            "on": true,
+            "name": "multi7-000015",
+            "strength": 1.0,
+            "shared": 0.0,
+            "artists": {},
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu"
+              ],
+              "strip_trigger": true,
+              "run": "multi7",
+              "parents": []
+            }
+          }
+        ]
+      },
+      "unet": "anima-2.9b.safetensors",
+      "plans": [],
+      "tags": [],
+      "packed": [],
+      "runs": [
+        "multi7"
+      ],
+      "summary": ""
+    },
+    {
+      "name": "parent and child: the child only",
+      "routed": {
+        "on": true,
+        "cap": "auto",
+        "files": [
+          {
+            "on": true,
+            "name": "multi7-000015",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {},
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu"
+              ],
+              "strip_trigger": true,
+              "run": "multi7",
+              "parents": []
+            }
+          },
+          {
+            "on": true,
+            "name": "multi7_bjunbae",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {},
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom",
+                "@bjunbae"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu",
+                "bj"
+              ],
+              "strip_trigger": true,
+              "run": "multi7_bjunbae",
+              "parents": [
+                "multi7"
+              ]
+            }
+          }
+        ]
+      },
+      "unet": "anima-2.9b.safetensors",
+      "plans": [
+        {
+          "name": "multi7_bjunbae",
+          "run": "multi7_bjunbae",
+          "strength": 1.0,
+          "shared": 1.0,
+          "magnitudeFactor": 1.0,
+          "coefs": [],
+          "labels": [
+            "ena",
+            "taesol",
+            "oro9",
+            "naeun",
+            "illus",
+            "fructua",
+            "mimu",
+            "bj"
+          ],
+          "triggers": [
+            "@enaa97",
+            "@taesol9743",
+            "@oro9",
+            "@na-eun (ejdbvaaqup08jfy)",
+            "@uyouu19",
+            "@uramorimorimori",
+            "@mimummom",
+            "@bjunbae"
+          ],
+          "stripTrigger": true,
+          "note": ""
+        }
+      ],
+      "tags": [
+        "<lora:multi7_bjunbae:1:rc=1:sh=1:mf=1>"
+      ],
+      "packed": [],
+      "runs": [
+        "multi7",
+        "multi7_bjunbae"
+      ],
+      "summary": "multi7_bjunbae: shared 1"
+    },
+    {
+      "name": "siblings: the second gets shared 0",
+      "routed": {
+        "on": true,
+        "cap": "auto",
+        "files": [
+          {
+            "on": true,
+            "name": "a",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {},
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom",
+                "@bjunbae"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu",
+                "bj"
+              ],
+              "strip_trigger": true,
+              "run": "a",
+              "parents": [
+                "multi7"
+              ]
+            }
+          },
+          {
+            "on": true,
+            "name": "b",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {
+              "@bjunbae": 1.0
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom",
+                "@bjunbae"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu",
+                "bj"
+              ],
+              "strip_trigger": true,
+              "run": "b",
+              "parents": [
+                "multi7"
+              ]
+            }
+          }
+        ]
+      },
+      "unet": "anima-2.9b.safetensors",
+      "plans": [
+        {
+          "name": "a",
+          "run": "a",
+          "strength": 1.0,
+          "shared": 1.0,
+          "magnitudeFactor": 1.0,
+          "coefs": [],
+          "labels": [
+            "ena",
+            "taesol",
+            "oro9",
+            "naeun",
+            "illus",
+            "fructua",
+            "mimu",
+            "bj"
+          ],
+          "triggers": [
+            "@enaa97",
+            "@taesol9743",
+            "@oro9",
+            "@na-eun (ejdbvaaqup08jfy)",
+            "@uyouu19",
+            "@uramorimorimori",
+            "@mimummom",
+            "@bjunbae"
+          ],
+          "stripTrigger": true,
+          "note": ""
+        },
+        {
+          "name": "b",
+          "run": "b",
+          "strength": 1.0,
+          "shared": 0.0,
+          "magnitudeFactor": 1.0,
+          "coefs": [
+            [
+              7,
+              1.0
+            ]
+          ],
+          "labels": [
+            "ena",
+            "taesol",
+            "oro9",
+            "naeun",
+            "illus",
+            "fructua",
+            "mimu",
+            "bj"
+          ],
+          "triggers": [
+            "@enaa97",
+            "@taesol9743",
+            "@oro9",
+            "@na-eun (ejdbvaaqup08jfy)",
+            "@uyouu19",
+            "@uramorimorimori",
+            "@mimummom",
+            "@bjunbae"
+          ],
+          "stripTrigger": true,
+          "note": "공통이 두 번 걸리지 않게 공통 0 (근사)"
+        }
+      ],
+      "tags": [
+        "<lora:a:1:rc=1:sh=1:mf=1>",
+        "<lora:b:1:rc=1:sh=0:mf=1:e7=1>"
+      ],
+      "packed": [],
+      "runs": [
+        "a",
+        "b",
+        "multi7"
+      ],
+      "summary": "a: shared 1 | b: bj 1, shared 0 (공통이 두 번 걸리지 않게 공통 0 (근사))"
+    },
+    {
+      "name": "a sibling without an artist is dropped",
+      "routed": {
+        "on": true,
+        "cap": "auto",
+        "files": [
+          {
+            "on": true,
+            "name": "a",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {},
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom",
+                "@bjunbae"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu",
+                "bj"
+              ],
+              "strip_trigger": true,
+              "run": "a",
+              "parents": [
+                "multi7"
+              ]
+            }
+          },
+          {
+            "on": true,
+            "name": "b",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {},
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom",
+                "@bjunbae"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu",
+                "bj"
+              ],
+              "strip_trigger": true,
+              "run": "b",
+              "parents": [
+                "multi7"
+              ]
+            }
+          }
+        ]
+      },
+      "unet": "anima-2.9b.safetensors",
+      "plans": [
+        {
+          "name": "a",
+          "run": "a",
+          "strength": 1.0,
+          "shared": 1.0,
+          "magnitudeFactor": 1.0,
+          "coefs": [],
+          "labels": [
+            "ena",
+            "taesol",
+            "oro9",
+            "naeun",
+            "illus",
+            "fructua",
+            "mimu",
+            "bj"
+          ],
+          "triggers": [
+            "@enaa97",
+            "@taesol9743",
+            "@oro9",
+            "@na-eun (ejdbvaaqup08jfy)",
+            "@uyouu19",
+            "@uramorimorimori",
+            "@mimummom",
+            "@bjunbae"
+          ],
+          "stripTrigger": true,
+          "note": ""
+        }
+      ],
+      "tags": [
+        "<lora:a:1:rc=1:sh=1:mf=1>"
+      ],
+      "packed": [],
+      "runs": [
+        "a",
+        "b",
+        "multi7"
+      ],
+      "summary": "a: shared 1"
+    },
+    {
+      "name": "the parent stays when the child resolves off",
+      "routed": {
+        "on": true,
+        "cap": "auto",
+        "files": [
+          {
+            "on": true,
+            "name": "multi7-000015",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {},
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu"
+              ],
+              "strip_trigger": true,
+              "run": "multi7",
+              "parents": []
+            }
+          },
+          {
+            "on": true,
+            "name": "multi7_bjunbae",
+            "strength": 1.0,
+            "shared": 0.0,
+            "artists": {},
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom",
+                "@bjunbae"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu",
+                "bj"
+              ],
+              "strip_trigger": true,
+              "run": "multi7_bjunbae",
+              "parents": [
+                "multi7"
+              ]
+            }
+          }
+        ]
+      },
+      "unet": "anima-2.9b.safetensors",
+      "plans": [
+        {
+          "name": "multi7-000015",
+          "run": "multi7",
+          "strength": 1.0,
+          "shared": 1.0,
+          "magnitudeFactor": 1.0,
+          "coefs": [],
+          "labels": [
+            "ena",
+            "taesol",
+            "oro9",
+            "naeun",
+            "illus",
+            "fructua",
+            "mimu"
+          ],
+          "triggers": [
+            "@enaa97",
+            "@taesol9743",
+            "@oro9",
+            "@na-eun (ejdbvaaqup08jfy)",
+            "@uyouu19",
+            "@uramorimorimori",
+            "@mimummom"
+          ],
+          "stripTrigger": true,
+          "note": ""
+        }
+      ],
+      "tags": [
+        "<lora:multi7-000015:1:rc=1:sh=1:mf=1>"
+      ],
+      "packed": [],
+      "runs": [
+        "multi7",
+        "multi7_bjunbae"
+      ],
+      "summary": "multi7-000015: shared 1"
+    },
+    {
+      "name": "the parent stays when the child has strength 0",
+      "routed": {
+        "on": true,
+        "cap": "auto",
+        "files": [
+          {
+            "on": true,
+            "name": "multi7-000015",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {},
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu"
+              ],
+              "strip_trigger": true,
+              "run": "multi7",
+              "parents": []
+            }
+          },
+          {
+            "on": true,
+            "name": "multi7_bjunbae",
+            "strength": 0.0,
+            "shared": "auto",
+            "artists": {},
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom",
+                "@bjunbae"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu",
+                "bj"
+              ],
+              "strip_trigger": true,
+              "run": "multi7_bjunbae",
+              "parents": [
+                "multi7"
+              ]
+            }
+          }
+        ]
+      },
+      "unet": "anima-2.9b.safetensors",
+      "plans": [
+        {
+          "name": "multi7-000015",
+          "run": "multi7",
+          "strength": 1.0,
+          "shared": 1.0,
+          "magnitudeFactor": 1.0,
+          "coefs": [],
+          "labels": [
+            "ena",
+            "taesol",
+            "oro9",
+            "naeun",
+            "illus",
+            "fructua",
+            "mimu"
+          ],
+          "triggers": [
+            "@enaa97",
+            "@taesol9743",
+            "@oro9",
+            "@na-eun (ejdbvaaqup08jfy)",
+            "@uyouu19",
+            "@uramorimorimori",
+            "@mimummom"
+          ],
+          "stripTrigger": true,
+          "note": ""
+        }
+      ],
+      "tags": [
+        "<lora:multi7-000015:1:rc=1:sh=1:mf=1>"
+      ],
+      "packed": [],
+      "runs": [
+        "multi7",
+        "multi7_bjunbae"
+      ],
+      "summary": "multi7-000015: shared 1"
+    },
+    {
+      "name": "a first sibling at strength 0 does not take shared",
+      "routed": {
+        "on": true,
+        "cap": "auto",
+        "files": [
+          {
+            "on": true,
+            "name": "a",
+            "strength": 0.0,
+            "shared": "auto",
+            "artists": {},
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom",
+                "@bjunbae"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu",
+                "bj"
+              ],
+              "strip_trigger": true,
+              "run": "a",
+              "parents": [
+                "multi7"
+              ]
+            }
+          },
+          {
+            "on": true,
+            "name": "b",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {},
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom",
+                "@bjunbae"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu",
+                "bj"
+              ],
+              "strip_trigger": true,
+              "run": "b",
+              "parents": [
+                "multi7"
+              ]
+            }
+          }
+        ]
+      },
+      "unet": "anima-2.9b.safetensors",
+      "plans": [
+        {
+          "name": "b",
+          "run": "b",
+          "strength": 1.0,
+          "shared": 1.0,
+          "magnitudeFactor": 1.0,
+          "coefs": [],
+          "labels": [
+            "ena",
+            "taesol",
+            "oro9",
+            "naeun",
+            "illus",
+            "fructua",
+            "mimu",
+            "bj"
+          ],
+          "triggers": [
+            "@enaa97",
+            "@taesol9743",
+            "@oro9",
+            "@na-eun (ejdbvaaqup08jfy)",
+            "@uyouu19",
+            "@uramorimorimori",
+            "@mimummom",
+            "@bjunbae"
+          ],
+          "stripTrigger": true,
+          "note": ""
+        }
+      ],
+      "tags": [
+        "<lora:b:1:rc=1:sh=1:mf=1>"
+      ],
+      "packed": [],
+      "runs": [
+        "a",
+        "b",
+        "multi7"
+      ],
+      "summary": "b: shared 1"
+    },
+    {
+      "name": "a card that is off",
+      "routed": {
+        "on": false,
+        "cap": "auto",
+        "files": [
+          {
+            "on": true,
+            "name": "multi7-000015",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {},
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu"
+              ],
+              "strip_trigger": true,
+              "run": "multi7",
+              "parents": []
+            }
+          }
+        ]
+      },
+      "unet": "anima-2.9b.safetensors",
+      "plans": [],
+      "tags": [],
+      "packed": [],
+      "runs": [],
+      "summary": ""
+    },
+    {
+      "name": "a MOSS checkpoint",
+      "routed": {
+        "on": true,
+        "cap": "auto",
+        "files": [
+          {
+            "on": true,
+            "name": "multi7-000015",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {},
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu"
+              ],
+              "strip_trigger": true,
+              "run": "multi7",
+              "parents": []
+            }
+          }
+        ]
+      },
+      "unet": "moss.safetensors",
+      "plans": [],
+      "tags": [],
+      "packed": [],
+      "runs": [],
+      "summary": ""
+    },
+    {
+      "name": "packed file triggers",
+      "routed": {
+        "on": true,
+        "cap": "auto",
+        "files": [
+          {
+            "on": true,
+            "name": "packed-000005",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {
+              "@enaa97": 1.0,
+              "@bjunbae": 0.5
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@bjunbae"
+              ],
+              "labels": [
+                "ena",
+                "bj"
+              ],
+              "strip_trigger": false,
+              "run": "packed",
+              "parents": []
+            }
+          }
+        ]
+      },
+      "unet": "anima-2.9b.safetensors",
+      "plans": [
+        {
+          "name": "packed-000005",
+          "run": "packed",
+          "strength": 1.0,
+          "shared": 1.0,
+          "magnitudeFactor": 0.7453559924999299,
+          "coefs": [
+            [
+              0,
+              0.8944271909999159
+            ],
+            [
+              1,
+              0.4472135954999579
+            ]
+          ],
+          "labels": [
+            "ena",
+            "bj"
+          ],
+          "triggers": [
+            "@enaa97",
+            "@bjunbae"
+          ],
+          "stripTrigger": false,
+          "note": ""
+        }
+      ],
+      "tags": [
+        "<lora:packed-000005:1:rc=1:sh=1:mf=0.745356:e0=0.894427:e1=0.447214>"
+      ],
+      "packed": [
+        "@enaa97",
+        "@bjunbae"
+      ],
+      "runs": [
+        "packed"
+      ],
+      "summary": "packed-000005: ena 0.894, bj 0.447, shared 1"
+    },
+    {
+      "name": "stripped files add no trigger",
+      "routed": {
+        "on": true,
+        "cap": "auto",
+        "files": [
+          {
+            "on": true,
+            "name": "multi7-000015",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {
+              "@enaa97": 1.0
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu"
+              ],
+              "strip_trigger": true,
+              "run": "multi7",
+              "parents": []
+            }
+          }
+        ]
+      },
+      "unet": "anima-2.9b.safetensors",
+      "plans": [
+        {
+          "name": "multi7-000015",
+          "run": "multi7",
+          "strength": 1.0,
+          "shared": 1.0,
+          "magnitudeFactor": 1.0,
+          "coefs": [
+            [
+              0,
+              1.0
+            ]
+          ],
+          "labels": [
+            "ena",
+            "taesol",
+            "oro9",
+            "naeun",
+            "illus",
+            "fructua",
+            "mimu"
+          ],
+          "triggers": [
+            "@enaa97",
+            "@taesol9743",
+            "@oro9",
+            "@na-eun (ejdbvaaqup08jfy)",
+            "@uyouu19",
+            "@uramorimorimori",
+            "@mimummom"
+          ],
+          "stripTrigger": true,
+          "note": ""
+        }
+      ],
+      "tags": [
+        "<lora:multi7-000015:1:rc=1:sh=1:mf=1:e0=1>"
+      ],
+      "packed": [],
+      "runs": [
+        "multi7"
+      ],
+      "summary": "multi7-000015: ena 1, shared 1"
+    },
+    {
+      "name": "cap off skips the cross-file cap",
+      "routed": {
+        "on": true,
+        "cap": "off",
+        "files": [
+          {
+            "on": true,
+            "name": "multi7-000015",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {
+              "@enaa97": 1.0
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu"
+              ],
+              "strip_trigger": true,
+              "run": "multi7",
+              "parents": []
+            }
+          },
+          {
+            "on": true,
+            "name": "bj-000010",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {
+              "@bjunbae": 1.0
+            },
+            "meta": {
+              "triggers": [
+                "@bjunbae"
+              ],
+              "labels": [
+                "bj"
+              ],
+              "strip_trigger": true,
+              "run": "bj",
+              "parents": []
+            }
+          }
+        ]
+      },
+      "unet": "anima-2.9b.safetensors",
+      "plans": [
+        {
+          "name": "multi7-000015",
+          "run": "multi7",
+          "strength": 1.0,
+          "shared": 1.0,
+          "magnitudeFactor": 1.0,
+          "coefs": [
+            [
+              0,
+              1.0
+            ]
+          ],
+          "labels": [
+            "ena",
+            "taesol",
+            "oro9",
+            "naeun",
+            "illus",
+            "fructua",
+            "mimu"
+          ],
+          "triggers": [
+            "@enaa97",
+            "@taesol9743",
+            "@oro9",
+            "@na-eun (ejdbvaaqup08jfy)",
+            "@uyouu19",
+            "@uramorimorimori",
+            "@mimummom"
+          ],
+          "stripTrigger": true,
+          "note": ""
+        },
+        {
+          "name": "bj-000010",
+          "run": "bj",
+          "strength": 1.0,
+          "shared": 1.0,
+          "magnitudeFactor": 1.0,
+          "coefs": [
+            [
+              0,
+              1.0
+            ]
+          ],
+          "labels": [
+            "bj"
+          ],
+          "triggers": [
+            "@bjunbae"
+          ],
+          "stripTrigger": true,
+          "note": ""
+        }
+      ],
+      "tags": [
+        "<lora:multi7-000015:1:rc=1:sh=1:mf=1:e0=1>",
+        "<lora:bj-000010:1:rc=1:sh=1:mf=1:e0=1>"
+      ],
+      "packed": [],
+      "runs": [
+        "bj",
+        "multi7"
+      ],
+      "summary": "multi7-000015: ena 1, shared 1 | bj-000010: bj 1, shared 1"
+    },
+    {
+      "name": "a cross-file norm at or under 1 scales nothing",
+      "routed": {
+        "on": true,
+        "cap": "auto",
+        "files": [
+          {
+            "on": true,
+            "name": "multi7-000015",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {
+              "@enaa97": 0.6
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu"
+              ],
+              "strip_trigger": true,
+              "run": "multi7",
+              "parents": []
+            }
+          },
+          {
+            "on": true,
+            "name": "bj-000010",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {
+              "@bjunbae": 0.8
+            },
+            "meta": {
+              "triggers": [
+                "@bjunbae"
+              ],
+              "labels": [
+                "bj"
+              ],
+              "strip_trigger": true,
+              "run": "bj",
+              "parents": []
+            }
+          }
+        ]
+      },
+      "unet": "anima-2.9b.safetensors",
+      "plans": [
+        {
+          "name": "multi7-000015",
+          "run": "multi7",
+          "strength": 1.0,
+          "shared": 0.6,
+          "magnitudeFactor": 1.0,
+          "coefs": [
+            [
+              0,
+              0.6
+            ]
+          ],
+          "labels": [
+            "ena",
+            "taesol",
+            "oro9",
+            "naeun",
+            "illus",
+            "fructua",
+            "mimu"
+          ],
+          "triggers": [
+            "@enaa97",
+            "@taesol9743",
+            "@oro9",
+            "@na-eun (ejdbvaaqup08jfy)",
+            "@uyouu19",
+            "@uramorimorimori",
+            "@mimummom"
+          ],
+          "stripTrigger": true,
+          "note": ""
+        },
+        {
+          "name": "bj-000010",
+          "run": "bj",
+          "strength": 1.0,
+          "shared": 0.8,
+          "magnitudeFactor": 1.0,
+          "coefs": [
+            [
+              0,
+              0.8
+            ]
+          ],
+          "labels": [
+            "bj"
+          ],
+          "triggers": [
+            "@bjunbae"
+          ],
+          "stripTrigger": true,
+          "note": ""
+        }
+      ],
+      "tags": [
+        "<lora:multi7-000015:1:rc=1:sh=0.6:mf=1:e0=0.6>",
+        "<lora:bj-000010:1:rc=1:sh=0.8:mf=1:e0=0.8>"
+      ],
+      "packed": [],
+      "runs": [
+        "bj",
+        "multi7"
+      ],
+      "summary": "multi7-000015: ena 0.6, shared 0.6 | bj-000010: bj 0.8, shared 0.8"
+    },
+    {
+      "name": "manual shared",
+      "routed": {
+        "on": true,
+        "cap": "auto",
+        "files": [
+          {
+            "on": true,
+            "name": "multi7-000015",
+            "strength": 1.0,
+            "shared": 0.5,
+            "artists": {
+              "@enaa97": 1.0
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu"
+              ],
+              "strip_trigger": true,
+              "run": "multi7",
+              "parents": []
+            }
+          }
+        ]
+      },
+      "unet": "anima-2.9b.safetensors",
+      "plans": [
+        {
+          "name": "multi7-000015",
+          "run": "multi7",
+          "strength": 1.0,
+          "shared": 0.5,
+          "magnitudeFactor": 1.0,
+          "coefs": [
+            [
+              0,
+              1.0
+            ]
+          ],
+          "labels": [
+            "ena",
+            "taesol",
+            "oro9",
+            "naeun",
+            "illus",
+            "fructua",
+            "mimu"
+          ],
+          "triggers": [
+            "@enaa97",
+            "@taesol9743",
+            "@oro9",
+            "@na-eun (ejdbvaaqup08jfy)",
+            "@uyouu19",
+            "@uramorimorimori",
+            "@mimummom"
+          ],
+          "stripTrigger": true,
+          "note": ""
+        }
+      ],
+      "tags": [
+        "<lora:multi7-000015:1:rc=1:sh=0.5:mf=1:e0=1>"
+      ],
+      "packed": [],
+      "runs": [
+        "multi7"
+      ],
+      "summary": "multi7-000015: ena 1, shared 0.5"
+    },
+    {
+      "name": "manual shared above 1, cap off",
+      "routed": {
+        "on": true,
+        "cap": "off",
+        "files": [
+          {
+            "on": true,
+            "name": "multi7-000015",
+            "strength": 1.5,
+            "shared": 1.5,
+            "artists": {
+              "@oro9": 2.0
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu"
+              ],
+              "strip_trigger": true,
+              "run": "multi7",
+              "parents": []
+            }
+          }
+        ]
+      },
+      "unet": "anima-2.9b.safetensors",
+      "plans": [
+        {
+          "name": "multi7-000015",
+          "run": "multi7",
+          "strength": 1.5,
+          "shared": 1.5,
+          "magnitudeFactor": 0.5,
+          "coefs": [
+            [
+              2,
+              2.0
+            ]
+          ],
+          "labels": [
+            "ena",
+            "taesol",
+            "oro9",
+            "naeun",
+            "illus",
+            "fructua",
+            "mimu"
+          ],
+          "triggers": [
+            "@enaa97",
+            "@taesol9743",
+            "@oro9",
+            "@na-eun (ejdbvaaqup08jfy)",
+            "@uyouu19",
+            "@uramorimorimori",
+            "@mimummom"
+          ],
+          "stripTrigger": true,
+          "note": ""
+        }
+      ],
+      "tags": [
+        "<lora:multi7-000015:1.5:rc=1:sh=1.5:mf=0.5:e2=2>"
+      ],
+      "packed": [],
+      "runs": [
+        "multi7"
+      ],
+      "summary": "multi7-000015: oro9 2, shared 1.5"
+    },
+    {
+      "name": "siblings under cap off",
+      "routed": {
+        "on": true,
+        "cap": "off",
+        "files": [
+          {
+            "on": true,
+            "name": "a",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {
+              "@enaa97": 1.0
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom",
+                "@bjunbae"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu",
+                "bj"
+              ],
+              "strip_trigger": true,
+              "run": "a",
+              "parents": [
+                "multi7"
+              ]
+            }
+          },
+          {
+            "on": true,
+            "name": "b",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {
+              "@bjunbae": 1.0
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom",
+                "@bjunbae"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu",
+                "bj"
+              ],
+              "strip_trigger": true,
+              "run": "b",
+              "parents": [
+                "multi7"
+              ]
+            }
+          }
+        ]
+      },
+      "unet": "anima-2.9b.safetensors",
+      "plans": [
+        {
+          "name": "a",
+          "run": "a",
+          "strength": 1.0,
+          "shared": 1.0,
+          "magnitudeFactor": 1.0,
+          "coefs": [
+            [
+              0,
+              1.0
+            ]
+          ],
+          "labels": [
+            "ena",
+            "taesol",
+            "oro9",
+            "naeun",
+            "illus",
+            "fructua",
+            "mimu",
+            "bj"
+          ],
+          "triggers": [
+            "@enaa97",
+            "@taesol9743",
+            "@oro9",
+            "@na-eun (ejdbvaaqup08jfy)",
+            "@uyouu19",
+            "@uramorimorimori",
+            "@mimummom",
+            "@bjunbae"
+          ],
+          "stripTrigger": true,
+          "note": ""
+        },
+        {
+          "name": "b",
+          "run": "b",
+          "strength": 1.0,
+          "shared": 0.0,
+          "magnitudeFactor": 1.0,
+          "coefs": [
+            [
+              7,
+              1.0
+            ]
+          ],
+          "labels": [
+            "ena",
+            "taesol",
+            "oro9",
+            "naeun",
+            "illus",
+            "fructua",
+            "mimu",
+            "bj"
+          ],
+          "triggers": [
+            "@enaa97",
+            "@taesol9743",
+            "@oro9",
+            "@na-eun (ejdbvaaqup08jfy)",
+            "@uyouu19",
+            "@uramorimorimori",
+            "@mimummom",
+            "@bjunbae"
+          ],
+          "stripTrigger": true,
+          "note": "공통이 두 번 걸리지 않게 공통 0 (근사)"
+        }
+      ],
+      "tags": [
+        "<lora:a:1:rc=1:sh=1:mf=1:e0=1>",
+        "<lora:b:1:rc=1:sh=0:mf=1:e7=1>"
+      ],
+      "packed": [],
+      "runs": [
+        "a",
+        "b",
+        "multi7"
+      ],
+      "summary": "a: ena 1, shared 1 | b: bj 1, shared 0 (공통이 두 번 걸리지 않게 공통 0 (근사))"
+    },
+    {
+      "name": "three artists, capped",
+      "routed": {
+        "on": true,
+        "cap": "auto",
+        "files": [
+          {
+            "on": true,
+            "name": "multi7-000015",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {
+              "@enaa97": 1.0,
+              "@oro9": 0.7,
+              "@mimummom": 0.4
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu"
+              ],
+              "strip_trigger": true,
+              "run": "multi7",
+              "parents": []
+            }
+          }
+        ]
+      },
+      "unet": "anima-2.9b.safetensors",
+      "plans": [
+        {
+          "name": "multi7-000015",
+          "run": "multi7",
+          "strength": 1.0,
+          "shared": 1.0,
+          "magnitudeFactor": 0.6116777418411966,
+          "coefs": [
+            [
+              0,
+              0.778498944161523
+            ],
+            [
+              2,
+              0.5449492609130661
+            ],
+            [
+              6,
+              0.3113995776646092
+            ]
+          ],
+          "labels": [
+            "ena",
+            "taesol",
+            "oro9",
+            "naeun",
+            "illus",
+            "fructua",
+            "mimu"
+          ],
+          "triggers": [
+            "@enaa97",
+            "@taesol9743",
+            "@oro9",
+            "@na-eun (ejdbvaaqup08jfy)",
+            "@uyouu19",
+            "@uramorimorimori",
+            "@mimummom"
+          ],
+          "stripTrigger": true,
+          "note": ""
+        }
+      ],
+      "tags": [
+        "<lora:multi7-000015:1:rc=1:sh=1:mf=0.611678:e0=0.778499:e2=0.544949:e6=0.3114>"
+      ],
+      "packed": [],
+      "runs": [
+        "multi7"
+      ],
+      "summary": "multi7-000015: ena 0.778, oro9 0.545, mimu 0.311, shared 1"
+    },
+    {
+      "name": "artists in trigger order, not written order",
+      "routed": {
+        "on": true,
+        "cap": "auto",
+        "files": [
+          {
+            "on": true,
+            "name": "multi7-000015",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {
+              "@mimummom": 0.2,
+              "@enaa97": 0.5
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu"
+              ],
+              "strip_trigger": true,
+              "run": "multi7",
+              "parents": []
+            }
+          }
+        ]
+      },
+      "unet": "anima-2.9b.safetensors",
+      "plans": [
+        {
+          "name": "multi7-000015",
+          "run": "multi7",
+          "strength": 1.0,
+          "shared": 0.7,
+          "magnitudeFactor": 1.0,
+          "coefs": [
+            [
+              0,
+              0.5
+            ],
+            [
+              6,
+              0.2
+            ]
+          ],
+          "labels": [
+            "ena",
+            "taesol",
+            "oro9",
+            "naeun",
+            "illus",
+            "fructua",
+            "mimu"
+          ],
+          "triggers": [
+            "@enaa97",
+            "@taesol9743",
+            "@oro9",
+            "@na-eun (ejdbvaaqup08jfy)",
+            "@uyouu19",
+            "@uramorimorimori",
+            "@mimummom"
+          ],
+          "stripTrigger": true,
+          "note": ""
+        }
+      ],
+      "tags": [
+        "<lora:multi7-000015:1:rc=1:sh=0.7:mf=1:e0=0.5:e6=0.2>"
+      ],
+      "packed": [],
+      "runs": [
+        "multi7"
+      ],
+      "summary": "multi7-000015: ena 0.5, mimu 0.2, shared 0.7"
+    },
+    {
+      "name": "artist 2 alone is capped to 1",
+      "routed": {
+        "on": true,
+        "cap": "auto",
+        "files": [
+          {
+            "on": true,
+            "name": "multi7-000015",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {
+              "@taesol9743": 2.0
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu"
+              ],
+              "strip_trigger": true,
+              "run": "multi7",
+              "parents": []
+            }
+          }
+        ]
+      },
+      "unet": "anima-2.9b.safetensors",
+      "plans": [
+        {
+          "name": "multi7-000015",
+          "run": "multi7",
+          "strength": 1.0,
+          "shared": 1.0,
+          "magnitudeFactor": 1.0,
+          "coefs": [
+            [
+              1,
+              1.0
+            ]
+          ],
+          "labels": [
+            "ena",
+            "taesol",
+            "oro9",
+            "naeun",
+            "illus",
+            "fructua",
+            "mimu"
+          ],
+          "triggers": [
+            "@enaa97",
+            "@taesol9743",
+            "@oro9",
+            "@na-eun (ejdbvaaqup08jfy)",
+            "@uyouu19",
+            "@uramorimorimori",
+            "@mimummom"
+          ],
+          "stripTrigger": true,
+          "note": ""
+        }
+      ],
+      "tags": [
+        "<lora:multi7-000015:1:rc=1:sh=1:mf=1:e1=1>"
+      ],
+      "packed": [],
+      "runs": [
+        "multi7"
+      ],
+      "summary": "multi7-000015: taesol 1, shared 1"
+    },
+    {
+      "name": "a file switched off",
+      "routed": {
+        "on": true,
+        "cap": "auto",
+        "files": [
+          {
+            "on": false,
+            "name": "multi7-000015",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {
+              "@enaa97": 1.0
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu"
+              ],
+              "strip_trigger": true,
+              "run": "multi7",
+              "parents": []
+            }
+          },
+          {
+            "on": true,
+            "name": "bj-000010",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {
+              "@bjunbae": 1.0
+            },
+            "meta": {
+              "triggers": [
+                "@bjunbae"
+              ],
+              "labels": [
+                "bj"
+              ],
+              "strip_trigger": true,
+              "run": "bj",
+              "parents": []
+            }
+          }
+        ]
+      },
+      "unet": "anima-2.9b.safetensors",
+      "plans": [
+        {
+          "name": "bj-000010",
+          "run": "bj",
+          "strength": 1.0,
+          "shared": 1.0,
+          "magnitudeFactor": 1.0,
+          "coefs": [
+            [
+              0,
+              1.0
+            ]
+          ],
+          "labels": [
+            "bj"
+          ],
+          "triggers": [
+            "@bjunbae"
+          ],
+          "stripTrigger": true,
+          "note": ""
+        }
+      ],
+      "tags": [
+        "<lora:bj-000010:1:rc=1:sh=1:mf=1:e0=1>"
+      ],
+      "packed": [],
+      "runs": [
+        "bj"
+      ],
+      "summary": "bj-000010: bj 1, shared 1"
+    },
+    {
+      "name": "a file without triggers",
+      "routed": {
+        "on": true,
+        "cap": "auto",
+        "files": [
+          {
+            "on": true,
+            "name": "multi7-000015",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {},
+            "meta": {
+              "triggers": [],
+              "labels": [],
+              "strip_trigger": true,
+              "run": "multi7",
+              "parents": []
+            }
+          },
+          {
+            "on": true,
+            "name": "bj-000010",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {},
+            "meta": {
+              "triggers": [
+                "@bjunbae"
+              ],
+              "labels": [
+                "bj"
+              ],
+              "strip_trigger": true,
+              "run": "bj",
+              "parents": []
+            }
+          }
+        ]
+      },
+      "unet": "anima-2.9b.safetensors",
+      "plans": [
+        {
+          "name": "bj-000010",
+          "run": "bj",
+          "strength": 1.0,
+          "shared": 1.0,
+          "magnitudeFactor": 1.0,
+          "coefs": [],
+          "labels": [
+            "bj"
+          ],
+          "triggers": [
+            "@bjunbae"
+          ],
+          "stripTrigger": true,
+          "note": ""
+        }
+      ],
+      "tags": [
+        "<lora:bj-000010:1:rc=1:sh=1:mf=1>"
+      ],
+      "packed": [],
+      "runs": [
+        "bj"
+      ],
+      "summary": "bj-000010: shared 1"
+    },
+    {
+      "name": "labels missing: trigger, then eK",
+      "routed": {
+        "on": true,
+        "cap": "off",
+        "files": [
+          {
+            "on": true,
+            "name": "nolabel",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {
+              "@enaa97": 0.5,
+              "@oro9": 0.5
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom"
+              ],
+              "labels": [
+                "only"
+              ],
+              "strip_trigger": true,
+              "run": "nolabel",
+              "parents": []
+            }
+          }
+        ]
+      },
+      "unet": "anima-2.9b.safetensors",
+      "plans": [
+        {
+          "name": "nolabel",
+          "run": "nolabel",
+          "strength": 1.0,
+          "shared": 1.0,
+          "magnitudeFactor": 1.0,
+          "coefs": [
+            [
+              0,
+              0.5
+            ],
+            [
+              2,
+              0.5
+            ]
+          ],
+          "labels": [
+            "only"
+          ],
+          "triggers": [
+            "@enaa97",
+            "@taesol9743",
+            "@oro9",
+            "@na-eun (ejdbvaaqup08jfy)",
+            "@uyouu19",
+            "@uramorimorimori",
+            "@mimummom"
+          ],
+          "stripTrigger": true,
+          "note": ""
+        }
+      ],
+      "tags": [
+        "<lora:nolabel:1:rc=1:sh=1:mf=1:e0=0.5:e2=0.5>"
+      ],
+      "packed": [],
+      "runs": [
+        "nolabel"
+      ],
+      "summary": "nolabel: only 0.5, @oro9 0.5, shared 1"
+    },
+    {
+      "name": "strengths 1.5 and 0.5 over two files",
+      "routed": {
+        "on": true,
+        "cap": "auto",
+        "files": [
+          {
+            "on": true,
+            "name": "multi7-000015",
+            "strength": 1.5,
+            "shared": "auto",
+            "artists": {
+              "@enaa97": 1.0
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu"
+              ],
+              "strip_trigger": true,
+              "run": "multi7",
+              "parents": []
+            }
+          },
+          {
+            "on": true,
+            "name": "bj-000010",
+            "strength": 0.5,
+            "shared": "auto",
+            "artists": {
+              "@bjunbae": 1.0
+            },
+            "meta": {
+              "triggers": [
+                "@bjunbae"
+              ],
+              "labels": [
+                "bj"
+              ],
+              "strip_trigger": true,
+              "run": "bj",
+              "parents": []
+            }
+          }
+        ]
+      },
+      "unet": "anima-2.9b.safetensors",
+      "plans": [
+        {
+          "name": "multi7-000015",
+          "run": "multi7",
+          "strength": 0.9486832980505138,
+          "shared": 1.0,
+          "magnitudeFactor": 1.0,
+          "coefs": [
+            [
+              0,
+              1.0
+            ]
+          ],
+          "labels": [
+            "ena",
+            "taesol",
+            "oro9",
+            "naeun",
+            "illus",
+            "fructua",
+            "mimu"
+          ],
+          "triggers": [
+            "@enaa97",
+            "@taesol9743",
+            "@oro9",
+            "@na-eun (ejdbvaaqup08jfy)",
+            "@uyouu19",
+            "@uramorimorimori",
+            "@mimummom"
+          ],
+          "stripTrigger": true,
+          "note": ""
+        },
+        {
+          "name": "bj-000010",
+          "run": "bj",
+          "strength": 0.31622776601683794,
+          "shared": 1.0,
+          "magnitudeFactor": 1.0,
+          "coefs": [
+            [
+              0,
+              1.0
+            ]
+          ],
+          "labels": [
+            "bj"
+          ],
+          "triggers": [
+            "@bjunbae"
+          ],
+          "stripTrigger": true,
+          "note": ""
+        }
+      ],
+      "tags": [
+        "<lora:multi7-000015:0.948683:rc=1:sh=1:mf=1:e0=1>",
+        "<lora:bj-000010:0.316228:rc=1:sh=1:mf=1:e0=1>"
+      ],
+      "packed": [],
+      "runs": [
+        "bj",
+        "multi7"
+      ],
+      "summary": "multi7-000015: ena 1, shared 1 | bj-000010: bj 1, shared 1"
+    },
+    {
+      "name": "a packed file and a stripped file share a trigger",
+      "routed": {
+        "on": true,
+        "cap": "auto",
+        "files": [
+          {
+            "on": true,
+            "name": "packed-000005",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {
+              "@enaa97": 1.0
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@bjunbae"
+              ],
+              "labels": [
+                "ena",
+                "bj"
+              ],
+              "strip_trigger": false,
+              "run": "packed",
+              "parents": []
+            }
+          },
+          {
+            "on": true,
+            "name": "multi7-000015",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {
+              "@enaa97": 1.0,
+              "@oro9": 1.0
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu"
+              ],
+              "strip_trigger": true,
+              "run": "multi7",
+              "parents": []
+            }
+          }
+        ]
+      },
+      "unet": "anima-2.9b.safetensors",
+      "plans": [
+        {
+          "name": "packed-000005",
+          "run": "packed",
+          "strength": 0.7071067811865475,
+          "shared": 1.0,
+          "magnitudeFactor": 1.0,
+          "coefs": [
+            [
+              0,
+              1.0
+            ]
+          ],
+          "labels": [
+            "ena",
+            "bj"
+          ],
+          "triggers": [
+            "@enaa97",
+            "@bjunbae"
+          ],
+          "stripTrigger": false,
+          "note": ""
+        },
+        {
+          "name": "multi7-000015",
+          "run": "multi7",
+          "strength": 0.7071067811865475,
+          "shared": 1.0,
+          "magnitudeFactor": 0.7071067811865476,
+          "coefs": [
+            [
+              0,
+              0.7071067811865475
+            ],
+            [
+              2,
+              0.7071067811865475
+            ]
+          ],
+          "labels": [
+            "ena",
+            "taesol",
+            "oro9",
+            "naeun",
+            "illus",
+            "fructua",
+            "mimu"
+          ],
+          "triggers": [
+            "@enaa97",
+            "@taesol9743",
+            "@oro9",
+            "@na-eun (ejdbvaaqup08jfy)",
+            "@uyouu19",
+            "@uramorimorimori",
+            "@mimummom"
+          ],
+          "stripTrigger": true,
+          "note": ""
+        }
+      ],
+      "tags": [
+        "<lora:packed-000005:0.707107:rc=1:sh=1:mf=1:e0=1>",
+        "<lora:multi7-000015:0.707107:rc=1:sh=1:mf=0.707107:e0=0.707107:e2=0.707107>"
+      ],
+      "packed": [
+        "@enaa97"
+      ],
+      "runs": [
+        "multi7",
+        "packed"
+      ],
+      "summary": "packed-000005: ena 1, shared 1 | multi7-000015: ena 0.707, oro9 0.707, shared 1"
+    },
+    {
+      "name": "a Krea2 checkpoint",
+      "routed": {
+        "on": true,
+        "cap": "auto",
+        "files": [
+          {
+            "on": true,
+            "name": "multi7-000015",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {
+              "@enaa97": 1.0
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu"
+              ],
+              "strip_trigger": true,
+              "run": "multi7",
+              "parents": []
+            }
+          }
+        ]
+      },
+      "unet": "krea2_dev.safetensors",
+      "plans": [],
+      "tags": [],
+      "packed": [],
+      "runs": [],
+      "summary": ""
+    },
+    {
+      "name": "three artists added left to right",
+      "routed": {
+        "on": true,
+        "cap": "auto",
+        "files": [
+          {
+            "on": true,
+            "name": "multi7-000015",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {
+              "@enaa97": 0.05,
+              "@taesol9743": 0.1,
+              "@oro9": 0.15
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu"
+              ],
+              "strip_trigger": true,
+              "run": "multi7",
+              "parents": []
+            }
+          }
+        ]
+      },
+      "unet": "anima-2.9b.safetensors",
+      "plans": [
+        {
+          "name": "multi7-000015",
+          "run": "multi7",
+          "strength": 1.0,
+          "shared": 0.30000000000000004,
+          "magnitudeFactor": 1.0,
+          "coefs": [
+            [
+              0,
+              0.05
+            ],
+            [
+              1,
+              0.1
+            ],
+            [
+              2,
+              0.15
+            ]
+          ],
+          "labels": [
+            "ena",
+            "taesol",
+            "oro9",
+            "naeun",
+            "illus",
+            "fructua",
+            "mimu"
+          ],
+          "triggers": [
+            "@enaa97",
+            "@taesol9743",
+            "@oro9",
+            "@na-eun (ejdbvaaqup08jfy)",
+            "@uyouu19",
+            "@uramorimorimori",
+            "@mimummom"
+          ],
+          "stripTrigger": true,
+          "note": ""
+        }
+      ],
+      "tags": [
+        "<lora:multi7-000015:1:rc=1:sh=0.3:mf=1:e0=0.05:e1=0.1:e2=0.15>"
+      ],
+      "packed": [],
+      "runs": [
+        "multi7"
+      ],
+      "summary": "multi7-000015: ena 0.05, taesol 0.1, oro9 0.15, shared 0.3"
+    },
+    {
+      "name": "three artists, the magnitude factor",
+      "routed": {
+        "on": true,
+        "cap": "auto",
+        "files": [
+          {
+            "on": true,
+            "name": "multi7-000015",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {
+              "@enaa97": 0.05,
+              "@taesol9743": 0.1,
+              "@oro9": 0.95
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu"
+              ],
+              "strip_trigger": true,
+              "run": "multi7",
+              "parents": []
+            }
+          }
+        ]
+      },
+      "unet": "anima-2.9b.safetensors",
+      "plans": [
+        {
+          "name": "multi7-000015",
+          "run": "multi7",
+          "strength": 1.0,
+          "shared": 1.0,
+          "magnitudeFactor": 0.9090909090909091,
+          "coefs": [
+            [
+              0,
+              0.05
+            ],
+            [
+              1,
+              0.1
+            ],
+            [
+              2,
+              0.95
+            ]
+          ],
+          "labels": [
+            "ena",
+            "taesol",
+            "oro9",
+            "naeun",
+            "illus",
+            "fructua",
+            "mimu"
+          ],
+          "triggers": [
+            "@enaa97",
+            "@taesol9743",
+            "@oro9",
+            "@na-eun (ejdbvaaqup08jfy)",
+            "@uyouu19",
+            "@uramorimorimori",
+            "@mimummom"
+          ],
+          "stripTrigger": true,
+          "note": ""
+        }
+      ],
+      "tags": [
+        "<lora:multi7-000015:1:rc=1:sh=1:mf=0.909091:e0=0.05:e1=0.1:e2=0.95>"
+      ],
+      "packed": [],
+      "runs": [
+        "multi7"
+      ],
+      "summary": "multi7-000015: ena 0.05, taesol 0.1, oro9 0.95, shared 1"
+    },
+    {
+      "name": "the cross-file norm squares exactly",
+      "routed": {
+        "on": true,
+        "cap": "auto",
+        "files": [
+          {
+            "on": true,
+            "name": "a",
+            "strength": 1.93,
+            "shared": 0.61,
+            "artists": {},
+            "meta": {
+              "triggers": [
+                "@a"
+              ],
+              "labels": [
+                "a"
+              ],
+              "strip_trigger": true,
+              "run": "a",
+              "parents": []
+            }
+          },
+          {
+            "on": true,
+            "name": "b",
+            "strength": 1.0,
+            "shared": 1.0,
+            "artists": {},
+            "meta": {
+              "triggers": [
+                "@b"
+              ],
+              "labels": [
+                "b"
+              ],
+              "strip_trigger": true,
+              "run": "b",
+              "parents": []
+            }
+          }
+        ]
+      },
+      "unet": "anima-2.9b.safetensors",
+      "plans": [
+        {
+          "name": "a",
+          "run": "a",
+          "strength": 1.2494499892868232,
+          "shared": 0.61,
+          "magnitudeFactor": 1.0,
+          "coefs": [],
+          "labels": [
+            "a"
+          ],
+          "triggers": [
+            "@a"
+          ],
+          "stripTrigger": true,
+          "note": ""
+        },
+        {
+          "name": "b",
+          "run": "b",
+          "strength": 0.6473834141382504,
+          "shared": 1.0,
+          "magnitudeFactor": 1.0,
+          "coefs": [],
+          "labels": [
+            "b"
+          ],
+          "triggers": [
+            "@b"
+          ],
+          "stripTrigger": true,
+          "note": ""
+        }
+      ],
+      "tags": [
+        "<lora:a:1.24945:rc=1:sh=0.61:mf=1>",
+        "<lora:b:0.647383:rc=1:sh=1:mf=1>"
+      ],
+      "packed": [],
+      "runs": [
+        "a",
+        "b"
+      ],
+      "summary": "a: shared 0.61 | b: shared 1"
+    },
+    {
+      "name": "card runs: a skipped parent, a file off, one without triggers",
+      "routed": {
+        "on": true,
+        "cap": "auto",
+        "files": [
+          {
+            "on": true,
+            "name": "multi7-000015",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {},
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu"
+              ],
+              "strip_trigger": true,
+              "run": "multi7",
+              "parents": []
+            }
+          },
+          {
+            "on": true,
+            "name": "multi7_bjunbae",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {
+              "@bjunbae": 1.0
+            },
+            "meta": {
+              "triggers": [
+                "@enaa97",
+                "@taesol9743",
+                "@oro9",
+                "@na-eun (ejdbvaaqup08jfy)",
+                "@uyouu19",
+                "@uramorimorimori",
+                "@mimummom",
+                "@bjunbae"
+              ],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu",
+                "bj"
+              ],
+              "strip_trigger": true,
+              "run": "multi7_bjunbae",
+              "parents": [
+                "multi7"
+              ]
+            }
+          },
+          {
+            "on": false,
+            "name": "bj-000010",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {},
+            "meta": {
+              "triggers": [
+                "@bjunbae"
+              ],
+              "labels": [
+                "bj"
+              ],
+              "strip_trigger": true,
+              "run": "bj",
+              "parents": []
+            }
+          },
+          {
+            "on": true,
+            "name": "nometa-000001",
+            "strength": 1.0,
+            "shared": "auto",
+            "artists": {},
+            "meta": {
+              "triggers": [],
+              "labels": [
+                "ena",
+                "taesol",
+                "oro9",
+                "naeun",
+                "illus",
+                "fructua",
+                "mimu"
+              ],
+              "strip_trigger": true,
+              "run": "nometa",
+              "parents": []
+            }
+          }
+        ]
+      },
+      "unet": "anima-2.9b.safetensors",
+      "plans": [
+        {
+          "name": "multi7_bjunbae",
+          "run": "multi7_bjunbae",
+          "strength": 1.0,
+          "shared": 1.0,
+          "magnitudeFactor": 1.0,
+          "coefs": [
+            [
+              7,
+              1.0
+            ]
+          ],
+          "labels": [
+            "ena",
+            "taesol",
+            "oro9",
+            "naeun",
+            "illus",
+            "fructua",
+            "mimu",
+            "bj"
+          ],
+          "triggers": [
+            "@enaa97",
+            "@taesol9743",
+            "@oro9",
+            "@na-eun (ejdbvaaqup08jfy)",
+            "@uyouu19",
+            "@uramorimorimori",
+            "@mimummom",
+            "@bjunbae"
+          ],
+          "stripTrigger": true,
+          "note": ""
+        }
+      ],
+      "tags": [
+        "<lora:multi7_bjunbae:1:rc=1:sh=1:mf=1:e7=1>"
+      ],
+      "packed": [],
+      "runs": [
+        "multi7",
+        "multi7_bjunbae"
+      ],
+      "summary": "multi7_bjunbae: bj 1, shared 1"
     }
   ]
 }

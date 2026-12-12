@@ -154,7 +154,12 @@ PACK_ID = "ai_studio_forge_parity"
 # weighted camera tags in the format the bsk Anima camera LoRA was trained on, in front of the prompt or after it, plus
 # that LoRA's tag (its own switch; tags only on 3.8B); Anima only, off by default; a regenerate or an X/Y/Z cell runs
 # with the card off (the words are already in the prompt); the parameters get a "Camera" key.
-PACK_VERSION = "1.27.0"
+# 1.28.0: the studio's Routed LoRA card (studio_routed.py / routed_plan.js / routed_view.js): routed files with an
+# on/off and strength per artist, shared strength and caps, several files at once; the card computes the final
+# coefficients and the LoRA stack applies its <lora:...:rc=1:...> tags as written (routed_lokr_nodes.apply_card);
+# off by default; parameters get a "Routed" key; route /loras/routed. Also: routed files with strip_trigger false keep
+# their trigger, and the routed loader's DoRA magnitude floor (1e-6) is gone (trained negative magnitudes as trained).
+PACK_VERSION = "1.28.0"
 OWNER_ID = "ai-studio-pro.bundled-comfy-nodes"
 OWNER_MARKER = ".aistudio-owned.json"
 

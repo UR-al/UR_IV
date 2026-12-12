@@ -67,6 +67,31 @@ class StudioLogicGoldenTests(unittest.TestCase):
             with self.subTest(camera=case["camera"]):
                 self.assertEqual(normalize_camera(case["camera"]), case["expected"])
 
+    def test_routed_cases(self):
+        """1.28.0 Routed card: the normalizer, the per-file plan (floats exactly), the tags, the packed triggers, the
+        runs that leave the prompt and the "실제 적용" text, the same as web/ai_studio/routed_plan.js."""
+        from comfy_custom_nodes.ai_studio_forge_parity.studio_routed import (
+            card_runs_for, normalize_routed, packed_triggers, routed_infotext, routed_lora_tag, routed_plan)
+
+        def plan_json(plan):  # routed_plan.js's plan object
+            return {"name": plan.name, "run": plan.run, "strength": plan.strength, "shared": plan.shared,
+                    "magnitudeFactor": plan.magnitude_factor, "coefs": [[e, c] for e, c in plan.coefs],
+                    "labels": list(plan.labels), "triggers": list(plan.triggers), "stripTrigger": plan.strip_trigger,
+                    "note": plan.note}
+
+        for case in self.golden["routed_normalize"]:
+            with self.subTest(routed=case["routed"]):
+                self.assertEqual(normalize_routed(case["routed"]), case["expected"])
+        self.assertGreater(len(self.golden["routed_plan"]), 20)
+        for case in self.golden["routed_plan"]:
+            with self.subTest(case=case["name"]):
+                plans = routed_plan(case["routed"], case["unet"])
+                self.assertEqual([plan_json(p) for p in plans], case["plans"])
+                self.assertEqual([routed_lora_tag(p) for p in plans], case["tags"])
+                self.assertEqual(packed_triggers(plans), case["packed"])
+                self.assertEqual(sorted(card_runs_for(case["routed"], case["unet"])), case["runs"])
+                self.assertEqual(routed_infotext(plans), case["summary"])
+
 
 if __name__ == "__main__":
     unittest.main()

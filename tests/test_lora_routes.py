@@ -315,6 +315,94 @@ class DetailTests(LoraRoutesBase):
             self.assertEqual(body["item"]["name"], name)
 
 
+def _routed_meta(parent=None):
+    cfg = {
+        "version": 1, "triggers": ["otera_ka", "otera_ki", "otera_ku", "otodoodle"],
+        "knots": [
+            {"display": 1, "expert": 0, "label": "~2021-09", "trigger": "otera_ka", "axis": "era"},
+            {"display": 2, "expert": 1, "label": "2021-10~2025-04", "trigger": "otera_ki", "axis": "era"},
+            {"display": 3, "expert": 2, "label": "2025-05~", "trigger": "otera_ku", "axis": "era"},
+            {"display": 4, "expert": 3, "label": "sketch", "trigger": "otodoodle", "axis": "style"},
+        ],
+        "strip_trigger": True, "dora_mode": "per_expert", "dora_formula": "lycoris", "artist": "otototo",
+    }
+    meta = {"ss_saved_format": "routed-lokr-native", "ss_lycoris_algo": "routed-lokr",
+            "ss_routed_lokr": json.dumps(cfg), "ss_network_args": json.dumps({"routed_separator": "|||"})}
+    if parent is not None:
+        meta["ss_routed_parent"] = json.dumps(parent)
+    return meta
+
+
+def _write_header(path: Path, meta):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    head = json.dumps({"__metadata__": meta}).encode("utf-8")
+    path.write_bytes(struct.pack("<Q", len(head)) + head)
+
+
+class RoutedRouteTests(LoraRoutesBase):
+    def _add(self, name, meta):
+        _write_header(self.loras / name.replace("\\", "/"), meta)
+        if name not in self.entries:
+            self.entries.append(name)
+
+    def test_routed_file_fields_and_parents(self):
+        parent = {"file": "base_run-000010.safetensors", "sha256": "x", "experts": 3,
+                  "triggers": ["a"], "lineage": [{"file": "older\\root_run-000005.safetensors"}, {"sha256": "y"}]}
+        self.add_name = _entry(10)
+        self._add(self.add_name, _routed_meta(parent))
+        status, body = lora_routes.handle_routed({"name": self.add_name})
+        self.assertEqual(status, 200)
+        self.assertEqual(body, {
+            "name": self.add_name, "run": RUN, "triggers": ["otera_ka", "otera_ki", "otera_ku", "otodoodle"],
+            "labels": ["~2021-09", "2021-10~2025-04", "2025-05~", "sketch"], "axis": "era",
+            "strip_trigger": True, "separator": "|||", "num_experts": 4,
+            "parents": ["base_run", "root_run"]})
+
+    def test_run_comes_from_the_file_stem_not_the_folder(self):
+        name = rf"LoKr\{GROUP}\other_folder\{RUN}-000010.safetensors"
+        self._add(name, _routed_meta())
+        status, body = lora_routes.handle_routed({"name": name})
+        self.assertEqual((status, body["run"]), (200, RUN))
+
+    def test_no_parent_gives_empty_list(self):
+        self._add(self.entries[0], _routed_meta())
+        status, body = lora_routes.handle_routed({"name": self.entries[0]})
+        self.assertEqual((status, body["parents"]), (200, []))
+
+    def test_not_routed_is_422(self):
+        status, body = lora_routes.handle_routed({"name": self.entries[0]})
+        self.assertEqual(status, 422)
+        self.assertIn("error", body)
+
+    def test_broken_table_is_422(self):
+        meta = _routed_meta()
+        meta["ss_routed_lokr"] = "{not json"
+        self._add(self.entries[0], meta)
+        status, body = lora_routes.handle_routed({"name": self.entries[0]})
+        self.assertEqual(status, 422)
+        self.assertIn("error", body)
+
+    def test_malformed_tables_are_422_not_500(self):
+        base = json.loads(_routed_meta()["ss_routed_lokr"])
+        bad = {"list": "[]", "number": "3", "null": "null",
+               "version_str": json.dumps({**base, "version": "x"}),
+               "version_null": json.dumps({**base, "version": None}),
+               "expert_str": json.dumps({**base, "knots": [{**base["knots"][0], "expert": "z"}]}),
+               "knot_not_dict": json.dumps({**base, "knots": ["oops"]})}
+        for label, raw in bad.items():
+            meta = _routed_meta()
+            meta["ss_routed_lokr"] = raw
+            self._add(self.entries[0], meta)
+            with self.subTest(label):
+                status, body = lora_routes.handle_routed({"name": self.entries[0]})
+                self.assertEqual(status, 422)
+                self.assertIn("error", body)
+
+    def test_unknown_name_is_404(self):
+        for name in ("nope.safetensors", "../x.safetensors", "", None):
+            self.assertEqual(lora_routes.handle_routed({"name": name})[0], 404, name)
+
+
 class ThumbTests(LoraRoutesBase):
     def test_sample_thumb_falls_back_to_board_strip_tile(self):
         colors = [(250, 0, 0), (0, 250, 0), (0, 0, 250), (250, 250, 0)]
@@ -450,7 +538,7 @@ class RegistrationTests(unittest.TestCase):
         with mock.patch.dict("sys.modules", modules):
             self.assertTrue(studio_routes.register_routes())
         self.assertEqual(sorted(registered), sorted((m, "/aistudio/studio" + p) for m, p in (
-            ("GET", "/loras/index"), ("GET", "/loras/detail"), ("GET", "/loras/thumb"),
+            ("GET", "/loras/index"), ("GET", "/loras/detail"), ("GET", "/loras/routed"), ("GET", "/loras/thumb"),
             ("GET", "/loras/prefs"), ("POST", "/loras/prefs"), ("POST", "/loras/preview"))))
 
 

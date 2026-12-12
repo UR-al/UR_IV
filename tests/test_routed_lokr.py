@@ -288,6 +288,13 @@ class RouteAndApplyTests(unittest.TestCase):
         rln.route_and_apply("M", "x.safetensors", "otera_ki, 1boy", 1.0, files=self.files)
         self.assertEqual(self.shared_scales, [0.5, 1.0])
 
+    def test_a_file_that_keeps_its_triggers_routes_and_keeps_the_text(self):
+        # the stack's (uncapped) path for packed independent LoRAs, which were trained with the trigger in the prompt
+        files = _FakeSpecFiles(rl.parse_spec(_ototo_meta(strip_trigger=False)))
+        result = rln.route_and_apply("M", "x.safetensors", "1boy, otera_ki, smile", 0.8, files=files)
+        self.assertEqual(self.calls, [(((1, 1.0),), 0.8)])
+        self.assertEqual((result.model, result.text), ("M+routed", "1boy, otera_ki, smile"))
+
     def test_unrecognized_trigger_forms_warn_and_stay_shared(self):
         with self.assertLogs("ai_studio_forge_parity", level="WARNING") as logs:
             rln.route_and_apply("M", "x.safetensors", "OTERA_KI, 1boy", 1.0, files=self.files)
@@ -314,9 +321,9 @@ class LoraTagOptionTests(unittest.TestCase):
 class StackRoutingTests(unittest.TestCase):
     """AIStudioLoraStack: routed files go to route_and_apply with the prompt as written; others to the normal loader."""
 
-    def _run(self, positive, tmp, negative="", extra_files=("a.safetensors",)):
+    def _run(self, positive, tmp, negative="", extra_files=("a.safetensors",), routed_meta=None):
         files = {
-            "routed.safetensors": str(_routed_file(tmp, _ototo_meta())),
+            "routed.safetensors": str(_routed_file(tmp, routed_meta or _ototo_meta())),
             "twin.safetensors": str(_routed_file(tmp, _ototo_meta(), "twin.safetensors")),
         }
         node = studio_nodes.AIStudioLoraStack()
@@ -390,6 +397,13 @@ class StackRoutingTests(unittest.TestCase):
             _calls, result = self._run("<lora:routed:1> otera_ki, 1boy", tmp, negative="otera_ku, lowres")
         self.assertEqual(result[3], "lowres")
 
+    def test_a_file_that_keeps_its_triggers_keeps_them_in_the_negative(self):
+        # packed independent LoRAs (tools/routed_lokr_pack.py in the trainer) were trained with the trigger
+        with tempfile.TemporaryDirectory() as tmp:
+            _calls, result = self._run("<lora:routed:1> otera_ki, 1boy", tmp, negative="otera_ku, lowres",
+                                       routed_meta=_ototo_meta(strip_trigger=False))
+        self.assertEqual(result[3], "otera_ku, lowres")
+
     def setUp(self):
         patcher = mock.patch.object(studio_nodes, "_STACK_ROUTING_NOTED", [True])   # the console note is tested below
         patcher.start()
@@ -422,6 +436,16 @@ class StripHelpersTests(unittest.TestCase):
         self.assertEqual(rl.unrecognized_triggers("OTERA_KU, x", spec), ["otera_ku"])
         self.assertEqual(rl.unrecognized_triggers("otera_ki, x", spec), [])
         self.assertEqual(rl.unrecognized_triggers("otera_kii", spec), [])
+
+    def test_only_files_that_strip_their_triggers_add_them_to_the_seen_set(self):
+        for strip, want in ((True, {"otera_ka", "otera_ki", "otera_ku", "otodoodle"}), (False, set())):
+            with self.subTest(strip=strip), tempfile.TemporaryDirectory() as tmp:
+                meta = _ototo_meta(strip_trigger=strip)
+                path = str(_routed_file(tmp, meta))
+                fake_utils = SimpleNamespace(load_torch_file=lambda p, safe_load, return_metadata: ({}, meta))
+                with mock.patch.dict(sys.modules, {"comfy.utils": fake_utils}),                         mock.patch.object(rln, "_SEEN_TRIGGERS", set()) as seen,                         mock.patch.object(rln, "_FILES", rln.OrderedDict()):
+                    rln.load_routed(path)
+                    self.assertEqual(seen, want)
 
     def test_seen_triggers_are_removed_from_side_prompts(self):
         with mock.patch.object(rln, "_SEEN_TRIGGERS", {"otera_ki"}):
@@ -772,6 +796,24 @@ class CapTests(unittest.TestCase):
                 got = rlw.resolve_weights(weights, matched=True, norm_mode=mode)
                 self.assertAlmostEqual(sum(c * got.magnitude_factor for _e, c in got.coefs), total)
 
+    def test_the_total_is_added_left_to_right(self):
+        # 12-12 ruling: the same floats on Python 3.11, 3.13 and routed_plan.js — Python 3.12+'s sum() is compensated
+        # (0.3 and 1.0999999999999999 here), so the module adds in a plain loop like the JS twin
+        three = rlw.resolve_weights([(0, 0.05), (1, 0.1), (2, 0.15)], matched=True)
+        self.assertEqual(three.shared, 0.30000000000000004)
+        self.assertEqual(rlw.resolve_weights([(0, 0.05), (1, 0.1), (2, 0.95)], matched=True).magnitude_factor, 1 / 1.1)
+
+    def test_no_version_dependent_float_builtins(self):
+        """No builtin sum() (compensated from Python 3.12) and no ** (the C pow(), not the exact square on Windows)."""
+        import ast
+        import inspect
+        for module in (rlw, __import__("comfy_custom_nodes.ai_studio_forge_parity.studio_routed", fromlist=["x"])):
+            tree = ast.parse(inspect.getsource(module))
+            with self.subTest(module=module.__name__):
+                self.assertFalse([n.lineno for n in ast.walk(tree) if isinstance(n, ast.Call)
+                                  and isinstance(n.func, ast.Name) and n.func.id == "sum"])
+                self.assertFalse([n.lineno for n in ast.walk(tree) if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Pow)])
+
     def test_bad_settings(self):
         for kw in ({"norm_mode": "softmax"}, {"norm_limit": 0.0}, {"norm_limit": float("nan")}, {"shared_mode": "half"},
                    {"shared_mode": "manual", "shared_strength": -1.0}):
@@ -852,15 +894,36 @@ class NodeMagnitudeTests(unittest.TestCase):
             with self.subTest(mode=mode):
                 norms = self.norms(self.delta(got.coefs, alpha=got.shared, factor=got.magnitude_factor))
                 self.assertTrue(bool(((norms >= low - 1e-5) & (norms <= high + 1e-5)).all()))
-                self.assertTrue(bool((norms >= rl.MIN_MAGNITUDE).all()))
 
-    def test_magnitude_never_goes_below_the_floor(self):
+    def test_a_negative_trained_magnitude_flips_the_row_like_the_trainer(self):
+        # DoRA training leaves some magnitudes negative (adaLN modulation rows); trainer and LyCORIS use them as they are
         torch = self.torch
-        self.rows = [-(self.m_s * 3) for _ in self.rows]
+        self.rows = [-(self.m_s * 3) for _ in self.rows]          # m = -2 * m_s
         delta = self.delta([(0, 1.0)])
-        torch.testing.assert_close(self.norms(delta), torch.full((4, 1), rl.MIN_MAGNITUDE), rtol=0, atol=5e-7)   # fp32 of W0 + dW
         v = self.w0 + rl.branch_delta(self.shared, (4, 4), torch, "cpu") + rl.branch_delta(self.experts[0], (4, 4), torch, "cpu")
-        self.assertTrue(bool((torch.sign(self.w0 + delta) == torch.sign(v)).all()))       # no sign flip
+        want = v * ((self.m_s + self.rows[0]) / (torch.linalg.vector_norm(v, dim=1, keepdim=True) + torch.finfo(torch.float32).eps)) - self.w0
+        torch.testing.assert_close(delta, want, rtol=1e-6, atol=1e-6)
+        torch.testing.assert_close(self.norms(delta), 2 * self.m_s, rtol=1e-5, atol=1e-5)
+        self.assertTrue(bool((torch.sign(self.w0 + delta) == -torch.sign(v)).all()))
+
+    def test_a_zero_magnitude_zeroes_the_row(self):
+        self.rows = [-self.m_s for _ in self.rows]
+        self.torch.testing.assert_close(self.norms(self.delta([(0, 1.0)])), self.torch.zeros(4, 1), rtol=0, atol=1e-6)
+
+    def test_a_damaged_magnitude_is_refused(self):
+        torch = self.torch
+        spec = rl.parse_spec(_ototo_meta())
+        tensors = {}
+        for branch in ("shared", *(f"experts.{e}" for e in range(4))):
+            tensors[f"m.{branch}.lora_up.weight"] = torch.zeros(4, 2)
+            tensors[f"m.{branch}.lora_down.weight"] = torch.zeros(2, 4)
+        tensors["m.expert_dora_delta"] = torch.zeros(4, 4, 1)
+        tensors["m.dora_scale"] = torch.ones(4, 1)
+        rl.module_plan(tensors, "m", spec, [(0, 1.0)])
+        for bad in (float("nan"), float("-inf")):
+            tensors["m.dora_scale"] = torch.full((4, 1), bad)
+            with self.subTest(bad=bad), self.assertRaises(rl.RoutedLokrError):
+                rl.module_plan(tensors, "m", spec, [(0, 1.0)])
 
 
 class NodeRouteTests(unittest.TestCase):
@@ -975,6 +1038,126 @@ class NodeRouteTests(unittest.TestCase):
         self.assertEqual((limit["default"], limit["min"], limit["max"], limit["step"]), (1.0, 0.05, 4.0, 0.05))
         strength = types["required"]["strength"][1]
         self.assertEqual((strength["min"], strength["max"]), (-4.0, 4.0))
+
+
+class StackCardTests(unittest.TestCase):
+    """AIStudioLoraStack: ``rc=1`` tags go to apply_card with the panel's numbers; other tags keep today's path."""
+
+    def setUp(self):
+        patcher = mock.patch.object(studio_nodes, "_STACK_ROUTING_NOTED", [True])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _run(self, positive, tmp, negative="", metas=None):
+        metas = metas or {"routed": _ototo_meta(), "twin": _ototo_meta()}
+        files = {f"{n}.safetensors": str(_routed_file(tmp, m, f"{n}.safetensors")) for n, m in metas.items()}
+        node = studio_nodes.AIStudioLoraStack()
+        calls = []
+        node._loader = SimpleNamespace(load_lora=lambda model, clip, name, sm, sc: (model, clip))
+        folder = SimpleNamespace(get_filename_list=lambda kind: list(files),
+                                 get_full_path=lambda kind, name: files.get(name))
+
+        def fake_card(model, path, text, strength, card, *, keep=frozenset(), files=None):
+            name = Path(path).name
+            spec = rln.routed_spec(path)
+            calls.append(("card", name, strength, card, text, keep))
+            drop = [t for t in spec.triggers if t not in keep] if spec.strip_trigger else []
+            return rln.RoutedResult(model + "+C", rl.strip_triggers(text, drop, spec.separator), "x")
+
+        def fake_route(model, path, text, strength, **kw):
+            calls.append(("route", Path(path).name, text, kw.get("route_text")))
+            spec = rln.routed_spec(path)
+            drop = [t for t in spec.triggers if t not in kw.get("keep", ())] if spec.strip_trigger else []
+            return rln.RoutedResult(model + "+R", rl.strip_triggers(text, drop, spec.separator), "x")
+
+        with mock.patch.dict(sys.modules, {"folder_paths": folder}), \
+                mock.patch.object(rln, "apply_card", side_effect=fake_card), \
+                mock.patch.object(rln, "route_and_apply", side_effect=fake_route):
+            result = node.apply("M", "C", positive, negative)
+        return calls, result
+
+    def test_card_tag_goes_to_apply_card_and_ignores_the_prompt_trigger(self):
+        from comfy_custom_nodes.ai_studio_forge_parity.studio_routed import CardOptions
+
+        with tempfile.TemporaryDirectory() as tmp:
+            calls, result = self._run("<lora:routed:1:rc=1:sh=1:mf=1:e1=1> otera_ka, 1boy", tmp)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][:4], ("card", "routed.safetensors", 1.0, CardOptions(((1, 1.0),), 1.0, 1.0)))
+        self.assertEqual(result[2], "1boy")
+
+    def test_a_tag_without_rc_takes_the_old_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            calls, _ = self._run("<lora:routed:1> otera_ka, 1boy", tmp)
+        self.assertEqual(calls, [("route", "routed.safetensors", "otera_ka, 1boy", "otera_ka, 1boy")])
+
+    def test_a_trigger_a_packed_card_file_uses_survives_in_both_prompts(self):
+        packed = _ototo_meta(strip_trigger=False)
+        with tempfile.TemporaryDirectory() as tmp:
+            calls, result = self._run(
+                "<lora:routed:1:rc=1:e0=1> <lora:twin:1:rc=1:e0=1:e1=0.5> otera_ka, otera_ki, 1boy", tmp,
+                negative="otera_ka, otera_ki, lowres", metas={"routed": packed, "twin": _ototo_meta()})
+        self.assertEqual(calls[0][5], frozenset({"otera_ka"}))
+        self.assertEqual(calls[1][5], frozenset({"otera_ka"}))
+        self.assertEqual(result[2], "otera_ka, 1boy")
+        self.assertEqual(result[3], "otera_ka, lowres")
+
+    def test_a_card_files_packed_trigger_survives_an_old_path_routed_tag(self):
+        packed = _ototo_meta(strip_trigger=False)
+        with tempfile.TemporaryDirectory() as tmp:
+            calls, result = self._run(
+                "<lora:routed:1:rc=1:e0=1> <lora:twin:1> otera_ka, otera_ki, 1boy", tmp,
+                negative="otera_ka, otera_ki, lowres", metas={"routed": packed, "twin": _ototo_meta()})
+        self.assertEqual([c[0] for c in calls], ["card", "route"])
+        self.assertEqual(result[2], "otera_ka, 1boy")
+        self.assertEqual(result[3], "otera_ka, lowres")
+
+    def test_malformed_card_tag_is_an_error_naming_the_tag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(rl.RoutedLokrError, "routed"):
+                self._run("<lora:routed:1:rc=1:e0=lots> 1boy", tmp)
+
+
+class ApplyCardTests(unittest.TestCase):
+    def _loaded(self, tmp, meta):
+        path = str(_routed_file(tmp, meta))
+        fake_utils = SimpleNamespace(load_torch_file=lambda p, safe_load, return_metadata: ({}, meta))
+        return path, fake_utils
+
+    def test_expert_out_of_range_is_an_error(self):
+        from comfy_custom_nodes.ai_studio_forge_parity.studio_routed import CardOptions
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path, utils = self._loaded(tmp, _ototo_meta())
+            with mock.patch.dict(sys.modules, {"comfy.utils": utils}), \
+                    mock.patch.object(rln, "_SEEN_TRIGGERS", set()), mock.patch.object(rln, "_FILES", rln.OrderedDict()):
+                with self.assertRaises(rl.RoutedLokrError):
+                    rln.apply_card("M", path, "1boy", 1.0, CardOptions(((9, 1.0),), 1.0, 1.0))
+
+    def test_card_path_applies_the_panels_numbers_and_leaves_the_seen_set_alone(self):
+        from comfy_custom_nodes.ai_studio_forge_parity.studio_routed import CardOptions
+
+        card = CardOptions(((1, 0.5),), 0.8, 0.7)
+        with tempfile.TemporaryDirectory() as tmp:
+            path, utils = self._loaded(tmp, _ototo_meta())
+            with mock.patch.dict(sys.modules, {"comfy.utils": utils}), \
+                    mock.patch.object(rln, "_SEEN_TRIGGERS", set()) as seen, \
+                    mock.patch.object(rln, "_FILES", rln.OrderedDict()), \
+                    mock.patch.object(rln, "apply_routed", return_value="P") as applied:
+                out = rln.apply_card("M", path, "otera_ki, otera_ka, 1boy", 0.9, card, keep=frozenset({"otera_ka"}))
+            self.assertEqual(seen, set())
+        self.assertEqual((out.model, out.text), ("P", "otera_ka, 1boy"))
+        args, kwargs = applied.call_args
+        self.assertEqual(args[3:5], (((1, 0.5),), 0.9))
+        self.assertEqual((kwargs["first"], kwargs["shared_scale"], kwargs["magnitude"]), (False, 0.8, (0.8, 0.7)))
+
+    def test_a_card_load_then_a_normal_load_still_registers_the_triggers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path, utils = self._loaded(tmp, _ototo_meta())
+            with mock.patch.dict(sys.modules, {"comfy.utils": utils}),                     mock.patch.object(rln, "_SEEN_TRIGGERS", set()) as seen,                     mock.patch.object(rln, "_FILES", rln.OrderedDict()):
+                rln.load_routed(path, register_triggers=False)
+                self.assertEqual(seen, set())
+                rln.load_routed(path)                      # cache hit
+                self.assertEqual(seen, {"otera_ka", "otera_ki", "otera_ku", "otodoodle"})
 
 
 if __name__ == "__main__":

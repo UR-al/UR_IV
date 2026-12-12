@@ -7,6 +7,7 @@ import { postDefaults, postInputs } from "./studio_post.js";
 import { DEFAULT_PAIR, REFERENCE_CHARACTERS, STYLE_SLOTS, normalizePair, snaprefPlan, withPair } from "./reference_plan.js";
 import { ROLES } from "./studio_roles.js";
 import { CAMERA_DEFAULT, cameraLora, normalizeCamera, withCamera } from "./camera_plan.js";
+import { ROUTED_DEFAULT, cardRunsFor, normalizeRouted, packedTriggers, routedLoraTag, routedPlan, runOf, withPackedTriggers, withoutCardRunTags } from "./routed_plan.js";
 
 export const DORA_MODES = Object.freeze([
   "LyCORIS fp32 (as trained)",
@@ -125,6 +126,7 @@ export const DEFAULT_STATE = deepFreeze({
     krea2: { file: "", strength: 1.0, grounding_px: 768, boost: 1.0, position: KREA2_POSITIONS[0] },
   },
   camera: CAMERA_DEFAULT, // pack 1.27.0 camera card (camera_plan.js): off by default, an older panel runs as it did
+  routed: ROUTED_DEFAULT, // pack 1.28.0 Routed LoRA card (routed_plan.js): off by default
   ext: EXT_DEFAULTS, // the table in ext_schema.js: one {on, fields...} per extension
   // What a run's wildcards were written as (studio_wildcards.py): the saved info, never the panel's boxes.
   prompt_template: "",
@@ -203,6 +205,7 @@ export function withDefaults(state) {
     else if (key === "ext") out.ext = normalizeExt(value);
     else if (key === "reference") out.reference = normalizeReference(value);
     else if (key === "camera") out.camera = normalizeCamera(value);
+    else if (key === "routed") out.routed = normalizeRouted(value);
     else if (key === "lora_base") out.lora_base = loraBase(value);
     else if (key === "lora_cross_attn") out.lora_cross_attn = CROSS_ATTN_MODES.includes(value) ? value : CROSS_ATTN_MODES[0];
     else if (SWITCHES.has(key)) out[key] = typeof value === "boolean" ? value : DEFAULT_STATE[key];
@@ -254,16 +257,23 @@ export function addPromptTrigger(state, trigger) {
  * studio_state.effective_prompt: the assembled prompt plus `<lora:name:strength>` for enabled list LoRAs not already tagged (R3).
  * A 2인 SnapRef run gets its pair's count tag and left / right clauses in front (reference_plan.withPair); the camera card
  * (pack 1.27.0) puts its tags in front of all that or after it, and its LoRA's tag last (camera_plan.js), unless the
- * prompt or an enabled list LoRA already has that file.
+ * prompt or an enabled list LoRA already has that file. The Routed LoRA card (pack 1.28.0, routed_plan.js) adds its
+ * tags after everything, and the typed tags and list LoRAs of its runs leave the prompt.
  */
 export function effectivePrompt(state) {
   const paired = withPair(assembledPrompt(state), state.reference, modelFamily(state.unet));
-  const prompt = withCamera(paired, state.camera, state.unet);
+  let prompt = withCamera(paired, state.camera, state.unet);
+  // pack 1.28.0 Routed LoRA card (routed_plan.js): the typed tags and LoRA rows of its files' runs (and their parents)
+  // leave, packed triggers go first
+  const plans = routedPlan(state.routed, state.unet);
+  const runs = cardRunsFor(state.routed, state.unet);
+  if (runs.size) prompt = withPackedTriggers(withoutCardRunTags(prompt, runs), packedTriggers(plans));
   const tagged = new Set([...prompt.matchAll(/<lora:([^:>]*)[:>]/g)].map((match) => match[1]));
-  const items = (state.loras || []).filter((item) => item.on && item.name && !tagged.has(item.name));
+  const items = (state.loras || []).filter((item) => item.on && item.name && !tagged.has(item.name) && !runs.has(runOf(item.name)));
   const tags = items.map((item) => `<lora:${item.name}:${formatG(item.strength)}>`);
   const camera = cameraLora(state.camera, state.unet, new Set([...tagged, ...items.map((item) => item.name)]));
   if (camera) tags.push(`<lora:${camera.name}:${formatG(camera.strength)}>`);
+  tags.push(...plans.map(routedLoraTag));
   return [...(prompt ? [prompt] : []), ...tags].join(" ");
 }
 
@@ -843,7 +853,8 @@ export function postRunState(record, currentState, action) {
   // A record without its own camera card (PNG parameters, a record from before 1.27.0) has the card's words in its prompt
   // already: the panel's card stays off. A session record brings its own card with its unbaked prompt.
   const camera = { ...current.camera, on: false };
-  const merged = withDefaults({ ...current, loras: [], ...EMPTY_PROMPT_BOXES, ...BOX_SWITCHES_ON, camera, ...generation });
+  const routed = { ...current.routed, on: false }; // the Routed card the same way (pack 1.28.0): its tags are in the prompt
+  const merged = withDefaults({ ...current, loras: [], ...EMPTY_PROMPT_BOXES, ...BOX_SWITCHES_ON, camera, routed, ...generation });
   for (const section of Object.values(POST_SECTIONS)) {
     merged[section] = { ...current[section], on: POST_SECTIONS[action] === section };
   }

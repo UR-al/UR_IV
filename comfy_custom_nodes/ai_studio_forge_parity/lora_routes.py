@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import logging
 import os
 import threading
@@ -465,10 +466,60 @@ def _thumb_route():
     return route
 
 
+def _parent_runs(path: str) -> list:
+    """Runs named by ``ss_routed_parent`` (its ``file`` and every ``lineage[].file``), header only."""
+    from .routed_lokr import read_safetensors_metadata
+    from .studio_routed import run_of
+    try:
+        raw = (read_safetensors_metadata(path) or {}).get("ss_routed_parent")
+        parent = json.loads(raw) if isinstance(raw, str) else raw
+    except (OSError, ValueError):
+        return []
+    if not isinstance(parent, dict):
+        return []
+    files = [parent.get("file")]
+    lineage = parent.get("lineage")
+    files += [e.get("file") for e in lineage if isinstance(e, dict)] if isinstance(lineage, list) else []
+    runs = []
+    for f in files:
+        if isinstance(f, str) and f.strip():
+            stem = os.path.basename(f.replace("\\", "/"))
+            stem = stem[:-len(".safetensors")] if stem.lower().endswith(".safetensors") else stem
+            run = run_of(stem)
+            if run and run not in runs:
+                runs.append(run)
+    return runs
+
+
+def handle_routed(query):
+    """What a routed file contains (header only): its experts, labels, axis and the runs it was appended onto."""
+    from .routed_lokr import RoutedLokrError
+    from .routed_lokr_nodes import routed_spec
+    from .studio_routed import run_of
+    ctx = _Context(reuse=True)
+    item = _find(query, ctx)
+    if item is None:
+        return _error("unknown LoRA", 404)
+    path = ctx.full_path(item["name"])
+    if not path:
+        return _error("unknown LoRA", 404)
+    try:
+        spec = routed_spec(path)
+    except (RoutedLokrError, ValueError, TypeError, AttributeError, KeyError) as exc:
+        return _error(f"broken routing table: {exc}", 422)
+    if spec is None:
+        return _error("not a routed LoRA", 422)
+    return 200, {"name": item["name"], "run": run_of(Path(item["name"].replace("\\", "/")).stem),
+                 "triggers": list(spec.triggers), "labels": [spec.label(e) for e in range(spec.num_experts)],
+                 "axis": spec.knots[0].axis if spec.knots else "", "strip_trigger": bool(spec.strip_trigger),
+                 "separator": spec.separator, "num_experts": spec.num_experts, "parents": _parent_runs(path)}
+
+
 def register_lora_handlers() -> None:
     route = studio_routes._route
     studio_routes.add_handler("GET", "/loras/index", route(handle_index, read="query"))
     studio_routes.add_handler("GET", "/loras/detail", route(handle_detail, read="query"))
+    studio_routes.add_handler("GET", "/loras/routed", route(handle_routed, read="query"))
     studio_routes.add_handler("GET", "/loras/thumb", _thumb_route())
     studio_routes.add_handler("GET", "/loras/prefs", route(handle_prefs_get, read="none"))
     studio_routes.add_handler("POST", "/loras/prefs", route(handle_prefs_set))

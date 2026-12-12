@@ -138,6 +138,8 @@ def parse_infotext(text) -> dict | None:
     # The prompt already holds the camera card's words and LoRA tag (pack 1.27.0): the panel's card goes off, or they
     # would be added a second time.
     settings["camera"] = {"on": False}
+    # Likewise the Routed LoRA card's tags (pack 1.28.0) and packed triggers are in the prompt.
+    settings["routed"] = {"on": False}
     # So does MOSS's layer skip; on another family the panel's switch means nothing and stays.
     if unet_family(params.get("Model", "")) == "moss":
         settings["moss_layer_skip"] = MOSS_LAYER_SKIP_KEY in params

@@ -103,13 +103,15 @@ const presets = wirePresets(createPresetTools(route), { panel: () => viewOf(PANE
 
 /**
  * The LoRA picker window (lora_browser.js) for the panel's LoRA card: `opts` = {mode, current, strength, onPick, onUnpick,
- * onPickMany} pass through; the routes, the panel checkpoint's family and "작가 칸에 넣기" (into 작가) are added here.
+ * onPickMany, routedOnly} pass through; the routes, the panel checkpoint's family, "작가 칸에 넣기" (into 작가) and
+ * "Routed 카드에 넣기" (a routed file into the Routed LoRA card, card on; answers the card's note) are added here.
  */
-function loraBrowser({ mode, current, strength, onPick, onUnpick, onPickMany } = {}) {
+function loraBrowser({ mode, current, strength, onPick, onUnpick, onPickMany, routedOnly } = {}) {
   const panel = viewOf(PANEL);
   const onTrigger = panel ? (text) => panel.set((s) => { s.prompt_artist = appendTrigger(s.prompt_artist, text); }, true) : undefined;
+  const onRouted = panel ? (name) => panel.addRouted(name) : undefined;
   const family = unetFamily(panel?.state.unet, loaded.families);
-  return openLoraBrowser({ mode, current, strength, onPick, onUnpick, onPickMany, onTrigger, family, api: loraRoutes });
+  return openLoraBrowser({ mode, current, strength, onPick, onUnpick, onPickMany, onTrigger, onRouted, routedOnly, family, api: loraRoutes });
 }
 
 /** A node class's inputs from `/object_info/<class>` (its COMBO file lists); throws on an HTTP error. */
@@ -300,6 +302,7 @@ function contextFor(comfyClass) {
       reference2,
       reference3,
       loraBrowser,
+      loraRouted: (name) => loraRoutes.routed(name),
       hasRole: (role) => roleNodes().has(role),
       boxLabel: presets.boxLabel,
       boxPreset: presets.boxPreset,

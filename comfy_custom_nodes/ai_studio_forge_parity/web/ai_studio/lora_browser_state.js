@@ -12,6 +12,10 @@ const clampStrength = (v) => {
 };
 const byText = (a, b) => String(a).localeCompare(String(b), "ko");
 
+/** The header algorithm of a routed file (lora_index._algo of routed_lokr.ALGO): the Routed LoRA card's files. */
+export const ROUTED_ALGO = "routed-lokr";
+export const isRoutedAlgo = (algo) => String(algo || "").toLowerCase() === ROUTED_ALGO;
+
 /** Epoch files of a run: numbered epochs ascending, the final file last. */
 function sortEpochs(epochs) {
   return epochs.sort((a, b) => Number(a.final) - Number(b.final) || (a.epoch ?? 0) - (b.epoch ?? 0));
@@ -107,13 +111,14 @@ function buildRuns(items, favorites) {
       byKey.set(key, {
         runKey: key, model: raw.model || "", run: raw.run || "", tree: treePlace(raw.name),
         groupLabel: raw.group_label || raw.group || "",
-        family: null, numEpochs: raw.num_epochs || 0, hasMeta: false, downloaded: false, latestDate: "", epochs: [],
+        family: null, algo: "", numEpochs: raw.num_epochs || 0, hasMeta: false, downloaded: false, latestDate: "", epochs: [],
         // Each epoch file keeps its search text so a run matches when ANY of its files does (ruling R4).
         files: [],
       });
     }
     const run = byKey.get(key);
     run.family = run.family ?? raw.family ?? null;
+    run.algo ||= raw.algo || "";
     run.numEpochs = Math.max(run.numEpochs, raw.num_epochs || 0);
     run.hasMeta = run.hasMeta || Boolean(raw.has_meta);
     run.downloaded = run.downloaded || Boolean(raw.downloaded);
@@ -133,12 +138,16 @@ function buildRuns(items, favorites) {
   }));
 }
 
-/** `query` = text typed in the search box before the index arrived (applied like a typed query). */
-export function initialState({ mode = "add", current = "", family = "", index = {}, prefs, query = "" } = {}) {
+/**
+ * `query` = text typed in the search box before the index arrived (applied like a typed query). `routedOnly`: only routed
+ * files are listed (the Routed LoRA card's "+ routed 파일 추가").
+ */
+export function initialState({ mode = "add", current = "", family = "", index = {}, prefs, query = "", routedOnly = false } = {}) {
   const p = prefs || index.prefs || {};
   const favorites = Array.isArray(p.favorites) ? [...p.favorites] : [];
   let state = {
     mode, family, query: "", folder: "", sort: SORTS.includes(p.sort) ? p.sort : "name", showAll: Boolean(p.show_all),
+    routedOnly: Boolean(routedOnly),
     treeOpen: Array.isArray(p.tree_open) ? [...p.tree_open] : [], closeAfter: Boolean(p.close_after_add),
     favorites, recent: Array.isArray(p.recent) ? [...p.recent] : [],
     // What 최근 사용 (the sort and the folder) shows: `recent` as it was when the window opened. A pick goes into `recent`
@@ -179,6 +188,7 @@ function recentRank(state, run) {
 export function visibleRuns(state) {
   const { folder, query } = state;
   const runs = state.runs.filter((r) => {
+    if (state.routedOnly && !isRoutedAlgo(r.algo)) return false;
     if (!familyVisible(r.family, state.family, state.showAll)) return false;
     if (folder === "*fav") { if (!state.favorites.includes(r.runKey)) return false; }
     else if (folder === "*recent") { if (recentRank(state, r) === Infinity) return false; }

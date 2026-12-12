@@ -481,3 +481,17 @@ test("remember puts the picked stems first, once each, and keeps at most 20", ()
   assert.equal(s.recent.length, 20);
   assert.equal(s.recent[0], "n0");
 });
+
+// ---- pack 1.28.0: the Routed LoRA card's "+ routed 파일 추가" opens the window on routed files only
+test("routedOnly lists only the routed-lokr runs (the index's header algo), whatever the folder", () => {
+  const items = [
+    mi("ANIMA", "routed", "multi7", "multi7_routed1210", "2.9b", { algo: "routed-lokr" }),
+    mi("ANIMA", "LoKr", "@enaa97", "@enaa97_2.9b_lokr", "2.9b"),
+    mi("ANIMA", "LoKr", "bj", "bj_routed", "2.9b", { algo: "Routed-LoKr" }), // case-blind
+  ];
+  const index = { items, prefs: PREFS, board_stars: {}, prompt_labels: {} };
+  const only = initialState({ mode: "add", family: "2.9b", index, prefs: PREFS, routedOnly: true });
+  assert.deepEqual(keys(only), ["ANIMA/LoKr/bj/bj_routed", "ANIMA/routed/multi7/multi7_routed1210"]);
+  assert.deepEqual(keys(reduce(only, { type: "showAll", on: true })).length, 2);
+  assert.equal(keys(initialState({ mode: "add", family: "2.9b", index, prefs: PREFS })).length, 3);
+});

@@ -2,6 +2,7 @@
 // samples, trigger, training info) and the bottom action bar (strength −/+, slider, number and the add / replace / XYZ button),
 // plus the small label helpers the cards share. Drawn with `h()` only; data comes in, clicks go out through `on`.
 // Pure ES module: nothing runs at import (ComfyUI also loads this file as an extension).
+import { isRoutedAlgo } from "./lora_browser_state.js";
 import { h } from "./studio_dom.js";
 
 // "anima" = an ANIMA-folder LoRA of unknown size, "sdxl" = the SDXL folder (lora_index.model_folder_family)
@@ -99,7 +100,9 @@ function preview(ep, detail, labels, thumb, clearPreview) {
  * The detail pane of the selected run. `ctx = {run, ep, info, detail, mode, checked, stars, labels, thumb, on}`:
  * `run` from visibleRuns, `ep` its chosen epoch file, `info` the card info, `detail` the /loras/detail payload (`null` while
  * loading, `{error}` when it failed), `stars`/`labels` the index's board stars / prompt labels of the run (fallback until the
- * detail arrives), `thumb(name, kind, epoch, i) -> url`, `on = {epoch(ep), trigger(text)?, clearPreview()?}`.
+ * detail arrives), `thumb(name, kind, epoch, i) -> url`, `on = {epoch(ep), trigger(text)?, routed(name)?, clearPreview()?}`.
+ * A routed file (header algo routed-lokr) has "Routed 카드에 넣기" (`on.routed(ep.name)`) instead of the trigger line: its
+ * board trigger is the run's (`@multi7`), not one of its artists', which the card switches on.
  */
 export function detailView(ctx) {
   const { run, ep, info = {}, detail, mode, checked = [], thumb, on } = ctx;
@@ -117,6 +120,7 @@ export function detailView(ctx) {
     }, (epochText(e) || "최종") + (e.epoch != null && starred.has(e.epoch) ? " ★" : "")));
   const epochHead = xyz ? `비교할 에폭 체크 (${run.epochs.filter(isOn).length}개)` : "에폭";
   const trigger = String(d?.trigger || info.trigger || "").trim();
+  const routed = isRoutedAlgo(info.algo);
   return h("div", { class: "ais-lb-dbody" },
     h("div", { class: "ais-lb-dhead" },
       h("h2", {}, [run.label, xyz ? "" : epochText(ep)].filter(Boolean).join(" · ")),
@@ -125,11 +129,18 @@ export function detailView(ctx) {
       h("div", { class: "ais-lb-row2" }, h("span", {}, epochHead), starred.size ? h("span", {}, "★ = 보드에서 별 찍은 에폭") : null),
       lone ? h("span", { class: "ais-lb-dim" }, "에폭 정보 없음 (파일 하나)") : h("div", { class: "ais-lb-chips" }, chips)),
     preview(ep, detail, labels, thumb, on.clearPreview),
-    trigger ? h("div", { class: "ais-lb-trigger" },
+    routed ? routedLine(ep, on) : trigger ? h("div", { class: "ais-lb-trigger" },
       h("span", { class: "ais-lb-dim" }, "트리거"), h("code", {}, trigger),
       on.trigger ? h("button", { type: "button", class: "ais-lb-btn", "data-k": "trigger", onClick: () => on.trigger(trigger) }, "작가 칸에 넣기") : null) : null,
     h("dl", { class: "ais-lb-info" }, infoRows(run, info, detail).map(([k, v]) => [h("dt", {}, k), h("dd", { title: v }, v)])),
   );
+}
+
+/** A routed file's line: what it is and "Routed 카드에 넣기" (when the window has a card to put it in). */
+function routedLine(ep, on) {
+  return h("div", { class: "ais-lb-trigger" },
+    h("span", { class: "ais-lb-dim" }, "Routed LoRA · 작가는 카드에서 켜요"),
+    on.routed ? h("button", { type: "button", class: "ais-lb-btn", "data-k": "routed", onClick: () => on.routed(ep.name) }, "Routed 카드에 넣기") : null);
 }
 
 /**

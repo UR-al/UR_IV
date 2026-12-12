@@ -13,6 +13,8 @@ from pathlib import Path
 
 from .studio_adherence import CROSS_ATTN_MODES, CROSS_ATTN_OFF, LORA_BASE_MAX, base_steps
 from .studio_camera import CAMERA_DEFAULT, camera_lora_tag, normalize_camera, with_camera
+from .studio_routed import (ROUTED_DEFAULT, card_runs_for, normalize_routed, packed_triggers, routed_lora_tag, routed_plan,
+                            run_key, run_of)
 from .studio_post_schema import POST_SCHEMA, post_defaults
 from .studio_reference_pair import PAIR_KINDS, REFERENCE_CHARACTERS, pair_runs, pair_text, with_pair
 
@@ -118,6 +120,8 @@ DEFAULT_STATE: dict = {
     },
     # pack 1.27.0 camera card (studio_camera.py): off by default, so a panel saved before it runs as it did
     "camera": {**CAMERA_DEFAULT, "lora": dict(CAMERA_DEFAULT["lora"])},
+    # pack 1.28.0 Routed LoRA card (studio_routed.py): off by default
+    "routed": {**ROUTED_DEFAULT, "files": []},
     "ext": {item["key"]: {"on": False, **{field["key"]: field["default"] for field in item["fields"]}}
             for item in EXT_SCHEMA["extensions"]},
     # What a run's wildcards were written as (studio_wildcards.py): the saved info, never the panel's boxes.
@@ -376,6 +380,7 @@ def normalize_state(raw: object) -> dict:
         }),
         "reference": _reference(raw.get("reference")),
         "camera": normalize_camera(raw.get("camera")),
+        "routed": normalize_routed(raw.get("routed")),
         "ext": _ext(raw.get("ext")),
         "prompt_template": _str(raw.get("prompt_template"), d["prompt_template"]),
         "negative_template": _str(raw.get("negative_template"), d["negative_template"]),
@@ -473,6 +478,33 @@ def without_pair_words(state: dict) -> dict:
     return {**state, "reference": {**reference, "pair": pair}}
 
 
+_ANY_LORA_TAG = re.compile(r"<lora:([^:>]*)[^>]*>")
+
+
+def _without_card_run_tags(prompt: str, runs: set) -> str:
+    """``prompt`` without the hand-written ``<lora:...>`` tags of a run the Routed card applies (pack 1.28.0)."""
+    removed = []
+    runs = {run_key(run) for run in runs}
+
+    def drop(match):
+        if run_key(match.group(1)) in runs:
+            removed.append(match.group(0))
+            return ""
+        return match.group(0)
+
+    out = _ANY_LORA_TAG.sub(drop, prompt)
+    return re.sub(r" {2,}", " ", out).strip() if removed else prompt
+
+
+def _with_packed_triggers(prompt: str, triggers: list) -> str:
+    """The packed file's artist triggers in front of the prompt, those already comma tokens of it left out."""
+    have = {token.strip() for token in prompt.split(",")}
+    new = [t for t in triggers if t not in have]
+    if not new:
+        return prompt
+    return ", ".join(new) + (", " + prompt if prompt else "")
+
+
 def effective_prompt(state: dict) -> str:
     """The assembled prompt plus ``<lora:name:strength>`` tags for enabled list LoRAs not already tagged in it. A 2인
     SnapRef run gets its pair's count tag and left / right clauses in front (``studio_reference_pair.with_pair``); the
@@ -481,9 +513,15 @@ def effective_prompt(state: dict) -> str:
     unet = state.get("unet", "")
     prompt = with_pair(assembled_prompt(state), state.get("reference"), _family_by_name(unet))
     prompt = with_camera(prompt, state.get("camera"), unet)
+    plans = routed_plan(state.get("routed"), unet)
+    runs = card_runs_for(state.get("routed"), unet)
+    if runs:
+        prompt = _without_card_run_tags(prompt, runs)
+        prompt = _with_packed_triggers(prompt, packed_triggers(plans))
     tagged = set(_LORA_TAG.findall(prompt))
     items = [item for item in state.get("loras") or []
-             if item.get("on") and item.get("name") and item["name"] not in tagged]
+             if item.get("on") and item.get("name") and item["name"] not in tagged and run_of(item["name"]) not in runs]
     tags = [f"<lora:{item['name']}:{item['strength']:g}>" for item in items]
     camera_tag = camera_lora_tag(state.get("camera"), unet, tagged | {item["name"] for item in items})
-    return " ".join(([prompt] if prompt else []) + tags + ([camera_tag] if camera_tag else []))
+    card_tags = [routed_lora_tag(plan) for plan in plans]
+    return " ".join(([prompt] if prompt else []) + tags + ([camera_tag] if camera_tag else []) + card_tags)

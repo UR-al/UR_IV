@@ -110,6 +110,33 @@ model chain as they are (they already handle the 28/40/52-block layouts) and
 remaps only a core `LoraLoader` to `ForgeNeoAnimaLoraLoader`. Other LoRA nodes
 (including core `LoraLoaderModelOnly`) are rejected before queueing.
 
+## 1.28.0 changes
+
+- 스튜디오 패널 확장기능 묶음의 카메라 카드 바로 아래에 **Routed LoRA** 카드를 더했다(`routed_view.js`). 기본은 꺼짐이라
+  이전 패널·워크플로는 그대로 돈다. routed 파일을 여러 개 넣고(최대 8), 파일마다 켜기·세기·작가 줄(켜기·세기)·고급(공통
+  자동/수동)을, 카드에서 넘치면 자동으로 줄이기/쓴 그대로를 고른다. 프롬프트에 트리거를 적지 않아도 된다.
+  - 계산(`studio_routed.py` ↔ `routed_plan.js`, golden `routed_plan`·`routed_normalize`·`effective_prompt` 로 숫자까지 묶음):
+    작가 세기는 `routed_lokr_weights.resolve_weights` 규칙(파일 안 L2 상한, 공통 자동 = min(1, 작가 합)), 파일끼리는
+    (세기 × 공통 배율) L2 합이 1 을 넘으면 비율대로 줄인다. append 파일은 부모 칸을 대신하고(부모 작가 설정은 트리거로
+    옮김), 같은 부모의 형제 append 파일은 뒤 파일 공통 0(근사 안내). 두 쪽 모두 `x * x` 와 왼쪽부터 더하기만 써서
+    파이썬 3.11·3.13 과 JS 가 같은 수를 낸다.
+  - 카드는 최종 계수를 `<lora:파일:S:rc=1:sh=a:mf=m:eK=c…>` 태그로 싣고, `AIStudioLoraStack` 은 다시 계산하지 않고
+    `routed_lokr_nodes.apply_card` 로 그대로 적용한다. 카드에 켠 런(에폭 무관)과 그 부모 런의 LoRA 줄·직접 쓴 태그는
+    실행 프롬프트에서 빠진다(줄은 그대로라 카드를 끄면 이전 동작). `rc` 없는 태그는 1.23.1 규칙 그대로.
+  - 묶은 파일(`strip_trigger: false`)의 켠 작가 트리거는 실행 프롬프트 맨 앞에 넣고 다른 파일이 지우지 않는다.
+  - 파일 정보 라우트 `/loras/routed`(헤더만: 트리거·라벨·`strip_trigger`·부모 런), LoRA 창의 routed 파일은
+    "작가 칸에 넣기" 대신 "Routed 카드에 넣기". PNG 기록에 `Routed` 키, 다시 뽑기·X/Y/Z 칸은 카드 끔(태그가 이미 프롬프트에 있음).
+- routed 파일이 `strip_trigger: false` 이면(학습기 `tools/routed_lokr_pack.py` 로 따로 구운 LoRA 들을 묶은 파일 —
+  각 LoRA 는 캡션에 트리거를 넣고 학습됐다) 트리거를 지우지 않는다: 포지티브(이전부터)뿐 아니라 이제 네거티브와
+  하이레스 덮어쓰기·SAM3 프롬프트에서도 그대로 둔다(`_SEEN_TRIGGERS` 에 넣지 않음). `strip_trigger: true`(학습기로
+  학습한 routed 파일 전부)는 이전과 같다.
+- routed 로더의 DoRA 크기 하한(1.25.0 의 `MIN_MAGNITUDE = 1e-6`)을 없앴다. 학습기(`_rebuild_routed_lokr`)·LyCORIS 는
+  하한이 없고, DoRA 학습은 adaLN modulation 행의 크기를 실제로 음수로 남긴다(그 행은 부호가 뒤집힌 채 학습됨).
+  하한은 그 행들을 거의 0 으로 바꿔, 7작가 routed e10 이 학습과 전체 0.2~0.34%·최악 층 6~10% 어긋났다. 이제 트리거
+  하나는 학습기 식과 1e-10 수준으로 같다. NaN/Inf 크기는 망가진 파일로 보고 거부한다(`module_plan`). 학습된 크기가
+  모두 양수여도 `shared_mode=manual` 에서 `shared_strength` 를 1 보다 크게 또는 트리거 합보다 작게 주면 크기가
+  외삽돼 음수가 될 수 있다(그 행은 뒤집힘, 학습기 export 의 외삽과 같은 규칙).
+
 ## 1.27.0 changes
 
 - 스튜디오 패널 확장기능 묶음의 레퍼런스 카드 바로 아래에 **카메라** 카드를 더했다(`camera_view.js`, 입체 위젯
@@ -169,7 +196,7 @@ remaps only a core `LoraLoader` to `ForgeNeoAnimaLoraLoader`. Other LoRA nodes
   - `shared_mode` (`auto` 기본 / `fixed_1` / `manual`): 공통 어댑터 배율 a. `auto` = 트리거를 안 쓰면 1(공통만),
     쓴 트리거가 전부 0 이하면 0(LoRA 끔 — 모델을 패치하지 않고 그대로 돌려줌), 그 밖엔 `min(1, sum c)`. `manual` 은
     `shared_strength`. a 는 공통 가지(`a*dW_shared`)와 함께 DoRA 크기도 베이스 쪽으로 옮긴다:
-    `m = ||W0||_row + a*(dora_scale - ||W0||_row) + sum c_e/max(1, sum c) * expert_dora_delta[e]` (최소 1e-6). 합이 1을
+    `m = ||W0||_row + a*(dora_scale - ||W0||_row) + sum c_e/max(1, sum c) * expert_dora_delta[e]` (하한 없음, 1.28.0). 합이 1을
     넘는 섞기(l2·off)에서도 크기는 학습된 전문가 크기들 사이에 머문다. 트리거 하나를 1로 쓰면 예전과 똑같은 식이다.
   - `selection` 출력은 한 줄 요약: `trigger | l2<=1.0 | shared=1.00 | @A:1.50->0.83, @B:1.00->0.55`
     (상한에 걸린 작가는 `쓴 값->실제 값`), 트리거 없음은 `shared only (no trigger)`, 전부 0 이하는 `disabled (all <= 0)`.

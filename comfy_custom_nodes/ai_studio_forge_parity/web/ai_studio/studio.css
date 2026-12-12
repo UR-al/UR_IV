@@ -317,6 +317,25 @@ textarea.ais-negative { min-height: 34px; overflow: hidden; }
 .ais-cam-tags { background: #1d1d1d; border: 1px solid #3f5c4a; border-radius: 6px; padding: 7px 9px; font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; line-height: 1.55; color: #d8f3e3; white-space: pre-wrap; word-break: break-word; min-height: 20px; }
 .ais-cam-final { font-size: 11px; color: #8a8a8a; line-height: 1.5; white-space: pre-wrap; word-break: break-word; max-height: 6.2em; overflow: auto; }
 
+/* Routed LoRA card (pack 1.28.0, routed_view.js) */
+.ais-rt-body { display: flex; flex-direction: column; gap: 8px; }
+.ais-rt-body.ais-rt-idle .ais-rt-file, .ais-rt-body.ais-rt-idle .ais-rt-final { opacity: 0.6; }
+.ais-rt-file { display: flex; flex-direction: column; gap: 5px; background: #202020; border: 1px solid #333; border-radius: 8px; padding: 8px 10px; }
+.ais-rt-file.off .ais-rt-artists { opacity: 0.55; }
+.ais-rt-file-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ais-rt-file-name { flex: 1; min-width: 0; color: #e6e6e6; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ais-rt-file-name.missing { color: #f0b37a; }
+.ais-rt-artists { display: flex; flex-direction: column; gap: 4px; padding-left: 14px; }
+.ais-rt-artist { display: grid; grid-template-columns: auto minmax(0, 0.8fr) minmax(0, 1.2fr) auto; align-items: center; gap: 8px; }
+.ais-rt-artist.off .ais-rt-artist-label, .ais-rt-artist.off .ais-rt-trigger { color: #8a8a8a; }
+.ais-rt-artist-label { min-width: 0; color: #d8d8d8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ais-rt-trigger { min-width: 0; font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; color: #93c5fd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ais-rt-more { text-align: left; }
+.ais-rt-file-notes:empty, .ais-rt-notes:empty { display: none; }
+.ais-rt-note { color: #f0b37a; }
+.ais-rt-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ais-rt-final { font-size: 11px; color: #8a8a8a; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+
 /* result column */
 .ais-result { background: #2b2b2b; border: 1px solid #3d3d3d; }
 .ais-progress { padding: 8px 12px 0; display: flex; flex-direction: column; gap: 5px; flex-shrink: 0; }

@@ -133,13 +133,15 @@ def routed_spec(path: str) -> Optional[RoutedSpec]:
     return spec
 
 
-def load_routed(path: str) -> _Loaded:
+def load_routed(path: str, *, register_triggers: bool = True) -> _Loaded:
     """The routed file's tensors (one shared LRU of ``_CACHE_SIZE`` files for every node in the process)."""
     stamp = _stamp(path)
     with _LOCK:
         hit = _FILES.get(stamp)
         if hit is not None:
             _FILES.move_to_end(stamp)
+            if register_triggers and hit.spec.strip_trigger:     # cached earlier by a card load that did not register
+                _SEEN_TRIGGERS.update(hit.spec.triggers)
             return hit
     comfy_utils = importlib.import_module("comfy.utils")
     tensors, metadata = comfy_utils.load_torch_file(path, safe_load=True, return_metadata=True)
@@ -150,7 +152,8 @@ def load_routed(path: str) -> _Loaded:
         _FILES.move_to_end(stamp)
         while len(_FILES) > _CACHE_SIZE:
             _FILES.popitem(last=False)
-        _SEEN_TRIGGERS.update(loaded.spec.triggers)
+        if register_triggers and loaded.spec.strip_trigger:        # a file that keeps its trigger (packed independent LoRAs) was trained on it
+            _SEEN_TRIGGERS.update(loaded.spec.triggers)
     return loaded
 
 
@@ -166,8 +169,8 @@ class RoutedLokrFiles:
     def spec_for(self, path: str) -> Optional[RoutedSpec]:
         return routed_spec(path)
 
-    def load(self, path: str) -> _Loaded:
-        return load_routed(path)
+    def load(self, path: str, register_triggers: bool = True) -> _Loaded:
+        return load_routed(path, register_triggers=register_triggers)
 
 
 _UNLOAD_HOOK_MARK = "_aistudio_releases_routed_lokr_cache"
@@ -326,7 +329,8 @@ def route_and_apply(model, path: str, text: str, strength: float, *, position: O
                     expert: Optional[int] = None, route_text: Optional[str] = None,
                     files: Optional[RoutedLokrFiles] = None, first: bool = True,
                     shared_scale: float = 1.0, norm_mode: Optional[str] = None, norm_limit: float = 1.0,
-                    shared_mode: str = "auto", shared_strength: float = 1.0) -> RoutedResult:
+                    shared_mode: str = "auto", shared_strength: float = 1.0,
+                    keep: frozenset = frozenset()) -> RoutedResult:
     """Pick the expert (explicit position/expert, else the trigger in ``route_text`` — default ``text``), remove the
     file's triggers from ``text``, patch the model.
 
@@ -340,7 +344,8 @@ def route_and_apply(model, path: str, text: str, strength: float, *, position: O
 
     An explicit ``position``/``expert`` wins over a trigger; the trigger is still removed so it never reaches the
     text encoder (training never encoded it).  ``route_text`` lets a stack route several files on the original prompt
-    while their triggers are removed cumulatively.
+    while their triggers are removed cumulatively.  ``keep`` (the stack path only) = triggers a packed card file uses:
+    they stay in ``text``.
     """
     loaded = (files or RoutedLokrFiles()).load(path)
     spec = loaded.spec
@@ -364,7 +369,8 @@ def route_and_apply(model, path: str, text: str, strength: float, *, position: O
             LOGGER.warning("routed-lokr %s: several triggers (%s) blend their experts — a mix training never saw",
                            name, ", ".join(spec.triggers[e] for e, _w in weights))
     if not capped:
-        stripped = strip_triggers(text, spec.triggers, spec.separator) if spec.strip_trigger else text
+        stripped = (strip_triggers(text, [t for t in spec.triggers if t not in keep], spec.separator)
+                    if spec.strip_trigger else text)
         description = describe_selection(spec, weights)
         if float(shared_scale) != 1.0:
             description += f", shared {float(shared_scale):g}"
@@ -385,6 +391,30 @@ def route_and_apply(model, path: str, text: str, strength: float, *, position: O
         magnitude = (resolved.shared, resolved.magnitude_factor)
     patched = apply_routed(model, loaded.tensors, spec, resolved.coefs, strength, loaded.metadata, first=first,
                            shared_scale=resolved.shared, magnitude=magnitude)
+    return RoutedResult(patched, stripped, description)
+
+
+def apply_card(model, path: str, text: str, strength: float, card, *, keep: frozenset = frozenset(),
+               files: Optional[RoutedLokrFiles] = None) -> RoutedResult:
+    """Apply a routed file exactly as the panel's Routed LoRA card computed it (``card`` = parsed ``rc=1`` tag options).
+
+    The numbers are final: no routing from the prompt, no cap, no automatic shared factor.  The file's triggers are
+    removed from ``text`` when it strips them, except those in ``keep`` (triggers a packed file also uses).  The file
+    is not added to the seen-trigger set: the card owns which triggers stay in the prompt."""
+    loaded = (files or RoutedLokrFiles()).load(path, register_triggers=False)
+    spec = loaded.spec
+    name = os.path.basename(path)
+    for index, _coef in card.coefs:
+        if not 0 <= int(index) < spec.num_experts:
+            raise RoutedLokrError(f"{name}: card expert e{index} is outside 0..{spec.num_experts - 1}")
+    stripped = text
+    if spec.strip_trigger:
+        stripped = strip_triggers(text, [t for t in spec.triggers if t not in keep], spec.separator)
+    experts = ", ".join(f"{spec.triggers[k]} {c:g}" for k, c in card.coefs) or "no expert"
+    description = f"card {experts}, shared {card.shared:g}"
+    LOGGER.info("routed-lokr %s: %s, strength %g", name, description, float(strength))
+    patched = apply_routed(model, loaded.tensors, spec, card.coefs, strength, loaded.metadata, first=False,
+                           shared_scale=card.shared, magnitude=(card.shared, card.magnitude_factor))
     return RoutedResult(patched, stripped, description)
 
 

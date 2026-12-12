@@ -109,7 +109,7 @@ class AIStudioLoraStack:
         path = str(path)
         return path if routed_spec(path) is not None else None
 
-    def _apply_routed(self, model, path, tag, positive_text, route_text):
+    def _apply_routed(self, model, path, tag, positive_text, route_text, keep=frozenset()):
         """Routed-lokr: the tag's ``era=`` position, else the trigger word in the prompt as written (``route_text``)
         picks the expert; the file's triggers are removed from ``positive_text`` (training never encoded them).
         The file has no text-encoder part."""
@@ -130,10 +130,40 @@ class AIStudioLoraStack:
                 kwargs["shared_scale"] = float(shared)
             except ValueError as exc:
                 raise RoutedLokrError(f"<lora:{tag.name}:...:shared={shared}> needs a number (e.g. shared=0.5)") from exc
+        if keep:                                  # triggers a packed card file uses stay
+            kwargs["keep"] = keep
         _note_stack_routing_once()
         result = route_and_apply(model, path, positive_text, tag.strength_model, position=position,
                                  route_text=route_text, first=False, **kwargs)
         return result.model, result.text
+
+    def _plan_cards(self, resolved):
+        """``({id(tag): CardOptions}, keep)`` for the ``rc=1`` tags of routed files.  ``keep`` = the triggers a packed
+        file (``strip_trigger`` false) uses through its card experts: no other file removes them."""
+        from .routed_lokr import RoutedLokrError
+        from .routed_lokr_nodes import routed_spec
+        from .studio_routed import parse_card_options
+
+        cards: dict = {}
+        keep: set = set()
+        for tag, _file_name, routed_path in resolved:
+            if routed_path is None:
+                continue
+            try:
+                card = parse_card_options(tag.options)
+            except ValueError as exc:
+                raise RoutedLokrError(f"<lora:{tag.name}:...:rc=1> {exc}") from exc
+            if card is None:
+                continue
+            cards[id(tag)] = card
+            spec = routed_spec(routed_path)
+            if spec is None or spec.strip_trigger:
+                continue
+            for index, _coef in card.coefs:
+                if not 0 <= index < len(spec.triggers):
+                    raise RoutedLokrError(f"<lora:{tag.name}:...> expert e{index} is outside 0..{len(spec.triggers) - 1}")
+                keep.add(spec.triggers[index])
+        return cards, frozenset(keep)
 
     def _locate(self, available):
         """``tag -> (file list entry, full path, is routed)`` for the mix steps (None when the file is not there)."""
@@ -189,14 +219,25 @@ class AIStudioLoraStack:
             # Routed files first: their DoRA normalises the weight the MODEL came with, and the other LoRAs then add
             # on top (the result a bake gives, whatever the tag order); their patches still end the lists, which is
             # what AIStudioLoraControl's LoRA spans expect.
+            cards, keep = self._plan_cards(resolved)
             for tag, _file_name, routed_path in resolved:
                 if routed_path is not None:
                     from .routed_lokr import strip_triggers
-                    from .routed_lokr_nodes import routed_spec
+                    from .routed_lokr_nodes import apply_card, routed_spec
 
-                    model, positive_text = self._apply_routed(model, routed_path, tag, positive_text, route_text)
                     spec = routed_spec(routed_path)
-                    negative_text = strip_triggers(negative_text, spec.triggers, spec.separator)
+                    card = cards.get(id(tag))
+                    if card is not None:          # the panel's card: its numbers are final
+                        result = apply_card(model, routed_path, positive_text, tag.strength_model, card, keep=keep)
+                        model, positive_text = result.model, result.text
+                        if spec is not None and spec.strip_trigger:
+                            negative_text = strip_triggers(negative_text, [t for t in spec.triggers if t not in keep],
+                                                           spec.separator)
+                        continue
+                    model, positive_text = self._apply_routed(model, routed_path, tag, positive_text, route_text, keep)
+                    if spec is not None and spec.strip_trigger:   # packed independent LoRAs keep their trigger
+                        negative_text = strip_triggers(negative_text, [t for t in spec.triggers if t not in keep],
+                                                       spec.separator)
             for tag, file_name, routed_path in resolved:
                 if routed_path is not None:
                     continue

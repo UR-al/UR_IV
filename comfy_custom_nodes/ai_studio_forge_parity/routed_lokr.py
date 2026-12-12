@@ -430,16 +430,15 @@ def branch_delta(branch: tuple, shape: Sequence[int], torch, device) -> Any:
     return kron.reshape(out_dim, in_dim) * scale
 
 
-MIN_MAGNITUDE = 1e-6
-
-
 def effective_delta(w0, shared: tuple, experts: Sequence[tuple], dora_scale, torch, *,
                     shared_magnitude: Optional[float] = None, magnitude_factor: float = 1.0) -> Any:
     """fp32 ``W' - W0`` for one module.  ``experts`` = ``((coef, branch, dora_delta_row_or_None), ...)``.
 
-    The DoRA magnitude is ``base + sum coef * magnitude_factor * row`` (at least ``MIN_MAGNITUDE``), ``base`` =
-    ``dora_scale`` (the trained shared magnitude), or with ``shared_magnitude`` = a the base row norm moved a of the
-    way to it, ``||W0|| + a * (dora_scale - ||W0||)`` (a = 0: the base weight's own norm)."""
+    The DoRA magnitude is ``base + sum coef * magnitude_factor * row``, ``base`` = ``dora_scale`` (the trained shared
+    magnitude), or with ``shared_magnitude`` = a the base row norm moved a of the way to it,
+    ``||W0|| + a * (dora_scale - ||W0||)`` (a = 0: the base weight's own norm).  No floor, like the trainer
+    (``_rebuild_routed_lokr``) and LyCORIS: DoRA training leaves some magnitudes negative (adaLN modulation rows), which
+    flips that row as trained, and m = 0 zeroes it (pack 1.25.0-1.27.0 clamped at 1e-6 and changed those rows)."""
     device = w0.device
     w0f = w0.to(dtype=torch.float32)
     shape = tuple(w0f.shape)
@@ -455,7 +454,6 @@ def effective_delta(w0, shared: tuple, experts: Sequence[tuple], dora_scale, tor
     for coef, _branch, row in experts:
         if row is not None:
             magnitude = magnitude + (float(coef) * float(magnitude_factor)) * row.to(device=device, dtype=torch.float32)
-    magnitude = torch.clamp(magnitude, min=MIN_MAGNITUDE)
     combined = w0f + delta
     denom = torch.linalg.vector_norm(combined, dim=1, keepdim=True) + torch.finfo(torch.float32).eps
     return combined * (magnitude / denom) - w0f
@@ -476,6 +474,9 @@ def module_plan(tensors: Mapping[str, Any], module: str, spec: RoutedSpec,
         raise RoutedLokrError(f"{module}.dora_scale: expected [out, 1], got {tuple(dora_scale.shape)}")
     if delta_rows is not None and (delta_rows.ndim != 3 or int(delta_rows.shape[0]) != spec.num_experts):
         raise RoutedLokrError(f"{module}.expert_dora_delta: expected [{spec.num_experts}, out, 1], got {tuple(delta_rows.shape)}")
+    for name, values in (("dora_scale", dora_scale), ("expert_dora_delta", delta_rows)):
+        if values is not None and not bool(values.isfinite().all()):      # a damaged file, not a trained value
+            raise RoutedLokrError(f"{module}.{name} holds NaN/Inf; the file is damaged")
     experts = tuple(
         (float(coef), pack_branch(tensors, f"{module}.experts.{e}"), (delta_rows[e] if delta_rows is not None else None))
         for e, coef in weights

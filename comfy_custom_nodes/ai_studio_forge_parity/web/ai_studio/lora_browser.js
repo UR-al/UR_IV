@@ -45,11 +45,14 @@ let openWindow = null; // the window on screen; one at a time
  * `pick = {name: stem, strength, label}`, `picks = [{name: stem, strength: null}]`. `current` = the stem (or list entry) a
  * replace starts on, `family` = the checkpoint's family, `strength` (optional) the row's strength to start from (null = no
  * strength controls: an XYZ row keeps its own strength),
- * `onTrigger(text)` = "작가 칸에 넣기". `api = {index(fresh), detail(name), thumbUrl(name, kind, epoch, i), savePrefs(prefs),
+ * `onTrigger(text)` = "작가 칸에 넣기"; `onRouted(name)` = "Routed 카드에 넣기" of a routed file (its list entry; answers or resolves to
+ * the card's note, "" = put in), shown instead of 작가 칸에 넣기 for those files. `routedOnly`: only routed files are listed.
+ * `api = {index(fresh), detail(name), thumbUrl(name, kind, epoch, i), savePrefs(prefs),
  * clearPreview?(runKey)}` (promises of the route payloads; `epoch`/`i` may be undefined = the route's default).
  */
 export function openLoraBrowser(opts = {}) {
-  const { mode = "add", current = "", family = "", api, onPick, onUnpick, onPickMany, onTrigger, strength } = opts;
+  const { mode = "add", current = "", family = "", api, onPick, onUnpick, onPickMany, onTrigger, strength, routedOnly = false } = opts;
+  const onRouted = mode === "xyz" ? undefined : opts.onRouted; // an X/Y/Z axis has no Routed card to put a file in
   openWindow?.close();
   const doc = document;
   const opener = doc.activeElement;
@@ -146,7 +149,7 @@ export function openLoraBrowser(opts = {}) {
       coverOf = coverVersions(index);
       const prefs = index.prefs || {};
       // first load: text typed while the index was loading (the first build can take ~10 s) counts as a typed query
-      const next = initialState({ mode, current, family, index, prefs, query: state ? "" : search.value });
+      const next = initialState({ mode, current, family, index, prefs, query: state ? "" : search.value, routedOnly });
       if (!state) {
         userShowAll = prefs.show_all === true;
         treeOpen = prefs.tree_open === true; // Python keeps tree_open as a flag: the folded tree (narrow window) is open
@@ -256,7 +259,7 @@ export function openLoraBrowser(opts = {}) {
     }), search, dialog);
     const shownFamilies = familiesShown(family).map(familyLabel).join(" + "); // "2.9B + Anima": an Anima checkpoint also takes ANIMA-folder LoRAs
     summary.textContent = `${runs.length}개 런` + (state.showAll ? " · 모든 모델" : family ? ` · ${shownFamilies} + 계열 모름` : "")
-      + (hidden && !state.showAll ? ` · 다른 계열 ${hidden}개 숨김` : "");
+      + (hidden && !state.showAll ? ` · 다른 계열 ${hidden}개 숨김` : "") + (routedOnly ? " · routed 만" : "");
     const key = listKey(state, runs);
     const reset = shownList !== "" && key !== shownList; // a new list starts at the top, then shows the selected card
     shownList = key;
@@ -305,6 +308,7 @@ export function openLoraBrowser(opts = {}) {
             dispatch({ type: "epoch", value }); // in xyz the samples follow the last chip touched
           },
           trigger: onTrigger ? (text) => { onTrigger(text); showToast(`작가 칸에 넣음: ${text}`); } : null,
+          routed: onRouted && run ? (name) => putRouted(name, [run.label, epochText(ep)].filter(Boolean).join(" · ")) : null,
           clearPreview: api.clearPreview && run ? () => clearPreview(run) : null,
         },
       })), dialog);
@@ -317,6 +321,12 @@ export function openLoraBrowser(opts = {}) {
       const text = mode === "replace" ? "이걸로 바꾸기" : `+ ${epochText(ep) ? `${epochText(ep)} ` : ""}추가${state.closeAfter ? "하고 닫기" : ""}`;
       actions.update({ strength: state.strength, text, disabled: !ep, title: pick?.label || "" });
     }
+  }
+
+  /** "Routed 카드에 넣기": the card's note comes back as the toast ("" = it went in). */
+  function putRouted(name, label) {
+    Promise.resolve().then(() => onRouted(name)).then((note) => showToast(note || `Routed 카드에 넣음: ${label}`),
+      (err) => showToast(`넣지 못했어요: ${errText(err)}`));
   }
 
   function showToast(text) {

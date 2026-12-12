@@ -42,6 +42,7 @@ from dataclasses import dataclass, field
 from .dora_infer_mode import MODE_LABELS, mode_key
 from .studio_lora_tags import parse_lora_tags, resolve_lora_name
 from .studio_camera import without_camera
+from .studio_routed import without_routed
 from .studio_choices import unet_family
 from .studio_state import (ATTENTION_MODES, EXT_SCHEMA, NEGATIVE_SWITCH, effective_negative, effective_prompt, generation_size,
                            inpaint_by_detailer, normalize_state, single_prompt, without_pair_words)
@@ -469,6 +470,7 @@ def plan_xyz(state: dict, axes: list, options: dict, *, rng: random.Random, fami
         base.update(single_prompt(prompt), loras=[])
         base = without_pair_words(base)  # the 2인 words are in the baked prompt: the cells add none again
         base = without_camera(base)  # so are the camera card's words and LoRA tag (pack 1.27.0)
+        base = without_routed(base)  # and the Routed card's tags and packed triggers (pack 1.28.0)
         searches = [values[0] if axis.spec.id == "prompt_sr" else None for axis, values in zip(parsed, resolved)]
         find_file = xyz_lora.file_finder(_lora_file_list(loras)()) if any(axis.spec.id == "lora" for axis in parsed) else None
         cells = []

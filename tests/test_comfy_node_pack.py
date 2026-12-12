@@ -247,7 +247,7 @@ class TestBundledComfyNodePack(unittest.TestCase):
         self.assertEqual(PACK_VERSION, bundled_pack.__version__)
 
     def test_adherence_release_is_1_17_0(self):
-        self.assertEqual(bundled_pack.__version__, "1.27.0")
+        self.assertEqual(bundled_pack.__version__, "1.28.0")
         root = Path(__file__).resolve().parent.parent
         source = (root / "core" / "comfy_node_pack.py").read_text(encoding="utf-8")
         self.assertIn("# 1.17.0: the studio's prompt adherence controls", source)
@@ -260,7 +260,6 @@ class TestBundledComfyNodePack(unittest.TestCase):
 
     def test_camera_card_release_is_1_27_0(self):
         """1.27.0 = the studio's 카메라 card: weighted camera tags in the bsk camera LoRA's format, its LoRA switch."""
-        self.assertEqual(PACK_VERSION, "1.27.0")
         root = Path(__file__).resolve().parent.parent
         source = (root / "core" / "comfy_node_pack.py").read_text(encoding="utf-8")
         self.assertIn("# 1.27.0: the studio's 카메라 card (studio_camera.py / camera_plan.js)", source)
@@ -269,6 +268,20 @@ class TestBundledComfyNodePack(unittest.TestCase):
         changes = " ".join(readme.split("## 1.27.0 changes", 1)[1].split("\n## ", 1)[0].split())
         for text in ("`camera_plan.js`", "`studio_camera.py`", "`camera_widget.js`", "`camera_view.js`", "`Camera`",
                      "`anima_npu_lora_bsk_co-00001160`", "정면"):
+            with self.subTest(readme=text):
+                self.assertIn(text, changes)
+
+    def test_routed_card_release_is_1_28_0(self):
+        """1.28.0 = the studio's Routed LoRA card, routed files keeping their trigger, no DoRA magnitude floor."""
+        self.assertEqual(PACK_VERSION, "1.28.0")
+        root = Path(__file__).resolve().parent.parent
+        source = (root / "core" / "comfy_node_pack.py").read_text(encoding="utf-8")
+        self.assertIn("# 1.28.0: the studio's Routed LoRA card (studio_routed.py / routed_plan.js / routed_view.js)", source)
+        readme = (root / "comfy_custom_nodes" / "ai_studio_forge_parity" / "README.md").read_text(encoding="utf-8")
+        self.assertLess(readme.index("## 1.28.0 changes"), readme.index("## 1.27.0 changes"))
+        changes = " ".join(readme.split("## 1.28.0 changes", 1)[1].split("\n## ", 1)[0].split())
+        for text in ("`studio_routed.py`", "`routed_plan.js`", "`routed_view.js`", "`routed_lokr_nodes.apply_card`", "`/loras/routed`",
+                     "`Routed`", "`MIN_MAGNITUDE = 1e-6`", "`strip_trigger: false`"):
             with self.subTest(readme=text):
                 self.assertIn(text, changes)
 

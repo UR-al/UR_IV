@@ -1224,3 +1224,19 @@ test("camera card tags and normalizer match Python (golden, pack 1.27.0)", async
     assert.deepEqual(normalizeCamera(camera), expected, JSON.stringify(camera));
   }
 });
+
+test("Routed card plan, tags and normalizer match Python (golden, pack 1.28.0)", async () => {
+  const { cardRunsFor, normalizeRouted, packedTriggers, routedLoraTag, routedPlan, routedSummary } = await import("../web/ai_studio/routed_plan.js");
+  for (const { routed, expected } of golden.routed_normalize) {
+    assert.deepEqual(normalizeRouted(routed), expected, JSON.stringify(routed));
+  }
+  assert.ok(golden.routed_plan.length > 20);
+  for (const { name, routed, unet, plans: expected, tags, packed, runs, summary } of golden.routed_plan) {
+    const plans = routedPlan(routed, unet);
+    assert.deepEqual(plans, expected, name); // the floats exactly: the same operation order as studio_routed.py
+    assert.deepEqual(plans.map(routedLoraTag), tags, name);
+    assert.deepEqual(packedTriggers(plans), packed, name);
+    assert.deepEqual([...cardRunsFor(routed, unet)].sort(), runs, name);
+    assert.equal(routedSummary(plans), summary, name);
+  }
+});

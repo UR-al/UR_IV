@@ -129,6 +129,15 @@ def _check_mode(value: str, choices: Sequence[str], name: str) -> str:
     return mode
 
 
+def _sum(values: Iterable[float]) -> float:
+    """Left to right, as routed_plan.js adds: the builtin sum() is compensated from Python 3.12, so the venv's 3.11 and
+    ComfyUI's 3.13 would differ in the last bit (12-12 ruling)."""
+    total = 0.0
+    for value in values:
+        total += value
+    return total
+
+
 def cap_weights(weights: Sequence[tuple[int, float]], norm_mode: str = "l2",
                 norm_limit: float = 1.0) -> tuple[tuple[tuple[int, float], ...], bool]:
     """``((expert, c), ...), capped``: the positive weights, scaled down to ``norm_limit`` when their l2 / l1 norm is
@@ -153,7 +162,7 @@ def resolve_weights(weights: Sequence[tuple[int, float]], *, matched: bool, norm
     """The coefficients for ``weights`` (``((expert, w), ...)`` as written; ``matched`` = a trigger or an explicit
     expert/era selection was given, even when every weight is <= 0)."""
     coefs, capped = cap_weights(weights, norm_mode, norm_limit)
-    total = sum(c for _e, c in coefs)
+    total = _sum(c for _e, c in coefs)
     mode = _check_mode(shared_mode, SHARED_MODES, "shared_mode")
     if mode == "fixed_1":
         shared = 1.0

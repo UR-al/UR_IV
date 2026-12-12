@@ -4,12 +4,13 @@
 import { dropBlockedExt, extMemory, renderExtensions } from "./ext_view.js";
 import { nodeInstalled, referenceBlock, renderReference } from "./reference_view.js";
 import { cameraBlock, cameraLoraMissing, renderCamera } from "./camera_view.js";
+import { addRoutedPick, renderRouted, routedBlock, routedFileBlock } from "./routed_view.js";
 import { createAutocomplete } from "./studio_autocomplete.js";
 import { addSession, listedStem, replaceRow, rowFace } from "./lora_rows.js";
 import { hiresCard, hiresSizeText, postCard } from "./post_view.js";
 import { labelMark } from "./preset_logic.js";
 import { FAMILY_LABELS } from "./studio_ext.js";
-import { BOX_LABELS, BOX_SWITCHES, CROSS_ATTN_MODES, DORA_MODES, INPAINT_FILLS, LORA_BASE_MAX, MOSS_SKIP_LAYER, PROMPT_SWITCHES, defaultModel, inpaintByDetailer, familyHasNegpip, imageSize, modelFamily, negpipKey, pickCheckpoint, sizeStep, withDefaults } from "./studio_logic.js";
+import { BOX_LABELS, BOX_SWITCHES, CROSS_ATTN_MODES, DORA_MODES, INPAINT_FILLS, LORA_BASE_MAX, MOSS_SKIP_LAYER, PROMPT_SWITCHES, defaultModel, fileStem, inpaintByDetailer, familyHasNegpip, imageSize, modelFamily, negpipKey, pickCheckpoint, sizeStep, withDefaults } from "./studio_logic.js";
 import { pulledState } from "./studio_settings.js";
 import { autoGrow, card, guardCanvasKeys, h, numberBox, optionItems, pill, row, select } from "./studio_dom.js";
 
@@ -73,7 +74,8 @@ export class PanelView {
    * picked in the gallery, or null>, `engineRoom` {collapsed(),
    * toggle()}, `i2i` {get(), set(value), url(value), upload(file) -> {name, width, height}, maskEditor()},
    * `reference`, `reference2`, `reference3` {url(value), upload(file) -> {name}} (the reference images' nodes),
-   * `loraBrowser({mode, current, strength, onPick, onUnpick, onPickMany})` (the LoRA picker window; studio_main adds the rest),
+   * `loraBrowser({mode, current, strength, onPick, onUnpick, onPickMany, routedOnly})` (the LoRA picker window; studio_main adds the rest),
+   * optional `loraRouted(entry)` -> Promise of the `/loras/routed` answer of a LoRA list entry (the Routed LoRA card),
    * optional `boxLabel(key, anchorEl)`: a prompt-card name was pressed (`key`: a box of studio_logic BOX_SWITCHES, `anchorEl`:
    * the name's button). With it the names are buttons, without it plain text.
    * Optional `boxPreset(key, text)` -> the preset whose text is the box's, null when there is none, undefined while the presets
@@ -200,6 +202,7 @@ export class PanelView {
     else {
       this.sizeText?.replaceChildren(hiresSizeText(this.state)); // no redraw: it would take the focus from the size boxes
       this.extMemory.cameraRefresh?.(); // the camera card's prompt line follows the prompt boxes and the LoRA card
+      this.extMemory.routedRefresh?.(); // the Routed LoRA card's notes follow the prompt boxes
     }
   }
 
@@ -220,6 +223,9 @@ export class PanelView {
     if (referenceBlock(this.family, state.reference.method, this.ctx.hasRole)) state.reference.on = false;
     if (cameraBlock(this.family)) state.camera.on = false;
     if (cameraLoraMissing(state.camera.lora, this.choices.loras)) state.camera.lora.on = false; // tags only, as the card says
+    if (routedBlock(this.family)) state.routed.on = false;
+    // a card file the list lacks or the route refused runs off, that file only (the card says why; the others run)
+    for (const file of state.routed.files) if (routedFileBlock(file.name, this.choices.loras, this.extMemory)) file.on = false;
     // 2인 needs the second picture role (the panel shows 1인 there): run, prompt and infotext all read 1인
     if (this.ctx.hasRole && !this.ctx.hasRole("reference_image_2")) state.reference.characters = "one";
     dropBlockedExt(state.ext, this.ctx.hasRole, this.family);
@@ -633,8 +639,39 @@ export class PanelView {
         refreshLoras: () => this.refreshLoras(),
         loraCtlBlocked: Boolean(this.loraCtlBlock()), // an old graph has no LoRA control: nothing holds the camera LoRA back
         runState: () => this.getState(), // the card's prompt line: exactly what a run sends
-      })],
+      }), renderRouted(s, this.routedView())],
     });
+  }
+
+  /** What routed_view.js draws and edits with. */
+  routedView() {
+    return {
+      set: (mutate, rerender) => this.set(mutate, rerender),
+      family: this.family,
+      memory: this.extMemory,
+      rerender: () => this.scheduleRender(),
+      loras: this.choices.loras || [],
+      fetchRouted: this.ctx.loraRouted ? (name) => this.routedMeta(name) : null,
+      pickRouted: this.ctx.loraBrowser ? (onPick, onUnpick) => this.ctx.loraBrowser({ mode: "add", routedOnly: true, strength: null, onPick, onUnpick }) : null,
+      runState: () => this.getState(), // 실제 적용 and the notes: exactly what a run sends
+    };
+  }
+
+  /** The LoRA list entry of a stem (the routes take entries); a name the list does not have goes as it is. */
+  loraEntry(name) {
+    const entries = (this.choices.loras || []).map(String);
+    return entries.find((entry) => entry === name) || entries.find((entry) => fileStem(entry) === name) || name;
+  }
+
+  /** The `/loras/routed` answer of a stem or list entry; one the panel's list lacks (newer than it) reads the list again first. */
+  routedMeta(name) {
+    const ask = () => this.ctx.loraRouted(this.loraEntry(name));
+    return this.loraEntry(name) !== name || (this.choices.loras || []).includes(name) ? ask() : this.refreshLoras().then(ask);
+  }
+
+  /** The LoRA window's "Routed 카드에 넣기" (`name`: a list entry): the file into the card, the card and its slot on; answers the note. */
+  addRouted(name) {
+    return addRoutedPick(this.routedView(), name, { cardOn: true });
   }
 
   // ------------------------------------------------------------------------------------------- 엔진룸

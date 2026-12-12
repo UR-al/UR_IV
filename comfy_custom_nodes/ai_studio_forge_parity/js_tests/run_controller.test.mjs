@@ -1120,3 +1120,42 @@ test("same seed does not add the panel's camera words to a PNG record's prompt",
   await controller.sameSeed({ image: ref("s.png"), record: { state, seed: 10 } });
   assert.equal(api.queued[1].data.output[ROLE_IDS.lora_stack].inputs.positive, `${CAMERA_WORDS} from the session`);
 });
+
+// ------------------------------------------------------------------------------------------- Routed LoRA 카드 (pack 1.28.0)
+
+const ROUTED_ON = {
+  on: true, cap: "auto",
+  files: [{ on: true, name: "multi7-000015", strength: 1, shared: "auto", artists: { "@enaa97": 1 },
+    meta: { triggers: ["@enaa97", "@oro9"], labels: ["ena", "oro9"], strip_trigger: true, run: "multi7", parents: [] } }],
+};
+const ROUTED_TAG = "<lora:multi7-000015:1:rc=1:sh=1:mf=1:e0=1>";
+const ROUTED_PNG = `1girl ${ROUTED_TAG}\nSteps: 32, Seed: 42, Size: 832x1216`;
+// the panel's card now (Ena at 0.5): a PNG record must not take it, even though its tag would replace the typed one
+const ROUTED_NOW = { ...ROUTED_ON, files: [{ ...ROUTED_ON.files[0], artists: { "@enaa97": 0.5 } }] };
+
+test("a gallery run of a PNG record leaves the Routed card off: its tag is already in the record's prompt", () => {
+  const panel = { ...PICKS, prompt: "now", routed: ROUTED_ON };
+  const fromPng = postRunState({ ...PICKS, prompt: `1girl ${ROUTED_TAG}`, seed: 3 }, panel, "upscale");
+  assert.equal(fromPng.routed.on, false);
+  assert.deepEqual(fromPng.routed.files, withDefaults(panel).routed.files); // the panel's files stay, switched off
+  assert.equal(effectivePrompt(fromPng), `1girl ${ROUTED_TAG}`); // once
+  const session = postRunState({ ...PICKS, prompt: "1girl", routed: ROUTED_ON, seed: 3 }, panel, null);
+  assert.equal(session.routed.on, true); // a session record keeps its own card: its prompt is still unbaked
+  assert.equal(effectivePrompt(session), `1girl ${ROUTED_TAG}`);
+});
+
+test("same seed and a gallery post run put the Routed card's tag in once, the record's", async () => {
+  const panel = { ...PICKS, prompt: "now", routed: ROUTED_NOW };
+  const { api, controller } = setup({ state: panel, parameters: (image) => (image.filename === "info.png" ? ROUTED_PNG : null) });
+  await controller.sameSeed({ image: ref("info.png"), record: null });
+  assert.equal(api.queued[0].data.output[ROLE_IDS.lora_stack].inputs.positive, `1girl ${ROUTED_TAG}`);
+  finishCell(api, "p0", "x.png");
+  await controller.whenIdle();
+  const state = withDefaults({ ...PICKS, prompt: "from the session", seed: 9, routed: ROUTED_ON });
+  await controller.sameSeed({ image: ref("s.png"), record: { state, seed: 10 } });
+  assert.equal(api.queued[1].data.output[ROLE_IDS.lora_stack].inputs.positive, `from the session ${ROUTED_TAG}`);
+  finishCell(api, "p1", "y.png");
+  await controller.whenIdle();
+  await controller.runPost("hires", { image: ref("info.png"), record: null });
+  assert.equal(api.queued[2].data.output[ROLE_IDS.lora_stack].inputs.positive, `1girl ${ROUTED_TAG}`);
+});
