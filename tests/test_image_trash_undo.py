@@ -204,9 +204,19 @@ class ImageTrashUndoTests(unittest.TestCase):
         self.assertFalse(expired['retryable'])
         large = self.delete(self.make_file('large.png', b'x' * 700))
         self.assertTrue(large['ok'])
+        self.assertEqual(large.get('expired_undo_tokens'), tokens[1:3])
         self.assertLessEqual(self.manager._bytes, 1024)
         self.assertTrue(self.manager.restore(tokens[-1])['restored'])
         self.assertTrue(self.manager.restore(large['undo_token'])['restored'])
+
+    def test_failed_snapshot_reports_eviction_without_removing_source(self):
+        old = self.delete(self.make_file('old.png', b'x' * 500))
+        new_file = self.make_file('new.png', b'y' * 800)
+        with patch('core.image_trash_undo.shutil.disk_usage', return_value=shutil._ntuple_diskusage(100, 100, 0)):
+            failed = self.delete(new_file)
+        self.assertFalse(failed['removed'])
+        self.assertTrue(new_file.exists())
+        self.assertEqual(failed.get('expired_undo_tokens'), [old['undo_token']])
 
     def test_missing_original_has_no_undo_token(self):
         path = self.root / 'already-gone.png'

@@ -7,7 +7,7 @@ import * as navSections from '../utils/navSections'
 import * as useViewMode from '../composables/useViewMode'
 import * as promptTokens from '../utils/promptTokens'
 import { FAMILY_INFO } from '../composables/useWorkspaceFamily'
-import { compileSfc } from '../testing/compileSfc'
+import { compileSfc, stubComponentModule } from '../testing/compileSfc'
 import { byClass, mountFake, type Mounted } from '../testing/fakeDomRenderer'
 
 const ROUTES = ['t2i', 'i2i', 'inpaint', 'event', 'search', 'batch', 'gallery', 'xyz', 'png', 'fav', 'settings', 'editor', 'creator', 'chat']
@@ -26,11 +26,12 @@ const NavRail = compileSfc(source, 'nav-rail-test', {
   'vue-router': { useRouter: () => ({ push }), useRoute: () => route },
   '../composables/useWorkspaceFamily': { FAMILY_INFO, useWorkspaceFamily: () => ({ activeFamily: ref('anima') }) },
   '../router.js': { routes: ROUTES },
+  './BatchThemeMenu.vue': stubComponentModule('batch-theme-menu'),
   '../stores/widgetStore.js': { requestAction: vi.fn(), state: { values: {} } },
   '../utils/navSections': navSections,
   '../composables/useViewMode': useViewMode,
   '../theme/applyTheme': {
-    getThemeState: () => ({ preset: 'cosmos', overrides: {}, artworkEnabled: true, bgAnimationEnabled: true, uiMotionEnabled: true, celebrationEnabled: true }),
+    getThemeState: () => ({ preset: 'cosmos', overrides: {}, menuEnabled: true, artworkEnabled: true, bgAnimationEnabled: true, uiMotionEnabled: true, celebrationEnabled: true }),
     getSurfaceForPreset: () => 'cosmos',
     subscribeTheme: () => () => {},
   },
@@ -75,6 +76,21 @@ function railClass(): string[] {
 }
 
 describe('NavRail width motion', () => {
+  it('uses the saved order for the expanded workspace and nested tools', () => {
+    window.localStorage.setItem('tabOrder', JSON.stringify(['I2I', 'T2I', 'XYZ', 'SEARCH', 'EVENT']))
+    route.name = 'xyz'
+    view = mountFake(NavRail)
+    expect(byClass(view.root, 'arc-slot').slice(0, 3).map(el => el.props['data-arc-key'])).toEqual(['i2i', 't2i', 'tools'])
+    expect(byClass(view.root, 'arc-sub-btn').map(el => el.props['aria-current'])).toEqual(['page', undefined, undefined])
+  })
+
+  it('uses a dedicated five-action menu when an artwork theme opens Batch', () => {
+    route.name = 'batch'
+    view = mountFake(NavRail)
+    expect(byClass(view.root, 'batch-map-slot')).toHaveLength(1)
+    expect(byClass(view.root, 'arc-sub-btn')).toHaveLength(0)
+  })
+
   it('switches between hub (196px) and workspace arc (244px) modes without a width transition', async () => {
     view = mountFake(NavRail)
     expect(railClass()).toContain('workspace-arc')

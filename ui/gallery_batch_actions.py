@@ -9,6 +9,7 @@
   - ``gallery_batch_move``     : ``{paths: str[], dest_dir?: str, request_id?: str}``
   - ``gallery_batch_favorite`` : ``{paths: str[], add: bool, request_id?: str}``
   - ``gallery_batch_trash``    : ``{paths: str[], undoable?: bool, request_id?: str}``
+  - ``gallery_batch_restore``  : ``{undo_tokens: str[], request_id: str}``
 
 시그널 (``galleryBatchResult``):
   JSON ``{action, request_id, ok, ...}`` — 프론트가 목록·선택·즐겨찾기 상태를 동기화한다.
@@ -34,6 +35,7 @@ GALLERY_BATCH_ACTIONS = (
     "gallery_batch_move",
     "gallery_batch_favorite",
     "gallery_batch_trash",
+    "gallery_batch_restore",
 )
 
 
@@ -293,19 +295,23 @@ def run_gallery_batch_trash(owner: Any, payload: dict) -> dict:
     # 히스토리 등 다른 뷰가 이미 구독 중인 imageDeleteResult 도 제거된 항목별로 동기화한다
     # (알림 토스트는 아래 일괄 요약 한 건만 띄워 도배를 막는다).
     for item_res in result["results"]:
-        if item_res.get("removed"):
+        if item_res.get("removed") or item_res.get("expired_undo_tokens"):
             _emit_delete_item(owner, item_res)
 
     trashed_count = len(result["trashed"])
     removed_count = len(result["removed"])
     failed_count = len(result["failed"])
+    undo_count = len(result["undo_tokens"])
+    undo_hint = f" · Ctrl+Z 복구 {undo_count}개" if undo_count else ""
+    if undo_count < trashed_count:
+        undo_hint += f" · 나머지 {trashed_count - undo_count}개는 시스템 휴지통에서 복원하세요"
     if trashed_count > 0 and failed_count == 0:
-        _notify(owner, "success", f"{trashed_count}개 파일을 휴지통으로 이동했습니다")
+        _notify(owner, "success", f"{trashed_count}개 파일을 휴지통으로 이동했습니다" + undo_hint)
         _show_status(owner, f"Moved {trashed_count} file(s) to trash.")
     elif removed_count > 0 and failed_count == 0:
         _notify(owner, "warning", f"{removed_count}개 파일이 이미 없어 목록에서 정리했습니다")
     elif removed_count > 0 and failed_count > 0:
-        _notify(owner, "warning", f"{trashed_count}개 휴지통 이동, {failed_count}개 실패")
+        _notify(owner, "warning", f"{trashed_count}개 휴지통 이동, {failed_count}개 실패" + undo_hint)
         _show_status(owner, f"Trashed {trashed_count}, failed {failed_count}.")
     else:
         first_err = result["failed"][0]["error"] if result["failed"] else "휴지통으로 옮기지 못했습니다"
@@ -316,6 +322,45 @@ def run_gallery_batch_trash(owner: Any, payload: dict) -> dict:
         "request_id": request_id,
         **result,
     }
+    _emit_batch_result(owner, out)
+    return out
+
+
+def run_gallery_batch_restore(owner: Any, payload: dict) -> dict:
+    """Restore one group from this session. Only opaque tokens select destinations."""
+    raw = payload.get("undo_tokens")
+    request_id = payload.get("request_id") if isinstance(payload.get("request_id"), str) else ""
+    manager = getattr(owner, "_history_trash_undo", None)
+    signal = getattr(getattr(owner, "vue_bridge", None), "imageRestoreResult", None)
+    restored, retry = [], []
+    tokens = list(dict.fromkeys(k for k in raw if isinstance(k, str) and k)) if isinstance(raw, list) else []
+    if not 1 <= len(tokens) <= 30:
+        tokens = []
+    for token in reversed(tokens):
+        try:
+            result = manager.restore(token) if manager is not None else {}
+        except OSError:
+            retry.append(token)
+            continue
+        if result.get("ok") and result.get("restored"):
+            restored.append(result["path"])
+            if signal is not None:
+                try:
+                    signal.emit(json.dumps({**result, "request_id": request_id}, ensure_ascii=False))
+                except RuntimeError:
+                    pass
+        elif result.get("retryable"):
+            retry.append(token)
+    expired = len(tokens) - len(restored) - len(retry)
+    ok = bool(tokens) and len(restored) == len(tokens)
+    message = f"{len(restored)}개 파일 복원" if tokens else "복구할 항목을 확인할 수 없습니다"
+    if retry:
+        message += f" · {len(retry)}개는 원래 폴더와 같은 이름의 파일을 확인한 뒤 다시 시도하세요"
+    if expired:
+        message += f" · 보관이 끝난 {expired}개는 시스템 휴지통에서 복원하세요"
+    out = {"action": "gallery_batch_restore", "request_id": request_id, "ok": ok,
+           "restored": restored, "retry_tokens": retry[::-1], "expired": expired}
+    _notify(owner, "success" if ok else "warning", message)
     _emit_batch_result(owner, out)
     return out
 
@@ -331,4 +376,6 @@ def handle_gallery_batch_action(owner: Any, action: str, payload: dict) -> bool:
         run_gallery_batch_favorite(owner, data)
     elif action == "gallery_batch_trash":
         run_gallery_batch_trash(owner, data)
+    elif action == "gallery_batch_restore":
+        run_gallery_batch_restore(owner, data)
     return True

@@ -2666,46 +2666,44 @@ class GeneratorMainUI(
 
     def _run_adetailer_single(self, payload):
         """단일 이미지에 ADetailer 적용"""
-        from ui.batch_jobs import worker_running
+        from ui.batch_jobs import auxiliary_reply, reject_auxiliary, worker_running
         from workers.adetailer_worker import ADetailerSingleWorker
         if worker_running(self, '_ad_worker'):
-            self.vue_bridge.showNotification.emit('warning', '이미 ADetailer 작업이 실행 중입니다')
+            reject_auxiliary(self, 'adetailerResult', payload, 'warning', '이미 ADetailer 작업이 실행 중입니다')
             return
         path = payload.get('path', '')
         if not path:
-            self.vue_bridge.showNotification.emit('error', '이미지 경로가 없습니다')
+            reject_auxiliary(self, 'adetailerResult', payload, 'error', '이미지 경로가 없습니다')
             return
         from ui.aux_pass_snapshot import attach_sampling_snapshot
-        from ui.sam_extra_notices_ui import relay_worker_result
         # 메인 생성 샘플링 블록(가이던스 등)을 클릭한 순간의 T2I 패널에서 싣는다(P7) — 원본 dict 는 그대로
         settings = attach_sampling_snapshot(self, payload.get('settings', {}))
         worker = ADetailerSingleWorker(path, settings, self)
         self._ad_worker = worker
-        worker.finished.connect(lambda r: relay_worker_result(self, 'adetailerResult', r))
+        worker.finished.connect(auxiliary_reply(self, 'adetailerResult', payload))
         _attach_worker_cleanup(self, '_ad_worker', worker)
         worker.start()
         self.vue_bridge.showNotification.emit('info', 'ADetailer 처리 중...')
 
     def _run_adetailer_batch(self, payload):
         """배치 이미지에 ADetailer 적용"""
-        from ui.batch_jobs import worker_running
+        from ui.batch_jobs import auxiliary_reply, reject_auxiliary, worker_running
         from workers.adetailer_worker import ADetailerBatchWorker
         if worker_running(self, '_ad_batch_worker'):
-            self.vue_bridge.showNotification.emit('warning', '이미 ADetailer 배치가 실행 중입니다')
+            reject_auxiliary(self, 'adetailerResult', payload, 'warning', '이미 ADetailer 배치가 실행 중입니다')
             return
         paths = payload.get('paths', [])
         if not paths:
-            self.vue_bridge.showNotification.emit('error', '이미지가 없습니다')
+            reject_auxiliary(self, 'adetailerResult', payload, 'error', '이미지가 없습니다')
             return
         from ui.aux_pass_snapshot import attach_sampling_snapshot
-        from ui.sam_extra_notices_ui import relay_worker_result
         settings = attach_sampling_snapshot(self, payload.get('settings', {}))   # 배치 전체가 같은 블록(P7)
         worker = ADetailerBatchWorker(paths, settings, self)
         self._ad_batch_worker = worker
         worker.progress.connect(
             lambda cur, tot: self.vue_bridge.adetailerProgress.emit(cur, tot))
         worker.single_done.connect(
-            lambda r: relay_worker_result(self, 'adetailerResult', r))
+            auxiliary_reply(self, 'adetailerResult', payload))
         # 실제 성공·실패·건너뜀 수로 알린다(백엔드 없음·출력 폴더 오류·0장 성공 시 '완료' 오탐 방지)
         worker.all_done.connect(
             lambda w=worker: self.vue_bridge.showNotification.emit(*w.completion_notice()))
@@ -2715,39 +2713,39 @@ class GeneratorMainUI(
 
     def _run_sam3_single(self, payload):
         """단일 이미지에 SAM3 적용"""
-        from ui.batch_jobs import worker_running
+        from ui.batch_jobs import auxiliary_reply, reject_auxiliary, worker_running
         from workers.sam3_worker import Sam3SingleWorker
         if worker_running(self, '_sam3_worker'):
-            self.vue_bridge.showNotification.emit('warning', '이미 SAM3 작업이 실행 중입니다')
+            reject_auxiliary(self, 'sam3Result', payload, 'warning', '이미 SAM3 작업이 실행 중입니다')
             return
         path = payload.get('path', '')
         if not path:
-            self.vue_bridge.showNotification.emit('error', '이미지 경로가 없습니다')
+            reject_auxiliary(self, 'sam3Result', payload, 'error', '이미지 경로가 없습니다')
             return
         from ui.aux_pass_snapshot import attach_sampling_snapshot
-        from ui.sam_extra_notices_ui import check_standalone_sam3, relay_worker_result
+        from ui.sam_extra_notices_ui import check_standalone_sam3
         settings = attach_sampling_snapshot(self, payload.get('settings', {}))   # 메인 생성 샘플링 블록(P7)
         check_standalone_sam3(self, settings)   # sam3.pt 자동 다운로드(3.4 GB) 경고
         worker = Sam3SingleWorker(path, settings, self)
         self._sam3_worker = worker
-        worker.finished.connect(lambda r: relay_worker_result(self, 'sam3Result', r))
+        worker.finished.connect(auxiliary_reply(self, 'sam3Result', payload))
         _attach_worker_cleanup(self, '_sam3_worker', worker)
         worker.start()
         self.vue_bridge.showNotification.emit('info', 'SAM3 처리 중...')
 
     def _run_sam3_batch(self, payload):
         """배치 이미지에 SAM3 적용"""
-        from ui.batch_jobs import worker_running
+        from ui.batch_jobs import auxiliary_reply, reject_auxiliary, worker_running
         from workers.sam3_worker import Sam3BatchWorker
         if worker_running(self, '_sam3_batch_worker'):
-            self.vue_bridge.showNotification.emit('warning', '이미 SAM3 배치가 실행 중입니다')
+            reject_auxiliary(self, 'sam3Result', payload, 'warning', '이미 SAM3 배치가 실행 중입니다')
             return
         paths = payload.get('paths', [])
         if not paths:
-            self.vue_bridge.showNotification.emit('error', '이미지가 없습니다')
+            reject_auxiliary(self, 'sam3Result', payload, 'error', '이미지가 없습니다')
             return
         from ui.aux_pass_snapshot import attach_sampling_snapshot
-        from ui.sam_extra_notices_ui import check_standalone_sam3, relay_worker_result
+        from ui.sam_extra_notices_ui import check_standalone_sam3
         settings = attach_sampling_snapshot(self, payload.get('settings', {}))   # 배치 전체가 같은 블록(P7)
         check_standalone_sam3(self, settings)   # sam3.pt 자동 다운로드(3.4 GB) 경고
         worker = Sam3BatchWorker(paths, settings, self)
@@ -2755,7 +2753,7 @@ class GeneratorMainUI(
         worker.progress.connect(
             lambda cur, tot: self.vue_bridge.sam3Progress.emit(cur, tot))
         worker.single_done.connect(
-            lambda r: relay_worker_result(self, 'sam3Result', r))
+            auxiliary_reply(self, 'sam3Result', payload))
         # 실제 성공·실패·건너뜀 수로 알린다(0장 저장이어도 '완료'가 뜨던 문제)
         worker.all_done.connect(lambda w=worker: self.vue_bridge.showNotification.emit(*w.completion_notice()))
         _attach_worker_cleanup(self, '_sam3_batch_worker', worker)

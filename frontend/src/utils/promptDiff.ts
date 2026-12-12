@@ -67,6 +67,23 @@ export function normalizeTagKey(tag: string): string {
   return tag.trim().replace(/\s+/g, ' ').toLowerCase()
 }
 
+/** Side-by-side image comparison ignores duplicate tags and their position. */
+export function compareImageTags(before?: string, after?: string) {
+  function unique(text?: string) {
+    const tags = new Map<string, string>()
+    for (const tag of tokenizePromptTags(text)) {
+      const key = normalizeTagKey(tag)
+      if (!tags.has(key)) tags.set(key, tag)
+    }
+    return tags
+  }
+  const left = unique(before), right = unique(after)
+  const same: string[] = [], removed: string[] = [], added: string[] = []
+  for (const [key, tag] of left) (right.has(key) ? same : removed).push(tag)
+  for (const [key, tag] of right) if (!left.has(key)) added.push(tag)
+  return { same, removed, added }
+}
+
 function multisetFallbackDiff(fromTags: string[], toTags: string[]): TagDiffEntry[] {
   const fromCounts = new Map<string, number>()
   const toCounts = new Map<string, number>()

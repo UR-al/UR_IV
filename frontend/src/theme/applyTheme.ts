@@ -20,6 +20,7 @@ const STORAGE_OVERRIDES = 'theme.overrides'
 const STORAGE_ARTWORK = 'theme.artworkEnabled'
 const STORAGE_BG_ANIM = 'theme.bgAnimationEnabled'
 const STORAGE_UI_MOTION = 'theme.uiMotionEnabled'
+const STORAGE_MENU = 'theme.menuEnabled'
 const STORAGE_CELEBRATION = 'theme.celebrationEnabled'
 
 /** 테마 상태가 바뀔 때 window 로 발행되는 이벤트 이름. */
@@ -32,6 +33,7 @@ export interface ThemeSurfacePrefs {
   artworkEnabled: boolean
   bgAnimationEnabled: boolean
   uiMotionEnabled: boolean
+  menuEnabled: boolean
   celebrationEnabled: boolean
 }
 
@@ -46,6 +48,7 @@ export interface ThemePersistPayload {
   themeArtworkEnabled: boolean
   themeBgAnimationEnabled: boolean
   themeUiMotionEnabled: boolean
+  themeMenuEnabled: boolean
   themeCelebrationEnabled: boolean
 }
 
@@ -359,6 +362,7 @@ function readStored(): ThemeState {
     artworkEnabled: readBoolPref(STORAGE_ARTWORK, true),
     bgAnimationEnabled: readBoolPref(STORAGE_BG_ANIM, true),
     uiMotionEnabled: readBoolPref(STORAGE_UI_MOTION, true),
+    menuEnabled: readBoolPref(STORAGE_MENU, true),
     celebrationEnabled: readBoolPref(STORAGE_CELEBRATION, true),
   }
 }
@@ -370,6 +374,7 @@ function writeStored(state: ThemeState): void {
     window.localStorage.setItem(STORAGE_ARTWORK, String(state.artworkEnabled))
     window.localStorage.setItem(STORAGE_BG_ANIM, String(state.bgAnimationEnabled))
     window.localStorage.setItem(STORAGE_UI_MOTION, String(state.uiMotionEnabled))
+    window.localStorage.setItem(STORAGE_MENU, String(state.menuEnabled))
     window.localStorage.setItem(STORAGE_CELEBRATION, String(state.celebrationEnabled))
   } catch {
     /* 무시 — 화면은 이미 바뀌었고, 다음 실행에 기본값으로 뜰 뿐이다 */
@@ -383,6 +388,7 @@ let current: ThemeState = {
   artworkEnabled: true,
   bgAnimationEnabled: true,
   uiMotionEnabled: true,
+  menuEnabled: true,
   celebrationEnabled: true,
 }
 
@@ -395,6 +401,7 @@ export function getThemeState(): ThemeState {
     artworkEnabled: current.artworkEnabled,
     bgAnimationEnabled: current.bgAnimationEnabled,
     uiMotionEnabled: current.uiMotionEnabled,
+    menuEnabled: current.menuEnabled,
     celebrationEnabled: current.celebrationEnabled,
   }
 }
@@ -455,6 +462,7 @@ function toPersistPayload(state: ThemeState): ThemePersistPayload {
     themeArtworkEnabled: state.artworkEnabled,
     themeBgAnimationEnabled: state.bgAnimationEnabled,
     themeUiMotionEnabled: state.uiMotionEnabled,
+    themeMenuEnabled: state.menuEnabled,
     themeCelebrationEnabled: state.celebrationEnabled,
   }
 }
@@ -475,6 +483,7 @@ export function setTheme(
   if (typeof next.artworkEnabled === 'boolean') current.artworkEnabled = next.artworkEnabled
   if (typeof next.bgAnimationEnabled === 'boolean') current.bgAnimationEnabled = next.bgAnimationEnabled
   if (typeof next.uiMotionEnabled === 'boolean') current.uiMotionEnabled = next.uiMotionEnabled
+  if (typeof next.menuEnabled === 'boolean') current.menuEnabled = next.menuEnabled
   if (typeof next.celebrationEnabled === 'boolean') current.celebrationEnabled = next.celebrationEnabled
 
   writeStored(current)
@@ -496,6 +505,7 @@ export function reconcileTheme(prefs: {
   themeArtworkEnabled?: unknown
   themeBgAnimationEnabled?: unknown
   themeUiMotionEnabled?: unknown
+  themeMenuEnabled?: unknown
   themeCelebrationEnabled?: unknown
 }): ThemeColors | null {
   const preset = typeof prefs.theme === 'string' && PRESETS[prefs.theme] ? prefs.theme : null
@@ -506,6 +516,7 @@ export function reconcileTheme(prefs: {
   const artworkEnabled = typeof prefs.themeArtworkEnabled === 'boolean' ? prefs.themeArtworkEnabled : null
   const bgAnimationEnabled = typeof prefs.themeBgAnimationEnabled === 'boolean' ? prefs.themeBgAnimationEnabled : null
   const uiMotionEnabled = typeof prefs.themeUiMotionEnabled === 'boolean' ? prefs.themeUiMotionEnabled : null
+  const menuEnabled = typeof prefs.themeMenuEnabled === 'boolean' ? prefs.themeMenuEnabled : null
   const celebrationEnabled = typeof prefs.themeCelebrationEnabled === 'boolean' ? prefs.themeCelebrationEnabled : null
 
   if (
@@ -514,6 +525,7 @@ export function reconcileTheme(prefs: {
     artworkEnabled === null &&
     bgAnimationEnabled === null &&
     uiMotionEnabled === null &&
+    menuEnabled === null &&
     celebrationEnabled === null
   ) {
     return null
@@ -524,6 +536,7 @@ export function reconcileTheme(prefs: {
   const nextArtwork = artworkEnabled ?? current.artworkEnabled
   const nextBgAnim = bgAnimationEnabled ?? current.bgAnimationEnabled
   const nextUiMotion = uiMotionEnabled ?? current.uiMotionEnabled
+  const nextMenu = menuEnabled ?? current.menuEnabled
   const nextCelebration = celebrationEnabled ?? current.celebrationEnabled
 
   const same =
@@ -532,6 +545,7 @@ export function reconcileTheme(prefs: {
     nextArtwork === current.artworkEnabled &&
     nextBgAnim === current.bgAnimationEnabled &&
     nextUiMotion === current.uiMotionEnabled &&
+    nextMenu === current.menuEnabled &&
     nextCelebration === current.celebrationEnabled
   if (same) return null
 
@@ -541,6 +555,7 @@ export function reconcileTheme(prefs: {
     artworkEnabled: nextArtwork,
     bgAnimationEnabled: nextBgAnim,
     uiMotionEnabled: nextUiMotion,
+    menuEnabled: nextMenu,
     celebrationEnabled: nextCelebration,
   }
   writeStored(current)

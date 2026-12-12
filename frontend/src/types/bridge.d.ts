@@ -42,7 +42,7 @@ export type ActionName =
   | 'pnginfo_transplant_meta' | 'sam_extra_import'
   | 'pull_prompt_from_image' | 'explore_seed' | 'copy_to_clipboard'
   | 'gallery_open_folder' | 'gallery_send_exif_to_t2i' | 'add_favorite' | 'remove_favorite' | 'delete_image'
-  | 'restore_image' | 'gallery_batch_move' | 'gallery_batch_favorite' | 'gallery_batch_trash'
+  | 'restore_image' | 'gallery_batch_move' | 'gallery_batch_favorite' | 'gallery_batch_trash' | 'gallery_batch_restore'
   | 'toggle_automation' | 'stop_automation' | 'set_automation_settings'
   | 'automation_override_next' | 'pause_automation' | 'resume_automation'
   | 'workflow_profile_list' | 'workflow_profile_save' | 'workflow_profile_load'
@@ -636,11 +636,16 @@ export interface ActionPayloads {
   chat_delete_api_key: ChatProviderRequest
   chat_send: ChatSendPayload
   chat_extract_prompt: ChatSendPayload
+  run_adetailer_single: { path: string; settings: object; request_id?: string }
+  run_adetailer_batch: { paths: string[]; settings: object; request_id?: string }
+  run_sam3_single: { path: string; settings: object; request_id?: string }
+  run_sam3_batch: { paths: string[]; settings: object; request_id?: string }
   delete_image: { path: string; undoable?: boolean; request_id?: string }
   restore_image: { undo_token: string; request_id: string }
   gallery_batch_move: { paths: string[]; dest_dir?: string; request_id?: string }
   gallery_batch_favorite: { paths: string[]; add: boolean; request_id?: string }
   gallery_batch_trash: { paths: string[]; undoable?: boolean; request_id?: string }
+  gallery_batch_restore: { undo_tokens: string[]; request_id: string }
   show_toast: ShowToastPayload
   set_rating_filter: SetRatingFilterPayload
   set_high_res_factor: SetHighResPayload

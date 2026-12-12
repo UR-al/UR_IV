@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { diffPromptParams, diffPromptTags, tokenizePromptTags } from './promptDiff'
+import { compareImageTags, diffPromptParams, diffPromptTags, tokenizePromptTags } from './promptDiff'
 
 describe('promptDiff', () => {
+  it('counts unique tags before any display limit and preserves comparison order', () => {
+    const tags = Array.from({ length: 47 }, (_, i) => 't' + i)
+    const before = ['Shared', 'shared', ...tags].join(', ')
+    const after = 'shared,Other\nother'
+    expect(compareImageTags(before, after)).toEqual({ same: ['Shared'], removed: tags, added: ['Other'] })
+    expect(compareImageTags(after, before).added).toEqual(tags)
+  })
+
   it('tokenizes comma and newline separated tags while ignoring prompt comments', () => {
     const raw = '1girl, hatsune miku // character\n/* quality */ masterpiece, best quality\nsolo'
     expect(tokenizePromptTags(raw)).toEqual([

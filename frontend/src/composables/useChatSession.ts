@@ -4,6 +4,7 @@ import { requestAction, useWidgetStore } from '../stores/widgetStore.js'
 import { applyGenerationEvent, MAX_CHAT_IMAGES, type ChatArtifact, type ChatExtraction,
   type GenerationRequest, type GenerationState } from '../utils/chatGeneration'
 import { appendPromptText } from '../utils/promptComments'
+import { chatPromptFields } from '../utils/chatStructuredOutput'
 import { createRefCountedSingleton } from '../utils/refCountedSingleton'
 import { presetScopeMeta } from '../utils/chatSettings'
 import { useChatPreferences } from './useChatPreferences'
@@ -200,15 +201,13 @@ function createChatSession() {
       negativePrompt: item.negativePrompt,
     })
   }
-  function sendPromptToT2i(prompt: string, negativePrompt = '', mode: T2iPromptTransferMode = 'overwrite') {
-    const cleaned = String(prompt || '').trim()
-    const cleanedNeg = String(negativePrompt || '').trim()
+  function transferPrompt(cleaned: string, cleanedNeg: string, mode: T2iPromptTransferMode) {
     if (!cleaned) {
       requestAction('show_toast', { type: 'warning', msg: '전송할 프롬프트가 비어 있습니다.' })
       return false
     }
+    const store = typeof useWidgetStore === 'function' ? useWidgetStore() : null
     if (mode === 'append') {
-      const store = typeof useWidgetStore === 'function' ? useWidgetStore() : null
       if (store?.widgets) {
         const current = String(store.widgets.main_prompt_text || '').trim().replace(/[,\s]+$/, '')
         store.widgets.main_prompt_text = appendPromptText(current, cleaned)
@@ -220,13 +219,21 @@ function createChatSession() {
         return true
       }
     }
-    requestAction('pnginfo_send_prompt', { prompt: cleaned, negative: cleanedNeg })
+    requestAction('pnginfo_send_prompt', { prompt: cleaned, negative: cleanedNeg || String(store?.widgets?.neg_prompt_text || '') })
     return true
+  }
+  function sendPromptToT2i(prompt: string, negativePrompt = '', mode: T2iPromptTransferMode = 'overwrite') {
+    const fields = chatPromptFields(prompt)
+    if (fields && !fields.prompt) {
+      requestAction('show_toast', { type: 'warning', msg: 'JSON에서 prompt, tags 또는 caption을 찾을 수 없습니다. 원문을 복사해 주세요.' })
+      return false
+    }
+    return transferPrompt(fields?.prompt ?? prompt.trim(), negativePrompt.trim() || fields?.negative || '', mode)
   }
   function sendExtractionToT2i(message: ChatMessage, index = 0, mode: T2iPromptTransferMode = 'overwrite') {
     const item = message.extractions?.[index]
     if (!item?.prompt) return false
-    return sendPromptToT2i(item.prompt, item.negativePrompt || '', mode)
+    return transferPrompt(item.prompt.trim(), item.negativePrompt?.trim() || '', mode)
   }
   function ask(thread: ChatThread, retryRequest?: GenerationRequest) {
     const requestId = chatUid()

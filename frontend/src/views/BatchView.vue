@@ -116,13 +116,14 @@
           <div v-else class="file-list">
             <div v-for="(f, i) in adFiles" :key="f" class="file-item"
               role="button" tabindex="0"
-              :class="{ active: adCurrentIdx === i, done: adResults[i] }"
+              :class="{ active: adPreview === f, done: adList.done.has(f) }"
               @click="previewAdFile(i)"
               @keydown.enter.self.prevent="previewAdFile(i)"
               @keydown.space.self.prevent="previewAdFile(i)">
               <span>{{ basename(f) }}</span>
-              <span v-if="adResults[i]" class="done-badge"><Icon name="check" /></span>
-              <button class="rm-btn" @click.stop="adFiles.splice(i, 1)" title="목록에서 제거" aria-label="목록에서 제거">×</button>
+              <span v-if="adList.done.has(f)" class="done-badge"><Icon name="check" /></span>
+              <span v-else-if="adList.failed.get(f)" class="fail-badge" :title="adList.failed.get(f)"><Icon name="alert" /></span>
+              <button class="rm-btn" :disabled="adProcessing" @click.stop="adList.remove(i)" title="목록에서 제거" aria-label="목록에서 제거">×</button>
             </div>
           </div>
         </div>
@@ -165,7 +166,7 @@
           <button class="btn-start batch" @click="runAdBatch" :disabled="adFiles.length === 0 || adProcessing">
             전체 배치 ({{ adFiles.length }}장)
           </button>
-          <button class="btn-stop" v-if="adProcessing" @click="action('stop_adetailer_batch')">
+          <button class="btn-stop" v-if="adList.batching.value" @click="action('stop_adetailer_batch')">
             중지
           </button>
         </div>
@@ -206,14 +207,14 @@
           <div v-else class="file-list">
             <div v-for="(f, i) in sam3Files" :key="f" class="file-item"
               role="button" tabindex="0"
-              :class="{ active: sam3CurrentIdx === i, done: sam3Results[i] }"
+              :class="{ active: sam3Preview === f, done: sam3List.done.has(f) }"
               @click="previewSam3File(i)"
               @keydown.enter.self.prevent="previewSam3File(i)"
               @keydown.space.self.prevent="previewSam3File(i)">
               <span>{{ basename(f) }}</span>
-              <span v-if="sam3Results[i]" class="done-badge"><Icon name="check" /></span>
-              <span v-else-if="sam3Failed[i]" class="fail-badge" :title="sam3Failed[i]"><Icon name="alert" /></span>
-              <button class="rm-btn" @click.stop="sam3Files.splice(i, 1)" title="목록에서 제거" aria-label="목록에서 제거">×</button>
+              <span v-if="sam3List.done.has(f)" class="done-badge"><Icon name="check" /></span>
+              <span v-else-if="sam3List.failed.get(f)" class="fail-badge" :title="sam3List.failed.get(f)"><Icon name="alert" /></span>
+              <button class="rm-btn" :disabled="sam3Processing" @click.stop="sam3List.remove(i)" title="목록에서 제거" aria-label="목록에서 제거">×</button>
             </div>
           </div>
         </div>
@@ -349,7 +350,7 @@
     <div v-if="subTab === 'caption'" class="tab-body ad-layout">
       <div class="ad-settings caption-settings">
         <h3>이미지 캡션</h3>
-        <fieldset class="cap-controls" :disabled="captionRunning">
+        <fieldset class="cap-controls" :disabled="captionRunning || captionSaving">
         <label class="s-label" for="caption-engine">처리 방식</label>
         <select id="caption-engine" class="s-select" v-model="captionEngine" @change="onCaptionEngineChanged">
           <option value="caformer">CAFormer · Danbooru 태그</option>
@@ -424,11 +425,11 @@
           <button class="link-btn" v-host-dialog="'caption_pick_folder'" @click="action('caption_pick_folder')"><Icon name="folder" /> 폴더 선택</button>
         </div>
         </fieldset>
-        <div class="file-count" v-if="captionItems.length">{{ captionItems.length }}개 이미지</div>
-        <button class="btn-start" @click="captionAll" :disabled="!captionItems.length || captionRunning">
+        <div class="file-count" v-if="captionItems.length">{{ captionItems.length }}개 이미지<span v-if="unsavedCount"> · 미저장 {{ unsavedCount }}개</span></div>
+        <button class="btn-start" @click="captionAll" :disabled="!captionItems.length || captionRunning || captionSaving">
           {{ captionRunning ? `처리 중... ${captionCur}/${captionTotal}` : `전체 처리 (${captionItems.length})` }}
         </button>
-        <button v-if="captionItems.length" class="link-btn cap-clear" @click="clearCaption" :disabled="captionRunning">목록 비우기</button>
+        <button v-if="captionItems.length" class="link-btn cap-clear" @click="clearCaption" :disabled="captionRunning || captionSaving">목록 비우기</button>
       </div>
       <div class="ad-compare">
         <div v-if="!captionItems.length" class="grid-empty">
@@ -442,16 +443,17 @@
             <div class="cap-body">
               <div class="cap-name" :title="it.path">
                 {{ basename(it.path) }}
-                <span class="cap-status" :class="it.status">{{ statusLabel(it.status) }}</span>
+                <span v-if="isDraft(it)" class="cap-status pending">수정됨</span>
+                <span v-if="it.status" class="cap-status" :class="it.status">{{ statusLabel(it.status) }}</span>
               </div>
               <div class="cap-sidecar" :title="it.txtPath || resolvedCaptionSidecarPath(it.path)">
                 TXT · {{ it.txtPath || resolvedCaptionSidecarPath(it.path) }}
               </div>
-              <textarea class="cap-text" v-model="it.caption" placeholder="캡션 (편집 가능)..." rows="3" :disabled="captionRunning"></textarea>
+              <textarea class="cap-text" v-model="it.caption" @input="it.version++" placeholder="캡션 (편집 가능)..." rows="3" :disabled="captionRunning"></textarea>
               <div v-if="it.error" class="cap-item-error">{{ it.error }}</div>
               <div class="cap-actions">
-                <button class="cap-btn" @click="captionSingle(it)" :disabled="captionRunning"><Icon name="tag" /> 처리</button>
-                <button class="cap-btn" @click="saveCaptionItem(it)" :disabled="captionRunning"><Icon name="save" /> 저장</button>
+                <button class="cap-btn" @click="captionSingle(it)" :disabled="captionRunning || captionSaving"><Icon name="tag" /> 처리</button>
+                <button class="cap-btn" @click="saveCaptionItem(it)" :disabled="captionRunning || captionSaving"><Icon name="save" /> 저장</button>
                 <button class="cap-btn t2i" @click="sendCaptionToT2I(it)" :disabled="captionRunning || !it.caption" title="이 캡션을 T2I 메인 프롬프트에 추가하고 이동">→ T2I</button>
               </div>
             </div>
@@ -459,6 +461,7 @@
         </div>
       </div>
     </div>
+    <UnsavedChangesDialog ref="captionDialog" />
   </div>
 </template>
 
@@ -476,6 +479,7 @@ import { requestAction, useWidgetStore } from '../stores/widgetStore.js'
 import { vHostDialog } from '../utils/hostDialogs'
 import { useViewMode } from '../composables/useViewMode'
 import { storedOllamaUrl } from '../utils/ollamaPrefs'
+import { useBatchFiles } from '../composables/useBatchFiles'
 import { droppedImagePaths, newPaths } from '../utils/dropPaths'
 import { appendPromptText } from '../utils/promptComments'
 import { jobPercent, jobProgressText, parseBatchJobState } from '../utils/batchJobState'
@@ -484,6 +488,7 @@ import { sam3FaceCropDefaults, sam3FaceCropSettings } from '../utils/sam3FaceCro
 import { createExifWarningNotice } from '../utils/exifWarningNotice'
 import { createSam3ErrorToasts, sam3ResultOutcome } from '../utils/sam3BatchResult'
 import { useUpscalerDegridWarning } from '../composables/useUpscalerDegridWarning'
+import UnsavedChangesDialog from '../components/UnsavedChangesDialog.vue'
 import CustomSelect from '../components/CustomSelect.vue'
 import Sam3ControlNetPanel from '../components/Sam3ControlNetPanel.vue'
 import Sam3FaceCropFields from '../components/Sam3FaceCropFields.vue'
@@ -502,6 +507,8 @@ import type {
 interface CaptionItem {
   path: string
   caption: string
+  savedCaption: string | null
+  version: number
   status: string
   error?: string
   txtPath?: string
@@ -599,6 +606,10 @@ const captionRuntime = ref<Partial<CaptionRuntimeSnapshot>>({})
 const captionRuntimeLoading = ref(false)
 let captionRuntimeRequestId = 0
 const captionRunning = ref(false)
+const captionSaving = ref(false)
+const captionDialog = ref<InstanceType<typeof UnsavedChangesDialog>>()
+const isDraft = (item: CaptionItem) => item.caption !== item.savedCaption
+const unsavedCount = computed(() => captionItems.value.filter(isDraft).length)
 const captionCur = ref(0)
 const captionTotal = ref(0)
 const ollamaModels = ref<string[]>([])
@@ -610,14 +621,14 @@ const CAPTION_RUNTIME_DEBOUNCE_MS = 300
 const CAPTION_JOB_POLL_MS = 1_500
 const CAPTION_JOB_LOST_MS = 45_000
 
-function makeCaptionToken(scope: string) {
+function makeRequestToken(scope: string) {
   try {
     if (typeof crypto?.randomUUID === 'function') return `${scope}-${crypto.randomUUID()}`
   } catch {}
   return `${scope}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
 }
 
-const captionClientToken = makeCaptionToken('caption-client')
+const captionClientToken = makeRequestToken('caption-client')
 let activeCaptionJobId = ''
 let activeCaptionPaths = new Set<string>()
 let captionRuntimeResponseTimer: ReturnType<typeof setTimeout> | null = null
@@ -906,8 +917,28 @@ function invalidateCaptionSidecarLoads() {
   captionSidecarErrorGeneration = -1
 }
 
-function clearCaption() {
-  if (captionRunning.value) return
+async function canReplaceCaptions(items: CaptionItem[]) {
+  if (captionRunning.value || captionSaving.value) return false
+  const drafts = items.filter(isDraft)
+  if (!drafts.length) return true
+  const decision = await captionDialog.value?.ask(
+    `캡션 ${drafts.length}개가 아직 저장되지 않았어요. 현재 저장 위치에 저장하고 계속할까요?`,
+  )
+  if (decision === 'discard') return true
+  if (decision !== 'save') return false
+  const targets = drafts.map(item => resolvedCaptionSidecarPath(item.path).toLowerCase())
+  if (new Set(targets).size !== targets.length) {
+    captionToast('error', '같은 이름의 TXT 파일이 겹칩니다. 저장 위치를 나눠 개별 저장해 주세요.')
+    return false
+  }
+  for (const item of drafts) {
+    if (!await saveCaptionItem(item)) return false
+  }
+  return !items.some(isDraft)
+}
+
+async function clearCaption() {
+  if (!await canReplaceCaptions(captionItems.value)) return
   invalidateCaptionSidecarLoads()
   captionItems.value = []
 }
@@ -921,10 +952,15 @@ function reloadCaptionSidecars() {
   const generation = captionSidecarGeneration
   const outDir = captionOutDir.value
   for (const item of captionItems.value) {
-    item.caption = ''
     item.status = ''
     item.error = ''
     item.txtPath = ''
+    if (isDraft(item)) {
+      // A draft belongs to the image. It hasn't been saved at this destination.
+      item.savedCaption = null
+      continue
+    }
+    item.caption = item.savedCaption = ''
     void loadCaptionFor(item, generation, outDir)
   }
 }
@@ -940,6 +976,7 @@ async function loadCaptionFor(
   generation = captionSidecarGeneration,
   outDir = captionOutDir.value,
 ) {
+  const version = item.version
   try {
     const backend = await waitForCaptionBackend()
     const data = await invokeCaptionJson<{ caption?: string; txtPath?: string; error?: string }>(
@@ -950,14 +987,15 @@ async function loadCaptionFor(
     if (
       generation !== captionSidecarGeneration
       || outDir !== captionOutDir.value
+      || version !== item.version
       || !captionItems.value.includes(item)
     ) return
     if (data.error) throw new Error(data.error)
-    item.caption = typeof data.caption === 'string' ? data.caption : ''
+    item.caption = item.savedCaption = typeof data.caption === 'string' ? data.caption : ''
     item.txtPath = typeof data.txtPath === 'string' ? data.txtPath : resolvedCaptionSidecarPath(item.path)
     item.error = ''
   } catch (error) {
-    if (generation !== captionSidecarGeneration || !captionItems.value.includes(item)) return
+    if (generation !== captionSidecarGeneration || item.version !== version || !captionItems.value.includes(item)) return
     const message = errorMessage(error, '사이드카를 읽지 못했습니다.')
     item.error = message
     showSidecarLoadErrorOnce(generation, message)
@@ -966,7 +1004,7 @@ async function loadCaptionFor(
 
 async function captionSingle(item: CaptionItem) {
   if (captionRunning.value) return
-  if (!validateCaptionConfig()) return
+  if (!validateCaptionConfig() || !await canReplaceCaptions([item])) return
   captionRunning.value = true; captionCur.value = 0; captionTotal.value = 1
   item.status = 'pending'
   item.error = ''
@@ -975,7 +1013,7 @@ async function captionSingle(item: CaptionItem) {
 
 async function captionAll() {
   if (captionRunning.value || !captionItems.value.length) return
-  if (!validateCaptionConfig()) return
+  if (!validateCaptionConfig() || !await canReplaceCaptions(captionItems.value)) return
   captionRunning.value = true; captionCur.value = 0; captionTotal.value = captionItems.value.length
   for (const it of captionItems.value) { it.status = ''; it.error = '' }
   await startCaptionJob(captionItems.value.map(i => i.path), captionOverwrite.value)
@@ -1035,7 +1073,10 @@ function applyCaptionProgress(data: CaptionProgressEvent) {
     item.error = data.error
     return true
   }
-  if (typeof data.caption === 'string') item.caption = data.caption
+  if (typeof data.caption === 'string') {
+    item.caption = data.caption
+    if (captionSave.value || data.skipped) item.savedCaption = data.caption
+  }
   if (typeof data.txtPath === 'string') item.txtPath = data.txtPath
   item.error = ''
   item.status = data.skipped ? 'skip' : 'done'
@@ -1158,7 +1199,7 @@ async function pollCaptionJob(jobId: string) {
 
 async function startCaptionJob(files: string[], overwrite: boolean) {
   invalidateCaptionSidecarLoads()
-  const jobId = makeCaptionToken('caption-job')
+  const jobId = makeRequestToken('caption-job')
   activeCaptionJobId = jobId
   activeCaptionPaths = new Set(files)
   captionJobLastContactAt = Date.now()
@@ -1206,24 +1247,36 @@ async function startCaptionJob(files: string[], overwrite: boolean) {
   }
 }
 
-async function saveCaptionItem(item: CaptionItem) {
-  if (captionRunning.value) return
+async function saveCaptionItem(item: CaptionItem): Promise<boolean> {
+  if (captionRunning.value || captionSaving.value) return false
+  const outDir = captionOutDir.value
+  const caption = item.caption
+  const generation = captionSidecarGeneration
+  item.version++
+  captionSaving.value = true
   try {
     const backend = await waitForCaptionBackend()
     const data = await invokeCaptionJson<{ ok?: boolean; txtPath?: string; error?: string }>(
       backend,
       'saveCaption',
-      { path: item.path, caption: item.caption, outDir: captionOutDir.value },
+      { path: item.path, caption, outDir },
     )
     if (data.error) throw new Error(data.error)
     if (!data.ok) throw new Error('캡션 파일을 저장하지 못했습니다.')
+    if (outDir !== captionOutDir.value || generation !== captionSidecarGeneration) return false
+    item.savedCaption = caption
     item.txtPath = data.txtPath || resolvedCaptionSidecarPath(item.path)
     item.error = ''
     captionToast('success', `캡션 저장됨: ${item.txtPath}`)
+    return !isDraft(item)
   } catch (error) {
+    if (outDir !== captionOutDir.value || generation !== captionSidecarGeneration) return false
     const message = errorMessage(error, '캡션 파일을 저장하지 못했습니다.')
     item.error = message
     captionToast('error', `캡션 저장 실패: ${message}`)
+    return false
+  } finally {
+    captionSaving.value = false
   }
 }
 
@@ -1238,19 +1291,15 @@ function sendCaptionToT2I(item: CaptionItem) {
 }
 
 // ── ADetailer ──
-const adFiles = ref<string[]>([])
+const adList = useBatchFiles()
+const { files: adFiles, selected: adPreview, before: adBefore, after: adAfter,
+  processing: adProcessing, select: previewAdFile } = adList
 const adModel = ref('face_yolov8n.pt')
 const adModelItems = ref<string[]>([])
 const adConfidence = ref(0.3)
 const adDenoise = ref(0.4)
 const adPrompt = ref('')
 const adUseExifPrompt = ref(false)
-const adCurrentIdx = ref(-1)
-const adPreview = ref('')
-const adBefore = ref('')
-const adAfter = ref('')
-const adResults = ref<Record<number, boolean>>({})  // index → true
-const adProcessing = ref(false)
 const adProgressCur = ref(0)
 const adProgressTotal = ref(0)
 const adProgressPct = computed(() => adProgressTotal.value ? Math.round(adProgressCur.value / adProgressTotal.value * 100) : 0)
@@ -1271,14 +1320,7 @@ const adEtaText = computed(() => {
 })
 
 function onDropAd(e: DragEvent) {
-  addDroppedPaths(e, adFiles)
-}
-
-function previewAdFile(i: number) {
-  adCurrentIdx.value = i
-  adPreview.value = adFiles.value[i]
-  adBefore.value = ''
-  adAfter.value = ''
+  if (!adProcessing.value) addDroppedPaths(e, adFiles)
 }
 
 function _adSettings() {
@@ -1298,29 +1340,32 @@ const sam3ExifNotice = createExifWarningNotice('SAM3')
 const sam3ErrorToasts = createSam3ErrorToasts()
 
 function runAdSingle() {
-  const idx = adCurrentIdx.value >= 0 ? adCurrentIdx.value : 0
-  const path = adFiles.value[idx]
+  const request_id = makeRequestToken('ad')
+  const path = adList.startSingle(request_id)
   if (!path) return
   adExifNotice.reset()
-  adProcessing.value = true
-  adBefore.value = path
-  adAfter.value = ''
-  action('run_adetailer_single', { path, settings: _adSettings() })
+  adProgressCur.value = 0
+  adProgressTotal.value = 1
+  if (!action('run_adetailer_single', { request_id, path, settings: _adSettings() })) adList.finish()
 }
 
 function runAdBatch() {
-  if (!adFiles.value.length) return
+  const request_id = makeRequestToken('ad-batch')
+  if (!adList.startBatch(request_id)) return
   adExifNotice.reset()
-  adProcessing.value = true
-  adResults.value = {}
   adProgressCur.value = 0
   adProgressTotal.value = adFiles.value.length
   _adStartTime.value = Date.now()  // ETA 계산용 시작 시각
-  action('run_adetailer_batch', { paths: adFiles.value, settings: _adSettings() })
+  if (!action('run_adetailer_batch', { request_id, paths: adFiles.value, settings: _adSettings() })) {
+    adList.finish()
+    _adStartTime.value = 0
+  }
 }
 
 // ── SAM3 ──
-const sam3Files = ref<string[]>([])
+const sam3List = useBatchFiles()
+const { files: sam3Files, selected: sam3Preview, before: sam3Before, after: sam3After,
+  processing: sam3Processing, select: previewSam3File } = sam3List
 const sam3Prompt = ref('face')
 const sam3InpaintPrompt = ref('')
 const sam3NegativePrompt = ref('')
@@ -1351,26 +1396,12 @@ const sam3UnloadAfter = ref(true)
 const sam3Cn = reactive(sam3CnDefaults())
 // 얼굴 안에서만 찾기 3필드 (widget id 키 로컬 상태 — utils/sam3FaceCrop, 기본 꺼짐)
 const sam3FaceCrop = reactive(sam3FaceCropDefaults())
-const sam3CurrentIdx = ref(-1)
-const sam3Preview = ref('')
-const sam3Before = ref('')
-const sam3After = ref('')
-const sam3Results = ref<Record<number, boolean>>({})
-const sam3Failed = ref<Record<number, string>>({})   // 배치 항목 인덱스 → 실패 문구(목록 배지 title)
-const sam3Processing = ref(false)
 const sam3ProgressCur = ref(0)
 const sam3ProgressTotal = ref(0)
 const sam3ProgressPct = computed(() => sam3ProgressTotal.value ? Math.round(sam3ProgressCur.value / sam3ProgressTotal.value * 100) : 0)
 
 function onDropSam3(e: DragEvent) {
-  addDroppedPaths(e, sam3Files)
-}
-
-function previewSam3File(i: number) {
-  sam3CurrentIdx.value = i
-  sam3Preview.value = sam3Files.value[i]
-  sam3Before.value = ''
-  sam3After.value = ''
+  if (!sam3Processing.value) addDroppedPaths(e, sam3Files)
 }
 
 function _sam3Settings() {
@@ -1421,27 +1452,24 @@ function _sam3Settings() {
 }
 
 function runSam3Single() {
-  const idx = sam3CurrentIdx.value >= 0 ? sam3CurrentIdx.value : 0
-  const path = sam3Files.value[idx]
+  const request_id = makeRequestToken('sam3')
+  const path = sam3List.startSingle(request_id)
   if (!path) return
   sam3ExifNotice.reset()
   sam3ErrorToasts.reset()
-  sam3Processing.value = true
-  sam3Before.value = path
-  sam3After.value = ''
-  action('run_sam3_single', { path, settings: _sam3Settings() })
+  sam3ProgressCur.value = 0
+  sam3ProgressTotal.value = 1
+  if (!action('run_sam3_single', { request_id, path, settings: _sam3Settings() })) sam3List.finish()
 }
 
 function runSam3Batch() {
-  if (!sam3Files.value.length) return
+  const request_id = makeRequestToken('sam3-batch')
+  if (!sam3List.startBatch(request_id)) return
   sam3ExifNotice.reset()
   sam3ErrorToasts.reset()
-  sam3Processing.value = true
-  sam3Results.value = {}
-  sam3Failed.value = {}
   sam3ProgressCur.value = 0
   sam3ProgressTotal.value = sam3Files.value.length
-  action('run_sam3_batch', { paths: sam3Files.value, settings: _sam3Settings() })
+  if (!action('run_sam3_batch', { request_id, paths: sam3Files.value, settings: _sam3Settings() })) sam3List.finish()
 }
 
 // 캡션 화면/모델 경로가 바뀌면 마지막 값 하나만 검사한다.
@@ -1509,6 +1537,7 @@ onMounted(async () => {
       const parsed = JSON.parse(json)
       const paths: string[] = Array.isArray(parsed) ? parsed.filter((p: unknown): p is string => typeof p === 'string' && !!p) : []
       // 목록 항목은 경로가 v-for key 라 중복을 넣지 않는다
+      if ((subTab.value === 'adetailer' && adProcessing.value) || (subTab.value === 'sam3' && sam3Processing.value)) return
       const target = subTab.value === 'adetailer' ? adFiles
         : subTab.value === 'sam3' ? sam3Files
           : subTab.value === 'upscale' ? upscaleFiles
@@ -1521,93 +1550,92 @@ onMounted(async () => {
   captionEventUnsubs.push(onBackendEvent('adetailerResult', (json: string) => {
     try {
       const d = JSON.parse(json)
-      if (d.error) {
-        requestAction('show_toast', { type: 'error', msg: `AD 오류: ${d.error}` })
-        adProcessing.value = false
+      if (!adList.accepts(d)) return
+      if (d.rejected) {
+        adList.finish()
+        _adStartTime.value = 0
         return
       }
-      adBefore.value = d.before
-      adAfter.value = d.after
+      if (d.error) {
+        requestAction('show_toast', { type: 'error', msg: `AD 오류: ${d.error}` })
+        adList.failure(d.index, d.error)
+        // 항목 하나가 실패해도 배치는 계속된다. 단일 실행·시작 실패만 여기서 끝난다.
+        if (typeof d.index !== 'number') {
+          adList.finish()
+          _adStartTime.value = 0
+        }
+        return
+      }
+      adList.result(d.index, d.before, d.after)
       const adWarn = adExifNotice.note(d)
       if (adWarn) requestAction('show_toast', { type: 'warning', msg: adWarn })
-      if (typeof d.index === 'number') {
-        adResults.value[d.index] = true
-        adCurrentIdx.value = d.index
-      }
       // 단일 처리 완료
       if (typeof d.index !== 'number') {
-        adProcessing.value = false
+        adList.finish()
         _adStartTime.value = 0
         requestAction('show_toast', { type: 'success', msg: 'ADetailer 완료' })
-      }
-      // 배치 전체 완료 — 마지막 인덱스가 total-1
-      if (typeof d.index === 'number' && d.index === adProgressTotal.value - 1) {
-        adProcessing.value = false
-        _adStartTime.value = 0
-        requestAction('show_toast', { type: 'success', msg: `ADetailer 배치 완료 (${adProgressTotal.value}장)` })
-        const adSummary = adExifNotice.summary()
-        if (adSummary) requestAction('show_toast', { type: 'warning', msg: adSummary })
       }
     } catch {}
   }))
 
   // 배치 진행률
   captionEventUnsubs.push(onBackendEvent('adetailerProgress', (cur: number, total: number) => {
+    if (!adList.batching.value) return
     adProgressCur.value = cur
     adProgressTotal.value = total
-    if (cur >= total) adProcessing.value = false
+    // 중단 시에도 워커가 (처리 수, 처리 수)를 보낸다. 완료 알림은 워커의 실제 집계를 쓴다.
+    if (cur >= total) {
+      adList.finish()
+      _adStartTime.value = 0
+      const summary = adExifNotice.summary()
+      if (summary) requestAction('show_toast', { type: 'warning', msg: summary })
+    }
   }))
 
   captionEventUnsubs.push(onBackendEvent('sam3Result', (json: string) => {
     try {
       const d = JSON.parse(json)
+      if (!sam3List.accepts(d)) return
+      if (d.rejected) { sam3List.finish(); return }
       const outcome = sam3ResultOutcome(d)
       if (!outcome.ok) {
         const msg = sam3ErrorToasts.note(outcome)
         if (msg) requestAction('show_toast', { type: 'error', msg })
-        if (outcome.index !== null) {
-          // 배치 항목 실패 — 워커는 다음 이미지로 간다. 진행 표시는 sam3Progress(끝) 또는 배치 중단이 끈다.
-          sam3Failed.value[outcome.index] = outcome.error
-          sam3CurrentIdx.value = outcome.index
-        }
+        sam3List.failure(outcome.index, outcome.error)
         if (outcome.endsRun) {
-          sam3Processing.value = false
+          sam3List.finish()
           const sam3Summary = outcome.index !== null ? sam3ExifNotice.summary() : null
           if (sam3Summary) requestAction('show_toast', { type: 'warning', msg: sam3Summary })
         }
         return
       }
-      sam3Before.value = d.before
-      sam3After.value = d.after
+      sam3List.result(d.index, d.before, d.after)
       const sam3Warn = sam3ExifNotice.note(d)
       if (sam3Warn) requestAction('show_toast', { type: 'warning', msg: sam3Warn })
-      if (typeof d.index === 'number') {
-        sam3Results.value[d.index] = true
-        sam3CurrentIdx.value = d.index
-      }
       if (typeof d.index !== 'number') {
-        sam3Processing.value = false
+        sam3List.finish()
         requestAction('show_toast', { type: 'success', msg: 'SAM3 완료' })
       }
     } catch {}
   }))
 
   captionEventUnsubs.push(onBackendEvent('sam3Progress', (cur: number, total: number) => {
+    if (!sam3List.batching.value) return
     sam3ProgressCur.value = cur
     sam3ProgressTotal.value = total
     if (cur >= total) {
-      sam3Processing.value = false
+      sam3List.finish()
       const sam3Summary = sam3ExifNotice.summary()
       if (sam3Summary) requestAction('show_toast', { type: 'warning', msg: sam3Summary })
     }
   }))
 
   // 캡션 대상 선택 (파일/폴더)
-  captionEventUnsubs.push(onBackendEvent('captionFilesSelected', (json: string) => {
+  captionEventUnsubs.push(onBackendEvent('captionFilesSelected', async (json: string) => {
     try {
       const paths = JSON.parse(json)
-      if (captionRunning.value || !Array.isArray(paths)) return
-      captionItems.value = paths.map((p: string) => ({ path: p, caption: '', status: '' }))
+      if (!Array.isArray(paths) || !paths.length || !await canReplaceCaptions(captionItems.value)) return
+      captionItems.value = paths.map((p: string) => ({ path: p, caption: '', savedCaption: '', version: 0, status: '' }))
       reloadCaptionSidecars()
     } catch {}
   }))

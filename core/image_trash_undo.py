@@ -100,6 +100,13 @@ class ImageTrashUndoManager:
             clean = safe_input_path(local_path, allowed_exts=allowed_exts)
             if not clean:
                 return self._failure('허용되지 않은 이미지 경로입니다')
+            # Other tabs share this bounded cache. Tell them only about expired
+            # tokens, including when preparing this new copy subsequently fails.
+            expired: list[str] = []
+
+            def report(result: dict) -> dict:
+                return {**result, 'expired_undo_tokens': expired} if expired else result
+
             snapshot = None
             try:
                 source = Path(clean)
@@ -113,9 +120,11 @@ class ImageTrashUndoManager:
                 while self._entries and (
                     len(self._entries) >= self.max_entries or self._bytes + initial.st_size > self.max_bytes
                 ):
-                    self._discard(next(iter(self._entries)))
+                    oldest = next(iter(self._entries))
+                    self._discard(oldest)
+                    expired.append(oldest)
                 if shutil.disk_usage(directory).free < initial.st_size + 1024 * 1024:
-                    return self._failure('되돌리기 사본을 보관할 공간이 부족하여 파일을 이동하지 않았습니다')
+                    return report(self._failure('되돌리기 사본을 보관할 공간이 부족하여 파일을 이동하지 않았습니다'))
                 token = secrets.token_urlsafe(32)
                 snapshot = directory / token
                 digest = hashlib.sha256()
@@ -144,7 +153,7 @@ class ImageTrashUndoManager:
             except (OSError, ValueError):
                 if snapshot is not None:
                     self._remove_snapshot(snapshot)
-                return self._failure('되돌리기 사본을 준비하지 못하여 파일을 이동하지 않았습니다')
+                return report(self._failure('되돌리기 사본을 준비하지 못하여 파일을 이동하지 않았습니다'))
 
             entry = _Snapshot(
                 clean, str(request_path), snapshot, copied, digest.hexdigest(), allowed_exts,
@@ -156,20 +165,25 @@ class ImageTrashUndoManager:
                 logger.exception('History trash operation raised unexpectedly')
                 if source.exists():
                     self._remove_snapshot(snapshot)
-                    return self._failure('휴지통으로 옮기지 못했습니다. 원본 파일은 유지됩니다')
+                    return report(self._failure('휴지통으로 옮기지 못했습니다. 원본 파일은 유지됩니다'))
                 # The production boundary converts all exceptions to results.
                 # For a broken replacement adapter whose outcome is unknown,
                 # retain/account the recovery copy rather than leaking or deleting
                 # it. Do not invent a successful trash outcome or perform rollback.
                 self._entries[token] = entry
                 self._bytes += copied
-                return self._failure('이동 결과를 확인하지 못했습니다. 원래 경로와 휴지통을 확인해 주세요')
+                return report(self._failure('이동 결과를 확인하지 못했습니다. 원래 경로와 휴지통을 확인해 주세요'))
             if result.get('ok') and result.get('removed'):
                 self._entries[token] = entry
                 self._bytes += copied
-                return {**result, 'undo_token': token}
+                return report({**result, 'undo_token': token})
             self._remove_snapshot(snapshot)
-            return result
+            return report(result)
+
+    def retained_tokens(self, tokens: list[str]) -> list[str]:
+        """Return only supplied tokens still retained after count/size eviction."""
+        with self._lock:
+            return [key for key in tokens if key in self._entries]
 
     def restore(self, token: str) -> dict:
         """Restore one session token, without ever overwriting an existing path."""

@@ -353,6 +353,43 @@ class GalleryBatchActionsUiHelperTests(unittest.TestCase):
         self.assertEqual(events[0]["request_id"], "fav-1")
         self.assertEqual(notes[0][0], "success")
 
+    def test_restore_group_uses_live_tokens_only_and_never_overwrites(self):
+        paths = [_write_png(self.root / f"test-{i}.png", bytes([i]) * 4) for i in range(3)]
+        owner, events, deletes, notes, _statuses = self._make_owner()
+        restores = []
+        owner.vue_bridge.imageRestoreResult = SimpleNamespace(emit=lambda raw: restores.append(json.loads(raw)))
+        undo = owner._history_trash_undo = ImageTrashUndoManager(max_entries=30, max_bytes=8)
+        self.addCleanup(undo.close)
+
+        def fake_trash(path):
+            target = Path(path)
+            self.assertEqual(target.parent, self.root)
+            target.unlink()
+            return {"ok": True, "removed": True, "message": "test"}
+
+        with mock.patch("core.image_delete.move_to_trash_result", side_effect=fake_trash):
+            result = run_gallery_batch_trash(owner, {"paths": list(map(str, paths)), "request_id": "del"})
+        self.assertEqual(len(result["undo_tokens"]), 2)
+        self.assertEqual(len(deletes), 3)
+        paths[2].write_bytes(b"new")
+        self.assertTrue(handle_gallery_batch_action(owner, "gallery_batch_restore", {
+            "undo_tokens": result["undo_tokens"], "request_id": "restore", "paths": [str(paths[0])],
+        }))
+        self.assertFalse(paths[0].exists())
+        self.assertEqual(paths[1].read_bytes(), bytes([1]) * 4)
+        self.assertEqual(paths[2].read_bytes(), b"new")
+        self.assertEqual(len(restores), 1)
+        self.assertEqual(restores[0]["path"], str(paths[1]))
+        self.assertEqual(events[-1]["request_id"], "restore")
+        self.assertEqual(events[-1]["retry_tokens"], [result["undo_tokens"][-1]])
+        paths[2].unlink()
+        handle_gallery_batch_action(owner, "gallery_batch_restore", {
+            "undo_tokens": events[-1]["retry_tokens"], "request_id": "retry",
+        })
+        self.assertEqual(paths[2].read_bytes(), bytes([2]) * 4)
+        self.assertTrue(events[-1]["ok"])
+        self.assertEqual(len(notes), 3)
+
     def test_trash_action_emits_batch_and_per_item_delete_events(self):
         p1 = _write_png(self.root / "t1.png", b"T1")
         p2 = _write_png(self.root / "t2.png", b"T2")

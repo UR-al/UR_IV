@@ -203,6 +203,7 @@ describe('분리된 서피스·모션 설정과 DOM 속성 계약', () => {
     bootTheme()
     expect(getThemeState()).toMatchObject({
       preset: 'glacier',
+      menuEnabled: true,
       artworkEnabled: true,
       bgAnimationEnabled: false,
       uiMotionEnabled: true,
@@ -217,7 +218,7 @@ describe('분리된 서피스·모션 설정과 DOM 속성 계약', () => {
     const observed: string[] = []
     const unsub = subscribeTheme((state) => observed.push(`${state.preset}:${state.artworkEnabled}:${state.uiMotionEnabled}`))
 
-    setTheme({ preset: 'ember', artworkEnabled: false, uiMotionEnabled: false }, (p) => persisted.push(p))
+    setTheme({ preset: 'ember', artworkEnabled: false, uiMotionEnabled: false, menuEnabled: false }, (p) => persisted.push(p))
     expect(persisted).toHaveLength(1)
     expect(persisted[0]).toEqual({
       theme: 'ember',
@@ -225,11 +226,13 @@ describe('분리된 서피스·모션 설정과 DOM 속성 계약', () => {
       themeArtworkEnabled: false,
       themeBgAnimationEnabled: false,
       themeUiMotionEnabled: false,
+      themeMenuEnabled: false,
       themeCelebrationEnabled: true,
     })
     expect(storage.store.get('theme.preset')).toBe('ember')
     expect(storage.store.get('theme.artworkEnabled')).toBe('false')
     expect(storage.store.get('theme.uiMotionEnabled')).toBe('false')
+    expect(storage.store.get('theme.menuEnabled')).toBe('false')
     expect(attrs.get('data-artwork')).toBe('off')
     expect(attrs.get('data-ui-motion')).toBe('off')
     expect(attrs.get('data-celebration')).toBe('on')
@@ -242,12 +245,14 @@ describe('분리된 서피스·모션 설정과 DOM 속성 계약', () => {
     // 디스크에서 온 설정으로 복원 (reconcileTheme)
     const changed = reconcileTheme({
       theme: 'abyssal',
+      themeMenuEnabled: true,
       themeArtworkEnabled: true,
       themeBgAnimationEnabled: true,
       themeUiMotionEnabled: true,
       themeCelebrationEnabled: true,
     })
     expect(changed).not.toBeNull()
+    expect(getThemeState().menuEnabled).toBe(true)
     expect(attrs.get('data-theme-preset')).toBe('abyssal')
     expect(attrs.get('data-surface')).toBe('abyssal')
     expect(attrs.get('data-artwork')).toBe('on')

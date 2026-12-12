@@ -1,0 +1,616 @@
+/* Scoped to the illustrated Batch rail. SVG internals are created by batchMenuScene. */
+.batch-map {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  height: calc(var(--map-height) * var(--map-scale));
+  overflow: hidden;
+  flex: none;
+  background: var(--bg-primary);
+  mask-image: linear-gradient(to bottom, transparent, #000 14px, #000 calc(100% - 14px), transparent);
+}
+
+.batch-map .bm-stage {
+  position: absolute;
+  inset: 0;
+  transform-origin: center 31px;
+  transform: scale(var(--map-scale));
+}
+
+.batch-map .bm-rail {
+  --ground: #090b1e;
+  --ink: #f3f1fe;
+  --mark: #c6b2ff;
+  --thread: #a289df;
+  --hi: #231948;
+  position: absolute;
+  width: 244px;
+  height: 500px;
+  left: calc(50% - 122px);
+  top: -31px;
+  color: var(--ink);
+  letter-spacing: -.012em;
+  text-align: left;
+  isolation: isolate;
+}
+
+.batch-map .bm-rail :where(button) {
+  font: inherit;
+  color: inherit;
+  padding: 0;
+  margin: 0;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.batch-map .bm-rail button:focus-visible {
+  outline: 2px solid var(--mark);
+  outline-offset: -1px;
+}
+
+.batch-map[data-map=botanical] .bm-rail {
+  --ground: #091611;
+  --ink: #f1f4e9;
+  --mark: #f6d483;
+  --thread: #8bc099;
+  --hi: #2d2c19;
+}
+
+.batch-map[data-map=abyssal] .bm-rail {
+  --ground: #06151e;
+  --ink: #edfaff;
+  --mark: #75ebfa;
+  --thread: #59c6df;
+  --hi: #083041;
+}
+
+.batch-map[data-map=ember] .bm-rail {
+  --ground: #1a0e15;
+  --ink: #fff1e4;
+  --mark: #ffba80;
+  --thread: #e79867;
+  --hi: #54251e;
+}
+
+.batch-map[data-map=washi] .bm-rail {
+  color-scheme: light;
+  --ground: #f8f2e9;
+  --ink: #30201f;
+  --mark: #9b304d;
+  --thread: #a25964;
+  --hi: #f9e0df;
+}
+
+.batch-map[data-map=glacier] .bm-rail {
+  color-scheme: light;
+  --ground: #eaf4fe;
+  --ink: #142d47;
+  --mark: #174d95;
+  --thread: #4c8cc5;
+  --hi: #d5e7ff;
+}
+
+.batch-map[data-map=cosmos] .bm-rail {
+  background: radial-gradient(ellipse 76% 54% at 52% 45%,#362963 0%,#1a1941 35%,#0b0d24 68%,transparent 91%),radial-gradient(ellipse at 0% 90%,#24134970,transparent 45%),#080a19;
+}
+
+.batch-map[data-map=botanical] .bm-rail {
+  background: radial-gradient(ellipse at 56% -13%,#475638 0%,#203a27 24%,transparent 59%),radial-gradient(ellipse at 19% 60%,#18382c,transparent 50%),linear-gradient(172deg,#0f2d1f 0%,#071c17 55%,#081711);
+}
+
+.batch-map[data-map=abyssal] .bm-rail {
+  background: linear-gradient(168deg,#0d4f63,#07304a 30%,#06182c 66%,#041623);
+}
+
+.batch-map[data-map=ember] .bm-rail {
+  background: radial-gradient(ellipse at 68% 41%,#421c20 0%,transparent 77%),linear-gradient(#24101b,#190e17 60%,#271410);
+}
+
+.batch-map[data-map=washi] .bm-rail {
+  background: linear-gradient(126deg,#fffaf2,#f9eee4 70%,#f8eee8);
+}
+
+.batch-map[data-map=glacier] .bm-rail {
+  background: linear-gradient(166deg,#d9e9ff 0%,#f5fcff 45%,#cee7ff 92%);
+}
+
+.batch-map .bm-scene {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  display: block;
+  width: 244px;
+  height: 500px;
+  max-width: none;
+}
+
+.batch-map .bm-rail .bm-parent {
+  display: grid;
+  align-content: center;
+  justify-content: center;
+  position: absolute;
+  z-index: 1;
+  top: var(--py);
+  left: var(--px);
+  width: 66px;
+  height: 46px;
+  transform: translate(-50%,-50%);
+  text-align: center;
+  white-space: nowrap;
+  border-radius: 12px;
+}
+
+.batch-map .bm-rail .bm-parent:focus-visible {
+  outline-offset: 3px;
+}
+
+.batch-map .bm-parent b {
+  font: 700 16px/1.25 "Segoe UI",sans-serif;
+  letter-spacing: .11em;
+  color: var(--ink);
+  display: block;
+  padding-left: .11em;
+}
+
+.batch-map .bm-parent small {
+  font-size: 11px;
+  letter-spacing: .025em;
+  color: var(--mark);
+  display: block;
+  margin-top: 2px;
+  font-weight: var(--fw-medium);
+}
+
+.batch-map[data-map=cosmos] .bm-parent {
+  text-shadow: 0 1px 3px #1e103a,0 0 6px #271842;
+}
+
+.batch-map[data-map=cosmos] .bm-parent b {
+  font-size: 15px;
+  color: #fff;
+}
+
+.batch-map[data-map=cosmos] .bm-parent small {
+  color: #f5eeff;
+}
+
+.batch-map .bm-tools {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.batch-map .bm-rail .bm-tools .bm-tool{
+  display:flex;justify-content:center;align-items:center;flex-direction:column;width:var(--bw,72px);height:var(--bh,62px);
+  pointer-events:auto;position:absolute;left:0;top:0;transform:translate(var(--tx),var(--ty)) translate(-50%,-50%);
+  color:var(--ink);white-space:nowrap;border-radius:12px;gap:3px;line-height:1;isolation:isolate
+}
+.batch-map .bm-glyph {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 31px;
+  height: 31px;
+  flex: none;
+}
+
+.batch-map .bm-glyph>svg {
+  position: relative;
+  z-index: 2;
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.75;
+}
+
+.batch-map .bm-tag {
+  font-size: 12.5px;
+  line-height: 21px;
+  font-weight: var(--fw-medium);
+  padding: 0 6px;
+  min-height: 23px;
+  border-radius: 6px;
+  letter-spacing: -.02em;
+  display: block;
+  position: relative;
+  border: 1px solid transparent;
+  text-shadow: 0 1px 3px var(--ground),0 0 5px var(--ground);
+  transition: background-color .16s,color .16s;
+}
+
+.batch-map .bm-tool[aria-pressed=true] .bm-tag {
+  font-weight: var(--fw-bold);
+  color: var(--mark);
+  background-color: var(--hi);
+  border-color: color-mix(in srgb,var(--mark) 72%,var(--hi));
+  text-shadow: none;
+  box-shadow: 0 1px 9px color-mix(in srgb,var(--ground) 43%,transparent);
+}
+
+.batch-map .bm-tool .bm-glyph:after,.batch-map .bm-tool .bm-glyph:before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.batch-map .bm-tool .bm-glyph:after {
+  inset: -4px;
+  border-radius: 50%;
+  border: 1px solid var(--mark);
+  opacity: 0;
+  transition: opacity 160ms;
+}
+
+.batch-map .bm-tool[aria-pressed=true] .bm-glyph:after {
+  opacity: 1;
+}
+
+.batch-map .bm-transport {
+  position: absolute;
+  top: 394px;
+  left: 0;
+  right: 0;
+  height: 51px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  z-index: 3;
+}
+
+.batch-map .bm-rail .bm-play {
+  color: var(--mark);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  padding: 0 13px;
+  font-weight: var(--fw-medium);
+  min-height: 32px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb,var(--thread) 46%,transparent);
+  background: color-mix(in srgb,var(--ground) 88%,var(--thread) 12%);
+}
+
+.batch-map .bm-play>span {
+  display: grid;
+  place-items: center;
+}
+
+.batch-map .bm-play svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2;
+}
+
+.batch-map[data-map=cosmos] .bm-glyph {
+  color: #fbfaff;
+  transform: scale(var(--depth,1));
+  margin-bottom: 1px;
+}
+
+.batch-map[data-map=cosmos] .bm-glyph:before {
+  inset: 0;
+  border-radius: 50%;
+  border: 1px solid #d9d9ff70;
+  background: radial-gradient(circle at 33% 18%,var(--lit),var(--mid) 26%,var(--dark) 72%,#13122c 95%);
+  box-shadow: inset 1px 1px 3px #eeedff80,inset -2px -2px 3px #0d082d66,0 0 9px var(--dark);
+}
+
+.batch-map[data-map=cosmos] .bm-tool[aria-pressed=true] .bm-glyph:before {
+  box-shadow: inset 1px 1px 2px #faf4ffad,0 0 19px #b599ffb8,0 0 34px #8268ee66;
+}
+
+.batch-map[data-map=cosmos] .bm-tool .bm-glyph:after {
+  border-color: #e0d5ff;
+  box-shadow: 0 0 9px #b4a2ee4d;
+}
+
+.batch-map[data-map=cosmos] .bm-tool:nth-child(1) {
+  --lit: #e4ddff;
+  --mid: #8975ba;
+  --dark: #382d63;
+}
+
+.batch-map[data-map=cosmos] .bm-tool:nth-child(2) {
+  --lit: #b9e7ff;
+  --mid: #5787c8;
+  --dark: #23336c;
+}
+
+.batch-map[data-map=cosmos] .bm-tool:nth-child(3) {
+  --lit: #ffe1fb;
+  --mid: #b471a8;
+  --dark: #583069;
+}
+
+.batch-map[data-map=cosmos] .bm-tool:nth-child(4) {
+  --lit: #d1edff;
+  --mid: #708ed1;
+  --dark: #384780;
+}
+
+.batch-map[data-map=cosmos] .bm-tool:nth-child(5) {
+  --lit: #f2eaff;
+  --mid: #9f7be6;
+  --dark: #4d318a;
+}
+
+.batch-map[data-map=cosmos] .bm-tag {
+  background: color-mix(in srgb,var(--ground) 80%,transparent);
+  padding-inline: 4.5px;
+  translate: var(--spread) 0;
+}
+
+.batch-map[data-map=cosmos] .bm-rail .bm-parent {
+  width: 58px;
+  height: 44px;
+}
+
+.batch-map[data-map=cosmos] .bm-rail .bm-tool:nth-child(3) {
+  width: 74px;
+}
+
+.batch-map[data-map=cosmos] .bm-glyph>svg {
+  filter: drop-shadow(0 1px 1px #2d124daa);
+}
+
+.batch-map[data-map=botanical] .bm-glyph:before{
+  inset:-2px -4px;transform:rotate(var(--angle));border-radius:85% 10% 80% 18%;
+  background:linear-gradient(145deg,#8db780 0%,#377150 38%,#264d37 48%,#54824c 50%,#336545 52%,#16382d 95%);
+  border:1px solid #8ac08d;box-shadow:0 0 12px #45643cb0,inset 1px 0 3px #b8d79941
+}
+.batch-map[data-map=botanical] .bm-tool .bm-glyph:after {
+  inset: -5px -7px;
+  border-radius: 85% 10% 80% 18%;
+  transform: rotate(var(--angle));
+}
+
+.batch-map[data-map=botanical] .bm-tool[aria-pressed=true] .bm-glyph:before{
+  color:#eed480;border-color:#f9d773;
+  background:linear-gradient(145deg,#fefaab,#ffd77a 47%,#f6c85d 48%,#dd9d42 54%,#c38641);box-shadow:0 0 24px #efb64042
+}
+.batch-map[data-map=botanical] .bm-tool[aria-pressed=true] .bm-glyph {
+  color: #30291a;
+}
+
+.batch-map[data-map=botanical] .bm-tool {
+  gap: 6px;
+  --bh: 68px;
+}
+
+.batch-map[data-map=botanical] .bm-tool:not([aria-pressed=true]) .bm-tag {
+  background: #0d211ad1;
+}
+
+.batch-map[data-map=botanical] .bm-parent {
+  text-align: center;
+}
+
+.batch-map[data-map=botanical] .bm-parent b {
+  font-size: 17px;
+}
+
+.batch-map[data-map=abyssal] .bm-glyph {
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+}
+
+.batch-map[data-map=abyssal] .bm-glyph:before {
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 28% 12%,#d6f3ff 0%,#86deff93 6%,transparent 20%),radial-gradient(circle at 50% 46%,#0f253a 8%,#114264a1 56%,#2f708e 69%,#96d9eb 80%);
+  border: 1px solid #7bcbd6ba;
+  box-shadow: inset 1px -3px 8px #79dfff54,0 2px 9px #02172c39;
+}
+
+.batch-map[data-map=abyssal] .bm-tool[aria-pressed=true] .bm-glyph:before {
+  box-shadow: inset 2px 3px 10px #91f5ff66,0 0 23px #47e0ef78;
+  border-color: #6ee3e9;
+}
+
+.batch-map[data-map=abyssal] .bm-tool {
+  --bh: 74px;
+  gap: 6px;
+}
+
+.batch-map[data-map=abyssal] .bm-glyph svg {
+  width: 18px;
+  height: 18px;
+}
+
+.batch-map[data-map=ember] .bm-tool {
+  --bh: 76px;
+  gap: 9px;
+  transform-origin: 50% 0;
+}
+
+.batch-map[data-map=ember] .bm-tag {
+  background-color: #2e1719e6;
+}
+
+.batch-map[data-map=ember] .bm-parent {
+  background: radial-gradient(ellipse at center,#30171c 60%,transparent 76%);
+}
+
+.batch-map[data-map=ember] .bm-glyph {
+  color: #fff0ce;
+  width: 35px;
+  height: 41px;
+  border-radius: 43% 43% 45% 45%;
+  background: radial-gradient(ellipse at 45% 57%,#af5836,#89422d 56%,#542023 92%);
+  border: 1px solid #e4945d;
+  box-shadow: 0 0 13px #ed6c2733;
+}
+
+.batch-map[data-map=ember] .bm-glyph:before {
+  inset: 0;
+  border-radius: inherit;
+  background: repeating-linear-gradient(transparent 0px 5px,#ffc88230 5px 6px);
+}
+
+.batch-map[data-map=ember] .bm-tool .bm-glyph:after {
+  border-radius: 3px;
+  top: -4px;
+  bottom: auto;
+  left: 7px;
+  width: 18px;
+  height: 5px;
+  background: #9b5734;
+  box-shadow: 0 42px #a8643d;
+  opacity: 1;
+  border: 1px solid #bd7446;
+}
+
+.batch-map[data-map=ember] .bm-tool[aria-pressed=true] .bm-glyph {
+  background: radial-gradient(ellipse,#fff6ca,#ffb450 63%,#cc5425);
+  color: #4a1b13;
+  border-color: #ffd980;
+  box-shadow: 0 0 18px #f9a5559e,0 0 44px #eb742960;
+}
+
+.batch-map[data-map=ember] .bm-tool[aria-pressed=true] .bm-glyph:after {
+  background: #efb566;
+  box-shadow: 0 42px #d3994f;
+}
+
+.batch-map[data-map=washi] .bm-parent {
+  text-align: center;
+}
+
+.batch-map[data-map=washi] .bm-glyph {
+  width: 40px;
+  height: 40px;
+  isolation: isolate;
+}
+
+.batch-map[data-map=washi] .bm-glyph:before {
+  border-radius: 50%;
+  inset: 7px;
+  background: radial-gradient(circle,#fff9ec,#fff1ed 62%,#f8b1ba);
+  z-index: 1;
+}
+
+.batch-map[data-map=washi] .bm-glyph:after {
+  inset: 2px;
+}
+
+.batch-map[data-map=washi] .bm-petal {
+  display: block;
+  position: absolute;
+  background: linear-gradient(175deg,#ffefe9,#f5b0bb 80%);
+  border: 1px solid #db8996;
+  border-radius: 58% 48% 34% 38%;
+  width: 19px;
+  height: 23px;
+  transform: rotate(var(--a)) translateY(-11px);
+  z-index: 0;
+}
+
+.batch-map[data-map=washi] .bm-tool[aria-pressed=true] .bm-petal {
+  border-color: #ac4157;
+  background: linear-gradient(#f69caa,#bd465e);
+}
+
+.batch-map[data-map=washi] .bm-tool[aria-pressed=true] .bm-glyph {
+  color: #942640;
+}
+
+.batch-map[data-map=washi] .bm-tool {
+  --bh: 78px;
+  gap: 6px;
+}
+
+.batch-map[data-map=washi] .bm-tag {
+  background-color: #fbf4ebed;
+}
+
+.batch-map[data-map=glacier] .bm-glyph {
+  width: 30px;
+  height: 30px;
+}
+
+.batch-map[data-map=glacier] .bm-glyph:before {
+  transform: rotate(45deg);
+  border: 1px solid #5e94c5;
+  box-shadow: inset 0 0 0 2px #ffffff8c,2px 2px 8px #4983bf30;
+  border-radius: 4px;
+  background: conic-gradient(#d9efff 12%,#fff 13% 34%,#c0ddf6 35% 62%,#a9cfee 63% 87%,#ebf9ff 88%);
+}
+
+.batch-map[data-map=glacier] .bm-tool[aria-pressed=true] .bm-glyph:before {
+  background: conic-gradient(#094782,#4a8fd2,#134882,#306ab8,#094782);
+  border-color: #1f568c;
+}
+
+.batch-map[data-map=glacier] .bm-tool .bm-glyph:after {
+  border-radius: 7px;
+  transform: rotate(45deg);
+}
+
+.batch-map[data-map=glacier] .bm-tool[aria-pressed=true] .bm-glyph {
+  color: #fff;
+}
+
+.batch-map[data-map=glacier] .bm-tool {
+  --bh: 71px;
+  gap: 11px;
+}
+
+.batch-map[data-map=glacier] .bm-tag {
+  background: #eff8fff2;
+}
+@media (hover:hover) and (pointer:fine){
+.batch-map .bm-tool[aria-pressed=false]:hover .bm-tag,.batch-map .bm-rail .bm-play:hover {
+  background-color: var(--hi);
+  color: var(--mark);
+  border-color: var(--thread);
+  text-shadow: none;
+}
+
+.batch-map .bm-tool[aria-pressed=false]:hover .bm-glyph:after {
+  opacity: .7;
+}
+
+.batch-map button.bm-parent:enabled:hover b {
+  color: var(--mark);
+  text-shadow: 0 0 7px color-mix(in srgb,var(--mark) 40%,transparent);
+}
+}
+.batch-map .bm-rail button.bm-parent:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.batch-map .bm-rail .bm-parent:not(:disabled):focus-visible {
+  outline-offset: 2px;
+}
+
+.batch-map .bm-rail .bm-tool:active .bm-tag {
+  border-color: var(--mark);
+}
+
+.batch-map .bm-rail .bm-tool:focus-visible {
+  z-index: 3;
+}
+
+.batch-map .bm-rail .bm-play {
+  font-size: 12px;
+  min-height: 32px;
+}
+@media (pointer: coarse) {
+.batch-map .bm-rail .bm-play {
+  min-height: 40px;
+}
+}
+@media (prefers-reduced-motion: reduce) {
+.batch-map *, .batch-map *::before, .batch-map *::after {
+  transition: none !important;
+}
+}
+:root[data-ui-motion=off] .batch-map * {
+  transition: none;
+}

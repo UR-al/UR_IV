@@ -17,6 +17,10 @@
         <button class="search-clear" v-if="exifFiltered || exifSearching" :title="exifSearching ? '검색 취소' : '검색 해제'" :aria-label="exifSearching ? '검색 취소' : '검색 해제'" @click="clearExifSearch"><Icon name="close" /></button>
       </div>
 
+      <button v-if="trashCount" type="button" class="batch-btn trash-undo" :disabled="batchBusy"
+        title="이 탭의 마지막 휴지통 이동 되돌리기 (Ctrl+Z) · 히스토리와 합쳐 최대 30개, 256 MiB" @click="trash.undo">
+        <Icon name="undo" /> 복구 {{ trashCount }}개
+      </button>
       <div class="control-group">
         <button class="icon-btn" @click="loadImages()" title="새로고침" aria-label="새로고침"><Icon name="refresh" /></button>
         <div class="sep"></div>
@@ -103,20 +107,22 @@
     </section>
 
     <!-- 이미지 확대 뷰 (풀스크린 오버레이) -->
+    <UnsavedChangesDialog ref="exifDialog" />
     <transition name="fade">
-      <div v-if="largeView" class="large-view-overlay" role="dialog" aria-modal="true" aria-label="이미지 확대 보기" @mousedown.self="closeLargeView">
+      <div v-if="largeView" class="large-view-overlay" role="dialog" aria-modal="true" aria-label="이미지 확대 보기" @click.self="closeLargeView">
         <div class="large-view-panel">
           <div class="large-view-header">
             <span class="large-filename">{{ largeView.filename }}</span>
             <div class="large-actions">
-              <button class="lv-btn" @click="editFilename"><Icon name="pencil" /> 이름 변경</button>
+              <span v-if="exifDirty" role="status">{{ exifSaving ? '저장 중' : '수정됨' }}</span>
+              <button class="lv-btn" :disabled="exifSaving" @click="editFilename"><Icon name="pencil" /> 이름 변경</button>
               <button v-if="canSaveExif" class="lv-btn save" :disabled="exifSaving" @click="saveExif"><Icon name="save" /> EXIF 저장</button>
               <button v-if="isImage(largeView.path)" class="lv-btn" @click="action('send_to_i2i', { path: largeView.path })">I2I</button>
               <button v-if="isImage(largeView.path)" class="lv-btn" @click="action('send_to_inpaint', { path: largeView.path })">인페인트</button>
               <button v-if="isImage(largeView.path)" class="lv-btn" @click="action('send_to_editor', { path: largeView.path })">에디터</button>
               <button class="lv-btn" @click="quickAction('add_favorite', largeView.path)"><Icon name="star" /> 즐겨찾기</button>
               <button v-if="isImage(largeView.path)" class="lv-btn accent" :disabled="largeView.can_apply === false" @click="sendExifToT2I">프롬프트 사용</button>
-              <button class="lv-close" @click="closeLargeView" title="닫기" aria-label="닫기"><Icon name="close" /></button>
+              <button class="lv-close" :disabled="exifSaving" @click="closeLargeView" title="닫기" aria-label="닫기"><Icon name="close" /></button>
             </div>
           </div>
           <div class="large-view-body">
@@ -131,11 +137,11 @@
                 <div class="meta-row"><span>크기</span><p>{{ largeView.size }}</p></div>
                 <div class="meta-row path-row"><span>경로</span><p class="selectable">{{ largeView.path }}</p></div>
               </div>
-              <div v-if="largeView.prompt" class="meta-block">
+              <div v-if="largeView.prompt || exifData?.prompt" class="meta-block">
                 <label>프롬프트</label>
                 <div class="code-box selectable" :class="{ editable: largeView.source !== 'comfyui' }" :contenteditable="largeView.source !== 'comfyui' && !exifSaving" @blur="onExifEdit($event, 'prompt')" @keydown.escape="onExifEditEscape($event)">{{ largeView.prompt }}</div>
               </div>
-              <div v-if="largeView.negative" class="meta-block mt-8">
+              <div v-if="largeView.negative || exifData?.negative" class="meta-block mt-8">
                 <label class="danger">네거티브</label>
                 <div class="code-box selectable" :class="{ editable: largeView.source !== 'comfyui' }" :contenteditable="largeView.source !== 'comfyui' && !exifSaving" @blur="onExifEdit($event, 'negative')" @keydown.escape="onExifEditEscape($event)">{{ largeView.negative }}</div>
               </div>
@@ -283,7 +289,7 @@
           @click="runBatchTrash"
         >
           <Icon name="trash" />
-          <span>휴지통 삭제</span>
+          <span>휴지통으로 이동</span>
         </button>
       </div>
     </transition>
@@ -313,6 +319,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch, onActivated, onDeactivated, onMounted, onUnmounted } from 'vue'
+import UnsavedChangesDialog from '../components/UnsavedChangesDialog.vue'
 import { getBackend, onBackendEvent } from '../bridge.js'
 import { requestAction } from '../stores/widgetStore.js'
 // 이미지 복사 — 데스크톱은 호스트 Qt 클립보드, 웹은 이 브라우저 클립보드(호스트 PC 클립보드 금지)
@@ -331,6 +338,7 @@ import { createSearchTextFetcher } from '../utils/imageSearchTexts'
 import { resolveExifSaveResponse, type ExifSaveRequest } from '../utils/exifSaveResponse'
 import { appModalStack } from '../utils/modalStack'
 import { useExifSearch } from '../composables/useExifSearch'
+import { useGalleryTrash } from '../composables/useGalleryTrash'
 import { useGallerySelection } from '../composables/useGallerySelection'
 import { useGridPaging } from '../composables/useGridPaging'
 import { useContextMenu } from '../composables/useContextMenu'
@@ -437,7 +445,10 @@ const allSelectedAreFavorites = computed(() => {
   return list.length > 0 && list.every(isFavoritePath)
 })
 
-const batchBusy = ref(false)
+const trash = useGalleryTrash(images, () => currentFolder.value)
+const trashCount = trash.count
+const batchActionBusy = ref(false)
+const batchBusy = computed(() => batchActionBusy.value || trash.busy.value)
 let batchSeq = 0
 let activeBatchReqId = ''
 const compareOpen = ref(false)
@@ -504,7 +515,7 @@ function closeQuickLook() {
 
 function deleteFromQuickLook(path: string) {
   if (!path) return
-  requestAction('delete_image', { path, undoable: true })
+  if (!batchBusy.value) trash.trash([path])
 }
 
 function onQuickLookSendTo(payload: { target: QuickLookSendTarget; path: string }) {
@@ -531,36 +542,36 @@ function nextBatchRequestId(): string {
 function runBatchFavorite(add: boolean) {
   const paths = selection.selectedOrdered.value
   if (!paths.length || batchBusy.value) return
-  batchBusy.value = true
+  batchActionBusy.value = true
   const sent = requestAction('gallery_batch_favorite' as ActionName, {
     paths,
     add,
     request_id: nextBatchRequestId(),
   } as any)
-  if (!sent) batchBusy.value = false
+  if (!sent) batchActionBusy.value = false
 }
 
 function runBatchMove() {
   const paths = selection.selectedOrdered.value
   if (!paths.length || batchBusy.value) return
-  batchBusy.value = true
+  batchActionBusy.value = true
   const sent = requestAction('gallery_batch_move' as ActionName, {
     paths,
     request_id: nextBatchRequestId(),
   } as any)
-  if (!sent) batchBusy.value = false
+  if (!sent) batchActionBusy.value = false
 }
 
 function runBatchTrash() {
-  const paths = selection.selectedOrdered.value
-  if (!paths.length || batchBusy.value) return
-  batchBusy.value = true
-  const sent = requestAction('gallery_batch_trash' as ActionName, {
-    paths,
-    undoable: true,
-    request_id: nextBatchRequestId(),
-  } as any)
-  if (!sent) batchBusy.value = false
+  if (!batchBusy.value) trash.trash(selection.selectedOrdered.value)
+}
+
+function applyImageRestoreResult(raw: unknown) {
+  const path = trash.restore(raw)
+  if (!path) return
+  bumpMediaVersion(path)
+  exifSearchState.invalidate(path)
+  if (exifFiltered.value) void runExifSearch()
 }
 
 function applyGalleryBatchResult(raw: unknown) {
@@ -569,8 +580,9 @@ function applyGalleryBatchResult(raw: unknown) {
     try { data = JSON.parse(raw) } catch { return }
   }
   if (!data || typeof data !== 'object') return
+  trash.accept(data)
   if (!data.request_id || data.request_id === activeBatchReqId) {
-    batchBusy.value = false
+    batchActionBusy.value = false
   }
   if (data.action === 'gallery_batch_favorite') {
     if (Array.isArray(data.favorites)) {
@@ -647,6 +659,10 @@ function onWindowKeyDown(e: KeyboardEvent) {
   if (quickLookOpen.value || compareOpen.value || largeView.value || appModalStack.isAnyOpen()) return
   if (isEditableElement(e.target)) return
 
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z') {
+    if (!e.repeat && !batchBusy.value && trash.undo()) e.preventDefault()
+    return
+  }
   if (e.key === 'Escape' && selection.hasSelection.value) {
     e.preventDefault()
     selection.clear()
@@ -681,6 +697,7 @@ const largeView = ref<ExifData | null>(null)
 /** 확대 뷰에서 프롬프트/네거티브를 고쳤는가 — 안 고쳤으면 저장하지 않는다 */
 const exifDirty = ref(false)
 const exifSaving = ref(false)
+const exifDialog = ref<InstanceType<typeof UnsavedChangesDialog>>()
 // 확대 뷰 세대 — 이미지를 열거나 닫으면 오른다. 늦게 온 EXIF 저장 응답이 다른 이미지(또는 다시 연 뷰)의
 // 편집 표시·텍스트를 덮지 않게 한다(utils/exifSaveResponse).
 let exifViewGen = 0
@@ -738,11 +755,10 @@ function applyRename(oldPath: string, newPath: string) {
 function onExifEdit(e: FocusEvent, field: 'prompt' | 'negative') {
   const view = largeView.value
   if (!view || view.source === 'comfyui') return
-  const text = (e.target as HTMLElement).textContent || ''
-  if (text !== (view[field] || '')) {
-    view[field] = text
-    exifDirty.value = true
-  }
+  const el = e.target as HTMLElement
+  view[field] = el.innerText ?? el.textContent ?? ''
+  exifDirty.value = (view.prompt || '') !== (exifData.value?.prompt || '')
+    || (view.negative || '') !== (exifData.value?.negative || '')
 }
 
 function onExifEditEscape(e: KeyboardEvent) {
@@ -753,36 +769,53 @@ function onExifEditEscape(e: KeyboardEvent) {
   el.blur()
 }
 
-async function saveExif() {
+async function saveExif(): Promise<boolean> {
   const view = largeView.value
-  if (!view || !canSaveExif.value || exifSaving.value) return
-  if (!exifDirty.value) { toast('info', '바뀐 내용이 없습니다'); return }
+  if (!view || !canSaveExif.value || exifSaving.value) return false
+  if (!exifDirty.value) { toast('info', '바뀐 내용이 없습니다'); return true }
   const gen = exifViewGen
-  const backend: any = await getBackend()
-  if (!backend.saveImagePrompt || gen !== exifViewGen) return
-  // 보낸 그대로를 기억한다 — 응답이 오기 전에 또 고친 것은 응답이 덮지 않는다
   const sent: ExifSaveRequest = {
     viewGen: gen, path: view.path, prompt: view.prompt || '', negative: view.negative || '',
   }
   exifSaving.value = true
-  // 재조립은 백엔드(core.image_metadata)가 한다 — 파라미터 꼬리·Template 줄·eXIf·dpi 보존
-  backend.saveImagePrompt(sent.path, sent.prompt, sent.negative, (json: string) => {
-    // 다른 이미지를 열었거나 닫았으면 저장 중 표시는 그때 이미 풀었다 — 새 뷰의 저장 표시를 건드리지 않는다
-    if (gen === exifViewGen) exifSaving.value = false
-    let r: any = null
-    try { r = JSON.parse(json) } catch { r = null }
-    if (!r?.ok) { toast('error', r?.error || '저장 실패'); return }
+  let timer: number | undefined
+  try {
+    const response = await new Promise<string>((resolve, reject) => {
+      timer = window.setTimeout(() => reject(new Error('저장 응답을 확인하지 못했습니다. 파일을 확인해 주세요.')), 30000)
+      getBackend().then((backend: any) => {
+        if (gen !== exifViewGen || !backend?.saveImagePrompt) throw new Error('저장 기능을 사용할 수 없습니다.')
+        backend.saveImagePrompt(sent.path, sent.prompt, sent.negative, resolve)
+      }).catch(reject)
+    })
+    const r = JSON.parse(response)
+    if (!r?.ok) throw new Error(r?.error || '저장 실패')
     exifSearchState.invalidate(listPathOf(sent.path))
+    if (gen !== exifViewGen) return false
     const out = resolveExifSaveResponse({ sent, currentViewGen: exifViewGen, current: largeView.value, info: r.info })
-    if (out.view) {
-      largeView.value = out.view
-      exifData.value = out.view
-    }
+    // The sidebar always represents the last write, even if the editor has a newer draft.
+    if (out.view) largeView.value = out.view
+    exifData.value = { ...(out.view || view), prompt: r.info?.prompt ?? sent.prompt, negative: r.info?.negative ?? sent.negative }
     if (out.dirty !== null) exifDirty.value = out.dirty
-    toast('success', out.editedSince
-      ? 'EXIF 저장 완료 — 저장 뒤에 고친 내용은 아직 저장되지 않았습니다'
-      : 'EXIF 저장 완료')
-  })
+    toast('success', out.editedSince ? 'EXIF 저장 완료 · 추가 변경 사항이 있습니다' : 'EXIF 저장 완료')
+    return !out.editedSince
+  } catch (error) {
+    if (gen === exifViewGen) toast('error', error instanceof Error ? error.message : '저장 실패')
+    return false
+  } finally {
+    window.clearTimeout(timer)
+    if (gen === exifViewGen) exifSaving.value = false
+  }
+}
+
+async function canLeaveExif() {
+  if (exifSaving.value) return false
+  if (!exifDirty.value) return true
+  const gen = exifViewGen
+  const decision = await exifDialog.value?.ask(canSaveExif.value
+    ? '편집한 프롬프트를 이 PNG 파일에 저장하고 계속할까요?'
+    : '이 파일은 EXIF 저장을 지원하지 않습니다. 편집한 프롬프트를 버릴까요?', canSaveExif.value)
+  if (gen !== exifViewGen) return false
+  return decision === 'discard' || (decision === 'save' && await saveExif())
 }
 
 async function loadImages() {
@@ -806,7 +839,8 @@ function applyGalleryImages(folder: string, list: unknown, versions?: unknown) {
   isLoading.value = false
 }
 
-function closeLargeView() {
+async function closeLargeView() {
+  if (!await canLeaveExif()) return
   exifViewGen++
   largeView.value = null
   exifDirty.value = false
@@ -819,6 +853,7 @@ useModalLayer({ isOpen: () => !!largeView.value, close: closeLargeView })
 
 const openFolder = () => requestAction('gallery_open_folder')
 const viewImage = async (path: string) => {
+  if (largeView.value && !await canLeaveExif()) return
   exifViewGen++
   const gen = exifViewGen
   exifDirty.value = false
@@ -830,14 +865,14 @@ const viewImage = async (path: string) => {
     size: '—',
   }
   if (!isImage(path)) {
-    largeView.value = basic
+    largeView.value = { ...basic }
     exifData.value = basic
     return
   }
   const backend: any = await getBackend()
   if (gen !== exifViewGen) return
   if (!backend.getImageExif) {
-    largeView.value = basic
+    largeView.value = { ...basic }
     exifData.value = basic
     return
   }
@@ -847,10 +882,10 @@ const viewImage = async (path: string) => {
       const d = JSON.parse(json)
       // 경로는 목록의 표기를 유지한다(삭제·이름 변경·검색 캐시가 같은 키를 쓴다)
       const data = d?.error ? basic : { ...basic, ...d, path, filename: basic.filename, mediaType: basic.mediaType }
-      largeView.value = data  // 확대 뷰
+      largeView.value = { ...data }  // 확대 뷰에서만 편집
       exifData.value = data   // 사이드바 데이터 (showMetadata로 표시 여부 제어)
     } catch {
-      largeView.value = basic
+      largeView.value = { ...basic }
       exifData.value = basic
     }
   })
@@ -863,6 +898,7 @@ const { menu: ctxMenu, menuEl: ctxMenuEl, style: ctxMenuStyle, open: showMenu, h
 function ctx(actionName: ActionName | 'gallery_load_exif') {
   const path = ctxMenu.value.path
   if (actionName === 'gallery_load_exif') viewImage(path)
+  else if (actionName === 'delete_image') deleteFromQuickLook(path)
   else requestAction(actionName, { path })
   // 삭제는 여기서 목록을 건드리지 않는다 — 휴지통 이동이 실패해도 목록에서 먼저 사라지면
   // 파일은 남았는데 갤러리에서만 없어진다. imageDeleteResult 가 오면 뺀다.
@@ -872,7 +908,9 @@ function ctx(actionName: ActionName | 'gallery_load_exif') {
 /** 백엔드 삭제 결과 반영 — 실제로 파일이 없어졌을 때(removed)만 목록·검색·확대 뷰에서 뺀다. */
 function applyImageDeleteResult(raw: unknown) {
   const result = parseImageDeleteResult(raw)
-  if (!result || !result.removed) return
+  if (!result) return
+  trash.remember(raw)
+  if (!result.removed) return
   const listed = listPathOf(result.path)
   const next = withoutImagePath(images.value, result.path)
   if (next) images.value = next   // EXIF 필터 결과는 현재 목록과의 교집합이라 함께 빠진다
@@ -895,6 +933,7 @@ const action = <K extends ActionName>(name: K, payload?: ActionPayload<K>) => re
 // onBackendEvent disconnect 핸들 — unmount 시 정리
 let _galleryFolderUnsub: (() => void) | null = null
 let _galleryImagesUnsub: (() => void) | null = null
+let _imageRestoreUnsub: (() => void) | null = null
 let _imageDeleteUnsub: (() => void) | null = null
 let _galleryBatchUnsub: (() => void) | null = null
 let initialFolderLoaded = false
@@ -910,6 +949,7 @@ onMounted(async () => {
   })
   // 삭제·일괄 결과는 await 전에 구독한다 — 늦게 붙으면 먼저 온 결과를 놓친다.
   _imageDeleteUnsub = onBackendEvent('imageDeleteResult', applyImageDeleteResult)
+  _imageRestoreUnsub = onBackendEvent('imageRestoreResult', applyImageRestoreResult)
   _galleryBatchUnsub = onBackendEvent('galleryBatchResult' as BackendEvent, applyGalleryBatchResult)
   // 폴더가 바뀌면 옛 폴더의 검색 결과·선택을 남기지 않는다
   _galleryFolderUnsub = onBackendEvent('galleryFolderLoaded', (f: string) => {
@@ -949,11 +989,13 @@ onDeactivated(() => {
   compareOpen.value = false
 })
 onUnmounted(() => {
+  exifViewGen++
   isViewActive = false
   window.removeEventListener('keydown', onWindowKeyDown)
   if (_galleryFolderUnsub) _galleryFolderUnsub()
   if (_galleryImagesUnsub) _galleryImagesUnsub()
   if (_imageDeleteUnsub) _imageDeleteUnsub()
+  if (_imageRestoreUnsub) _imageRestoreUnsub()
   if (_galleryBatchUnsub) _galleryBatchUnsub()
   searchTexts.dispose()
 })

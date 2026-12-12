@@ -25,7 +25,7 @@ function fakeImageFactory() {
 }
 
 function themeState(preset: string): ThemeState {
-  return { preset, overrides: {}, artworkEnabled: true, bgAnimationEnabled: true, uiMotionEnabled: true, celebrationEnabled: true }
+  return { preset, overrides: {}, artworkEnabled: true, bgAnimationEnabled: true, uiMotionEnabled: true, menuEnabled: true, celebrationEnabled: true }
 }
 
 describe('hubArtworkUrlsFor', () => {

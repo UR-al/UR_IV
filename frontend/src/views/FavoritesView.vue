@@ -17,6 +17,10 @@
         <button class="search-clear" v-if="exifFiltered || exifSearching" :title="exifSearching ? '검색 취소' : '검색 해제'" :aria-label="exifSearching ? '검색 취소' : '검색 해제'" @click="clearExifSearch"><Icon name="close" /></button>
       </div>
 
+      <button v-if="trashCount" type="button" class="batch-btn trash-undo" :disabled="batchBusy"
+        title="이 탭의 마지막 휴지통 이동 되돌리기 (Ctrl+Z) · 히스토리와 합쳐 최대 30개, 256 MiB" @click="trash.undo">
+        <Icon name="undo" /> 복구 {{ trashCount }}개
+      </button>
       <div class="control-group">
         <button class="icon-btn" @click="loadFavorites" title="새로고침" aria-label="새로고침"><Icon name="refresh" /></button>
         <div class="sep"></div>
@@ -239,7 +243,7 @@
           @click="runBatchTrash"
         >
           <Icon name="trash" />
-          <span>휴지통 삭제</span>
+          <span>휴지통으로 이동</span>
         </button>
       </div>
     </transition>
@@ -286,6 +290,7 @@ import {
 import { createSearchTextFetcher } from '../utils/imageSearchTexts'
 import { appModalStack } from '../utils/modalStack'
 import { useExifSearch } from '../composables/useExifSearch'
+import { useGalleryTrash } from '../composables/useGalleryTrash'
 import { useGallerySelection } from '../composables/useGallerySelection'
 import { useGridPaging } from '../composables/useGridPaging'
 import { useContextMenu } from '../composables/useContextMenu'
@@ -369,7 +374,10 @@ const selection = useGallerySelection({
 })
 const focusedPath = ref('')
 const favoriteSet = computed(() => new Set(images.value))
-const batchBusy = ref(false)
+const trash = useGalleryTrash(images, () => '')
+const trashCount = trash.count
+const batchActionBusy = ref(false)
+const batchBusy = computed(() => batchActionBusy.value || trash.busy.value)
 let batchSeq = 0
 let activeBatchReqId = ''
 const compareOpen = ref(false)
@@ -403,7 +411,7 @@ function closeQuickLook() {
 
 function deleteFromQuickLook(path: string) {
   if (!path) return
-  requestAction('delete_image', { path, undoable: true })
+  if (!batchBusy.value) trash.trash([path])
 }
 
 function onQuickLookSendTo(payload: { target: QuickLookSendTarget; path: string }) {
@@ -430,41 +438,43 @@ function nextBatchRequestId(): string {
 function runBatchUnfavorite() {
   const paths = selection.selectedOrdered.value
   if (!paths.length || batchBusy.value) return
-  batchBusy.value = true
+  batchActionBusy.value = true
   const sent = requestAction('gallery_batch_favorite' as ActionName, {
     paths,
     add: false,
     request_id: nextBatchRequestId(),
   } as any)
-  if (!sent) batchBusy.value = false
+  if (!sent) batchActionBusy.value = false
 }
 
 function runBatchMove() {
   const paths = selection.selectedOrdered.value
   if (!paths.length || batchBusy.value) return
-  batchBusy.value = true
+  batchActionBusy.value = true
   const sent = requestAction('gallery_batch_move' as ActionName, {
     paths,
     request_id: nextBatchRequestId(),
   } as any)
-  if (!sent) batchBusy.value = false
+  if (!sent) batchActionBusy.value = false
 }
 
 function runBatchTrash() {
-  const paths = selection.selectedOrdered.value
-  if (!paths.length || batchBusy.value) return
-  batchBusy.value = true
-  const sent = requestAction('gallery_batch_trash' as ActionName, {
-    paths,
-    undoable: true,
-    request_id: nextBatchRequestId(),
-  } as any)
-  if (!sent) batchBusy.value = false
+  if (!batchBusy.value) trash.trash(selection.selectedOrdered.value)
+}
+
+function applyImageRestoreResult(raw: unknown) {
+  const path = trash.restore(raw)
+  if (!path) return
+  bumpMediaVersion(path)
+  exifSearchState.invalidate(path)
+  if (exifFiltered.value) void runExifSearch()
 }
 
 function applyImageDeleteResult(raw: unknown) {
   const result = parseImageDeleteResult(raw)
-  if (!result || !result.removed) return
+  if (!result) return
+  trash.remember(raw)
+  if (!result.removed) return
   const next = withoutImagePath(images.value, result.path)
   if (next) images.value = next
   selection.removePaths([result.path])
@@ -478,8 +488,9 @@ function applyGalleryBatchResult(raw: unknown) {
     try { data = JSON.parse(raw) } catch { return }
   }
   if (!data || typeof data !== 'object') return
+  trash.accept(data)
   if (!data.request_id || data.request_id === activeBatchReqId) {
-    batchBusy.value = false
+    batchActionBusy.value = false
   }
   if (data.action === 'gallery_batch_favorite' && data.add === false && Array.isArray(data.changed) && data.changed.length) {
     const removedList = data.changed.map((p: unknown) => String(p || '')).filter(Boolean)
@@ -561,6 +572,10 @@ function onWindowKeyDown(e: KeyboardEvent) {
   if (quickLookOpen.value || compareOpen.value || viewerData.value || appModalStack.isAnyOpen()) return
   if (isEditableElement(e.target)) return
 
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z') {
+    if (!e.repeat && !batchBusy.value && trash.undo()) e.preventDefault()
+    return
+  }
   if (e.key === 'Escape' && selection.hasSelection.value) {
     e.preventDefault()
     selection.clear()
@@ -672,6 +687,7 @@ async function copySection(text: string, label: string) {
   requestAction('show_toast', { type: ok ? 'success' : 'error', msg: ok ? `${label} 복사됨` : '클립보드에 복사하지 못했습니다' })
 }
 
+let _imageRestoreUnsub: (() => void) | null = null
 let _imageDeleteUnsub: (() => void) | null = null
 let _galleryBatchUnsub: (() => void) | null = null
 let firstActivate = true
@@ -679,6 +695,7 @@ onMounted(() => {
   isViewActive = true
   window.addEventListener('keydown', onWindowKeyDown)
   _imageDeleteUnsub = onBackendEvent('imageDeleteResult', applyImageDeleteResult)
+  _imageRestoreUnsub = onBackendEvent('imageRestoreResult', applyImageRestoreResult)
   _galleryBatchUnsub = onBackendEvent('galleryBatchResult' as BackendEvent, applyGalleryBatchResult)
   loadFavorites()
 })
@@ -702,6 +719,7 @@ onUnmounted(() => {
   isViewActive = false
   window.removeEventListener('keydown', onWindowKeyDown)
   if (_imageDeleteUnsub) _imageDeleteUnsub()
+  if (_imageRestoreUnsub) _imageRestoreUnsub()
   if (_galleryBatchUnsub) _galleryBatchUnsub()
   searchTexts.dispose()
 })

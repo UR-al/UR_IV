@@ -144,6 +144,30 @@ describe('useChatSession save throttling (P-01)', () => {
     } finally { scope.stop() }
   })
 
+  it('sends only the selected prompt fields and keeps existing negatives when absent', async () => {
+    const { useChatSession } = await import('./useChatSession')
+    const scope = effectScope()
+    try {
+      const session = scope.run(useChatSession)!
+      const json = { prompt: 'forest, rain', negative_prompt: 'blur', explanation_ko: '설명' }
+      session.sendPromptToT2i(JSON.stringify(json))
+      expect(mocks.actionSpy).toHaveBeenLastCalledWith('pnginfo_send_prompt', { prompt: 'forest, rain', negative: 'blur' })
+      mocks.widgets.neg_prompt_text = 'keep this'
+      session.sendPromptToT2i('sunset')
+      expect(mocks.actionSpy).toHaveBeenLastCalledWith('pnginfo_send_prompt', { prompt: 'sunset', negative: 'keep this' })
+      session.sendPromptToT2i(JSON.stringify({ tags: ['river', 'rain'], caption: 'The river shines.', explanation_ko: '설명' }))
+      expect(mocks.actionSpy).toHaveBeenLastCalledWith('pnginfo_send_prompt', {
+        prompt: 'river, rain\nThe river shines.', negative: 'keep this',
+      })
+      session.sendPromptToT2i('```json\n' + JSON.stringify(json) + '\n```', '', 'append')
+      expect(mocks.widgets.main_prompt_text).toBe('forest, rain')
+      expect(mocks.widgets.neg_prompt_text).toBe('keep this, blur')
+      mocks.actionSpy.mockClear()
+      expect(session.sendPromptToT2i('{"just_notes":"not a prompt"}')).toBe(false)
+      expect(mocks.actionSpy).not.toHaveBeenCalledWith('pnginfo_send_prompt', expect.anything())
+    } finally { scope.stop() }
+  })
+
   it('sends prompts to T2I in explicit overwrite vs append modes', async () => {
     const { useChatSession } = await import('./useChatSession')
     const scope = effectScope()

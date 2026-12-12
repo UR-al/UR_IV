@@ -284,9 +284,17 @@
               <div v-if="m.pending && !m.content && !m.thinking && !m.generation && m.generationRequest?.mode !== 'extract_prompt'" class="msg-thinking"><span></span><span></span><span></span></div>
               <div v-if="m.error" class="msg-error">{{ m.error }}</div>
               <div v-else-if="m.doneReason === 'length' && !m.pending" class="msg-cut">답변 최대 토큰에 걸려 잘렸습니다 — 톱니(설정)에서 늘릴 수 있습니다</div>
+              <details v-if="!m.pending && m.role === 'assistant' && !m.extractions?.length && promptPreview(m)" class="msg-transfer">
+                <summary>T2I 전송 내용 확인</summary>
+                <template v-if="promptPreview(m)?.prompt">
+                  <p><b>긍정</b> {{ promptPreview(m)?.prompt }}</p>
+                  <p><b>부정</b> {{ promptPreview(m)?.negative || '기존 값 유지' }}</p>
+                </template>
+                <p v-else>prompt, tags 또는 caption이 없어 전송할 수 없습니다. 원문은 복사할 수 있습니다.</p>
+              </details>
               <div class="msg-actions" v-if="!m.pending">
                 <button type="button" title="복사" @click="copyText(m.content)"><Icon name="clipboard" size="13" /></button>
-                <template v-if="m.role === 'assistant' && m.content.trim() && !m.extractions?.length">
+                <template v-if="m.role === 'assistant' && m.content.trim() && !m.extractions?.length && promptPreview(m)?.prompt !== ''">
                   <button type="button" class="msg-action-pill" title="이 답변으로 T2I 프롬프트 덮어쓰기" @click="session.sendPromptToT2i(m.content, '', 'overwrite')">T2I 덮어쓰기</button>
                   <button type="button" class="msg-action-pill" title="이 답변을 T2I 기존 프롬프트에 추가" @click="session.sendPromptToT2i(m.content, '', 'append')">T2I 추가</button>
                 </template>
@@ -422,7 +430,7 @@ import ChatExtractionCard from '../components/ChatExtractionCard.vue'
 import CustomSelect from '../components/CustomSelect.vue'
 import AiAssistInstructionsSettings from '../components/AiAssistInstructionsSettings.vue'
 import InstructionPresets from '../components/InstructionPresets.vue'
-import { PROMPT_JSON_SCHEMA } from '../utils/chatStructuredOutput'
+import { PROMPT_JSON_SCHEMA, chatPromptFields } from '../utils/chatStructuredOutput'
 import { isImeComposing } from '../utils/imeComposition'
 import { CTX_CHOICES, PREDICT_CHOICES, useChatPreferences } from '../composables/useChatPreferences'
 import { useChatSession, type ChatMessage, type ChatThread } from '../composables/useChatSession'
@@ -597,13 +605,14 @@ const capabilityBadges = computed<CapabilityBadge[]>(() => {
       title: info?.thinkingMode === 'levels' ? '단계별 추론 지원' : '깊은 추론(사고) 지원',
     })
   }
-  const hasStructured = info?.capabilities ? info.capabilities.includes('structured') || true : true
-  if (hasStructured && (model.value || cloud)) {
+  const hasStructured = info?.capabilities?.includes('structured')
+  if (model.value || cloud || structuredEnabled.value) {
     badges.push({
       id: 'json',
-      label: 'JSON',
+      label: structuredEnabled.value ? 'JSON 켬' : hasStructured ? 'JSON 지원' : 'JSON 미확인',
       tone: structuredEnabled.value ? 'json-on' : 'json',
-      title: structuredEnabled.value ? '구조화된 JSON 출력 활성화됨' : 'JSON 스키마 구조화 출력 지원',
+      title: (structuredEnabled.value ? '구조화된 출력 사용 중 · ' : '')
+        + (hasStructured ? '모델에서 JSON 스키마 지원 확인' : '모델 지원 여부 미확인'),
     })
   }
   return badges
@@ -699,6 +708,14 @@ const canSend = computed(() => !!active.value && !busyId.value && !preparingImag
 // 답의 마크다운은 메시지별로 캐시한다 — 스트리밍 중 40ms 패킷마다 화면이 다시 그려져도
 // 바뀐(스트리밍 중인) 답만 다시 렌더한다. HTML 은 여전히 renderMarkdown 만 만든다.
 const markdownOf = createMarkdownMemo()
+const promptPreviews = new WeakMap<ChatMessage, { content: string; fields: ReturnType<typeof chatPromptFields> }>()
+function promptPreview(message: ChatMessage) {
+  const cached = promptPreviews.get(message)
+  if (cached?.content === message.content) return cached.fields
+  const fields = chatPromptFields(message.content)
+  promptPreviews.set(message, { content: message.content, fields })
+  return fields
+}
 let chatVisible = true
 
 // 대화 목록이 알려 주는 화면 일 — 스크롤 따라가기 · 저절로 열린 빈 대화의 입력칸 포커스
@@ -987,7 +1004,7 @@ onUnmounted(() => {
 .cm-key-row .cm-schema-error { color: var(--state-alert-fg); }
 .cm-default-tagger { display: flex; align-items: center; gap: 8px; white-space: nowrap; flex-wrap: nowrap; }
 .cm-default-tagger select { width: auto; flex-shrink: 0; padding: 4px 6px; color: var(--text-primary); background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-base); }
-.cm-provider-badge { max-width: 135px; flex-shrink: 0; padding: 4px 6px; border: 1px solid var(--border); border-radius: var(--radius-pill); color: var(--text-primary); background: var(--bg-input); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
+.cm-provider-badge { width: 135px; max-width: 135px; min-width: 0; flex: 0 1 135px; text-overflow: ellipsis; padding: 4px 6px; border: 1px solid var(--border); border-radius: var(--radius-pill); color: var(--text-primary); background: var(--bg-input); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
 .cm-structured, .cm-assist-link { border-top: 1px solid var(--border); padding: 10px 0; min-width: 0; color: var(--text-primary); }
 .cm-structured summary, .cm-assist-link summary { cursor: pointer; font-size: 12px; line-height: 1.7; }
 .cm-schema-toggle { display: flex; align-items: center; gap: 8px; margin: 12px 0; }
@@ -1042,13 +1059,13 @@ onUnmounted(() => {
 .cm-conn-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: currentColor; }
 .cm-conn-msg { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .cm-conn-latency { flex-shrink: 0; padding: 1px 7px; border-radius: var(--radius-pill); border: 1px solid var(--border); background: var(--bg-button); color: var(--text-secondary); font-family: ui-monospace, Consolas, monospace; font-weight: var(--fw-bold); }
-.cm-tools { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.cm-tools { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; }
 .cm-status { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: var(--radius-pill); background: var(--bg-button); color: var(--text-secondary); font-size: var(--fs-label); white-space: nowrap; flex-shrink: 0; }
 .cm-status .dot { width: 7px; height: 7px; flex-shrink: 0; border-radius: 50%; background: var(--state-ok-fg); }
 .cm-status.busy .dot { background: var(--accent); animation: chat-pulse 1s ease-in-out infinite; }
 .cm-status.off .dot { background: var(--state-alert-fg); }
 @keyframes chat-pulse { 50% { opacity: .35; } }
-.cm-tool { width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: var(--radius-base); background: var(--bg-button); color: var(--text-secondary); cursor: pointer; }
+.cm-tool { flex: 0 0 28px; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: var(--radius-base); background: var(--bg-button); color: var(--text-secondary); cursor: pointer; }
 .cm-tool:hover { color: var(--text-primary); border-color: var(--text-muted); }
 .cm-tool.on { color: var(--accent); border-color: var(--accent); }
 .cm-tool:disabled { opacity: .35; cursor: default; }
@@ -1133,8 +1150,13 @@ onUnmounted(() => {
 .msg-thinking span { width: 6px; height: 6px; border-radius: 50%; background: var(--text-muted); animation: chat-dots 1.2s ease-in-out infinite; }
 .msg-thinking span:nth-child(2) { animation-delay: .2s; } .msg-thinking span:nth-child(3) { animation-delay: .4s; }
 @keyframes chat-dots { 0%, 80%, 100% { opacity: .25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
+.msg-transfer { font-size: var(--fs-meta); color: var(--text-secondary); margin: 6px 0; }
+.msg-transfer summary { cursor: pointer; }
+.msg-transfer p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; }
+.msg-transfer b { margin-right: 6px; color: var(--text-primary); }
 .msg-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; opacity: 0; transition: opacity .15s; }
 .msg:hover .msg-actions, .msg:focus-within .msg-actions { opacity: 1; }
+@media (hover: none) { .msg-actions { opacity: 1; } }
 .msg-actions button { width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 4px; background: var(--bg-button); color: var(--text-muted); cursor: pointer; }
 .msg-actions button.msg-action-pill { width: auto; padding: 0 7px; font-size: var(--fs-label); color: var(--text-secondary); }
 .msg-actions button:hover { color: var(--text-primary); border-color: var(--text-muted); }
@@ -1207,8 +1229,8 @@ onUnmounted(() => {
   .chat-threads { display: none; }
   .chat-threads.mobile-open { display: flex; position: absolute; inset: 0 auto 0 0; z-index: 5; width: min(280px, 85%); }
   .cm-thread-backdrop { display: block; position: absolute; inset: 0; z-index: 4; border: 0; background: rgb(0 0 0 / .35); }
-  .cm-tool.cm-mobile-threads { display: flex; width: 40px; flex-shrink: 0; }
-  .cm-head { padding: 0 10px; gap: 8px; }
+  .cm-tool.cm-mobile-threads { display: flex; width: 40px; flex-basis: 40px; }
+  .cm-head { padding: 0 var(--notif-gutter) 0 10px; gap: 8px; }
   .cm-status, .cmp-hint { display: none; }
   .cm-scroll { padding: 14px 10px; }
   .cm-bottom { padding: 6px 8px 50px; }
@@ -1221,7 +1243,7 @@ onUnmounted(() => {
 @container (max-width: 540px) {
   .cm-head { gap: 6px; }
   .cm-status, .cmp-hint { display: none; }
-  .cm-provider-badge { max-width: 95px; }
+  .cm-provider-badge { max-width: 95px; flex-basis: 95px; }
 }
 @container (max-width: 430px) {
   .cm-hero { margin-top: 6px; gap: 12px; }
@@ -1229,6 +1251,9 @@ onUnmounted(() => {
   .cm-hero-cards button { grid-template-columns: 26px 1fr; column-gap: 10px; row-gap: 2px; padding: 10px 12px; }
   .cm-hero-cards .icon { grid-row: span 2; align-self: center; margin: 0; }
   .cm-tools { gap: 3px; }
+  .cm-head { min-height: 52px; height: auto; padding-block: 6px; flex-wrap: wrap; }
+  .cm-title-wrap { min-width: 72px; }
+  .cm-tools { margin-left: auto; }
   .cmp-bar { flex-wrap: wrap; gap: 4px; }
 }
 </style>

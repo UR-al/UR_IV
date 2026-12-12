@@ -27,7 +27,7 @@
       @open-diagnostics="showBackendDiagnostics = true"
     />
 
-    <NavRail @tab-changed="onTabChanged" />
+    <NavRail :paused="isGenerating" @tab-changed="onTabChanged" />
 
     <main class="main-workspace" :data-tab="activeTabName">
       <!-- Left Panel -->
@@ -1392,7 +1392,7 @@ onMounted(async () => {
    상단 60px 헤더(가로 탭 바)를 없앤 자리가 그대로 무대 세로로 간다.
    형제인 진행바·VRAM 바·모달은 전부 position:fixed 라 흐름에서 빠져 있어
    가로 배치로 바꿔도 옆으로 늘어서지 않는다. */
-.app-container { width: 100%; height: 100vh; display: flex; flex-direction: row; background: var(--bg-primary); }
+.app-container { width: 100%; height: 100%; display: flex; flex-direction: row; background: var(--bg-primary); }
 
 /* 하단 고정 VRAM 바(22px)에 콘텐츠가 가리지 않도록 여백 확보.
    (큐가 하단 도크였을 땐 그 도크가 스페이서 역할을 했으나, 우측 드로어로 옮기며

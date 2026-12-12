@@ -29,6 +29,27 @@ function harness(paths = [a, b, c], selected = b, perPage = 2, timeoutMs?: numbe
 }
 
 describe('useHistoryTrash', () => {
+  it('forgets a history copy evicted by another tab without removing a failed file', () => {
+    const h = harness()
+    h.api.deleteImage(b)
+    h.deleted()
+    h.api.onDeleteResult({ path: a, ok: false, removed: false, expired_undo_tokens: ['undo-' + b] })
+    expect(h.api.canUndo.value).toBe(false)
+    expect(h.history.value).toEqual([a, c])
+  })
+
+  it('mirrors another surface restoring a known file without moving focus or claiming undo', () => {
+    const h = harness()
+    h.api.onDeleteResult({ path: a, ok: true, removed: true, undo_token: 'gallery-a' })
+    const reply = { request_id: 'gal-undo', ok: true, restored: true, undo_token: 'gallery-a' }
+    h.api.onRestoreResult({ ...reply, path: 'other.png' })
+    expect(h.history.value).toEqual([b, c])
+    h.api.onRestoreResult({ ...reply, path: a })
+    expect(h.history.value).toEqual([a, b, c])
+    expect(h.api.canUndo.value).toBe(false)
+    expect(h.current.value).toBe(b)
+  })
+
   it('waits for successful disk deletion and rejects repeated requests while pending', () => {
     const h = harness()
     expect(h.api.deleteImage(b)).toBe(true)

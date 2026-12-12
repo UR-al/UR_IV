@@ -568,6 +568,7 @@ import { getBackend, onBackendEvent } from '../bridge.js'
 import { requestAction } from '../stores/widgetStore.js'
 import { vHostDialog } from '../utils/hostDialogs'
 import { useViewMode } from '../composables/useViewMode'
+import { compareImageTags } from '../utils/promptDiff'
 import { mediaUrl } from '../utils/media.js'
 import CompareSlider from '../components/CompareSlider.vue'
 import CustomSelect from '../components/CustomSelect.vue'
@@ -853,17 +854,21 @@ function onPreviewLoad(e: Event) {
 }
 
 // 비교 이미지 로드 시 EXIF도 함께 로드
-async function loadCompareExif(path: string, target: string) {
-  const backend: any = await getBackend()
-  if (backend.getImageExif) {
-    backend.getImageExif(path, (json: string) => {
-      try {
-        const d = JSON.parse(json)
-        if (target === 'before') beforeExif.value = d
-        else afterExif.value = d
-      } catch {}
+const compareRequests = { before: 0, after: 0 }
+async function loadCompareExif(path: string, target: 'before' | 'after') {
+  const request = ++compareRequests[target]
+  const currentPath = target === 'before' ? compareBefore : compareAfter
+  const metadata = target === 'before' ? beforeExif : afterExif
+  const current = () => request === compareRequests[target] && path === currentPath.value
+  metadata.value = {}
+  try {
+    const backend: any = await getBackend()
+    if (!current()) return
+    backend?.getImageExif?.(path, (json: string) => {
+      if (!current()) return
+      try { metadata.value = JSON.parse(json) || {} } catch { metadata.value = {} }
     })
-  }
+  } catch { /* the empty slot already reflects that EXIF was unavailable */ }
 }
 
 // 파라미터 diff — core 가 따옴표를 풀어 파싱한 parameters dict 를 그대로 비교한다
@@ -871,14 +876,7 @@ async function loadCompareExif(path: string, target: string) {
 const paramDiffRows = computed(() => diffParameters(beforeExif.value.parameters, afterExif.value.parameters))
 
 // 프롬프트 diff (태그 단위)
-const promptDiff = computed(() => {
-  const bTags = new Set((beforeExif.value.prompt || '').split(',').map(t => t.trim()).filter(Boolean))
-  const aTags = new Set((afterExif.value.prompt || '').split(',').map(t => t.trim()).filter(Boolean))
-  const same: string[] = [], added: string[] = [], removed: string[] = []
-  for (const t of bTags) { if (aTags.has(t)) same.push(t); else removed.push(t) }
-  for (const t of aTags) { if (!bTags.has(t)) added.push(t) }
-  return { same, added, removed }
-})
+const promptDiff = computed(() => compareImageTags(beforeExif.value.prompt, afterExif.value.prompt))
 
 let _loadGen = 0
 async function loadImage(path: string) {
@@ -1062,6 +1060,7 @@ onMounted(() => {
   _eventUnsubs.push(onBackendEvent('compareImageLoaded', (json: string) => {
     try {
       const d = JSON.parse(json)
+      if (!d.path || (d.slot !== 'before' && d.slot !== 'after')) return
       if (d.slot === 'before') {
         compareBefore.value = d.path; beforeName.value = d.path.replace(/\\/g, '/').split('/').pop()
         loadCompareExif(d.path, 'before')
@@ -1075,6 +1074,8 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  compareRequests.before++
+  compareRequests.after++
   for (const off of _eventUnsubs) { try { off() } catch {} }
   _eventUnsubs.length = 0
   gifRequest.cancel()

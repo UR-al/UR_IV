@@ -1,5 +1,6 @@
 import { computed, ref, shallowRef, type Ref } from 'vue'
 import { applyDeleteToHistory, isSameImagePath, parseImageDeleteResult } from '../utils/imageDeleteResult'
+import { trackTrashPositions, trashResult } from '../utils/trashPositions'
 
 export interface HistoryDeleteRequest {
   path: string
@@ -47,13 +48,6 @@ function requestNonce(): string {
   return globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
 }
 
-function resultObject(raw: unknown): Record<string, unknown> | null {
-  try {
-    const value: unknown = typeof raw === 'string' ? JSON.parse(raw) : raw
-    return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null
-  } catch { return null }
-}
-
 /**
  * 휴지통 요청의 결과가 온 뒤에만 히스토리를 바꾼다. Undo 는 이 히스토리에서 요청하여
  * 성공한 삭제만 추적하며, 실제 파일 복구는 백엔드의 불투명 토큰으로 요청한다.
@@ -69,6 +63,7 @@ export function useHistoryTrash(deps: HistoryTrashDeps) {
   // 무한 연결 단절 중 메모리가 커지지 않도록 최근 미해결 요청만 보존한다.
   const requests = new Map<string, PendingRequest>()
   const restoredTokens = new Set<string>()
+  const externalTrash = trackTrashPositions()
   let timer: ReturnType<typeof setTimeout> | null = null
   let disposed = false
   let sequence = 0
@@ -144,10 +139,12 @@ export function useHistoryTrash(deps: HistoryTrashDeps) {
 
   function onDeleteResult(raw: unknown): void {
     if (disposed) return
-    const data = resultObject(raw)
+    const data = trashResult(raw)
     if (!data || typeof data.ok !== 'boolean' || typeof data.removed !== 'boolean') return
     const result = parseImageDeleteResult(data)
     if (!result) return
+    const expired = externalTrash.expire(data)
+    if (expired.size) undoStack.value = undoStack.value.filter(entry => !expired.has(entry.token))
     const requestId = typeof data.request_id === 'string' ? data.request_id : ''
     const request = requests.get(requestId)
     const own = request?.kind === 'delete'
@@ -164,6 +161,7 @@ export function useHistoryTrash(deps: HistoryTrashDeps) {
         if (undoStack.value.length > 30) undoStack.value.shift()
       }
     }
+    if (!own && result.removed) externalTrash.remember(data, deps.history.value)
     const next = applyDeleteToHistory(deps.history.value, deps.current.value, result)
     if (!next) return
     deps.history.value = next.history
@@ -181,9 +179,16 @@ export function useHistoryTrash(deps: HistoryTrashDeps) {
 
   function onRestoreResult(raw: unknown): void {
     if (disposed) return
-    const data = resultObject(raw)
+    const data = trashResult(raw)
     if (!data || typeof data.request_id !== 'string') return
     const request = requests.get(data.request_id)
+    if (!request && !data.request_id.startsWith(requestPrefix)) {
+      if (externalTrash.restore(data, deps.history.value)) {
+        const index = deps.history.value.findIndex(p => isSameImagePath(p, deps.current.value))
+        if (index >= 0) deps.page.value = Math.floor(index / pageSize)
+      }
+      return
+    }
     if (request?.kind !== 'restore') return
     if (data.undo_token !== request.entry.token || typeof data.ok !== 'boolean' || typeof data.restored !== 'boolean') return
     if (!data.ok || !data.restored) {

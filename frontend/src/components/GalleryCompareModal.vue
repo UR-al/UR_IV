@@ -97,6 +97,10 @@
                 <span v-for="tok in promptDiff.onlyRight" :key="`r-${tok}`" class="gc-tok gc-tok-right">+ {{ tok }}</span>
               </div>
               <p v-else class="gc-prompt-same">두 이미지의 프롬프트 태그가 동일하거나 메타데이터가 없습니다.</p>
+              <button v-if="promptDiff.hidden" type="button" class="gc-meta-toggle gc-more-tags"
+                :aria-expanded="showAllTags" @click="showAllTags = !showAllTags">
+                {{ showAllTags ? '접기' : `태그 ${promptDiff.hidden}개 더 보기` }}
+              </button>
             </div>
           </aside>
         </div>
@@ -113,6 +117,7 @@ import { useModalLayer } from '../composables/useModalLayer'
 import { isImeComposing } from '../utils/imeComposition'
 import { mediaUrl, withUrlVersion } from '../utils/media.js'
 import { mediaVersion } from '../utils/mediaVersions'
+import { compareImageTags } from '../utils/promptDiff'
 import { filenameOf } from '../utils/mediaKind'
 import CompareSlider from './CompareSlider.vue'
 
@@ -202,33 +207,18 @@ const metaRows = computed(() => {
   }))
 })
 
-function splitPromptTags(prompt: string | undefined): string[] {
-  if (!prompt) return []
-  return prompt
-    .split(/[,\n]+/)
-    .map(part => part.trim())
-    .filter(Boolean)
-}
-
+const tagLimit = 28
+const showAllTags = ref(false)
 const promptDiff = computed(() => {
-  const leftTags = splitPromptTags(leftMeta.value?.prompt)
-  const rightTags = splitPromptTags(rightMeta.value?.prompt)
-  const leftSet = new Set(leftTags)
-  const rightSet = new Set(rightTags)
-  const onlyLeft = leftTags.filter(t => !rightSet.has(t)).slice(0, 28)
-  const onlyRight = rightTags.filter(t => !leftSet.has(t)).slice(0, 28)
-  const commonCount = leftTags.filter(t => rightSet.has(t)).length
-
-  if (!leftTags.length && !rightTags.length) {
-    return { onlyLeft: [], onlyRight: [], summary: '메타데이터 없음' }
-  }
-  if (!onlyLeft.length && !onlyRight.length) {
-    return { onlyLeft: [], onlyRight: [], summary: `동일 (${commonCount}개 태그)` }
-  }
+  const { same, removed, added } = compareImageTags(leftMeta.value?.prompt, rightMeta.value?.prompt)
+  const summary = removed.length || added.length
+    ? `공통 ${same.length} · 이전만 ${removed.length} · 이후만 ${added.length}`
+    : same.length ? `동일 (${same.length}개 태그)` : '메타데이터 없음'
   return {
-    onlyLeft,
-    onlyRight,
-    summary: `공통 ${commonCount} · 이전만 ${onlyLeft.length} · 이후만 ${onlyRight.length}`,
+    summary,
+    hidden: Math.max(0, removed.length - tagLimit) + Math.max(0, added.length - tagLimit),
+    onlyLeft: showAllTags.value ? removed : removed.slice(0, tagLimit),
+    onlyRight: showAllTags.value ? added : added.slice(0, tagLimit),
   }
 })
 
@@ -282,6 +272,7 @@ watch(
   () => [props.open, props.beforePath, props.afterPath] as const,
   ([isOpen]) => {
     swapped.value = false
+    showAllTags.value = false
     if (isOpen) {
       void loadMetadata()
     } else {
@@ -635,6 +626,7 @@ onBeforeUnmount(() => {
   color: var(--text-secondary);
 }
 
+.gc-more-tags { align-self: flex-start; }
 .gc-prompt-chips {
   display: flex;
   flex-wrap: wrap;

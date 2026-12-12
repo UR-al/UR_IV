@@ -417,6 +417,13 @@ def batch_trash_images(
         if isinstance(token, str) and token:
             undo_tokens.append(token)
 
+    if undo_tokens and undo_manager is not None:
+        undo_tokens = undo_manager.retained_tokens(undo_tokens)
+        retained = set(undo_tokens)
+        for item in results:
+            if item.get("undo_token") not in retained:
+                item.pop("undo_token", None)
+
     return {
         "ok": len(failed) == 0 and len(results) > 0,
         "removed": removed,

@@ -787,7 +787,7 @@
             <div class="forge-path-list">
               <div v-for="field in forgePathFields" :key="field.key" class="forge-path-row">
                 <div class="forge-path-label">
-                  <span>{{ field.label }}</span>
+                  <span data-setting-label :data-keywords="field.keywords">{{ field.label }}</span>
                   <small>{{ field.description }}</small>
                 </div>
                 <div class="forge-path-control">
@@ -1008,6 +1008,15 @@
                 <ToggleSwitch
                   :model-value="themeBgAnimationEnabled"
                   @update:model-value="setThemeBgAnimationEnabled($event)"
+                />
+              </div>
+              <div class="toggle-row">
+                <span>테마별 작업 메뉴
+                  <small class="hint-inline">BATCH에 테마별 궤도·가지 메뉴를 표시합니다. 끄면 간단한 목록이 보입니다. 움직임은 UI 마이크로 애니메이션 설정을 따릅니다.</small>
+                </span>
+                <ToggleSwitch
+                  :model-value="themeMenuEnabled"
+                  @update:model-value="setThemeMenuEnabled($event)"
                 />
               </div>
               <div class="toggle-row">
@@ -1682,7 +1691,7 @@ function indexSettingLabels() {
       if (!title || title.length > 160 || seen.has(title)) continue
       seen.add(title)
       const id = `${tab}-${entries.length}`
-      entries.push({ id, tab, title, keywords: title === '어텐션 모드' ? 'attention SDPA 무손실 SageAttention 품질' : subTabs.find(t => t.id === tab)?.label })
+      entries.push({ id, tab, title, keywords: element.dataset.keywords || (title === '어텐션 모드' ? 'attention SDPA 무손실 SageAttention 품질' : subTabs.find(t => t.id === tab)?.label) })
       settingElements.set(id, element)
     }
   }
@@ -1710,7 +1719,7 @@ async function revealSetting(entry: SettingSearchEntry, focus = false) {
   const element = refreshed ? settingElements.get(refreshed.id) : undefined
   settingHighlight?.classList.remove('settings-search-hit')
   if (!element) return
-  settingHighlight = element.closest<HTMLElement>('.toggle-row, .def-field, .generation-api-field, .forge-path-field, .runtime-meta') || element
+  settingHighlight = element.closest<HTMLElement>('.toggle-row, .def-field, .generation-api-field, .forge-path-row, .runtime-meta') || element
   settingHighlight.classList.add('settings-search-hit')
   settingHighlight.scrollIntoView({ block: 'center', behavior: 'auto' })
   if (focus) {
@@ -1734,7 +1743,8 @@ watch(filteredSubTabs, (val) => {
   }
 })
 watch(settingsSearch, query => {
-  if (!query.trim()) { settingHighlight?.classList.remove('settings-search-hit'); return }
+  settingHighlight?.classList.remove('settings-search-hit')
+  if (!query.trim()) return
   const first = settingMatches.value[0]
   if (first) void revealSetting(first)
 })
@@ -2151,11 +2161,11 @@ const runtimePrimaryCandidates = computed<RuntimeEngineId[]>(() =>
   runtimeEngineOrder.filter(engineId => runtimeEngines[engineId].installed)
 )
 
-const forgePathFields: Array<{ key: ForgePathKey; label: string; description: string }> = [
-  { key: 'checkpoint_dir', label: 'CHECKPOINT / MODEL', description: 'Stable-diffusion 모델 폴더' },
-  { key: 'lora_dir', label: 'LORA', description: 'LoRA 가중치 폴더' },
-  { key: 'vae_dir', label: 'VAE', description: 'VAE 모듈 폴더' },
-  { key: 'text_encoder_dir', label: 'TEXT ENCODER (TE)', description: 'CLIP / T5 등 TE 모듈 폴더' },
+const forgePathFields: Array<{ key: ForgePathKey; label: string; description: string; keywords: string }> = [
+  { key: 'checkpoint_dir', label: 'CHECKPOINT / MODEL', description: 'Stable-diffusion 모델 폴더', keywords: '모델 경로 모델 폴더 checkpoint 경로 checkpoint 폴더 체크포인트 경로 체크포인트 폴더 model 경로 stable-diffusion 폴더' },
+  { key: 'lora_dir', label: 'LORA', description: 'LoRA 가중치 폴더', keywords: 'LoRA 경로 LoRA 폴더 로라 경로 로라 폴더 LoRA 가중치 폴더' },
+  { key: 'vae_dir', label: 'VAE', description: 'VAE 모듈 폴더', keywords: 'VAE 경로 VAE 폴더 VAE 모듈 폴더' },
+  { key: 'text_encoder_dir', label: 'TEXT ENCODER (TE)', description: 'CLIP / T5 등 TE 모듈 폴더', keywords: 'TE 경로 TE 폴더 text encoder 경로 text encoder 폴더 텍스트 인코더 경로 텍스트 인코더 폴더 CLIP 경로 T5 경로' },
 ]
 const forgePaths = reactive<Record<ForgePathKey, string>>({
   checkpoint_dir: '', lora_dir: '', vae_dir: '', text_encoder_dir: '',
@@ -3047,6 +3057,7 @@ const themePreset = ref(getThemeState().preset)
 const themeOverrides = ref<Record<string, string>>(getThemeState().overrides)
 const themeArtworkEnabled = ref<boolean>(getThemeState().artworkEnabled)
 const themeBgAnimationEnabled = ref<boolean>(getThemeState().bgAnimationEnabled)
+const themeMenuEnabled = ref(getThemeState().menuEnabled)
 const themeUiMotionEnabled = ref<boolean>(getThemeState().uiMotionEnabled)
 const themeCelebrationEnabled = ref<boolean>(getThemeState().celebrationEnabled)
 
@@ -3058,6 +3069,7 @@ function syncThemeState() {
   themeArtworkEnabled.value = state.artworkEnabled
   themeBgAnimationEnabled.value = state.bgAnimationEnabled
   themeUiMotionEnabled.value = state.uiMotionEnabled
+  themeMenuEnabled.value = state.menuEnabled
   themeCelebrationEnabled.value = state.celebrationEnabled
 }
 
@@ -3138,6 +3150,10 @@ function setThemeArtworkEnabled(value: boolean) {
 }
 function setThemeBgAnimationEnabled(value: boolean) {
   setTheme({ bgAnimationEnabled: value }, persistTheme)
+  syncThemeState()
+}
+function setThemeMenuEnabled(value: boolean) {
+  setTheme({ menuEnabled: value }, persistTheme)
   syncThemeState()
 }
 function setThemeUiMotionEnabled(value: boolean) {

@@ -94,7 +94,8 @@ body {
   background-color: var(--bg-primary);
   color: var(--text-primary);
   overflow: hidden;
-  height: 100vh; width: 100vw;
+  /* html has the viewport size. Root zoom already scales its content box. */
+  height: 100%; width: 100%;
 }
 
 #app {

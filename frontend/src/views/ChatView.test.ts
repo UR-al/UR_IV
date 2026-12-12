@@ -671,7 +671,8 @@ it('runs connection test with latency pill, renders capability badges, and sends
   const badges = find(root, n => n.props['aria-label'] === '모델 지원 기능')!
   expect(badges.textContent).toContain('클라우드')
   expect(badges.textContent).toContain('비전')
-  expect(badges.textContent).toContain('JSON')
+  expect(badges.textContent).toContain('JSON 미확인')
+  expect(badges.textContent).not.toContain('JSON 지원')
 
   const testBtn = button(root, '연결 테스트')
   testBtn.props.onClick()
