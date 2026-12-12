@@ -16,7 +16,7 @@
 export type ActionName =
   | 'generate' | 'cancel_generation' | 'random_prompt' | 'swap_resolution'
   | 'set_high_res_factor' | 'set_random_resolutions' | 'set_rating_filter' | 'update_prompt_deck'
-  | 'set_lora_stack' | 'set_artist_locked'
+  | 'set_lora_stack' | 'set_routed_lora' | 'get_routed_lora_meta' | 'list_routed_loras' | 'set_artist_locked'
   | 'save_settings' | 'save_preset_by_name'
   | 'load_preset_by_name' | 'delete_preset'
   | 'settings_export' | 'settings_import' | 'restart_app'
@@ -106,7 +106,7 @@ export type BackendEvent =
   | 'loraManagerUrlReady' | 'refineResult'
   | 'samExtraCapabilities'
   | 'statusMessage'
-  | 'lorasReady' | 'characterTagsOnlineReady' | 'compareGifReady'
+  | 'lorasReady' | 'routedLoraMetaReady' | 'characterTagsOnlineReady' | 'compareGifReady'
   | 'memoState'
 
 /** statusMessage — 파이썬 show_status 한 줄(core/status_message.py). 하단 계기 스트립이 보인다.
@@ -645,6 +645,9 @@ export interface ActionPayloads {
   set_rating_filter: SetRatingFilterPayload
   set_high_res_factor: SetHighResPayload
   set_lora_stack: SetLoraStackPayload
+  set_routed_lora: { routed: object }
+  get_routed_lora_meta: { requestId?: string; name: string }
+  list_routed_loras: { requestId?: string }
   update_prompt_deck: UpdatePromptDeckPayload
   import_search_results: ImportSearchResultsPayload
   export_search_results: ExportSearchResultsPayload

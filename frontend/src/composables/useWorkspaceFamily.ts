@@ -4,6 +4,7 @@ import { requestAction, useWidgetStore, whenWidgetValuesLoaded } from '../stores
 import { persistUiPrefs } from './uiPrefs'
 import { readStoredBool } from '../utils/uiPrefMirror'
 import { modelKind } from '../utils/anima38Card'
+import { createTrailingDebounce, flushOnPageHide } from '../utils/trailingDebounce'
 
 export const FAMILY_IDS = ['anima', 'moss', 'krea2', 'qwen', 'sdxl'] as const
 export type WorkspaceFamily = typeof FAMILY_IDS[number]
@@ -46,6 +47,11 @@ const widgetKeys = [
   'prefix_prompt_text', 'main_prompt_text', 'suffix_prompt_text', 'exclude_prompt_local_input',
   'neg_prompt_text', 'model_combo', 'te_main_input', 'vae_main_combo',
   'steps_input', 'cfg_input', 'width_input', 'height_input', 'total_prompt_display',
+] as const
+const promptWidgetKeys = [
+  'char_count_input', 'character_input', 'copyright_input', 'artist_input',
+  'prefix_prompt_text', 'main_prompt_text', 'suffix_prompt_text', 'exclude_prompt_local_input',
+  'neg_prompt_text', 'total_prompt_display',
 ] as const
 type WidgetKey = typeof widgetKeys[number]
 type WidgetSnapshot = Partial<Record<WidgetKey, string>>
@@ -95,8 +101,8 @@ function accelerationPatch(value: unknown): Partial<WorkspaceAcceleration> {
   }
   return result
 }
-function makeSnapshot(id: WorkspaceFamily): FamilySnapshot {
-  const data = saved.families?.[id]
+function makeSnapshot(id: WorkspaceFamily, source: Record<string, any> = saved): FamilySnapshot {
+  const data = source?.families?.[id]
   const values: WidgetSnapshot = {}
   for (const key of widgetKeys) {
     if (typeof data?.widgets?.[key] === 'string') values[key] = data.widgets[key]
@@ -111,8 +117,29 @@ function makeSnapshot(id: WorkspaceFamily): FamilySnapshot {
     preserveAlpha: data?.preserveAlpha !== false, acceleration: accelerationPatch(data?.acceleration),
   }
 }
+function hasPromptContent(snapshot: WidgetSnapshot | Record<string, unknown>): boolean {
+  return promptWidgetKeys.some(key => typeof snapshot?.[key] === 'string' && String(snapshot[key]).trim().length > 0)
+}
+function snapshotPayload() {
+  return {
+    active: recent.value,
+    updatedAt: localUpdatedAt,
+    families: Object.fromEntries(FAMILY_IDS.map(id => [id, {
+      widgets: { ...families[id].widgets },
+      model: families[id].model,
+      clip: families[id].clip,
+      qwen35: families[id].qwen35,
+      vae: families[id].vae,
+      references: [...families[id].references],
+      method: families[id].method,
+      preserveAlpha: families[id].preserveAlpha,
+      acceleration: { ...families[id].acceleration },
+    }])),
+  }
+}
 const families = reactive(Object.fromEntries(FAMILY_IDS.map(id => [id, makeSnapshot(id)])) as Record<WorkspaceFamily, FamilySnapshot>)
 const recent = ref<WorkspaceFamily | null>(isFamily(saved.active) ? saved.active : null)
+let localUpdatedAt = typeof saved.updatedAt === 'number' ? saved.updatedAt : 0
 const activeFamily = ref<WorkspaceFamily>(recent.value ?? 'sdxl')
 const current = computed(() => families[activeFamily.value])
 const policy = reactive<WorkspaceAcceleration>({ ...accelerationDefaults, ...accelerationPatch(saved.policy) })
@@ -131,8 +158,18 @@ function applyClothingInstruction(route: string, prompt: string, id: string) {
 }
 const canUseLanpaint = computed(() => availability.value[activeFamily.value]?.registered_features?.lanpaint === true)
 
-function persist() {
-  try { localStorage.setItem(storageKey, JSON.stringify({ active: recent.value, families, policy })) } catch { /* storage disabled */ }
+let workspaceBoundInitialized = false
+let userTouchedWorkspace = false
+const persistFamiliesToDisk = createTrailingDebounce(() => {
+  if (!recent.value) return
+  persistUiPrefs({ workspaceFamilies: snapshotPayload() })
+}, 300)
+flushOnPageHide(() => persistFamiliesToDisk.flush())
+
+function persist(syncDisk = true) {
+  if (syncDisk) localUpdatedAt = Date.now()
+  try { localStorage.setItem(storageKey, JSON.stringify({ active: recent.value, updatedAt: localUpdatedAt, families, policy })) } catch { /* storage disabled */ }
+  if (syncDisk && recent.value) persistFamiliesToDisk()
 }
 function capture(): WidgetSnapshot {
   const live = widgets()
@@ -178,6 +215,7 @@ function restore(id: WorkspaceFamily) {
 }
 function selectFamily(id: WorkspaceFamily) {
   if (!isFamily(id)) return
+  userTouchedWorkspace = true
   if (activeFamily.value !== id) {
     families[activeFamily.value].widgets = capture()
     activeFamily.value = id
@@ -210,9 +248,52 @@ function setOpenHubOnStart(value: boolean) {
 }
 function restoreWorkspacePrefs(prefs: Record<string, unknown>) {
   if (typeof prefs.openHubOnStart === 'boolean') openHubOnStart.value = prefs.openHubOnStart
+  let changed = false
   if (prefs.workspaceAcceleration) {
     Object.assign(policy, accelerationPatch(prefs.workspaceAcceleration))
-    persist()
+    changed = true
+  }
+  const disk = prefs.workspaceFamilies
+  if (disk && typeof disk === 'object' && !userTouchedWorkspace) {
+    const record = disk as Record<string, any>
+    const diskUpdatedAt = typeof record.updatedAt === 'number' ? record.updatedAt : 0
+    const diskIsNewer = diskUpdatedAt > localUpdatedAt
+    if (diskIsNewer) localUpdatedAt = diskUpdatedAt
+    for (const id of FAMILY_IDS) {
+      if (!record.families?.[id]) continue
+      const parsed = makeSnapshot(id, record)
+      const localEmpty = Object.keys(families[id].widgets).length === 0 && !families[id].model && !families[id].vae && !families[id].clip
+      if (localEmpty || diskIsNewer) {
+        Object.assign(families[id], parsed)
+        changed = true
+      } else {
+        // Fill missing model/VAE/TE/Qwen3.5 selections from disk if localStorage lost them on os._exit
+        if (!families[id].model && parsed.model) { families[id].model = parsed.model; changed = true }
+        if (!families[id].clip && parsed.clip) { families[id].clip = parsed.clip; changed = true }
+        if (!families[id].qwen35 && parsed.qwen35) { families[id].qwen35 = parsed.qwen35; changed = true }
+        if (!families[id].vae && parsed.vae) { families[id].vae = parsed.vae; changed = true }
+        if (!hasPromptContent(families[id].widgets) && hasPromptContent(parsed.widgets)) {
+          families[id].widgets = { ...families[id].widgets, ...parsed.widgets }
+          changed = true
+        }
+      }
+    }
+    if ((diskIsNewer || !recent.value) && isFamily(record.active)) {
+      recent.value = record.active
+      activeFamily.value = record.active
+      if (workspaceBoundInitialized) {
+        const live = widgets()
+        if (!hasPromptContent(families[record.active].widgets) && hasPromptContent(live)) {
+          families[record.active].widgets = { ...families[record.active].widgets, ...capture() }
+        } else if (diskIsNewer || !hasPromptContent(live)) {
+          restore(record.active)
+        }
+      }
+      changed = true
+    }
+  }
+  if (changed) {
+    persist(false)
     syncWorkspace()
   }
 }
@@ -281,11 +362,23 @@ function syncWorkspace() {
 function bindWorkspace() {
   let initialized = false
   const stopInitial = whenWidgetValuesLoaded(() => {
-    if (recent.value) restore(recent.value)
-    else {
+    if (recent.value) {
+      const live = widgets()
+      // Never wipe freshly loaded prompt_settings.json prompts with an empty/stale localStorage snapshot
+      // (Chromium localStorage can lose unflushed writes when the desktop app exits via os._exit).
+      if (!hasPromptContent(families[recent.value].widgets) && hasPromptContent(live)) {
+        for (const key of promptWidgetKeys) {
+          if (live[key] != null && String(live[key]).trim()) {
+            families[recent.value].widgets[key] = String(live[key])
+          }
+        }
+      }
+      restore(recent.value)
+    } else {
       activeFamily.value = legacyFamily()
     }
     initialized = true
+    workspaceBoundInitialized = true
     syncWorkspace()
   })
   const stopLegacy = watch(legacyFamily, family => {
@@ -294,6 +387,7 @@ function bindWorkspace() {
   let timer: ReturnType<typeof setTimeout> | undefined
   const stop = watch(capture, () => {
     if (!initialized || !recent.value) return
+    userTouchedWorkspace = true
     current.value.widgets = capture()
     persist()
     clearTimeout(timer)

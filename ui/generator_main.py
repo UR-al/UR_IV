@@ -1379,6 +1379,48 @@ class GeneratorMainUI(
                 from ui.boot_notices import flush_boot_notices
                 flush_boot_notices(self)
 
+            elif action == 'set_routed_lora':
+                from core.routed_lora import normalize_routed
+                raw_routed = payload.get('routed') if isinstance(payload.get('routed'), dict) else payload
+                self._vue_routed_lora = normalize_routed(raw_routed)
+
+            elif action == 'get_routed_lora_meta':
+                req_id = str(payload.get('requestId') or '')
+                lora_name = str(payload.get('name') or '').strip()
+                def _lookup_routed_meta(_req_id=req_id, _name=lora_name):
+                    try:
+                        from backends import get_backend, get_backend_type
+                        from core.routed_lora import get_routed_lora_meta
+                        from ui.lora_catalog_cache import active_engine_for
+                        res = get_routed_lora_meta(
+                            _name,
+                            backend=get_backend(),
+                            active_engine=active_engine_for(get_backend_type()),
+                        )
+                        out = {"requestId": _req_id, "kind": "meta", **res}
+                    except Exception as exc:
+                        out = {"requestId": _req_id, "kind": "meta", "ok": False, "name": _name, "error": str(exc)}
+                    if hasattr(self, 'vue_bridge'):
+                        self.vue_bridge.routedLoraMetaReady.emit(json.dumps(out, ensure_ascii=False))
+                import threading as _th
+                _th.Thread(target=_lookup_routed_meta, daemon=True).start()
+
+            elif action == 'list_routed_loras':
+                req_id = str(payload.get('requestId') or '')
+                def _list_routed(_req_id=req_id):
+                    try:
+                        from backends import get_backend_type
+                        from core.routed_lora import list_routed_loras
+                        from ui.lora_catalog_cache import active_engine_for
+                        items = list_routed_loras(active_engine=active_engine_for(get_backend_type()))
+                        out = {"requestId": _req_id, "kind": "list", "ok": True, "items": items}
+                    except Exception as exc:
+                        out = {"requestId": _req_id, "kind": "list", "ok": False, "items": [], "error": str(exc)}
+                    if hasattr(self, 'vue_bridge'):
+                        self.vue_bridge.routedLoraMetaReady.emit(json.dumps(out, ensure_ascii=False))
+                import threading as _th
+                _th.Thread(target=_list_routed, daemon=True).start()
+
             # ═══════ 조건부 프롬프트 저장 ═══════
             elif action == 'save_cond_rules':
                 # 제어 플래그 _manual 은 파일에 남기지 않는다(getInitialConfig 로 되돌아간다). 자동저장
@@ -1867,6 +1909,13 @@ class GeneratorMainUI(
                 # (섞이면 프로파일 저장·적용에서 LoRA 가 100배가 됐다).
                 from core.lora_stack import UNIT_PERCENT, normalize_lora_entries
                 self._vue_lora_entries = normalize_lora_entries(lora, unit=UNIT_PERCENT)
+        except Exception:
+            pass
+        try:
+            routed = prefs.get('routedLora')
+            if isinstance(routed, dict):
+                from core.routed_lora import normalize_routed
+                self._vue_routed_lora = normalize_routed(routed)
         except Exception:
             pass
         try:

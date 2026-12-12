@@ -161,4 +161,41 @@ describe('image workspaces', () => {
       },
     })
   })
+
+  it('never wipes loaded prompt_settings.json prompts with an empty localStorage snapshot and restores newer disk workspaceFamilies', async () => {
+    localStorage.setItem('workspaceFamilies.v1', JSON.stringify({
+      active: 'anima',
+      updatedAt: 100,
+      families: { anima: { widgets: {}, model: '', clip: '', qwen35: '', vae: '', references: [], method: 'snapref', preserveAlpha: true, acceleration: {} } },
+    }))
+    Object.assign(live, { main_prompt_text: 'saved in prompt_settings', neg_prompt_text: 'bad anatomy', steps_input: '32' })
+    const state = await start()
+    stop = state.bindWorkspace()
+    expect(state.activeFamily.value).toBe('anima')
+    expect(live.main_prompt_text).toBe('saved in prompt_settings')
+    expect(live.neg_prompt_text).toBe('bad anatomy')
+
+    state.restoreWorkspacePrefs({
+      workspaceFamilies: {
+        active: 'anima',
+        updatedAt: 500,
+        families: {
+          anima: {
+            widgets: { main_prompt_text: 'newer disk prompt', neg_prompt_text: 'worst quality', steps_input: '32' },
+            model: 'Anima-2.9B-preview-v1.safetensors',
+            vae: 'qwen_image_vae.safetensors',
+            clip: '',
+            qwen35: '',
+            references: [],
+            method: 'snapref',
+            preserveAlpha: true,
+            acceleration: {},
+          },
+        },
+      },
+    })
+    expect(live.main_prompt_text).toBe('newer disk prompt')
+    expect(state.workspaceModel.value).toBe('Anima-2.9B-preview-v1.safetensors')
+    expect(state.workspaceVae.value).toBe('qwen_image_vae.safetensors')
+  })
 })

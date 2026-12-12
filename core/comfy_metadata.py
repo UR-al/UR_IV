@@ -194,13 +194,17 @@ class _Reader:
             return None
         key, output = link
         node = self.graph[key]
+        kind = node["class_type"]
+        if kind == "AIStudioLoraStack" and output in (2, 3):
+            return self.text(node["inputs"].get("positive" if output == 2 else "negative"), (*seen, key))
         if output != 0:
             return None
         field = {"PrimitiveString": "value", "PrimitiveStringMultiline": "value",
-                 "StringConstant": "string", "PrimitiveNode": "value"}.get(node["class_type"])
+                 "StringConstant": "string", "PrimitiveNode": "value",
+                 "AnimaPromptFormatter": "text"}.get(kind)
         if field:
             return self.text(node["inputs"].get(field), (*seen, key))
-        if node["class_type"] == "Reroute" and len(node["inputs"]) == 1:
+        if kind == "Reroute" and len(node["inputs"]) == 1:
             return self.text(next(iter(node["inputs"].values())), (*seen, key))
         return None
 

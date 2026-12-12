@@ -71,6 +71,9 @@
             </div>
             <input type="number" v-model.number="l._w" step="0.05" min="-2" max="3" class="lm-weight"
               title="가중치" :disabled="l.backendAvailable === false" />
+            <button class="lm-add lm-add-routed" :disabled="l.backendAvailable === false"
+              :title="l.backendAvailable === false ? '현재 백엔드에서 사용할 수 없습니다' : `${l.runtimeName || l.name} Routed LoRA 카드에 추가`"
+              @click="addRouted(l)">Routed</button>
             <button class="lm-add" :disabled="l.backendAvailable === false"
               :title="l.backendAvailable === false ? '현재 백엔드에서 사용할 수 없습니다' : `${l.runtimeName || l.name} 추가`"
               @click="add(l)">+ 추가</button>
@@ -131,6 +134,7 @@ interface LoraSection {
 const emit = defineEmits<{
   close: []
   add: [payload: { name: string; weight: number; triggerWords: string[] }]
+  'add-routed': [payload: { name: string }]
 }>()
 
 const loras = ref<LoraItem[]>([])
@@ -291,6 +295,11 @@ function add(l: LoraItem) {
   emit('add', { name: l.runtimeName || l.name, weight: (typeof l._w === 'number' ? l._w : 1.0), triggerWords: l.triggerWords || [] })
 }
 
+function addRouted(l: LoraItem) {
+  if (l.backendAvailable === false) return
+  emit('add-routed', { name: l.runtimeName || l.name })
+}
+
 function applyBatch() {
   const re = /<lora:([^:>]+):([-\d.]+)>/gi
   let m: RegExpExecArray | null = null
@@ -397,6 +406,8 @@ onUnmounted(() => {
 /* 주 버튼: 글자를 얹는 면이라 --accent 가 아니라 --accent-fill + --on-accent */
 .lm-add { background: var(--accent-fill); color: var(--on-accent); border: none; border-radius: 6px; font-size: 11px; font-weight: var(--fw-bold); padding: 6px 12px; cursor: pointer; white-space: nowrap; }
 .lm-add:hover { background: var(--accent-fill-hover); }
+.lm-add-routed { background: var(--bg-button); color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); padding: 5px 9px; }
+.lm-add-routed:hover:not(:disabled) { background: var(--accent-dim); border-color: var(--accent); }
 .lm-add:disabled, .lm-weight:disabled { opacity: .5; cursor: not-allowed; }
 .lm-batch { margin: 4px 20px; border: 1px solid var(--border); border-radius: var(--radius-base); }
 .lm-batch > summary { padding: 8px 12px; font-size: 11px; font-weight: var(--fw-bold); color: var(--text-secondary); cursor: pointer; }

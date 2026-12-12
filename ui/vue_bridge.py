@@ -145,6 +145,7 @@ class VueBridge(QObject):
     statusMessage = pyqtSignal(str)
     # GUI 스레드를 막던 동기 슬롯의 비동기 짝 — 모두 JSON 에 요청 식별자(requestId)를 되돌려 준다.
     lorasReady = pyqtSignal(str)                 # {requestId, mode, loras:[...]} | {requestId, mode, error}
+    routedLoraMetaReady = pyqtSignal(str)        # {requestId, kind:'meta'|'list', ...}
     characterTagsOnlineReady = pyqtSignal(str)   # {requestId, name, tags, sampled} | {requestId, name, error}
     compareGifReady = pyqtSignal(str)            # {requestId, path, frames} | {requestId, error}
     adetailerResult = pyqtSignal(str)       # JSON {before, after, output_path} or {error}

@@ -68,6 +68,8 @@ class LoraSpec:
     name: str
     strength_model: float
     strength_clip: float
+    raw_tag: str = field(default="", compare=False)
+    is_routed_tag: bool = field(default=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -507,7 +509,19 @@ def _lora_spec(args: str) -> Optional[LoraSpec]:
     unet = _float(positional[2], text_encoder) if len(positional) > 2 else text_encoder
     if "unet" in named:
         unet = _float(named["unet"], unet)
-    return LoraSpec(name, strength_model=unet, strength_clip=text_encoder)
+    is_routed = (
+        "rc" in named
+        or "era" in named
+        or "shared" in named
+        or any(key.startswith("e") and key[1:].isdigit() for key in named)
+    )
+    return LoraSpec(
+        name,
+        strength_model=unet,
+        strength_clip=text_encoder,
+        raw_tag=f"<lora:{args}>",
+        is_routed_tag=is_routed,
+    )
 
 
 def parse_lora_tags(prompt: str, *negative_prompts: str) -> tuple[list[LoraSpec], list[str]]:
@@ -2008,8 +2022,26 @@ class ComfyWorkflowCompiler:
         loras: Sequence[LoraSpec],
         anima_plan: Optional[_Anima38Plan] = None,
     ):
+        routed_specs = [spec for spec in loras if spec.is_routed_tag]
+        normal_specs = [spec for spec in loras if not spec.is_routed_tag]
+        if routed_specs:
+            if self.object_info is not None and "AIStudioLoraStack" not in self.object_info:
+                raise WorkflowCompileError(
+                    "Routed LoRA를 사용하려면 ComfyUI에 AI Studio 노드 팩(AIStudioLoraStack)이 필요합니다."
+                )
+            routed_tags = ", ".join(
+                spec.raw_tag or f"<lora:{spec.name}:{spec.strength_model:g}>"
+                for spec in routed_specs
+            )
+            stack_node = graph.add("AIStudioLoraStack", {
+                "model": model,
+                "clip": clip,
+                "positive": routed_tags,
+                "negative": "",
+            }, "Routed LoRA Stack")
+            model, clip = [stack_node, 0], [stack_node, 1]
         loader_type = self._lora_loader_type(anima_plan)
-        for spec in loras:
+        for spec in normal_specs:
             name = self._resolve_choice(loader_type, "lora_name", spec.name)
             node = graph.add(loader_type, {
                 "model": model, "clip": clip, "lora_name": name,

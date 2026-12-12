@@ -55,3 +55,33 @@ export function syncFieldToTotal(cur: string, total: string | TotalTags): string
   })
   return kept.length === tokens.length ? null : joinPromptBlocks(kept)
 }
+
+/**
+ * 최종 프롬프트(블록 모드)에 새로 추가된 태그들 — 7개 원본 칸 어디에도 없던 태그를
+ * 원래 순서·표기 그대로 돌려준다. (PromptPanel.onTotalBlockChange 가 main_prompt_text 에 덧붙여
+ * 최종 프롬프트 칸에서 직접 입력한 태그가 증발하지 않게 한다.)
+ */
+export function addedTagsInTotal(newTotal: string, fieldTexts: readonly string[]): string[] {
+  const existing = new Set<string>()
+  for (const field of fieldTexts) {
+    const clean = stripPromptComments(field || '')
+    for (const token of clean.split(',')) {
+      const trimmed = token.trim().toLowerCase()
+      if (trimmed) existing.add(trimmed)
+      for (const piece of token.split(LINE_BREAK)) {
+        const p = piece.trim().toLowerCase()
+        if (p) existing.add(p)
+      }
+    }
+  }
+  const added: string[] = []
+  const seen = new Set<string>()
+  for (const raw of stripPromptComments(newTotal || '').split(',')) {
+    const token = raw.trim()
+    const key = token.toLowerCase()
+    if (!key || existing.has(key) || seen.has(key)) continue
+    seen.add(key)
+    added.push(token)
+  }
+  return added
+}

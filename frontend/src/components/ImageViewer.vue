@@ -105,7 +105,16 @@ const progressPct = computed(() => {
 
 const statusLine = computed(() => {
   const m = props.status?.match(/(\d+)\/(\d+)/)
-  const steps = m ? `${m[1]} / ${m[2]} 스텝` : (props.status || '준비 중…')
+  if (m) {
+    const step = parseInt(m[1], 10)
+    const total = parseInt(m[2], 10)
+    if (step === 0 && total === 100) return '준비 중…'
+    const steps = step === 0 ? `0 / ${total} 스텝 · 준비 중…` : `${step} / ${total} 스텝`
+    const pct = progressPct.value ? ` · ${progressPct.value}%` : ''
+    const eta = props.eta ? ` · ${props.eta}` : ''
+    return `${steps}${pct}${eta}`
+  }
+  const steps = props.status || '준비 중…'
   const pct = progressPct.value ? ` · ${progressPct.value}%` : ''
   const eta = props.eta ? ` · ${props.eta}` : ''
   return `${steps}${pct}${eta}`

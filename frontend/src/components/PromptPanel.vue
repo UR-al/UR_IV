@@ -400,7 +400,7 @@ import {
 import { appendPromptText, isCaretInComment, stripPromptComments } from '../utils/promptComments'
 import { approxTokens } from '../utils/promptTokens'
 import { useModalLayer } from '../composables/useModalLayer'
-import { syncFieldToTotal, totalTags } from '../utils/totalBlockSync'
+import { addedTagsInTotal, syncFieldToTotal, totalTags } from '../utils/totalBlockSync'
 import CustomSelect from './CustomSelect.vue'
 import TagBlockField from './TagBlockField.vue'
 import CompositionControl from './CompositionControl.vue'
@@ -825,10 +825,11 @@ function toggleException(tag: string) {
   if (next !== cur) widgets.exclude_prompt_local_input = next
 }
 
-// 최종 프롬프트 블록 변경 시 → 원본 필드에서 태그 제거
+// 최종 프롬프트 블록 변경 시 → 원본 필드에서 태그 제거/재정렬 + 새로 입력한 태그는 메인 칸에 추가
 function onTotalBlockChange(newVal: string) {
   // 각 필드: (1) FINAL에서 사라진 태그 제거 (FINAL에서 지우면 인물수 칸 등에 남던 버그 수정)
   //          (2) 남은 태그를 FINAL 순서로 재정렬 → FINAL에서 블록을 옮기면 해당 필드 내부 순서가 따라감.
+  //          (3) FINAL에 새로 입력한 태그는 main_prompt_text에 덧붙여 증발을 방지.
   //   (필드 순서 자체는 구조상 고정이므로 필드 경계를 넘는 이동은 각 필드 영역 내 재정렬로만 반영됨)
   // 규칙은 utils/totalBlockSync — FINAL 은 주석을 뗀 합본이라, 주석이 든 칸은 주석·주석 붙은 태그를 지키고 순서를 두고 쓴다.
   const total = totalTags(newVal)
@@ -836,6 +837,14 @@ function onTotalBlockChange(newVal: string) {
                      'main_prompt_text', 'prefix_prompt_text', 'suffix_prompt_text']) {
     const result = syncFieldToTotal(widgets[key] || '', total)
     if (result !== null) widgets[key] = result
+  }
+  const sourceFields = [
+    widgets.char_count_input, widgets.character_input, widgets.copyright_input, widgets.artist_input,
+    widgets.main_prompt_text, widgets.prefix_prompt_text, widgets.suffix_prompt_text,
+  ].map(v => String(v || ''))
+  const added = addedTagsInTotal(newVal, sourceFields)
+  if (added.length > 0) {
+    widgets.main_prompt_text = appendPromptText(String(widgets.main_prompt_text || ''), added.join(', '))
   }
 }
 

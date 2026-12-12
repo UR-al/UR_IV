@@ -969,7 +969,9 @@ class ComfyUIBackend(AbstractBackend):
         tracker = tracker or ProgressTracker({})
         previews = PreviewStream(prompt_id)
         active_prompt_id = None
-        last_progress = (0, 100)
+        prefer_sampler_steps = getattr(progress_callback, '_prefer_sampler_steps', None) is True
+        planned_steps = getattr(tracker, 'planned_sampler_steps', None)
+        last_progress = (0, planned_steps) if (prefer_sampler_steps and planned_steps) else (0, 100)
         idle_timeout_s = float(_WS_IDLE_TIMEOUT_S)
         idle_deadline = time.monotonic() + idle_timeout_s
         settimeout = getattr(ws, 'settimeout', None)
@@ -1051,7 +1053,10 @@ class ComfyUIBackend(AbstractBackend):
 
             progress_update = tracker.consume(data)
             if progress_update is not None:
-                last_progress = (progress_update.step, progress_update.total)
+                if prefer_sampler_steps and progress_update.sampler_total:
+                    last_progress = (progress_update.sampler_step or 0, progress_update.sampler_total)
+                else:
+                    last_progress = (progress_update.step, progress_update.total)
                 if progress_callback:
                     progress_callback(*last_progress, None)
 

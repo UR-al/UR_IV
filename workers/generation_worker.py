@@ -176,6 +176,7 @@ class GenerationFlowWorker(QThread, _CancellableMixin):
                 if self.is_cancelled:
                     return
                 self.progress.emit(step, total, preview)
+            on_progress._prefer_sampler_steps = True
 
             # '생성 후 언로드' 요청이 아직 날아가는 중이면 여기(워커 스레드)서 기다린다 —
             # 샘플링이 언로드 위에 겹치지 않게. 기다리는 동안의 취소는 바로 아래에서 다시 본다.
@@ -274,6 +275,7 @@ class Img2ImgFlowWorker(QThread, _CancellableMixin):
                 if self.is_cancelled:
                     return
                 self.progress.emit(step, total, preview)
+            on_progress._prefer_sampler_steps = True
 
             # T2I 와 같은 이유로 진행 중인 '생성 후 언로드'를 먼저 기다린다(예전엔 이 경로에 대기가 없었다)
             wait_for_pending_unload(cancelled=lambda: self.is_cancelled)

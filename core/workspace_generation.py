@@ -138,6 +138,56 @@ def restore_protected_pixels(source, generated, boxes):
         return out.getvalue()
 
 
+def _embed_workspace_infotext(image_data: bytes, *, prompt: str, negative_prompt: str,
+                              settings: Mapping, info: Mapping, models: Mapping | None = None,
+                              routed_summary: str = "") -> bytes:
+    """Losslessly add A1111/Forge ``parameters`` PNG chunk without re-encoding pixels."""
+    from core.infotext import format_infotext, format_parameters_line
+    from core.png_chunks import PNG_SIGNATURE, replace_text_chunk
+
+    if not isinstance(image_data, (bytes, bytearray)) or not image_data.startswith(PNG_SIGNATURE):
+        return image_data
+    model_map = models if isinstance(models, Mapping) else {}
+    preset = settings.get("model_preset") if isinstance(settings.get("model_preset"), Mapping) else {}
+    model_name = (
+        model_map.get("anima_unet") or model_map.get("moss_unet") or model_map.get("krea2_unet")
+        or model_map.get("qwen21_unet") or model_map.get("checkpoint")
+        or preset.get("anima_unet") or preset.get("moss_unet") or preset.get("krea2_unet")
+        or preset.get("qwen21_unet") or preset.get("checkpoint") or ""
+    )
+    vae_name = (
+        model_map.get("anima_vae") or model_map.get("moss_vae") or model_map.get("krea2_vae")
+        or model_map.get("qwen21_vae") or preset.get("anima_vae") or preset.get("moss_vae")
+        or preset.get("krea2_vae") or preset.get("qwen21_vae") or ""
+    )
+    width = info.get("width") or settings.get("width")
+    height = info.get("height") or settings.get("height")
+    param_dict = {
+        "Steps": info.get("steps") or settings.get("steps"),
+        "Sampler": info.get("sampler_name") or settings.get("sampler"),
+        "Schedule type": info.get("scheduler") or settings.get("scheduler"),
+        "CFG scale": info.get("cfg") if info.get("cfg") is not None else settings.get("cfg"),
+        "Seed": info.get("seed") if info.get("seed") is not None else settings.get("seed"),
+        "Size": f"{width}x{height}" if width and height else None,
+        "Model": str(model_name) if model_name else None,
+        "VAE": str(vae_name) if vae_name else None,
+        "Denoising strength": (
+            info.get("denoise")
+            if isinstance(info.get("denoise"), (int, float)) and float(info.get("denoise")) < 1.0
+            else None
+        ),
+        "Routed": routed_summary or None,
+    }
+    params_line = format_parameters_line(param_dict)
+    infotext = format_infotext(prompt, negative_prompt, params_line)
+    if not infotext:
+        return image_data
+    try:
+        return replace_text_chunk(bytes(image_data), "parameters", infotext)
+    except Exception:
+        return image_data
+
+
 def run_workspace_generation(backend, operation, payload, progress_callback=None, cancel_check=None):
     """One brush pass and one pass per captioned box, in drawing order, under the worker lease."""
     settings = dict(payload["_workspace_params"])
@@ -223,6 +273,7 @@ def run_workspace_generation(backend, operation, payload, progress_callback=None
         passes.append({})
     current = source
     result = None
+    last_models = None
     for item in passes:
         check_cancelled()
         params = {**settings, **item}
@@ -233,6 +284,7 @@ def run_workspace_generation(backend, operation, payload, progress_callback=None
         built = build_family_workflow(family, mode, params, object_info=schema)
         check_required_nodes(built, set(schema))
         resolve_choices(built, schema)
+        last_models = (built.get("metadata") or {}).get("models")
         check_cancelled()
         disable_preview = bool((settings.get("acceleration") or {}).get("disable_live_preview", False))
         run_fn = backend.run_workflow
@@ -258,4 +310,14 @@ def run_workspace_generation(backend, operation, payload, progress_callback=None
     info = dict(result.info) if result else {}
     info.update(generation_family=family, seed=seed, prompt=settings["prompt"],
                 negative_prompt=settings["negative_prompt"], steps=settings["steps"], cfg_scale=settings["cfg"])
+    if isinstance(current, (bytes, bytearray)):
+        current = _embed_workspace_infotext(
+            current,
+            prompt=str(settings.get("prompt") or ""),
+            negative_prompt=str(settings.get("negative_prompt") or ""),
+            settings=settings,
+            info=info,
+            models=last_models,
+            routed_summary=str(payload.get("_routed_summary") or ""),
+        )
     return GenerationResult(success=True, image_data=current, info=info)

@@ -314,11 +314,29 @@ class GenerationMixin:
 
         # LoRA 합침 — 단일 소스 _vue_lora_entries(배율 단위, Vue set_lora_stack·부팅 복원·프로파일
         # 적용이 갱신)에서 매번 파생한다. 스택이 비었거나 전부 꺼져 있으면 아무것도 붙이지 않는다.
+        # Routed LoRA 카드가 켜져 있으면(Anima 모델/작업공간) 카드의 rc=1 태그·트리거를 적용하고
+        # 같은 run(및 부모 run)의 일반 LoRA 스택 항목·수동 태그를 중복 제거한다.
         # 프롬프트에 같은 <lora:NAME...>이 이미 있으면(큐 항목의 EXIF 로라 등) 그 LoRA는 제외.
+        routed_summary = ""
         if not self._is_krea2_generation():
             from core.lora_stack import UNIT_MULTIPLIER, append_lora_stack_to_prompt
+            lora_entries = getattr(self, '_vue_lora_entries', None) or []
+            routed_state = getattr(self, '_vue_routed_lora', None)
+            if isinstance(routed_state, dict) and routed_state.get('on') is True:
+                ws_peek = getattr(self, '_workspace_params', None) if prompt_override is None else None
+                if isinstance(ws_peek, dict) and ws_peek.get('family'):
+                    is_anima_target = ws_peek.get('family') == 'anima'
+                else:
+                    from core import anima_model_kind
+                    ckpt_name = str(self.model_combo.currentText() or '')
+                    kind = anima_model_kind.classify(ckpt_name, cached_only=True)
+                    is_anima_target = kind in (anima_model_kind.KIND_ANIMA, anima_model_kind.KIND_V2) or ('anima' in ckpt_name.casefold())
+                from core.routed_lora import apply_routed_card_to_prompt
+                final_prompt, lora_entries, routed_summary = apply_routed_card_to_prompt(
+                    final_prompt, lora_entries, routed_state, is_anima=is_anima_target,
+                )
             final_prompt = append_lora_stack_to_prompt(
-                final_prompt, getattr(self, '_vue_lora_entries', None) or [], unit=UNIT_MULTIPLIER)
+                final_prompt, lora_entries, unit=UNIT_MULTIPLIER)
 
         # Payload 생성
         payload = {
@@ -337,6 +355,8 @@ class GenerationMixin:
             "save_images": True,
             "alwayson_scripts": {}
         }
+        if routed_summary:
+            payload["_routed_summary"] = routed_summary
 
         # 메인 VAE / TE → Forge Neo의 forge_additional_modules로 통합 전달
         # (override_settings.sd_vae와 병행 시 Forge processing._vae_override 충돌)
@@ -564,8 +584,12 @@ class GenerationMixin:
             eta_str = ""
 
         pct = int(step / total * 100)
-        self.setWindowTitle(f"AI Studio - Pro [{step}/{total} steps · {pct}%{eta_str}]")
-        self.show_status(f"🎨 생성 중... {step}/{total} steps ({pct}%){eta_str}")
+        if step == 0 and total == 100:
+            self.setWindowTitle("AI Studio - Pro [준비 중…]")
+            self.show_status("🎨 생성 준비 중…")
+        else:
+            self.setWindowTitle(f"AI Studio - Pro [{step}/{total} steps · {pct}%{eta_str}]")
+            self.show_status(f"🎨 생성 중... {step}/{total} steps ({pct}%){eta_str}")
 
         # Vue에 진행률 전달 + 라이브 프리뷰(바뀐 것만 — 백엔드가 이미 같은 그림은 None 으로 준다)
         if hasattr(self, 'vue_bridge'):
