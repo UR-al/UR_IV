@@ -3157,12 +3157,12 @@ class ComfyWorkflowCompiler:
         )
         if needs_vae and not _is_link(vae):
             raise WorkflowCompileError("custom workflow의 VAE 연결을 찾지 못했습니다.")
-        override_vae = self._override_custom_modules(
+        override_clip, override_vae = self._override_custom_modules(
             graph, payload, pos_id, neg_id, decode_id, inputs.get("latent_image"),
         )
-        # Overrides can replace encoder/VAE links.
+        # Overrides can replace encoder/VAE links independently (TE-only, VAE-only, or both).
         clip = graph.nodes[pos_id].get("inputs", {}).get(self._encode_clip_input(graph.nodes[pos_id]), clip)
-        if override_vae is not None and active_clip_uses_lora:
+        if override_clip and active_clip_uses_lora:
             clip = self._rebase_custom_lora_clips(graph, active_lora_ids, clip)
             for node_id in (pos_id, neg_id):
                 node = graph.nodes[node_id]
@@ -3218,7 +3218,7 @@ class ComfyWorkflowCompiler:
         self._rewrite_custom_conditioning(
             graph, pos_id, neg_id, model, clip, payload, anima_plan,
             negative_clip=(
-                neg_clip if pos_clip != neg_clip and override_vae is None else clip
+                neg_clip if pos_clip != neg_clip and not override_clip else clip
             ),
         )
         # ADetailer·SAM3 LoRA 분기는 앱이 넣은 LoRA 앞에서 가른다 — 워크플로 자체의 model 체인(그 안의 LoRA 노드 포함)은
@@ -4036,31 +4036,36 @@ class ComfyWorkflowCompiler:
         neg_id: str,
         decode_id: Optional[str],
         latent_link: Any,
-    ) -> Optional[list]:
+    ) -> tuple[bool, Optional[list]]:
         modules = self._module_names(payload)
         if not modules:
-            return None
+            return False, None
         clips, vaes, unknown = self._classify_modules(modules)
-        if unknown or not clips or len(vaes) != 1:
+        if unknown or len(vaes) > 1 or (not clips and not vaes):
             details = unknown or [f"TE={len(clips)}, VAE={len(vaes)}"]
             raise WorkflowCompileError("custom workflow additional modules 매핑 실패: " + ", ".join(details))
-        clip_ref = self._add_clip_loader(graph, clips, payload)
-        vae_name = self._resolve_choice("VAELoader", "vae_name", vaes[0])
-        vae_node = graph.add("VAELoader", {"vae_name": vae_name}, "VAE override")
-        for node_id in (pos_id, neg_id):
-            node = graph.nodes[node_id]
-            node.setdefault("inputs", {})[self._encode_clip_input(node)] = clip_ref
-        vae_ref = [vae_node, 0]
-        if decode_id:
-            graph.nodes[decode_id].setdefault("inputs", {})["vae"] = vae_ref
-        latent_vae_id = self._trace_class(
-            graph.nodes,
-            latent_link,
-            {"VAEEncode", "VAEEncodeForInpaint", "ForgeNeoLatentInput"},
-        )
-        if latent_vae_id:
-            graph.nodes[latent_vae_id].setdefault("inputs", {})["vae"] = vae_ref
-        return vae_ref
+        clip_overridden = False
+        if clips:
+            clip_ref = self._add_clip_loader(graph, clips, payload)
+            for node_id in (pos_id, neg_id):
+                node = graph.nodes[node_id]
+                node.setdefault("inputs", {})[self._encode_clip_input(node)] = clip_ref
+            clip_overridden = True
+        vae_ref: Optional[list] = None
+        if vaes:
+            vae_name = self._resolve_choice("VAELoader", "vae_name", vaes[0])
+            vae_node = graph.add("VAELoader", {"vae_name": vae_name}, "VAE override")
+            vae_ref = [vae_node, 0]
+            if decode_id:
+                graph.nodes[decode_id].setdefault("inputs", {})["vae"] = vae_ref
+            latent_vae_id = self._trace_class(
+                graph.nodes,
+                latent_link,
+                {"VAEEncode", "VAEEncodeForInpaint", "ForgeNeoLatentInput"},
+            )
+            if latent_vae_id:
+                graph.nodes[latent_vae_id].setdefault("inputs", {})["vae"] = vae_ref
+        return clip_overridden, vae_ref
 
     def _module_names(self, payload: Mapping[str, Any]) -> list[str]:
         raw = payload.get("forge_additional_modules", [])
@@ -4075,6 +4080,11 @@ class ComfyWorkflowCompiler:
 
     def _classify_modules(self, modules: Sequence[str]) -> tuple[list[str], list[str], list[str]]:
         clip_choices = self._choices("CLIPLoader", "clip_name")
+        if clip_choices is not None:
+            extra_clips = self._choices("AIStudioTextEncoderLoader", "clip_name") or []
+            if extra_clips:
+                seen = set(clip_choices)
+                clip_choices = [*clip_choices, *(c for c in extra_clips if c not in seen)]
         vae_choices = self._choices("VAELoader", "vae_name")
         clips: list[str] = []
         vaes: list[str] = []

@@ -2793,6 +2793,10 @@ class BackendRuntimeManager:
         imported = self._detected_launch_args(engine, location, saved).args
         extra = str(saved.get("extraArgs", "") or "")
         user_args = shlex.split(extra, posix=False) if extra else []
+        if engine == "comfyui" and not any(t.lower() == "--auto-launch" for t in user_args):
+            # ComfyUI --windows-standalone-build 은 기본으로 브라우저를 자동 실행(--auto-launch)한다.
+            # UR_IV 백그라운드 엔진 연결 시 브라우저가 매번 열리지 않도록 명시적으로 차단한다.
+            argv.append("--disable-auto-launch")
         argv.extend(merge_args(imported, user_args))
         return argv, source, env
 

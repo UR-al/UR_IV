@@ -69,16 +69,24 @@
 
     <!-- 2. MODEL -->
     <div id="sec-character" class="glass-card">
-      <div class="card-header">모델</div>
+      <div class="card-header">
+        <span>모델</span>
+        <button v-if="managedModel" type="button" class="small-btn" @click="refreshWorkspaceModels"
+          title="ComfyUI에서 모델·VAE·텍스트 인코더 목록 다시 불러오기">새로고침</button>
+      </div>
       <div v-if="showGenerationFamily" hidden class="legacy-generation-family">
         <label>생성 엔진</label>
         <CustomSelect v-model="widgets.generation_family_combo" :options="generationFamilyItems" />
         <span class="engine-hint">T2I와 I2I에 공통 적용됩니다.</span>
       </div>
       <div v-if="managedModel" class="input-group">
-        <label for="workspace-unet">{{ FAMILY_INFO[activeFamily].label }} 모델</label>
-        <input id="workspace-unet" v-model="workspaceModel" list="workspace-unets" placeholder="자동 선택" />
-        <datalist id="workspace-unets"><option v-for="name in (modelChoices.unet || [])" :key="name" :value="name" /></datalist>
+        <label>{{ FAMILY_INFO[activeFamily].label }} 모델</label>
+        <CustomSelect
+          :modelValue="workspaceModel"
+          @update:modelValue="v => { workspaceModel = String(v ?? '') }"
+          :option-groups="workspaceModelGroups"
+          placeholder="자동 선택 (기본)"
+        />
       </div>
       <div v-else-if="!isKrea2Generation" class="input-group">
         <label>Checkpoint</label>
@@ -86,12 +94,29 @@
           :option-groups="modelOptionGroups" :disabled="modelDisabled" placeholder="모델 선택..." />
       </div>
       <div v-if="managedModel" class="input-group">
-        <label for="workspace-vae">VAE</label>
-        <input id="workspace-vae" v-model="workspaceVae" list="workspace-vaes" placeholder="자동 선택" />
-        <datalist id="workspace-vaes"><option v-for="name in (modelChoices.vae || [])" :key="name" :value="name" /></datalist>
-        <label for="workspace-clip" class="sub-field-label">텍스트 인코더</label>
-        <input id="workspace-clip" v-model="workspaceClip" list="workspace-clips" placeholder="자동 선택" />
-        <datalist id="workspace-clips"><option v-for="name in (modelChoices.clip || [])" :key="name" :value="name" /></datalist>
+        <label>VAE</label>
+        <CustomSelect
+          :modelValue="workspaceVae"
+          @update:modelValue="v => { workspaceVae = String(v ?? '') }"
+          :option-groups="workspaceVaeGroups"
+          placeholder="자동 선택 (기본)"
+        />
+        <label class="sub-field-label">텍스트 인코더 (TE)</label>
+        <CustomSelect
+          :modelValue="workspaceClip"
+          @update:modelValue="v => { workspaceClip = String(v ?? '') }"
+          :option-groups="workspaceClipGroups"
+          placeholder="자동 선택 (기본)"
+        />
+        <template v-if="showAnimaQwen35">
+          <label class="sub-field-label">Qwen 3.5 확장 인코더 (3.8B)</label>
+          <CustomSelect
+            :modelValue="workspaceQwen35"
+            @update:modelValue="v => { workspaceQwen35 = String(v ?? '') }"
+            :option-groups="workspaceQwen35Groups"
+            placeholder="자동 선택 (기본)"
+          />
+        </template>
       </div>
       <div v-else-if="!isKrea2Generation" class="input-group">
         <label>VAE <span class="hint">(ANIMA 등 외부 VAE)</span></label>
@@ -344,6 +369,12 @@ import { useWidgetStore, requestAction, whenWidgetValuesLoaded } from '../stores
 import { openCharPresetModal } from '../composables/uiModals.js'
 import { tagBlockMode } from '../composables/uiPrefs'
 import { FAMILY_INFO, useWorkspaceFamily } from '../composables/useWorkspaceFamily'
+import {
+  buildAnimaQwen35Groups,
+  buildWorkspaceClipGroups,
+  buildWorkspaceModelGroups,
+  buildWorkspaceVaeGroups,
+} from '../utils/workspaceModelOptions'
 import { getBackend, onBackendEvent } from '../bridge.js'
 import { isCaretMoveKey, isSameTagQuery, replaceTagToken, tagQueryAt, tagTokenAt, type TagQuery } from '../utils/tagSuggest'
 import { useTagAutocomplete } from '../composables/useTagAutocomplete'
@@ -404,7 +435,10 @@ function appendComposition(text: string) {
 // 옵션 라벨 = Python ComboBoxProxy 항목(대소문자 구분) — utils/generationFamily.ts 참고.
 // 저장값(대문자)과 라벨 비교는 전부 대소문자 무시(isKrea2Family/toFamilyLabel).
 const generationFamilyItems: string[] = [...GENERATION_FAMILY_ITEMS]
-const { activeFamily, recent, workspaceModel, workspaceClip, workspaceVae, modelChoices, backendKind } = useWorkspaceFamily()
+const {
+  activeFamily, recent, workspaceModel, workspaceClip, workspaceQwen35, workspaceVae,
+  refreshWorkspaceModels, modelChoices, backendKind,
+} = useWorkspaceFamily()
 const managedModel = computed(() => recent.value !== null && activeFamily.value !== 'sdxl'
   && !(activeFamily.value === 'anima' && backendKind.value === 'webui'))
 const generationFamilyStorageKey = 'generationFamily'
@@ -536,6 +570,34 @@ const modelOptionGroups = computed(() => store.getProperty('model_combo', 'optio
 const modelDisabled = computed(() => store.getProperty('model_combo', 'enabled') === false)
 const vaeItems = computed(() => store.getProperty('vae_main_combo', 'items') || [])
 const teItems = computed(() => store.getProperty('te_main_input', 'items') || [])
+const workspaceModelGroups = computed(() => buildWorkspaceModelGroups(
+  activeFamily.value,
+  FAMILY_INFO[activeFamily.value].label,
+  modelChoices.value.unet,
+  modelItems.value,
+  workspaceModel.value,
+))
+const workspaceVaeGroups = computed(() => buildWorkspaceVaeGroups(
+  activeFamily.value,
+  FAMILY_INFO[activeFamily.value].label,
+  modelChoices.value.vae,
+  vaeItems.value,
+  workspaceVae.value,
+))
+const workspaceClipGroups = computed(() => buildWorkspaceClipGroups(
+  activeFamily.value,
+  FAMILY_INFO[activeFamily.value].label,
+  modelChoices.value.clip,
+  teItems.value,
+  workspaceClip.value,
+))
+const showAnimaQwen35 = computed(() => activeFamily.value === 'anima' && /3\.8b/i.test(workspaceModel.value))
+const workspaceQwen35Groups = computed(() => buildAnimaQwen35Groups(
+  modelChoices.value.qwen35,
+  modelChoices.value.clip,
+  teItems.value,
+  workspaceQwen35.value,
+))
 const teSelectedList = computed(() => {
   const raw = widgets.te_main_input || ''
   return raw.split(',').map((s: string) => s.trim()).filter(Boolean)

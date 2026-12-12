@@ -91,6 +91,10 @@ class CreatorActionAdapterTests(unittest.TestCase):
                                   get_object_info=mock.Mock(side_effect=AssertionError("unexpected live fetch")))
         backend._object_info_cache.peek.return_value = {
             "UNETLoader": {"input": {"required": {"unet_name": [["local.safetensors"]]}}},
+            "ForgeNeoAnima38V2Loader": {"input": {"required": {"model_name": [["Anima-3.8B-v1.1.safetensors", "local.safetensors"]]}}},
+            "CLIPLoader": {"input": {"required": {"clip_name": [["qwen_3_06b_base.safetensors"]]}}},
+            "AIStudioTextEncoderLoader": {"input": {"required": {"clip_name": [["qwen_3_06b_base.safetensors", "moss_te.safetensors"]]}}},
+            "ForgeNeoAnimaQwen35Loader": {"input": {"required": {"qwen35_model": [["qwen35_4b.safetensors"]]}}},
             "LanPaint_KSampler": {},
         }
         self.actions.vue_bridge = SimpleNamespace(workspaceCapabilities=_Signal())
@@ -102,7 +106,9 @@ class CreatorActionAdapterTests(unittest.TestCase):
         self.assertEqual(event["requestId"], "from-hub")
         self.assertEqual([row["family"] for row in event["families"]], list(list_workspace_families()))
         self.assertTrue(all(row["checked"] and row["registered_features"]["lanpaint"] for row in event["families"]))
-        self.assertEqual(event["modelChoices"]["unet"], ["local.safetensors"])
+        self.assertEqual(event["modelChoices"]["unet"], ["local.safetensors", "Anima-3.8B-v1.1.safetensors"])
+        self.assertEqual(event["modelChoices"]["clip"], ["qwen_3_06b_base.safetensors", "moss_te.safetensors"])
+        self.assertEqual(event["modelChoices"]["qwen35"], ["qwen35_4b.safetensors"])
         backend._object_info_cache.peek.assert_called_once_with(backend.api_url)
 
     def test_qwen_clothing_prompt_echoes_request_id_and_reports_invalid_scope(self):

@@ -58,6 +58,7 @@ interface FamilySnapshot {
   widgets: WidgetSnapshot
   model: string
   clip: string
+  qwen35: string
   vae: string
   references: string[]
   method: ReferenceMethod
@@ -102,7 +103,9 @@ function makeSnapshot(id: WorkspaceFamily): FamilySnapshot {
   }
   return {
     widgets: values, model: typeof data?.model === 'string' ? data.model : '',
-    clip: typeof data?.clip === 'string' ? data.clip : '', vae: typeof data?.vae === 'string' ? data.vae : '',
+    clip: typeof data?.clip === 'string' ? data.clip : '',
+    qwen35: typeof data?.qwen35 === 'string' ? data.qwen35 : '',
+    vae: typeof data?.vae === 'string' ? data.vae : '',
     references: Array.isArray(data?.references) ? [...new Set<string>(data.references.filter((v: unknown) => typeof v === 'string' && v))].slice(0, 4) : [],
     method: methods[id].includes(data?.method) ? data.method : methods[id][0],
     preserveAlpha: data?.preserveAlpha !== false, acceleration: accelerationPatch(data?.acceleration),
@@ -235,7 +238,7 @@ const preserveAlpha = computed({
   get: () => current.value.preserveAlpha,
   set(value: boolean) { current.value.preserveAlpha = value; persist(); syncWorkspace() },
 })
-function modelField(key: 'model' | 'clip' | 'vae') {
+function modelField(key: 'model' | 'clip' | 'qwen35' | 'vae') {
   return computed({
     get: () => current.value[key],
     set(value: string) { current.value[key] = value; persist(); syncWorkspace() },
@@ -243,7 +246,11 @@ function modelField(key: 'model' | 'clip' | 'vae') {
 }
 const workspaceModel = modelField('model')
 const workspaceClip = modelField('clip')
+const workspaceQwen35 = modelField('qwen35')
 const workspaceVae = modelField('vae')
+function refreshWorkspaceModels() {
+  requestAction('workspace_capabilities', { refresh: true })
+}
 function workspaceParams() {
   const id = activeFamily.value
   const live = widgets()
@@ -255,6 +262,7 @@ function workspaceParams() {
     const prefix = id === 'qwen' ? 'qwen21' : id
     if (current.value.vae) preset[prefix + '_vae'] = current.value.vae
     if (current.value.clip) preset[prefix + '_clip'] = current.value.clip
+    if (id === 'anima' && current.value.qwen35) preset.anima_qwen35 = current.value.qwen35
   }
   return {
     family: id, prompt: String(live.total_prompt_display || live.main_prompt_text || ''), negative_prompt: String(live.neg_prompt_text || ''),
@@ -291,7 +299,10 @@ function bindWorkspace() {
     clearTimeout(timer)
     timer = setTimeout(syncWorkspace, 160)
   })
+  let backendConnected = false
+  let capabilitiesRefreshPending = false
   const stopCaps = onBackendEvent('workspaceCapabilities', (json: string) => {
+    capabilitiesRefreshPending = false
     try {
       const payload = JSON.parse(json)
       if (Array.isArray(payload.families)) availability.value = Object.fromEntries(payload.families.filter((item: FamilyAvailability) => item?.family).map((item: FamilyAvailability) => [item.family, item]))
@@ -299,7 +310,22 @@ function bindWorkspace() {
     } catch { /* retain the last complete discovery */ }
   })
   const stopBackend = onBackendEvent('backendStatus', (json: string) => {
-    try { backendKind.value = JSON.parse(json)?.kind ?? '' } catch { /* keep previous backend */ }
+    try {
+      const payload = JSON.parse(json)
+      const nextKind = payload?.kind ?? ''
+      const nextConnected = Boolean(payload?.connected)
+      const hasChoices = Boolean(
+        modelChoices.value.unet?.length || modelChoices.value.vae?.length || modelChoices.value.clip?.length,
+      )
+      const shouldRefresh = nextKind === 'comfyui' && nextConnected && !capabilitiesRefreshPending
+        && (!backendConnected || backendKind.value !== 'comfyui' || !hasChoices)
+      backendKind.value = nextKind
+      backendConnected = nextConnected
+      if (shouldRefresh) {
+        capabilitiesRefreshPending = true
+        requestAction('workspace_capabilities', { refresh: true })
+      }
+    } catch { /* keep previous backend */ }
   })
   requestAction('workspace_capabilities')
   return () => { clearTimeout(timer); stopInitial(); stopLegacy(); stop(); stopCaps(); stopBackend() }
@@ -307,7 +333,8 @@ function bindWorkspace() {
 export function useWorkspaceFamily() {
   return {
     activeFamily: readonly(activeFamily), recent: readonly(recent), selectFamily, workspaceParams, syncWorkspace,
-    workspaceModel, workspaceClip, workspaceVae, referenceImages, setReferences, appendReferences, method: computed(() => current.value.method), setMethod,
+    workspaceModel, workspaceClip, workspaceQwen35, workspaceVae, refreshWorkspaceModels,
+    referenceImages, setReferences, appendReferences, method: computed(() => current.value.method), setMethod,
     preserveAlpha, acceleration, setFamilyAcceleration, globalAcceleration: computed(() => ({ ...policy })), setAcceleration,
     h3Acceleration: computed(() => ({ ...policy })), setH3Acceleration: setAcceleration,
     openHubOnStart: readonly(openHubOnStart), setOpenHubOnStart, restoreWorkspacePrefs,

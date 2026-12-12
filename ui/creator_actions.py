@@ -96,17 +96,35 @@ class CreatorActionsMixin:
                     availability = check_family_availability(family, None)
                     availability["reason"] = "ComfyUI 노드의 입력 형식을 해석할 수 없습니다."
                 event["families"].append({**asdict(get_family_capabilities(family)), **availability})
-            loaders = {"checkpoint": ("CheckpointLoaderSimple", "ckpt_name"),
-                       "unet": ("UNETLoader", "unet_name"), "clip": ("CLIPLoader", "clip_name"),
-                       "vae": ("VAELoader", "vae_name"), "lora": ("LoraLoaderModelOnly", "lora_name"),
-                       "upscaler": ("UpscaleModelLoader", "model_name")}
-            event["modelChoices"] = {}
-            for key, loader in loaders.items():
-                try:
-                    options = choices_for(schema, *loader) or []
-                    event["modelChoices"][key] = [name for name in options if isinstance(name, str)]
-                except (AttributeError, KeyError, TypeError, IndexError):
-                    event["modelChoices"][key] = []
+            def _merged_choices(*loader_specs):
+                seen = set()
+                merged = []
+                for cls_name, field_name in loader_specs:
+                    try:
+                        options = choices_for(schema, cls_name, field_name) or []
+                    except (AttributeError, KeyError, TypeError, IndexError):
+                        options = []
+                    for name in options:
+                        if isinstance(name, str) and name not in seen:
+                            seen.add(name)
+                            merged.append(name)
+                return merged
+
+            event["modelChoices"] = {
+                "checkpoint": _merged_choices(("CheckpointLoaderSimple", "ckpt_name")),
+                "unet": _merged_choices(
+                    ("UNETLoader", "unet_name"),
+                    ("ForgeNeoAnima38V2Loader", "model_name"),
+                ),
+                "clip": _merged_choices(
+                    ("CLIPLoader", "clip_name"),
+                    ("AIStudioTextEncoderLoader", "clip_name"),
+                ),
+                "qwen35": _merged_choices(("ForgeNeoAnimaQwen35Loader", "qwen35_model")),
+                "vae": _merged_choices(("VAELoader", "vae_name")),
+                "lora": _merged_choices(("LoraLoaderModelOnly", "lora_name")),
+                "upscaler": _merged_choices(("UpscaleModelLoader", "model_name")),
+            }
             self._creator_emit("workspaceCapabilities", event)
 
         threading.Thread(target=work, daemon=True, name="workspace-capabilities").start()

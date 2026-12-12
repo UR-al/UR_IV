@@ -124,4 +124,41 @@ describe('image workspaces', () => {
     state.preserveAlpha.value = false
     expect(state.workspaceParams()).toMatchObject({ reference_images: ['1', '2', '3', '4'], preserve_alpha: false, family: 'qwen' })
   })
+
+  it('auto-refreshes ComfyUI model choices once upon connection and stores ANIMA model/VAE/TE/Qwen3.5 selections', async () => {
+    const state = await start()
+    stop = state.bindWorkspace()
+    mocks.action.mockClear()
+
+    // ComfyUI connects (re-sent twice as backendStatus retry): triggers exactly one refresh
+    mocks.events.get('backendStatus')!(JSON.stringify({ kind: 'comfyui', connected: true }))
+    mocks.events.get('backendStatus')!(JSON.stringify({ kind: 'comfyui', connected: true }))
+    expect(mocks.action).toHaveBeenCalledTimes(1)
+    expect(mocks.action).toHaveBeenCalledWith('workspace_capabilities', { refresh: true })
+
+    mocks.events.get('workspaceCapabilities')!(JSON.stringify({
+      families: [],
+      modelChoices: {
+        unet: ['Anima-2.9B-preview-v1.safetensors', 'Anima-3.8B-v1.1.safetensors'],
+        vae: ['qwen_image_vae.safetensors'],
+        clip: ['qwen_3_06b_base_fp32_uncensored.safetensors'],
+        qwen35: ['qwen35_4b.safetensors'],
+      },
+    }))
+    state.selectFamily('anima')
+    state.workspaceModel.value = 'Anima-3.8B-v1.1.safetensors'
+    state.workspaceVae.value = 'qwen_image_vae.safetensors'
+    state.workspaceClip.value = 'qwen_3_06b_base_fp32_uncensored.safetensors'
+    state.workspaceQwen35.value = 'qwen35_4b.safetensors'
+
+    expect(state.workspaceParams()).toMatchObject({
+      family: 'anima',
+      model_preset: {
+        anima_unet: 'Anima-3.8B-v1.1.safetensors',
+        anima_vae: 'qwen_image_vae.safetensors',
+        anima_clip: 'qwen_3_06b_base_fp32_uncensored.safetensors',
+        anima_qwen35: 'qwen35_4b.safetensors',
+      },
+    })
+  })
 })

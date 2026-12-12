@@ -925,8 +925,18 @@ class BackendRuntimeLinkedInstallTests(BackendRuntimeTestCase):
         portable_argv = self.adapter.start_calls[-1]["argv"]
         self.assertEqual(portable_argv[:3], [str(embedded.resolve()), "-s", str(inner.resolve() / "main.py")])
         self.assertEqual(portable_argv[3], "--windows-standalone-build")
+        self.assertIn("--disable-auto-launch", portable_argv)
         self.assertNotIn("--enable-manager", portable_argv)
         self.manager.execute("comfyui", "stop")
+
+        # User explicitly passing --auto-launch in extraArgs opts back in.
+        self.manager.execute("comfyui", "set_extra_args", {"extraArgs": "--auto-launch"})
+        self.manager.execute("comfyui", "start")
+        opt_in_argv = self.adapter.start_calls[-1]["argv"]
+        self.assertIn("--auto-launch", opt_in_argv)
+        self.assertNotIn("--disable-auto-launch", opt_in_argv)
+        self.manager.execute("comfyui", "stop")
+        self.manager.execute("comfyui", "set_extra_args", {"extraArgs": ""})
 
         self.manager.execute(
             "comfyui", "set_install_root", {"existingRoot": str(inner)}
