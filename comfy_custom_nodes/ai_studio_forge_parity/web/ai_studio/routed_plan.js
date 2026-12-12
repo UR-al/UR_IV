@@ -53,6 +53,16 @@ const LORA_EXTENSIONS = [".safetensors", ".ckpt", ".pt", ".bin", ".pth"];
  * studio_routed.run_key: the run a `<lora:...>` tag name means, as the stack resolves it: a backslash as "/", only the
  * part after the last "/", a LoRA extension dropped, the epoch number dropped, lower case.
  */
+/**
+ * The stem of a picked name: a list entry or a stem as the LoRA window hands it (lora_rows keeps stems). Only a LoRA file
+ * extension is dropped, unlike studio_logic.fileStem (made for list entries), which would cut a stem's "2.9b" at its dot.
+ */
+export function loraStem(name) {
+  const text = String(name ?? "").replace(/\\/g, "/").split("/").pop();
+  const extension = LORA_EXTENSIONS.find((ext) => text.toLowerCase().endsWith(ext));
+  return extension ? text.slice(0, -extension.length) : text;
+}
+
 export function runKey(name) {
   let text = pyStrip(pyStrip(name ? String(name) : "").replace(/\\/g, "/").split("/").pop()).toLowerCase();
   const extension = LORA_EXTENSIONS.find((ext) => text.endsWith(ext));

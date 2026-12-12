@@ -273,6 +273,21 @@ test("+ routed 파일 추가 opens the window on routed files; a pick goes in th
   assert.ok(notes(draw()).includes(MISSING_NOTE));
 });
 
+test("a picked stem with a dot in it (2.9b) stays whole: the slot is the list file's, with no 파일이 없어요", async () => {
+  const dotted = { ...MULTI7, name: `${DIR}multi7_2.9b_routedlokr-000010.safetensors`, run: "multi7_2.9b_routedlokr" };
+  const metas = { ...METAS, "multi7_2.9b_routedlokr-000010": dotted };
+  const { s, card, picker, draw } = openCard({}, { metas, loras: [...LIST, dotted.name] });
+  byText(card, "button", "+ routed 파일 추가").fire("click");
+  picker.onPick({ name: "multi7_2.9b_routedlokr-000010", strength: 1 }); // the LoRA window hands the stem
+  await flush();
+  assert.deepEqual(s.routed.files.map((f) => f.name), ["multi7_2.9b_routedlokr-000010"]);
+  assert.ok(!notes(draw()).includes(MISSING_NOTE));
+  // a list entry (Routed 카드에 넣기) drops only its LoRA extension
+  const other = openCard({}, { metas: { ...metas, [dotted.name]: dotted }, loras: [...LIST, dotted.name] }); // the panel asks with the entry
+  await addRoutedPick(other.view, dotted.name);
+  assert.deepEqual(other.s.routed.files.map((f) => f.name), ["multi7_2.9b_routedlokr-000010"]);
+});
+
 test("adding an append file merges its parent's slot and says so", async () => {
   const { s, card, picker, draw } = openCard({ routed: { files: [slot("multi7-000015", { artists: { "@enaa97": 0.5 } })] } });
   byText(card, "button", "+ routed 파일 추가").fire("click");

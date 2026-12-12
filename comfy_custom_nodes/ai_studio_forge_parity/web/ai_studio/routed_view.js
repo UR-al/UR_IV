@@ -7,7 +7,7 @@
 import { extLine, flip } from "./ext_view.js";
 import { listedStem, rowFace } from "./lora_rows.js";
 import {
-  INCLUDED_NOTE, LIMIT_MIN, MAX_FILES, NOT_ROUTED_NOTE, addRoutedFile, cardRunsFor, fillFromRows, formatG, normalizeRouted, pyStrip,
+  INCLUDED_NOTE, LIMIT_MIN, MAX_FILES, NOT_ROUTED_NOTE, addRoutedFile, loraStem, cardRunsFor, fillFromRows, formatG, normalizeRouted, pyStrip,
   refreshMeta, routedPlan, routedSummary, runOf,
 } from "./routed_plan.js";
 import { h, numberBox, pill, select } from "./studio_dom.js";
@@ -124,7 +124,7 @@ function landedSlot(routed, name, meta) {
  * card), and with `cardOn` the card too. Resolves to the card's note ("" = put in); the note also shows on the card.
  */
 export function addRoutedPick(view, name, { cardOn = false, cancelled = () => false } = {}) {
-  const stem = fileStem(String(name));
+  const stem = loraStem(name); // not fileStem: a stem's "2.9b" is no extension
   const known = metaMemory(view.memory);
   const status = known.get(stem)?.status;
   if (status === "missing" || status === "not_routed") known.delete(stem); // added again: the file may be there now
@@ -156,7 +156,7 @@ export function addRoutedPick(view, name, { cardOn = false, cancelled = () => fa
 function pickFiles(view) {
   const picked = [];
   view.pickRouted?.((pick) => {
-    const entry = { name: fileStem(String(pick?.name ?? "")), gone: false };
+    const entry = { name: loraStem(pick?.name), gone: false };
     addRoutedPick(view, pick?.name ?? "", { cancelled: () => entry.gone });
     return picked.push(entry) - 1;
   }, (index) => {
