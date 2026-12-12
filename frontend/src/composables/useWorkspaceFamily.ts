@@ -4,6 +4,7 @@ import { requestAction, useWidgetStore, whenWidgetValuesLoaded } from '../stores
 import { persistUiPrefs } from './uiPrefs'
 import { readStoredBool } from '../utils/uiPrefMirror'
 import { modelKind } from '../utils/anima38Card'
+import { readSnapref, snaprefParams, type SnaprefSettings } from '../utils/animaSnapref'
 import { createTrailingDebounce, flushOnPageHide } from '../utils/trailingDebounce'
 
 export const FAMILY_IDS = ['anima', 'moss', 'krea2', 'qwen', 'sdxl'] as const
@@ -68,6 +69,7 @@ interface FamilySnapshot {
   vae: string
   references: string[]
   method: ReferenceMethod
+  snapref: SnaprefSettings
   preserveAlpha: boolean
   acceleration: Partial<WorkspaceAcceleration>
 }
@@ -114,6 +116,7 @@ function makeSnapshot(id: WorkspaceFamily, source: Record<string, any> = saved):
     vae: typeof data?.vae === 'string' ? data.vae : '',
     references: Array.isArray(data?.references) ? [...new Set<string>(data.references.filter((v: unknown) => typeof v === 'string' && v))].slice(0, 4) : [],
     method: methods[id].includes(data?.method) ? data.method : methods[id][0],
+    snapref: readSnapref(data?.snapref, id === 'anima' && data?.references?.length === 4),
     preserveAlpha: data?.preserveAlpha !== false, acceleration: accelerationPatch(data?.acceleration),
   }
 }
@@ -132,6 +135,7 @@ function snapshotPayload() {
       vae: families[id].vae,
       references: [...families[id].references],
       method: families[id].method,
+      ...(id === 'anima' ? { snapref: { ...families[id].snapref } } : {}),
       preserveAlpha: families[id].preserveAlpha,
       acceleration: { ...families[id].acceleration },
     }])),
@@ -315,6 +319,12 @@ function setMethod(method: ReferenceMethod) {
   persist()
   syncWorkspace()
 }
+const snapref = computed(() => families.anima.snapref)
+function setSnapref(patch: Partial<SnaprefSettings>) {
+  families.anima.snapref = readSnapref({ ...snapref.value, ...patch })
+  persist()
+  syncWorkspace()
+}
 const preserveAlpha = computed({
   get: () => current.value.preserveAlpha,
   set(value: boolean) { current.value.preserveAlpha = value; persist(); syncWorkspace() },
@@ -351,7 +361,7 @@ function workspaceParams() {
     width: Number(live.width_input || 1024), height: Number(live.height_input || 1024),
     reference_images: [...referenceImages.value], preserve_alpha: preserveAlpha.value, ...acceleration.value,
     ...(Object.keys(preset).length ? { model_preset: preset } : {}),
-    ...(id === 'anima' ? { reference_engine: method } : {}),
+    ...(id === 'anima' ? (method === 'snapref' ? snaprefParams(snapref.value, referenceImages.value.length) : { reference_engine: method }) : {}),
     ...(id === 'moss' ? { reference_method: method, use_i2i_reference: method === 'i2i' } : {}),
     ...(id === 'krea2' ? { reference_method: method } : {}),
   }
@@ -428,7 +438,7 @@ export function useWorkspaceFamily() {
   return {
     activeFamily: readonly(activeFamily), recent: readonly(recent), selectFamily, workspaceParams, syncWorkspace,
     workspaceModel, workspaceClip, workspaceQwen35, workspaceVae, refreshWorkspaceModels,
-    referenceImages, setReferences, appendReferences, method: computed(() => current.value.method), setMethod,
+    referenceImages, setReferences, appendReferences, method: computed(() => current.value.method), setMethod, snapref, setSnapref,
     preserveAlpha, acceleration, setFamilyAcceleration, globalAcceleration: computed(() => ({ ...policy })), setAcceleration,
     h3Acceleration: computed(() => ({ ...policy })), setH3Acceleration: setAcceleration,
     openHubOnStart: readonly(openHubOnStart), setOpenHubOnStart, restoreWorkspacePrefs,

@@ -196,7 +196,7 @@ export class RunController {
   }
 
   options() {
-    // loras: an art style reference whose SnapRef file has no style mode runs the newest listed v2s file (reference_plan.js)
+    // reference_plan.js resolves V3 and compatible style files from the same list as the card.
     return { families: this.deps.families?.() || undefined, upscalers: this.deps.upscalers?.() || undefined, loras: this.deps.loras?.() || undefined };
   }
 

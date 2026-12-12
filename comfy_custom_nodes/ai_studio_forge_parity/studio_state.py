@@ -34,9 +34,9 @@ MOSS_SIZE_STEP = 16
 # core SkipLayerGuidanceDiTSimple(double_layers="", single_layers="22", start_percent=0, end_percent=1).
 MOSS_SKIP_LAYER = 22
 REFERENCE_METHODS = ("snapref", "ref_adapter")
-# style (SnapRef v2s, pack 1.23.0): the run sets it for the art style pictures; the panel's pick stays cs / char
-REFERENCE_MODES = ("cs", "char", "style")
-PANEL_REFERENCE_MODES = REFERENCE_MODES[:2]
+# "style" was a run-only value. A distinct panel choice leaves an older state's character pictures intact.
+REFERENCE_MODES = ("cs", "char", "style", "mix", "mix_cs")
+PANEL_REFERENCE_MODES = ("cs", "char", "style_only", "mix", "mix_cs")
 STYLE_SLOTS = (1, 2, 3)  # the art style section's pictures
 REFERENCE_CORRECTIONS = ("apg", "rescale", "none")
 REFERENCE_LAYOUTS = ("separate", "stitch")  # SnapRef v2a, several pictures: each encoded alone, or side by side in one
@@ -106,7 +106,7 @@ DEFAULT_STATE: dict = {
         "image_right": "",
         "pair": {"left_text": "", "right_text": "", "left_kind": PAIR_KINDS[0], "right_kind": PAIR_KINDS[0],
                  "count_tag": False},
-        # pack 1.23.0, SnapRef v2s: art style pictures, used only while no character picture is set
+        # SnapRef style pictures for Style and Mix
         **{f"style_image_{slot}": "" for slot in STYLE_SLOTS},
         **{f"style_weight_{slot}": 1.0 for slot in STYLE_SLOTS},
         "method": REFERENCE_METHODS[0],  # Anima's two adapters; Krea2 has its own section

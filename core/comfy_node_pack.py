@@ -159,7 +159,8 @@ PACK_ID = "ai_studio_forge_parity"
 # coefficients and the LoRA stack applies its <lora:...:rc=1:...> tags as written (routed_lokr_nodes.apply_card);
 # off by default; parameters get a "Routed" key; route /loras/routed. Also: routed files with strip_trigger false keep
 # their trigger, and the routed loader's DoRA magnitude floor (1e-6) is gone (trained negative magnitudes as trained).
-PACK_VERSION = "1.28.0"
+# 1.29.0: SnapRef V3 native two-character references, explicit Style and Mix in the Anima card.
+PACK_VERSION = "1.29.0"
 OWNER_ID = "ai-studio-pro.bundled-comfy-nodes"
 OWNER_MARKER = ".aistudio-owned.json"
 

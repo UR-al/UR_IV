@@ -4,7 +4,7 @@
 // studio_infotext.py's text; js_tests/fixtures/studio_logic_golden.json pins both sides.
 import { EXT_DEFAULTS, EXT_ROLES, extCnsInputs, extInputs, extModes, extNeedsSam3Mask, normalizeExt, sam3MaskOnly, sam3PassInputs } from "./studio_ext.js";
 import { postDefaults, postInputs } from "./studio_post.js";
-import { DEFAULT_PAIR, REFERENCE_CHARACTERS, STYLE_SLOTS, normalizePair, snaprefPlan, withPair } from "./reference_plan.js";
+import { DEFAULT_PAIR, REFERENCE_CHARACTERS, STYLE_SLOTS, isLegacySnapref, normalizePair, snaprefPlan, supportsStyle, withPair } from "./reference_plan.js";
 import { ROLES } from "./studio_roles.js";
 import { CAMERA_DEFAULT, cameraLora, normalizeCamera, withCamera } from "./camera_plan.js";
 import { ROUTED_DEFAULT, cardRunsFor, normalizeRouted, packedTriggers, routedLoraTag, routedPlan, runOf, withPackedTriggers, withoutCardRunTags } from "./routed_plan.js";
@@ -31,7 +31,7 @@ const FORGE_ATTENTION = "pytorch"; // "Forge처럼": the user's Forge runs --use
 export const REFERENCE_METHODS = Object.freeze(["snapref", "ref_adapter"]);
 export const REFERENCE_CORRECTIONS = Object.freeze(["apg", "rescale", "none"]);
 export const REFERENCE_LAYOUTS = Object.freeze(["separate", "stitch"]); // SnapRef v2a, several pictures (studio_state.py)
-export const PANEL_REFERENCE_MODES = Object.freeze(["cs", "char"]); // studio_state.PANEL_REFERENCE_MODES: "style" is the plan's alone
+export const PANEL_REFERENCE_MODES = Object.freeze(["cs", "char", "style_only", "mix", "mix_cs"]); // studio_state.PANEL_REFERENCE_MODES
 export const KREA2_POSITIONS = Object.freeze(["aligned (trained)", "beside (right of target)"]);
 export const INPAINT_FILLS = Object.freeze(["original", "fill", "latent noise", "latent nothing"]);
 // The LoRA card's adherence settings (studio_adherence.py CROSS_ATTN_MODES, LORA_BASE_MAX).
@@ -116,7 +116,7 @@ export const DEFAULT_STATE = deepFreeze({
     characters: REFERENCE_CHARACTERS[0],
     image_right: "",
     pair: DEFAULT_PAIR,
-    // pack 1.23.0, SnapRef v2s: art style pictures, used only while no character picture is set
+    // SnapRef style pictures for Style and Mix
     ...Object.fromEntries(STYLE_SLOTS.map((slot) => [`style_image_${slot}`, ""])),
     ...Object.fromEntries(STYLE_SLOTS.map((slot) => [`style_weight_${slot}`, 1.0])),
     method: REFERENCE_METHODS[0], // Anima's two adapters; Krea2 has its own section
@@ -168,7 +168,7 @@ const PICTURE_KEYS = ["image", "image_2", "image_3", "image_right", ...STYLE_SLO
 
 /**
  * studio_state._reference for the keys a run's plan reads (pack 1.23.0 review): unknown keys dropped, picture names
- * strings only, the art style weights 0..2, and SnapRef's mode the panel's cs / char (style is the plan's alone).
+ * strings only, art style weights 0..2, and only panel modes ("style" is a run-only value).
  */
 function normalizeReference(raw) {
   const value = isObject(raw) ? raw : {};
@@ -418,7 +418,9 @@ export const PICK_NOTICES = Object.freeze({
   controlnet: "ControlNet 모델 고르기",
   referenceImage: "레퍼런스 이미지 고르기",
   referenceFile: "레퍼런스 파일 고르기",
-  referenceStyleFile: "그림체 레퍼런스는 SnapRef v2s 파일이 필요함: LoRA 폴더에 받기",
+  referenceStyleFile: "그림체 레퍼런스에는 SnapRef V3 또는 v2s 파일이 필요합니다.",
+  referenceMixDuo: "2인 Mix에는 SnapRef V3 파일이 필요합니다.",
+  referenceMixWeight: "연결된 캐릭터나 그림체 중 하나 이상의 세기를 0보다 높이세요.",
   referenceStyleWeight: "그림체 세기가 모두 0: 하나 이상 0 보다 크게",
   snaprefPag: "SnapRef 는 PAG 와 같이 못 씀: Ref Adapter 로 바꾸거나 PAG 끄기",
 });
@@ -463,6 +465,13 @@ export function missingPicks(state, action = null, { sam3 = true, loras } = {}) 
       return PICK_NOTICES.referenceStyleWeight; // SnapRef drops weight-0 pictures and stops when none is left
     }
     if (!(plan ? plan.file : referenceFile(s, family))) return PICK_NOTICES.referenceFile;
+    if (plan?.path === "mix") {
+      if (isLegacySnapref(plan.file)) {
+        if (plan.inputs.two_characters) return PICK_NOTICES.referenceMixDuo;
+        if (!supportsStyle(plan.file)) return PICK_NOTICES.referenceStyleFile;
+      }
+      if (!plan.hasWeight) return PICK_NOTICES.referenceMixWeight;
+    }
     if (snaprefPagClash(s, family)) return PICK_NOTICES.snaprefPag;
   }
   return "";

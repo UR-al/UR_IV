@@ -57,7 +57,7 @@ def validated_workspace_params(raw):
         raise ValueError("PNG 알파 보존 설정을 확인하세요.")
     keys = ("model_preset", "reference_method", "reference_engine", "use_i2i_reference",
             "preserve_alpha", "reference_strength", "reference_fidelity", "reference_weights",
-            "reference_roles", "snapref_mode", "reference_cards", "prompt_formatter",
+            "reference_roles", "snapref_mode", "two_characters", "style_strength", "reference_cards", "prompt_formatter",
             "prompt", "negative_prompt", "steps", "cfg", "width", "height")
     result = {**{k: copy.deepcopy(raw[k]) for k in keys if k in raw}, "family": family,
               "reference_images": paths, "acceleration": acceleration}

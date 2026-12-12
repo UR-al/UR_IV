@@ -5,7 +5,7 @@ import re
 
 from core.comfy_workflows import shared_edits
 from core.comfy_workflows.graph import (
-    WorkflowGraph, add_image_output, apply_attention, apply_vae_compile, model_choice,
+    WorkflowGraph, add_image_output, apply_attention, apply_vae_compile, choices_for, model_choice,
 )
 from core.creator_workflows import (
     CreatorWorkflowError, _choice, _relative_filename, _text, workflow_result,
@@ -62,6 +62,32 @@ def _apply_anima_loras(graph, model, clip, positive_text, negative_text, object_
     return model, clip, clean_pos, clean_neg
 
 
+def _snapref_adapter(params, object_info, variant, cls, mode):
+    """Original weights fit base and 2.9B. The 3.8B loader needs the pack's 52-block copy."""
+    expanded = variant == "3.8b"
+    if expanded:
+        default = "snapref_v3-3.8B__52b.safetensors"
+        patterns = ("snapref_v3__52b.safetensors", "snapref_v3_fp8-3.8b__52b.safetensors", "snapref_v3_fp8__52b.safetensors",
+                    "snapref_v3*52b*.safetensors", "snapref_v3*3.8b*.safetensors",
+                    "*snapref*v2s*52b*.safetensors", "*snapref*v2s*3.8b*.safetensors")
+        if cls == "SnapRef" and mode != "style":
+            patterns += ("snapref_v2a*52b.safetensors",)
+    else:
+        default = "snapref_v3.safetensors"
+        # Older installs may have only another V2s preview. Exclude converted layout copies.
+        choices = choices_for(object_info, cls, "adapter") or ()
+        previews = {s.replace("\\", "/").rsplit("/", 1)[-1].casefold() for s in choices if isinstance(s, str)}
+        patterns = ("snapref_v3_fp8.safetensors", "snapref_v2s_pre1.safetensors") + tuple(
+            sorted(s for s in previews if re.fullmatch(r"snapref_v2s_pre\d+(?:_fp8)?\.safetensors", s)))
+    name = model_choice(params, "anima_snapref", default, patterns, object_info, cls, "adapter")
+    base = name.replace("\\", "/").rsplit("/", 1)[-1].casefold()
+    if expanded and re.fullmatch(r"snapref_(?:v3|v2s_pre\d+|v2a)(?:_fp8)?\.safetensors", base):
+        raise CreatorWorkflowError("Anima 3.8B requires a SnapRef adapter trained or converted for 52 blocks")
+    if not expanded and base.endswith("__52b.safetensors"):
+        raise CreatorWorkflowError("Anima 2.9B에는 52블록 변환본 대신 원본 SnapRef 파일을 선택하세요.")
+    return name
+
+
 def _reference(graph, params, assets, object_info, variant, model, clip, vae, filenames):
     engine = _choice(params.get("reference_engine", "snapref"), "reference_engine",
                      {"snapref", "snapref_mix", "siglip2"})
@@ -86,38 +112,47 @@ def _reference(graph, params, assets, object_info, variant, model, clip, vae, fi
                              ref_image=imgs[0], mode="combined", opacity=.6)
         return model, heatmap
 
-    use_mix = engine == "snapref_mix" or len(imgs) == 4
     snapref_mode = _choice(params.get("snapref_mode", "cs"), "snapref_mode", {"cs", "char", "style"})
-    if params.get("reference_roles") is not None:
-        use_mix = True
+    two = flag(params, "two_characters") and snapref_mode != "style"
+    use_mix = engine == "snapref_mix" or params.get("reference_roles") is not None
+    if two and not use_mix and len(imgs) > 2:
+        raise CreatorWorkflowError("SnapRef 2인은 인물당 한 장씩 사용합니다. 그림체를 추가하려면 Mix를 선택하세요.")
+    if not use_mix and len(imgs) > 3 and "snapref_mode" in params:
+        raise CreatorWorkflowError("SnapRef 참조 네 장을 함께 쓰려면 Mix를 선택하세요.")
+    # Four references in a saved workspace used the Mix sockets before there was a mode picker.
+    use_mix = use_mix or len(imgs) == 4
     cls = "SnapRefMixSockets" if use_mix else "SnapRef"
-    if variant == "3.8b":
-        # The installed runtime remaps 28 to 40 blocks, but requires native weights for 52.
-        default = "snapref_v2s_pre1__52b.safetensors"
-        patterns = ("*snapref*v2s*52b*.safetensors", "*snapref*v2s*3.8b*.safetensors")
-        if not use_mix and snapref_mode != "style":
-            patterns += ("snapref_v2a*52b.safetensors",)
-    else:
-        default = "snapref_v2s_pre1.safetensors"
-        patterns = ("snapref_v2s_pre*.safetensors",)
-    name = model_choice(params, "anima_snapref", default, patterns, object_info, cls, "adapter")
-    if variant == "3.8b" and name.replace("\\", "/").split("/")[-1].lower() == "snapref_v2s_pre1.safetensors":
-        raise CreatorWorkflowError("Anima 3.8B requires a SnapRef adapter trained or converted for 52 blocks")
+    name = _snapref_adapter(params, object_info, variant, cls, snapref_mode)
     assets["anima_snapref"] = name
     inputs = dict(model=model, clip=clip, vae=vae, adapter=name, fidelity=fidelity)
+    if two:
+        spec = (object_info or {}).get(cls, {}).get("input", {})
+        if spec and not any("two_characters" in spec.get(group, {}) for group in ("optional", "required")):
+            raise CreatorWorkflowError(f"{cls}에 2인 입력이 없습니다. SnapRef 노드를 V3로 업데이트하세요.")
+        if re.search(r"(?:^|[/\\])snapref_v[12]", name, re.I):
+            raise CreatorWorkflowError("2인 참조에는 SnapRef V3 가중치가 필요합니다.")
+        inputs["two_characters"] = True
     if use_mix:
-        default_slots = ("character", "style", "character_2", "style_2")[:len(imgs)]
-        slots = params.get("reference_roles", default_slots)
+        default_slots = (("character", "character_2", "style", "style_2") if two
+                         else ("character", "style", "character_2", "style_2"))
+        slots = params.get("reference_roles", default_slots[:len(imgs)])
         allowed = {"character", "character_2", "style", "style_2"}
         if (not isinstance(slots, (tuple, list)) or len(slots) != len(imgs)
                 or any(not isinstance(role, str) or role not in allowed for role in slots)
                 or len(set(slots)) != len(slots)):
             raise CreatorWorkflowError("reference_roles must assign a unique Mix socket to each picture")
+        style_strength = number(params, "style_strength", 1., 0., 2.)
+        if not any((strength if role.startswith("character") else style_strength) > 0 for role in slots):
+            raise CreatorWorkflowError("연결된 캐릭터나 그림체 중 하나 이상의 세기를 0보다 높이세요.")
         inputs.update(zip(slots, imgs))
-        inputs.update(character_mode="Character", character_strength=strength,
-                      style_strength=number(params, "style_strength", 1., 0., 2.))
+        character_mode = "Character & Style" if params.get("snapref_mode") == "cs" else "Character"
+        inputs.update(character_mode=character_mode, character_strength=strength, style_strength=style_strength)
     else:
+        if strength <= 0:
+            raise CreatorWorkflowError("SnapRef 참조 세기를 0보다 높이세요.")
         inputs.update(image=imgs[0], mode=snapref_mode, ref_in_uncond=False, ref_megapixels=1.)
+        if two:
+            inputs["multi_layout"] = "separate"
         for index, img in enumerate(imgs, 1):
             if index > 1:
                 inputs[f"image_{index}"] = img

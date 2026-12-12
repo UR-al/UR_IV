@@ -1,8 +1,8 @@
 // Anima studio: the "레퍼런스" card's 2인 part (pack 1.23.0, SnapRef only): the 1인 / 2인 switch, the left and right
 // pictures side by side with their descriptions, 좌우 바꾸기 and the count tag box. What a run makes of it is
-// reference_plan.js (the stitched reference, the prompt's clauses). Pure ES module: nothing runs at import.
+// reference_plan.js. Pure ES module: nothing runs at import.
 import { imageBox } from "./reference_image_box.js";
-import { PAIR_KINDS, REFERENCE_CHARACTERS, hasSoloTag } from "./reference_plan.js";
+import { PAIR_KINDS, REFERENCE_CHARACTERS, hasSoloTag, supportsDuo } from "./reference_plan.js";
 import { h, pill } from "./studio_dom.js";
 import { assembledPrompt, generationSize } from "./studio_logic.js";
 
@@ -53,10 +53,15 @@ function side(reference, view, { side: name, key, node, label, placeholder }) {
 export function pairPictures(state, view, plan) {
   const { reference } = state;
   const size = generationSize(state);
-  const notes = [size.height > size.width ? PAIR_NOTICES.portrait : "", plan?.emptySide ? PAIR_NOTICES[plan.emptySide] : "",
+  const native = supportsDuo(plan?.file);
+  const advice = native ? "V3 · 인물별로 한 장씩 사용합니다. 좌우 위치는 고정되지 않습니다. 2girls 같은 인원 태그와 장면을 적으세요."
+    : plan?.file ? "이전 버전은 두 그림을 나란히 붙입니다. 인물을 따로 참조하려면 V3 파일을 고르세요." : "";
+  const notes = [advice, !native && size.height > size.width ? PAIR_NOTICES.portrait : "",
+    plan?.emptySide ? (native ? "한 장만 넣은 경우 다른 인물의 특징을 프롬프트에 적으세요." : PAIR_NOTICES[plan.emptySide]) : "",
     hasSoloTag(assembledPrompt(state)) ? PAIR_NOTICES.solo : ""].filter(Boolean);
   return [
-    h("div", { class: "ais-ref-pair" }, SIDES.map((entry) => side(reference, view, entry))),
+    h("div", { class: "ais-ref-pair" }, SIDES.map((entry, index) =>
+      side(reference, view, native ? { ...entry, label: `캐릭터 ${index + 1}` } : entry))),
     h("button", { type: "button", class: "ais-add", title: "그림·설명·성별을 서로 바꿈", onClick: () => view.set(swapSides, true) }, SWAP_LABEL),
     h("label", { class: "ais-ref-check" },
       h("input", { type: "checkbox", checked: reference.pair.count_tag,

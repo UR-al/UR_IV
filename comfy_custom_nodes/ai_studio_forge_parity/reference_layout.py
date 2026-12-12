@@ -22,7 +22,10 @@ _BLOCK_KEY = re.compile(r"(?:^|\.)blocks\.(\d+)\.")
 def remapped_name(file: str, blocks: int) -> str:
     """The copy's LoRA-list name, in the original's folder."""
     path = Path(file)
-    return str(path.with_name(f"{path.stem}__{blocks}b{path.suffix}"))
+    # SnapRefSimple sorts basenames descending. A dash sorts below the dot of the original,
+    # keeping the 52-block derivative out of the default slot on base and 2.9B.
+    label = "-3.8B" if blocks == 52 and path.stem.casefold() in ("snapref_v3", "snapref_v3_fp8") else ""
+    return str(path.with_name(f"{path.stem}{label}__{blocks}b{path.suffix}"))
 
 
 def layout_blocks(keys) -> int:

@@ -1,12 +1,5 @@
-// Anima studio: which pictures a SnapRef run feeds (pack 1.23.0) and the words a 2인 run's prompt gains.
-// Pure ES module (no DOM): studio_logic.js and the reference card read it. The prompt half is studio_reference_pair.py's
-// twin (the golden effective_prompt cases bind both); Python decides nothing else of the plan.
-//
-// - character path, while a character picture is set: 1인 = image / image_2 / image_3 as before; 2인 = image (left) and
-//   image_right side by side in one reference (SnapRef's stitch, its official two-character recipe), one side alone runs
-//   as a single picture.
-// - style path, with no character picture but art style pictures: SnapRef v2s's style mode, each picture with its weight.
-//   A character picture and a style picture together were never trained, so the style section waits for none.
+// Shared by the Anima reference card and the queued prompt. Pair prompt rules mirror studio_reference_pair.py.
+// V3 reads one picture per character. Keep the stitched recipe for workflows that select a pre-V3 adapter.
 
 export const REFERENCE_CHARACTERS = Object.freeze(["one", "two"]); // 1인 / 2인
 export const PAIR_KINDS = Object.freeze(["girl", "boy", "other"]);
@@ -15,8 +8,7 @@ export const STYLE_SLOTS = Object.freeze([1, 2, 3]);
 export const DEFAULT_PAIR = Object.freeze({ left_text: "", right_text: "", left_kind: "girl", right_kind: "girl", count_tag: false });
 
 const SNAPREF_FILE = /snapref|anima_ref_kv/i;
-const STYLE_FILE = /v2s/i; // SnapRef v2s: the first files with the style mode
-const REMAPPED_COPY = /__\d+b\.[^.]+$/; // reference_layout.py's run-time copies
+const REMAPPED_COPY = /__\d+b\.[^.]+$/i; // reference_layout.py's run-time copies
 const EDGE = /^[ \t\r\n,]+|[ \t\r\n,]+$/g;
 const TOKEN_EDGE = /^[ \t\r\n]+|[ \t\r\n]+$/g;
 const TOKEN_SPLIT = /[,\r\n]/; // a prompt's tags: comma or line separated
@@ -80,64 +72,83 @@ export function missingCountTag(prompt, leftKind, rightKind) {
 export const hasSoloTag = (prompt) => promptTags(prompt).has(SOLO_TAG);
 
 const twoCharacters = (reference) => reference.characters === "two";
+export const isMix = (reference) => ["mix", "mix_cs"].includes(reference.snapref?.mode);
+export const styleOnly = (reference) => reference.snapref?.mode === "style_only";
 
 /** The character pictures of the mode: 2인 = [left, right], 1인 = image, image_2, image_3. */
 export const characterPictures = (reference) =>
   (twoCharacters(reference) ? [reference.image, reference.image_right] : [reference.image, reference.image_2, reference.image_3]);
 
-export const hasCharacterPicture = (reference) => characterPictures(reference).some(Boolean);
+export const hasCharacterPicture = (reference) => !styleOnly(reference) && characterPictures(reference).some(Boolean);
 
 /** The art style pictures that are set, in slot order, with their weights. */
 export const stylePictures = (reference) =>
   STYLE_SLOTS.map((slot) => ({ slot, image: reference[`style_image_${slot}`], weight: reference[`style_weight_${slot}`] }))
     .filter((picture) => picture.image);
 
-/** Can this SnapRef file run the style mode? By name (the v2s files); the node reads the header and says so if not. */
-export const supportsStyle = (file) => STYLE_FILE.test(baseName(file));
+/** The chooser uses release names. The Python node verifies the selected file's actual branch metadata. */
+export const isAnimaSnapref = (file) => SNAPREF_FILE.test(baseName(file)) && !/moss/i.test(baseName(file)) && !REMAPPED_COPY.test(file);
+export const supportsDuo = (file) => /(?:^|[_\-.])v3(?:[_\-.]|$)/i.test(baseName(file)) && !/moss/i.test(baseName(file));
+export const supportsStyle = (file) => supportsDuo(file) || /v2s/i.test(baseName(file));
+export const isLegacySnapref = (file) => /^(?:snapref[_\-.]?v[12]|anima_ref_kv)/i.test(baseName(file));
 
-/** The newest listed v2s file (SnapRef's own order: bf16 before fp8, then names from the end), "" when none is listed. */
+/** Prefer V3, then V2s. Within each release prefer BF16 to FP8. Never pick a generated layout copy. */
 export function newestStyleFile(loras) {
-  const files = (Array.isArray(loras) ? loras : []).filter((entry) => typeof entry === "string" && SNAPREF_FILE.test(baseName(entry))
-    && supportsStyle(entry) && !REMAPPED_COPY.test(entry));
-  const fp8 = (entry) => Number(/fp8/i.test(entry));
+  const files = (Array.isArray(loras) ? loras : []).filter((entry) => typeof entry === "string" && isAnimaSnapref(entry) && supportsStyle(entry));
+  const fp8 = (entry) => Number(/fp8/i.test(baseName(entry)));
   const byName = (a, b) => { // SnapRef's key: the negated character codes of the lowercase file name
     const [x, y] = [baseName(a).toLowerCase(), baseName(b).toLowerCase()];
     for (let i = 0; i < Math.min(x.length, y.length); i += 1) if (x[i] !== y[i]) return y.charCodeAt(i) - x.charCodeAt(i);
     return x.length - y.length;
   };
-  return [...files].sort((a, b) => fp8(a) - fp8(b) || byName(a, b))[0] || "";
+  return files.sort((a, b) => Number(supportsDuo(b)) - Number(supportsDuo(a)) || fp8(a) - fp8(b) || byName(a, b))[0] || "";
+}
+
+export function defaultSnaprefFile(loras) {
+  const newest = newestStyleFile(loras);
+  return supportsDuo(newest) ? newest : "";
 }
 
 /**
- * What an Anima SnapRef run feeds. `path`: "character" | "style" | "none"; `images`: the three picture roles' files
+ * What an Anima SnapRef run feeds. `path`: "character" | "style" | "mix" | "none"; `images`: the three picture roles' files
  * (reference_image, _2, _3; "" = not fed); `inputs`: what the run sets on anima_ref over the panel's settings; `file`: the
- * adapter file it reads; `emptySide`: in 2인 with one picture, "left" | "right" (it runs as a single picture);
- * `fileSwapped`: the style path reads another (v2s) file than the one picked.
+ * adapter file it reads; `emptySide`: in 2인 with one picture, "left" | "right".
  */
 export function snaprefPlan(reference, loras) {
-  const picked = reference.snapref.file;
+  const picked = reference.snapref.file || defaultSnaprefFile(loras);
+  if (isMix(reference)) {
+    // Same three LoadImage nodes, two strength controls shared by the two sides of SnapRef (Mix).
+    const two = twoCharacters(reference);
+    const { image, image_right: right, style_image_1: style, style_image_2: style2 } = reference;
+    const images = two ? [image || right, image && right, style] : [image, style, style2];
+    const inputs = { file: picked, two_characters: two, weight_2: reference.style_weight_1, multi_layout: "separate" };
+    const hasWeight = reference.snapref.weight_1 > 0 || (inputs.weight_2 > 0 && images.slice(two ? 2 : 1).some(Boolean));
+    return { path: "mix", images, inputs, file: picked, fileSwapped: false,
+      hasWeight,
+      emptySide: !two || (image && right) ? "" : image ? "right" : "left" };
+  }
   if (hasCharacterPicture(reference)) {
     if (!twoCharacters(reference)) {
-      return { path: "character", images: [reference.image, reference.image_2, reference.image_3], inputs: {}, file: picked, emptySide: "", fileSwapped: false };
+      return { path: "character", images: [reference.image, reference.image_2, reference.image_3], inputs: { file: picked, two_characters: false }, file: picked, emptySide: "", fileSwapped: false };
     }
     const [left, right] = [reference.image, reference.image_right];
-    if (left && right) {
-      const inputs = { multi_layout: "stitch", weight_1: 1.0, weight_2: 1.0, weight_3: 1.0 };
-      return { path: "character", images: [left, right, ""], inputs, file: picked, emptySide: "", fileSwapped: false };
-    }
-    return { path: "character", images: [left || right, "", ""], inputs: {}, file: picked, emptySide: left ? "right" : "left", fileSwapped: false };
+    const duo = supportsDuo(picked);
+    const inputs = { file: picked, two_characters: duo, multi_layout: duo || !left || !right ? "separate" : "stitch",
+      weight_1: 1.0, weight_2: 1.0, weight_3: 1.0 };
+    return { path: "character", images: [left || right, left && right, ""], inputs, file: picked,
+      emptySide: left && right ? "" : left ? "right" : "left", fileSwapped: false };
   }
   const styles = stylePictures(reference);
   if (!styles.length) return { path: "none", images: ["", "", ""], inputs: {}, file: picked, emptySide: "", fileSwapped: false };
   const file = supportsStyle(picked) ? picked : newestStyleFile(loras);
-  const inputs = { mode: "style", multi_layout: "separate", caption: "", file };
+  const inputs = { mode: "style", multi_layout: "separate", caption: "", two_characters: false, file };
   STYLE_SLOTS.forEach((slot, index) => { inputs[`weight_${slot}`] = styles[index]?.weight ?? 1.0; });
   return { path: "style", images: STYLE_SLOTS.map((_, index) => styles[index]?.image || ""), inputs, file, emptySide: "", fileSwapped: Boolean(file) && file !== picked };
 }
 
 /** studio_reference_pair.pair_runs: Anima's SnapRef in 2인 with at least one side's picture (one alone: the prompt still says two). */
 export const pairRuns = (reference, family) => isObject(reference) && reference.on === true && family === "anima"
-  && reference.method === "snapref" && reference.characters === "two" && Boolean(reference.image || reference.image_right);
+  && reference.method === "snapref" && !styleOnly(reference) && twoCharacters(reference) && Boolean(reference.image || reference.image_right);
 
 /**
  * studio_reference_pair.with_pair: `prompt` with the pair's count tag parts it lacks (when asked for) and one clause per

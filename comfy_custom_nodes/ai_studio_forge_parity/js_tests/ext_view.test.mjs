@@ -794,6 +794,28 @@ function referenceCard(reference = {}, options = {}) {
   return { card: renderReference(state, referenceView(state, sets, options)), state, sets };
 }
 
+test("V3 card picks the original file, identifies the pair and unlocks only the style slots read by Mix", () => {
+  const file = "refs/snapref_v3.safetensors";
+  const loras = ["snapref_v2s_pre1.safetensors", "snapref_moss_pre1.safetensors", "snapref_v3__52b.safetensors", file];
+  const { card, state } = referenceCard({ characters: "two", image_right: "b.png" }, { loras });
+  const selects = card.all((element) => element.tag === "select");
+  assert.equal(selects[0].value, file);
+  assert.deepEqual(fileGroups({}, loras).flatMap(([, names]) => names).sort(), [file, "snapref_v2s_pre1.safetensors"]);
+  assert.ok(notesOf(card).some((text) => text.includes("V3") && text.includes("좌우")));
+  selects[1].value = "mix";
+  selects[1].fire("change");
+  assert.equal(state.reference.snapref.mode, "mix");
+  const mixed = referenceCard(state.reference, { loras }).card;
+  assert.equal(styleBoxes(mixed).length, 1);
+  assert.ok(!mixed.byClass("ais-ref-style")[0].className.split(" ").includes("dis"));
+  assert.ok(labelsOf(mixed).includes("충실도"));
+  assert.ok(!labelsOf(mixed).includes("가이던스"));
+  const style = referenceCard({ ...state.reference, snapref: { mode: "style_only" } }, { loras }).card;
+  assert.equal(imageBoxes(style).length, 0);
+  assert.equal(styleBoxes(style).length, 1);
+  assert.ok(!labelsOf(style).includes("인원"));
+});
+
 test("the third box opens once the second picture is in (SnapRef v2a)", () => {
   assert.equal(imageBoxes(referenceCard().card).length, 2);
   assert.equal(imageBoxes(referenceCard({ image_2: "two.png" }).card).length, 3);
@@ -897,7 +919,7 @@ test("the 그림체 block is greyed while a character picture is set, and opens 
   const locked = referenceCard({});
   const block = locked.card.byClass("ais-ref-style")[0];
   assert.ok(block.className.split(" ").includes("dis"));
-  assert.ok(notesOf(locked.card).includes("캐릭터 그림이 있으면 그림체 칸은 쓰지 않습니다 — 캐릭터+그림체 모드는 캐릭터 그림의 그림체를 씁니다"));
+  assert.ok(notesOf(locked.card).some((note) => note.includes("Mix") && note.includes("그림체만")));
   assert.equal(styleBoxes(locked.card)[0].listeners.click, undefined); // inert: no picking
   assert.ok(block.all((element) => element.tag === "input" && element.attrs.type === "range").every((range) => "disabled" in range.attrs));
   const open = referenceCard({ image: "" });
@@ -925,7 +947,7 @@ test("each 그림체 picture has its own 세기 (0..2), and the block says when 
   numbers[0].value = "5";
   numbers[0].fire("change");
   assert.equal(state.reference.style_weight_1, 2);
-  assert.ok(notesOf(card).some((note) => note.startsWith("그림체 레퍼런스는 SnapRef v2s 파일이 필요함"))); // the list has no v2s file
+  assert.ok(notesOf(card).some((note) => note.includes("SnapRef V3 또는 v2s")));
   const loras = ["snapref_v2a_pre2.safetensors", "snapref-v2s/snapref_v2s_pre1.safetensors"];
   const listed = referenceCard({ image: "", style_image_1: "s1.png", snapref: { file: "snapref_v2a_pre2.safetensors" } }, { loras });
   assert.ok(notesOf(listed.card).includes("고른 파일은 그림체를 못 씀: 이번 실행은 snapref_v2s_pre1.safetensors"));

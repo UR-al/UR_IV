@@ -350,7 +350,7 @@ class AnimaReferenceTests(unittest.TestCase):
               "strength": 0.5, "guidance_on": True, "guidance": 4.5, "correction": "apg", "ref_end": 0.6,
               "megapixels": 1.25, "caption": "1girl"}
 
-    def _apply(self, method, asym=False, values=None, remap=(), native=frozenset(), **outputs):
+    def _apply(self, method, asym=False, values=None, remap=(), native=frozenset(), modes=("cs", "char", "style"), **outputs):
         remap = dict(remap)
         calls = ProviderCalls(**outputs)
         self.native_seen = []
@@ -361,7 +361,8 @@ class AnimaReferenceTests(unittest.TestCase):
         with mock.patch.object(nodes, "invoke_provider", calls), mock.patch.object(nodes, "folder_paths_module"), \
                 mock.patch.object(nodes, "_adapter_is_asym", return_value=asym), \
                 mock.patch.object(nodes, "_snapref_native_layouts", return_value=native), \
-                mock.patch.object(nodes, "adapter_for_model", side_effect=fit),                 mock.patch.object(nodes, "adapter_modes", return_value=("cs", "char", "style")):
+                mock.patch.object(nodes, "adapter_for_model", side_effect=fit), \
+                mock.patch.object(nodes, "adapter_modes", return_value=modes):
             result = nodes.AIStudioAnimaReference().apply(method=method, **(values or self.values))
         return result, calls.calls
 
@@ -394,7 +395,7 @@ class AnimaReferenceTests(unittest.TestCase):
         self.assertEqual(spec["optional"]["weight_3"][0], "FLOAT")
         self.assertEqual(list(spec["optional"]["multi_layout"][0]), ["separate", "stitch"])
         # new inputs go after the old ones, so a saved workflow's widget values keep their places
-        self.assertEqual(list(spec["optional"])[-3:], ["image_3", "weight_3", "multi_layout"])
+        self.assertEqual(list(spec["optional"])[-4:], ["image_3", "weight_3", "multi_layout", "two_characters"])
 
     def test_snapref_hands_its_node_the_layouts_it_maps_itself(self):
         _, calls = self._apply("snapref", remap={"sub/ref.safetensors": "sub/ref__40b.safetensors"},
@@ -483,6 +484,46 @@ class AnimaReferenceTests(unittest.TestCase):
         result, _ = self._apply("snapref", SnapRef=(patcher,))
         self.assertIs(result[0], patcher)
 
+    def test_v3_two_characters_reaches_snapref_as_separate_images_and_requires_duo(self):
+        options = nodes.AIStudioAnimaReference.INPUT_TYPES()["optional"]
+        self.assertEqual(list(options)[-1], "two_characters")
+        self.assertFalse(options["two_characters"][1]["default"])
+        values = {**self.values, "two_characters": True, "image_2": "second", "multi_layout": "stitch"}
+        for mode in ("cs", "char"):
+            _, calls = self._apply("snapref", values={**values, "mode": mode}, modes=("cs", "char", "style", "duo"),
+                                   SnapRef=("patched",))
+            sent = calls[0]["kwargs"]
+            self.assertTrue(sent["two_characters"])
+            self.assertEqual((sent["mode"], sent["image"], sent["image_2"]), (mode, "i", "second"))
+            self.assertEqual(sent.get("multi_layout", "separate"), "separate")
+        with self.assertRaisesRegex(RuntimeError, "SnapRef v3"):
+            self._apply("snapref", values=values, SnapRef=("patched",))
+
+    def test_mix_sockets_distinguish_characters_and_style_images(self):
+        values = {**self.values, "image_2": "b", "image_3": "paint", "weight_1": 1.25,
+                  "weight_2": 0.65, "fidelity": 0.9, "mode": "mix"}
+        for two, mode, character_mode in ((True, "mix", "Character"), (False, "mix_cs", "Character & Style")):
+            _, calls = self._apply("snapref", values={**values, "mode": mode, "two_characters": two},
+                                   modes=("cs", "char", "style", "duo"), SnapRefMixSockets=("mixed",))
+            self.assertEqual(calls[0]["name"], "SnapRefMixSockets")
+            sent = calls[0]["kwargs"]
+            self.assertEqual((sent["character"], sent.get("character_2"), sent["style"], sent.get("style_2")),
+                             ("i", "b", "paint", None) if two else ("i", None, "b", "paint"))
+            self.assertEqual((sent["character_mode"], sent["character_strength"], sent["style_strength"],
+                              sent["fidelity"], sent.get("two_characters", False)), (character_mode, 1.25, 0.65, 0.9, two))
+            self.assertNotIn("ref_guidance_on", sent)
+
+    def test_mix_checks_weights_for_connected_roles_only(self):
+        values = {**self.values, "mode": "mix", "two_characters": True, "image_2": "b", "weight_1": 0,
+                  "weight_2": 0.8}
+        provider = dict(modes=("cs", "char", "style", "duo"), SnapRefMixSockets=("mixed",))
+        with self.assertRaisesRegex(RuntimeError, "세기"):
+            self._apply("snapref", values=values, **provider)
+        with self.assertRaisesRegex(RuntimeError, "세기"):
+            self._apply("snapref", values={**values, "image_3": "style", "weight_2": 0}, **provider)
+        _, calls = self._apply("snapref", values={**values, "image_3": "style"}, **provider)
+        self.assertEqual(calls[0]["kwargs"]["style_strength"], 0.8)
+
     def test_two_characters_go_as_left_and_right_stitched(self):
         values = {**self.values, "image": "left", "image_2": "right", "multi_layout": "stitch", "mode": "cs"}
         _, calls = self._apply("snapref", values=values, SnapRef=("patched",))
@@ -491,8 +532,9 @@ class AnimaReferenceTests(unittest.TestCase):
                          ("left", "right", "stitch", "cs"))
         self.assertNotIn("image_3", kwargs)
 
-    def test_the_mode_list_gains_style_last(self):
-        self.assertEqual(list(nodes.AIStudioAnimaReference.INPUT_TYPES()["required"]["mode"][0]), ["cs", "char", "style"])
+    def test_mix_modes_follow_the_legacy_modes_in_saved_widget_order(self):
+        self.assertEqual(list(nodes.AIStudioAnimaReference.INPUT_TYPES()["required"]["mode"][0]),
+                         ["cs", "char", "style", "mix", "mix_cs"])
 
     def test_style_pictures_are_balanced_before_snapref(self):
         seen = []
@@ -829,6 +871,13 @@ class ReferenceLayoutTests(unittest.TestCase):
 
     def test_copy_name_stays_in_the_originals_folder(self):
         self.assertEqual(Path(reference_layout.remapped_name("LoRA/a/ref.safetensors", 40)), Path("LoRA/a/ref__40b.safetensors"))
+
+    def test_v3_generated_copy_does_not_replace_the_original_in_snaprefs_default_picker(self):
+        # SnapRefSimple sorts lowercase basenames in descending character order.
+        original = "snapref_v3.safetensors"
+        name = reference_layout.remapped_name(original, 52)
+        self.assertTrue(name.endswith("__52b.safetensors"))
+        self.assertLess(name.lower(), original)
 
     def _model(self, blocks):
         return mock.Mock(get_model_object=lambda _name: mock.Mock(blocks=[None] * blocks))

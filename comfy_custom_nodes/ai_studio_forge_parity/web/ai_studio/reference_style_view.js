@@ -1,14 +1,12 @@
-// Anima studio: the "레퍼런스" card's 그림체 (v2s) block (pack 1.23.0, SnapRef only): up to three art style pictures, each
-// with its own 세기. It is used only while no character picture is set (a character + style mix was never trained), so a
-// character picture greys it. What a run makes of it is reference_plan.js. Pure ES module: nothing runs at import.
+// Style reads up to three individually weighted pictures. Mix shares one strength across its style sockets.
 import { imageBox } from "./reference_image_box.js";
 import { STYLE_SLOTS, hasCharacterPicture } from "./reference_plan.js";
 import { h, numberBox } from "./studio_dom.js";
 import { PICK_NOTICES } from "./studio_logic.js";
 
-export const STYLE_TITLE = "그림체 (v2s)";
+export const STYLE_TITLE = "그림체";
 export const STYLE_NOTICES = Object.freeze({
-  locked: "캐릭터 그림이 있으면 그림체 칸은 쓰지 않습니다 — 캐릭터+그림체 모드는 캐릭터 그림의 그림체를 씁니다",
+  locked: "별도 그림체를 함께 쓰려면 Mix를, 그림체만 쓰려면 그림체만 모드를 선택하세요.",
   balanced: "작은 그림도 같은 크기로 키워서 씀 (그림 크기 자동 맞춤)",
   noFile: PICK_NOTICES.referenceStyleFile,
 });
@@ -16,7 +14,7 @@ const NODES = ["image", "image2", "image3"]; // the picture roles the slots run 
 const ROLES = ["reference_image", "reference_image_2", "reference_image_3"];
 
 const fileName = (entry) => String(entry || "").replace(/\\/g, "/").split("/").pop();
-/** The style path reads another (v2s) file than the pick: `picked` "" = no file was picked, so none "cannot" do style. */
+/** Explain an automatic style file choice without claiming an empty pick is incompatible. */
 export const swappedFileNotice = (file, picked = "") =>
   (picked ? `고른 파일은 그림체를 못 씀: 이번 실행은 ${fileName(file)}` : `파일을 안 골라서 이번 실행은 ${fileName(file)}`);
 
@@ -38,12 +36,17 @@ function weight(reference, view, slot, locked) {
 
 /** The block, at the bottom of the picture column. `plan`: snaprefPlan of the reference. */
 export function styleBlock(reference, view, plan) {
-  const locked = hasCharacterPicture(reference);
-  const slots = shownSlots(reference, view).map((slot) => h("div", { class: "ais-ref-style-slot" },
-    imageBox(reference, view, { key: `style_image_${slot}`, node: view[NODES[slot - 1]], label: `그림체 ${slot}`, clear: true, inert: locked }),
-    weight(reference, view, slot, locked)));
+  const mixed = plan?.path === "mix";
+  const offset = mixed ? (reference.characters === "two" ? 2 : 1) : 0;
+  const locked = !mixed && hasCharacterPicture(reference);
+  const slots = shownSlots(reference, view).filter((slot) => slot + offset <= NODES.length && (!view.hasRole || view.hasRole(ROLES[slot + offset - 1])))
+    .map((slot) => h("div", { class: "ais-ref-style-slot" },
+      imageBox(reference, view, { key: `style_image_${slot}`, node: view[NODES[slot + offset - 1]], label: `그림체 ${slot}`, clear: true, inert: locked }),
+      !mixed || slot === 1 ? weight(reference, view, slot, locked) : null));
   const fileNote = plan?.path !== "style" ? "" : !plan.file ? STYLE_NOTICES.noFile : plan.fileSwapped ? swappedFileNotice(plan.file, reference.snapref.file) : "";
-  const notes = [locked ? STYLE_NOTICES.locked : "", STYLE_NOTICES.balanced, fileNote].filter(Boolean);
+  const hint = mixed ? (offset === 2 ? "두 캐릭터와 그림체 한 장을 함께 사용합니다." : "그림체는 최대 두 장이며 같은 세기가 적용됩니다.")
+    : STYLE_NOTICES.balanced;
+  const notes = [locked ? STYLE_NOTICES.locked : hint, fileNote].filter(Boolean);
   return h("div", { class: `ais-ref-style${locked ? " dis" : ""}`, "aria-disabled": locked ? "true" : undefined },
     h("div", { class: "ais-ref-style-title" }, STYLE_TITLE), slots, notes.map((text) => h("div", { class: "ais-note" }, text)));
 }

@@ -445,6 +445,77 @@ class SharedImageEditingTests(unittest.TestCase):
                     self.assertCountEqual(filenames, FOUR_IMAGES[:count])
 
 
+class SnapRefV3Tests(unittest.TestCase):
+    v3 = r"ANIMA\LoRA\_downloaded\snapref-v3\snapref_v3.safetensors"
+    fp8 = "snapref_v3_fp8.safetensors"
+    v2 = "snapref_v2s_pre1.safetensors"
+    expanded = r"ANIMA\LoRA\_downloaded\snapref-v3\snapref_v3__52b.safetensors"
+
+    def test_one_character_and_style_prefer_the_correct_v3_layout_and_respect_legacy_picks(self):
+        for variant, expected in (("2.9b", self.v3), ("3.8b", self.expanded)):
+            for mode in ("cs", "char", "style"):
+                info = {"SnapRef": schema({"adapter": [[self.v2, self.expanded, self.fp8, self.v3]]})}
+                result = build("anima", "reference", reference_images=["person.png"], anima_variant=variant,
+                               object_info=info, snapref_mode=mode, reference_strength=.85)
+                _, inputs = one(result.workflow, "SnapRef")
+                self.assertEqual((inputs["adapter"], inputs["mode"], inputs["weight_1"]), (expected, mode, .85))
+                self.assertFalse(inputs.get("two_characters", False))
+                self.assertEqual(result["metadata"]["models"]["anima_snapref"], expected)
+        for choices, preset, expected in (([self.v2, self.fp8], {}, self.fp8), ([self.v2], {}, self.v2),
+                                          ([self.v2, self.v3], {"anima_snapref": self.v2}, self.v2)):
+            result = build("anima", "reference", reference_images=["id.jpg"], model_preset=preset,
+                           object_info={"SnapRef": schema({"adapter": [choices]})})
+            self.assertEqual(one(result.workflow, "SnapRef")[1]["adapter"], expected)
+
+
+    def test_uses_the_generated_38_filename_and_allows_original_legacy_previews_on_29(self):
+        result = build("anima", "reference", reference_images=["id.jpg"], anima_variant="3.8b")
+        self.assertEqual(one(result.workflow, "SnapRef")[1]["adapter"], "snapref_v3-3.8B__52b.safetensors")
+        legacy = "ANIMA/snapref_v2s_pre2.safetensors"
+        choices = ["snapref_v2s_pre1__52b.safetensors", legacy]
+        result = build("anima", "reference", reference_images=["id.jpg"],
+                       object_info={"SnapRef": schema({"adapter": [choices]})})
+        self.assertEqual(one(result.workflow, "SnapRef")[1]["adapter"], legacy)
+        with self.assertRaisesRegex(ValueError, "52"):
+            build("anima", "reference", reference_images=["id.jpg"], anima_variant="3.8b",
+                  model_preset={"anima_snapref": legacy})
+
+    def test_muted_roles_need_at_least_one_connected_picture_with_nonzero_weight(self):
+        with self.assertRaisesRegex(ValueError, "세기"):
+            build("anima", "reference", reference_images=["a.png"], reference_strength=0)
+        mix = dict(reference_engine="snapref_mix", two_characters=True, reference_strength=0)
+        with self.assertRaisesRegex(ValueError, "세기"):
+            build("anima", "reference", reference_images=FOUR_IMAGES[:2], **mix)
+        with self.assertRaisesRegex(ValueError, "세기"):
+            build("anima", "reference", reference_images=FOUR_IMAGES, style_strength=0, **mix)
+        graph = build("anima", "reference", reference_images=FOUR_IMAGES[:2], **mix,
+                      reference_roles=["character", "style"], style_strength=0.7).workflow
+        self.assertEqual(one(graph, "SnapRefMixSockets")[1]["style_strength"], 0.7)
+
+    def test_two_characters_passes_one_or_two_separate_images_to_the_v3_node(self):
+        for mode in ("cs", "char"):
+            for count in (1, 2):
+                graph = build("anima", "reference", reference_images=FOUR_IMAGES[:count], snapref_mode=mode,
+                              two_characters=True).workflow
+                _, ref = one(graph, "SnapRef")
+                self.assertEqual(ref["adapter"], "snapref_v3.safetensors")
+                self.assertTrue(ref["two_characters"])
+                self.assertEqual(ref["multi_layout"], "separate")
+                self.assertEqual(ref["mode"], mode)
+                self.assertEqual("image_2" in ref, count == 2)
+                self.assertNotIn("image_3", ref)
+        style = build("anima", "reference", reference_images=["paint.png"], snapref_mode="style", two_characters=True)
+        self.assertFalse(one(style.workflow, "SnapRef")[1].get("two_characters", False))
+        with self.assertRaisesRegex(ValueError, "2인"):
+            build("anima", "reference", reference_images=FOUR_IMAGES[:3], two_characters=True)
+        with self.assertRaisesRegex(ValueError, "V3"):
+            build("anima", "reference", reference_images=["a.png"], two_characters=True,
+                  model_preset={"anima_snapref": self.v2})
+        with self.assertRaisesRegex(ValueError, "V3"):
+            build("anima", "reference", reference_images=["a.png"], two_characters=True,
+                  object_info={"SnapRef": schema({"adapter": [[self.v3]]})})
+
+
 class FamilyContractsTests(unittest.TestCase):
     def test_default_image_samplers_and_outputs(self):
         for family, steps, cfg in (("anima", 30, 4.5), ("moss", 50, 3), ("krea2", 8, 1),

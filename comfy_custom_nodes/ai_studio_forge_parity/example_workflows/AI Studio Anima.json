@@ -1686,7 +1686,7 @@
       ],
       "size": [
         340,
-        556
+        580
       ],
       "flags": {
         "collapsed": true
@@ -1843,6 +1843,14 @@
             "name": "multi_layout"
           },
           "link": null
+        },
+        {
+          "name": "two_characters",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "two_characters"
+          },
+          "link": null
         }
       ],
       "outputs": [
@@ -1873,7 +1881,8 @@
         1.0,
         1.0,
         1.0,
-        "separate"
+        "separate",
+        false
       ]
     },
     {
@@ -2066,7 +2075,7 @@
       "type": "ForgeNeoAnimaOptimalScale",
       "pos": [
         20,
-        3120
+        3144
       ],
       "size": [
         340,
@@ -2141,7 +2150,7 @@
       "type": "ForgeNeoAnimaGuidanceSuite",
       "pos": [
         400,
-        3120
+        3144
       ],
       "size": [
         340,
@@ -2213,7 +2222,7 @@
       "type": "ForgeNeoSkimmedCFG",
       "pos": [
         780,
-        3120
+        3144
       ],
       "size": [
         340,
@@ -2317,7 +2326,7 @@
       "type": "ForgeNeoAnimaDetailDaemon",
       "pos": [
         1160,
-        3120
+        3144
       ],
       "size": [
         340,
@@ -2383,7 +2392,7 @@
       "type": "ForgeNeoAnimaSpeed",
       "pos": [
         1540,
-        3120
+        3144
       ],
       "size": [
         340,
@@ -2567,7 +2576,7 @@
       "type": "AIStudioCFGSchedule",
       "pos": [
         1920,
-        3120
+        3144
       ],
       "size": [
         340,
@@ -2633,7 +2642,7 @@
       "type": "AIStudioWordEmphasis",
       "pos": [
         2300,
-        3120
+        3144
       ],
       "size": [
         340,
@@ -2709,7 +2718,7 @@
       "type": "ForgeNeoAnimaDetailDaemon",
       "pos": [
         2680,
-        3120
+        3144
       ],
       "size": [
         340,
@@ -2775,7 +2784,7 @@
       "type": "ForgeNeoAnimaSpeed",
       "pos": [
         3060,
-        3120
+        3144
       ],
       "size": [
         340,
@@ -2960,7 +2969,7 @@
       "type": "ForgeNeoAnimaDetailDaemon",
       "pos": [
         3440,
-        3120
+        3144
       ],
       "size": [
         340,
@@ -3029,7 +3038,7 @@
       "type": "LoadImage",
       "pos": [
         20,
-        3708
+        3732
       ],
       "size": [
         340,
@@ -3079,7 +3088,7 @@
       "type": "ForgeNeoLatentInput",
       "pos": [
         400,
-        3708
+        3732
       ],
       "size": [
         340,
@@ -3269,7 +3278,7 @@
       "type": "ForgeNeoKSamplerCNS",
       "pos": [
         780,
-        3708
+        3732
       ],
       "size": [
         340,
@@ -3567,7 +3576,7 @@
       "type": "AIStudioInpaintDetailer",
       "pos": [
         1160,
-        3708
+        3732
       ],
       "size": [
         400,
@@ -3977,7 +3986,7 @@
       "type": "ForgeNeoHiresFix",
       "pos": [
         20,
-        5156
+        5180
       ],
       "size": [
         400,
@@ -4347,7 +4356,7 @@
       "type": "ForgeNeoAnimaVAE2x",
       "pos": [
         460,
-        5156
+        5180
       ],
       "size": [
         340,
@@ -4424,7 +4433,7 @@
       "type": "VAEDecode",
       "pos": [
         840,
-        5156
+        5180
       ],
       "size": [
         220,
@@ -4466,7 +4475,7 @@
       "type": "ForgeNeoAnimaPiD",
       "pos": [
         1100,
-        5156
+        5180
       ],
       "size": [
         340,
@@ -4596,7 +4605,7 @@
       "type": "AIStudioSwitch",
       "pos": [
         1480,
-        5156
+        5180
       ],
       "size": [
         220,
@@ -4649,7 +4658,7 @@
       "type": "AIStudioUpscaleImage",
       "pos": [
         20,
-        6476
+        6500
       ],
       "size": [
         340,
@@ -4791,7 +4800,7 @@
       "type": "ForgeNeoSAM3Mask",
       "pos": [
         20,
-        6968
+        6992
       ],
       "size": [
         400,
@@ -5069,7 +5078,7 @@
       "type": "ForgeNeoSAM3Detailer",
       "pos": [
         460,
-        6968
+        6992
       ],
       "size": [
         400,
@@ -5452,7 +5461,7 @@
       "type": "ForgeNeoSAM3Refine",
       "pos": [
         900,
-        6968
+        6992
       ],
       "size": [
         340,
@@ -5802,7 +5811,7 @@
       "type": "ForgeNeoSAM3TileRepair",
       "pos": [
         1280,
-        6968
+        6992
       ],
       "size": [
         340,
@@ -5914,7 +5923,7 @@
       "type": "ForgeNeoAnimaVAEDeGrid",
       "pos": [
         20,
-        8344
+        8368
       ],
       "size": [
         340,
@@ -6036,7 +6045,7 @@
       "type": "AIStudioSaveForge",
       "pos": [
         400,
-        8344
+        8368
       ],
       "size": [
         400,
@@ -6095,7 +6104,7 @@
       "type": "LoadImage",
       "pos": [
         20,
-        8784
+        8808
       ],
       "size": [
         340,
@@ -6140,7 +6149,7 @@
       "type": "AIStudioUpscaleImage",
       "pos": [
         400,
-        8784
+        8808
       ],
       "size": [
         340,
@@ -6281,7 +6290,7 @@
       "type": "VAEEncode",
       "pos": [
         780,
-        8784
+        8808
       ],
       "size": [
         220,
@@ -6323,7 +6332,7 @@
       "type": "ForgeNeoHiresFix",
       "pos": [
         1040,
-        8784
+        8808
       ],
       "size": [
         400,
@@ -6692,7 +6701,7 @@
       "type": "VAEDecode",
       "pos": [
         1480,
-        8784
+        8808
       ],
       "size": [
         220,
@@ -6735,7 +6744,7 @@
       "type": "ForgeNeoSAM3Mask",
       "pos": [
         1740,
-        8784
+        8808
       ],
       "size": [
         400,
@@ -7012,7 +7021,7 @@
       "type": "ForgeNeoSAM3Detailer",
       "pos": [
         2180,
-        8784
+        8808
       ],
       "size": [
         400,
@@ -7395,7 +7404,7 @@
       "type": "AIStudioSaveForge",
       "pos": [
         2620,
-        8784
+        8808
       ],
       "size": [
         400,
@@ -8564,7 +8573,7 @@
         0,
         2344,
         1900,
-        656
+        680
       ],
       "font_size": 24,
       "flags": {}
@@ -8574,7 +8583,7 @@
       "title": "④ 확장",
       "bounding": [
         0,
-        3040,
+        3064,
         3800,
         548
       ],
@@ -8586,7 +8595,7 @@
       "title": "⑤ 잠재·샘플링",
       "bounding": [
         0,
-        3628,
+        3652,
         1580,
         1408
       ],
@@ -8598,7 +8607,7 @@
       "title": "⑥ Hires",
       "bounding": [
         0,
-        5076,
+        5100,
         1720,
         1280
       ],
@@ -8610,7 +8619,7 @@
       "title": "⑦ 업스케일",
       "bounding": [
         0,
-        6396,
+        6420,
         380,
         452
       ],
@@ -8622,7 +8631,7 @@
       "title": "⑧ SAM3",
       "bounding": [
         0,
-        6888,
+        6912,
         1640,
         1336
       ],
@@ -8634,7 +8643,7 @@
       "title": "⑨ 저장",
       "bounding": [
         0,
-        8264,
+        8288,
         820,
         400
       ],
@@ -8646,7 +8655,7 @@
       "title": "⑩ 후처리",
       "bounding": [
         0,
-        8704,
+        8728,
         3040,
         1336
       ],

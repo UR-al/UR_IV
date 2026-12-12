@@ -1,4 +1,4 @@
-"""SnapRef v2s art style references (pack 1.23.0): an adapter file's modes, and the style pictures at one size.
+"""SnapRef V3 and V2s: check the adapter's modes and balance style pictures.
 
 ``adapter_modes`` reads only the safetensors header (8-byte little-endian length + JSON), as SnapRef's own
 ``adapter_info.read_meta`` does: ``__metadata__["snapref"]`` or ``["anima_ref_kv"]`` holds ``modes`` (v2a files
@@ -14,8 +14,7 @@ import struct
 MAX_HEADER_BYTES = 64 * 1024 * 1024  # real adapter headers are well under 1 MB
 AREA_UNIT = 1024 * 1024  # SnapRef's megapixel (``_encode_image``)
 SIDE_STEP = 16  # SnapRef rounds a reference's sides down to this
-STYLE_FILE_HINT = "snapref_v2s_pre1.safetensors"
-BRANCH_MODES = ("style",)  # SnapRef's BRANCH_MODES: the modes a file must list; cs / char run with every adapter
+BRANCH_MODES = ("style", "duo")  # char_duo uses the char embedding and the duo branches
 
 
 def adapter_modes(path) -> tuple | None:
@@ -42,8 +41,8 @@ def adapter_modes(path) -> tuple | None:
 
 def mode_error(file: str, mode: str, modes) -> str:
     """The run's message when ``file`` lacks ``mode``; ``modes`` None = its header lists no SnapRef modes."""
-    need = (f"그림체(style)는 SnapRef v2s 파일({STYLE_FILE_HINT})이 필요함" if mode == "style"
-            else "다른 SnapRef 파일을 고르세요")
+    need = ("2인 모드에는 SnapRef v3(snapref_v3.safetensors)가 필요합니다" if mode == "duo"
+            else "그림체는 SnapRef v3(snapref_v3.safetensors) 또는 v2s(snapref_v2s_pre1.safetensors)가 필요합니다")
     if modes is None:
         return f"SnapRef 파일 {file} 의 헤더에 SnapRef 모드 정보가 없음: {need}"
     return f"SnapRef 파일 {file} 에 '{mode}' 모드가 없음 (있는 모드: {', '.join(modes)}): {need}"

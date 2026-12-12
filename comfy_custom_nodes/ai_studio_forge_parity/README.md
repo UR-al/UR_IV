@@ -110,6 +110,17 @@ model chain as they are (they already handle the 28/40/52-block layouts) and
 remaps only a core `LoraLoader` to `ForgeNeoAnimaLoraLoader`. Other LoRA nodes
 (including core `LoraLoaderModelOnly`) are rejected before queueing.
 
+## 1.29.0 changes
+
+- Anima 레퍼런스에서 [SnapRef V3](https://github.com/ArcAnima/SnapRef)를 지원한다.
+  공식 노드와 [가중치](https://huggingface.co/0ppxnhximxr/snapref-v3)는 별도 설치한다.
+  파일 선택을 비워 두면 V3 원본을 우선 사용한다. 기존 V2를 선택한 워크플로는 2인 그림을 이전처럼 붙인다.
+- V3에서 **2인**은 인물별 사진을 한 장씩 따로 읽는다. 프롬프트에는 인원 태그와 장면을 적는다.
+  사진이 한 장이면 다른 인물은 글로 설명한다. 좌우 배치는 고정되지 않는다.
+- **그림체만**은 캐릭터 설정을 보관하고 그림체 그림만 사용한다. **Mix**는 캐릭터와 별도 그림체를 함께 읽는다.
+  팩의 세 입력에는 캐릭터 한 장과 그림체 최대 두 장, 또는 캐릭터 두 장과 그림체 한 장을 넣는다.
+  Mix에서는 캐릭터 세기와 그림체 세기, 충실도를 조절한다.
+
 ## 1.28.0 changes
 
 - 스튜디오 패널 확장기능 묶음의 카메라 카드 바로 아래에 **Routed LoRA** 카드를 더했다(`routed_view.js`). 기본은 꺼짐이라

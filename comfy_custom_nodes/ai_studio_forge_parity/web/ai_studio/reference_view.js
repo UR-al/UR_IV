@@ -4,20 +4,23 @@
 import { extLine } from "./ext_view.js";
 import { imageBox } from "./reference_image_box.js";
 import { characterPills, pairPictures } from "./reference_pair_view.js";
-import { snaprefPlan } from "./reference_plan.js";
+import { defaultSnaprefFile, isAnimaSnapref, isMix, snaprefPlan, styleOnly } from "./reference_plan.js";
 import { styleBlock } from "./reference_style_view.js";
 import { h, numberBox, optionItems, pill, select } from "./studio_dom.js";
 import { FAMILY_LABELS } from "./studio_ext.js";
 import { KREA2_POSITIONS, REFERENCE_CORRECTIONS, REFERENCE_LAYOUTS, REFERENCE_METHODS, addPromptTrigger, referenceFile } from "./studio_logic.js";
 
 const METHOD_LABELS = Object.freeze({ snapref: "SnapRef", ref_adapter: "Ref Adapter" });
-const MODE_ITEMS = [{ value: "cs", label: "캐릭터+그림체" }, { value: "char", label: "캐릭터만" }];
+const MODE_ITEMS = [
+  { value: "cs", label: "캐릭터+그림체" }, { value: "char", label: "캐릭터만" },
+  { value: "style_only", label: "그림체만" },
+  { value: "mix", label: "Mix · 캐릭터 + 별도 그림체" }, { value: "mix_cs", label: "Mix · 원본 그림체도 유지" },
+];
 const LAYOUT_LABELS = Object.freeze({ separate: "따로 (선명, 느림)", stitch: "나란히 붙이기 (빠름)" });
 const LAYOUT_ITEMS = REFERENCE_LAYOUTS.map((value) => ({ value, label: LAYOUT_LABELS[value] }));
 const POSITION_LABELS = Object.freeze({ "aligned (trained)": "맞춤 (학습 방식)", "beside (right of target)": "옆에 (자세 자유)" });
 const NODE_OF_METHOD = Object.freeze({ snapref: "SnapRef", ref_adapter: "AnimaRefAdapter" });
 const FILE_PATTERNS = Object.freeze({
-  snapref: /snapref|anima_ref_kv/i,
   ref_adapter: /anima_ref_adapter/i,
   krea2: /krea2_(identity|general)_edit|(quadview|dynamiccharactersheet)_krea2/i,
 });
@@ -59,8 +62,8 @@ const hasThirdImage = (reference, view) =>
   hasSecondImage(reference, view) && !twoCharacters(reference, view) && (!view.hasRole || view.hasRole("reference_image_3"))
   && Boolean(reference.image_2 || reference.image_3);
 
-/** 2인 (pack 1.23.0): the left and right pictures run in the first two picture roles, stitched into one reference. */
-const twoCharacters = (reference, view) => reference.characters === "two" && hasSecondImage(reference, view);
+/** Both V3 and the legacy pair recipe use the first two image roles. */
+const twoCharacters = (reference, view) => !styleOnly(reference) && reference.characters === "two" && hasSecondImage(reference, view);
 
 /** What a SnapRef run on Anima feeds (reference_plan.snaprefPlan), null for the other references. */
 const planOf = (reference, view) => (view.family === "anima" && reference.method === "snapref" ? snaprefPlan(reference, view.loras) : null);
@@ -82,7 +85,8 @@ function animaFileItems(entries, key) {
 
 /** The picks of `key`'s adapter files in the LoRA list; the current pick stays listed even when its file is gone. */
 function filePick(key, current, view, pick) {
-  const entries = view.loras.filter((entry) => FILE_PATTERNS[key].test(fileName(entry)) && !REMAPPED_COPY.test(entry));
+  const entries = key === "snapref" ? view.loras.filter(isAnimaSnapref)
+    : view.loras.filter((entry) => FILE_PATTERNS[key].test(fileName(entry)) && !REMAPPED_COPY.test(entry));
   const items = key === "krea2" ? entries : animaFileItems(entries, key);
   return select(optionItems(items, current, { empty: entries.length ? "[파일]" : "[파일 없음: LoRA 폴더에 받기]" }), current, pick);
 }
@@ -98,11 +102,20 @@ function snaprefFields(reference, view) {
   const write = (key) => (value) => view.set((s) => { s.reference.snapref[key] = value; });
   const weight = (key, label, title) => field(label, number(values[key], write(key), { min: 0, max: 2, step: 0.05, title }));
   const third = Boolean(reference.image_3) && hasThirdImage(reference, view);
-  const several = !twoCharacters(reference, view) && (Boolean(reference.image_2) || third); // 2인 is always stitched
+  const several = !twoCharacters(reference, view) && !styleOnly(reference) && (Boolean(reference.image_2) || third);
   const separate = values.multi_layout !== "stitch"; // stitched pictures are one reference: no per-picture weights
+  const fidelity = () => field("충실도", number(values.fidelity, write("fidelity"), { min: 0, max: 1, step: 0.05, title: "1 = 그림의 디테일을 살림, 낮출수록 프롬프트를 더 따름" }));
+  const file = values.file || defaultSnaprefFile(view.loras);
+  const common = [
+    field("파일", filePick("snapref", file, view, (value) => view.set((s) => { s.reference.snapref.file = value; }, true))),
+    field("모드", select(MODE_ITEMS, values.mode, (value) => view.set((s) => { s.reference.snapref.mode = value; }, true))),
+  ];
+  if (isMix(reference)) {
+    return [...common, weight("weight_1", "캐릭터 세기", "캐릭터에 공통 적용. 1 = 학습값"), fidelity(),
+      !nodeInstalled("SnapRefMixSockets") ? h("div", { class: "ais-note" }, packMissing("SnapRefMixSockets")) : null];
+  }
   return [
-    field("파일", filePick("snapref", values.file, view, (value) => view.set((s) => { s.reference.snapref.file = value; }, true))),
-    field("모드", select(MODE_ITEMS, values.mode, write("mode"))),
+    ...common,
     field("세기", number(values.strength, write("strength"), { min: -3, max: 3, step: 0.1, title: "로그 눈금. 0 = 학습값, +1 = 약 2.7배" })),
     several ? field("여러 장", select(LAYOUT_ITEMS, values.multi_layout, (value) => view.set((s) => { s.reference.snapref.multi_layout = value; }, true))) : null,
     several && separate ? weight("weight_1", "비중 1", "첫 그림이 얼마나 반영되는지. 1 = 학습값") : null,
@@ -112,8 +125,8 @@ function snaprefFields(reference, view) {
       values.guidance_on ? number(values.guidance, write("guidance"), { min: 0, max: 20, step: 0.1, title: "스텝마다 모델 호출 한 번 더" }) : null]),
     values.guidance_on
       ? field("보정", select(corrections, values.correction, write("correction")))
-      : field("충실도", number(values.fidelity, write("fidelity"), { min: 0, max: 1, step: 0.05, title: "1 = 그림의 디테일을 살림, 낮출수록 프롬프트를 더 따름. 1 미만이면 느려짐" })),
-    field("캡션", h("input", { class: "ais-f ais-grow", value: values.caption, placeholder: "외형 태그 (비워도 됨)", onChange: (event) => write("caption")(event.target.value) })),
+      : fidelity(),
+    styleOnly(reference) ? null : field("캡션", h("input", { class: "ais-f ais-grow", value: values.caption, placeholder: "외형 태그 (비워도 됨)", onChange: (event) => write("caption")(event.target.value) })),
   ];
 }
 
@@ -155,9 +168,10 @@ function animaFields(reference, view) {
   return [
     field("방식", methods),
     blocked ? h("div", { class: "ais-note" }, blocked) : null,
-    reference.method === "snapref" && hasSecondImage(reference, view) ? field("인원", characterPills(reference, view)) : null,
+    hasSecondImage(reference, view) && !styleOnly(reference) ? field("인원", characterPills(reference, view)) : null,
     ...(reference.method === "snapref" ? snaprefFields(reference, view) : adapterFields(reference.ref_adapter, view)),
-    field("참조 픽셀", number(reference.megapixels, (value) => view.set((s) => { s.reference.megapixels = value; }), { min: 0.25, max: 2, step: 0.05, title: "메가픽셀" })),
+    reference.method === "snapref" && isMix(reference) ? null :
+      field("참조 픽셀", number(reference.megapixels, (value) => view.set((s) => { s.reference.megapixels = value; }), { min: 0.25, max: 2, step: 0.05, title: "메가픽셀" })),
   ];
 }
 
@@ -165,11 +179,14 @@ function fields(state, view) {
   const { reference } = state;
   const plan = planOf(reference, view);
   const two = Boolean(plan) && twoCharacters(reference, view);
-  const pictures = two ? pairPictures(state, view, plan) : [imageBox(reference, view, { key: "image", node: view.image, label: "레퍼런스 이미지", clear: Boolean(plan) })]; // SnapRef: × frees the 그림체 block
-  if (!two && hasSecondImage(reference, view)) {
+  const onlyStyle = plan && styleOnly(reference);
+  const pictures = onlyStyle ? [] : two ? pairPictures(state, view, plan) :
+    [imageBox(reference, view, { key: "image", node: view.image, label: plan?.path === "mix" ? "캐릭터" : "레퍼런스 이미지", clear: Boolean(plan) })];
+  const extraViews = !two && !onlyStyle && plan?.path !== "mix";
+  if (extraViews && hasSecondImage(reference, view)) {
     pictures.push(imageBox(reference, view, { key: "image_2", node: view.image2, label: "같은 캐릭터 2장째 (선택)", clear: true }));
   }
-  if (!two && hasThirdImage(reference, view)) {
+  if (extraViews && hasThirdImage(reference, view)) {
     pictures.push(imageBox(reference, view, { key: "image_3", node: view.image3, label: "같은 캐릭터 3장째 (선택)", clear: true }));
   }
   if (plan) pictures.push(styleBlock(reference, view, plan));

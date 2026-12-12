@@ -17,6 +17,7 @@ vi.mock('../bridge.js', () => ({
   },
 }))
 vi.mock('./uiPrefs', () => ({ persistUiPrefs: mocks.prefs }))
+vi.mock('vue-router', () => ({ useRoute: () => ({ name: 't2i' }) }))
 async function start() {
   vi.resetModules()
   return (await import('./useWorkspaceFamily')).useWorkspaceFamily()
@@ -31,6 +32,80 @@ beforeEach(() => {
 afterEach(() => { stop?.(); stop = undefined; vi.unstubAllGlobals() })
 
 describe('image workspaces', () => {
+  it('keeps zero as a Mix mute but restores a usable weight on returning to a single role', async () => {
+    const state = await start()
+    state.selectFamily('anima')
+    state.setReferences(['id.png', 's.png'])
+    state.setSnapref({ mode: 'mix', strength: 0, styleStrength: 0.45, fidelity: 0 })
+    expect(state.workspaceParams()).toMatchObject({ reference_strength: 0, style_strength: 0.45, reference_fidelity: 0 })
+    state.setSnapref({ mode: 'char' })
+    expect(state.snapref.value.strength).toBe(1)
+    expect(state.workspaceParams()).toMatchObject({ reference_strength: 1, reference_fidelity: 0 })
+    state.setSnapref({ mode: 'mix_cs', styleStrength: 0 })
+    expect(state.workspaceParams()).toMatchObject({ style_strength: 0 })
+    state.setSnapref({ mode: 'style' })
+    expect(state.snapref.value.styleStrength).toBe(1)
+    expect(state.workspaceParams()).toMatchObject({ reference_strength: 1 })
+  })
+
+  it('shows the assigned V3 roles and hides the pair switch in style mode', async () => {
+    const state = await start()
+    const { createSSRApp } = await import('vue')
+    const { renderToString } = await import('vue/server-renderer')
+    const { default: panel } = await import('../components/workspace/ReferencePanel.vue')
+    const render = () => renderToString(createSSRApp(panel).component('Icon', { render: () => null }))
+    state.selectFamily('anima')
+    state.setReferences(['a.png', 'b.png', 's.png'])
+    state.setSnapref({ mode: 'mix', twoCharacters: true })
+    const mix = await render()
+    expect(mix).toContain('SnapRef V3')
+    expect(mix).toContain('2인 참조')
+    expect(mix).toMatch(/캐릭터 1.*a\.png.*캐릭터 2.*b\.png.*그림체 1.*s\.png/s)
+    expect(mix).toContain('그림체 세기')
+    state.setSnapref({ strength: 0 })
+    expect(await render()).not.toContain('세기를 0보다')
+    state.setReferences(['a.png', 'b.png'])
+    expect(await render()).toContain('세기를 0보다')
+    state.setReferences(['a.png', 'b.png', 's.png'])
+    state.setSnapref({ mode: 'style' })
+    const style = await render()
+    expect(style).not.toContain('2인 참조')
+    expect(style).toContain('그림체 3')
+    state.setMethod('siglip2')
+    expect(await render()).not.toContain('그림체 세기')
+  })
+
+  it('keeps SnapRef V3 modes, ordered Mix roles and strengths across restarts without sending them to SigLIP2 or Moss', async () => {
+    let state = await start()
+    state.selectFamily('anima')
+    state.setReferences(['a.png', 'b.png'])
+    expect(state.workspaceParams()).toMatchObject({ reference_engine: 'snapref', snapref_mode: 'cs', two_characters: false })
+    state.setSnapref({ mode: 'char', twoCharacters: true, strength: 1.1, fidelity: 0.75 })
+    expect(state.workspaceParams()).toMatchObject({ snapref_mode: 'char', two_characters: true, reference_strength: 1.1 })
+    state.setSnapref({ mode: 'style' })
+    expect(state.workspaceParams()).toMatchObject({ snapref_mode: 'style', two_characters: false })
+    state.setReferences(['a.png', 'b.png', 'paint.png', 'paint2.png'])
+    state.setSnapref({ mode: 'mix', styleStrength: 0.55 })
+    const mixed = {
+      reference_engine: 'snapref_mix', snapref_mode: 'char', two_characters: true, reference_strength: 1.1,
+      reference_fidelity: 0.75, style_strength: 0.55, reference_roles: ['character', 'character_2', 'style', 'style_2'],
+    }
+    expect(state.workspaceParams()).toMatchObject(mixed)
+    expect(mocks.action).toHaveBeenLastCalledWith('set_workspace_state', expect.objectContaining(mixed))
+    state = await start()
+    expect(state.workspaceParams()).toMatchObject(mixed)
+    state.setMethod('siglip2')
+    expect(state.workspaceParams()).not.toHaveProperty('two_characters')
+    state.selectFamily('moss')
+    expect(state.workspaceParams()).not.toHaveProperty('snapref_mode')
+    state.selectFamily('anima')
+    state.setMethod('snapref')
+    state.setSnapref({ mode: 'mix_cs', twoCharacters: false })
+    expect(state.workspaceParams()).toMatchObject({
+      snapref_mode: 'cs', reference_roles: ['character', 'style', 'character_2', 'style_2'],
+    })
+  })
+
   it('restores prompt sections, models, ordered references, precision and dimensions after switching and restarting', async () => {
     Object.assign(live, { model_combo: 'old-xl', generation_family_combo: 'Standard', main_prompt_text: 'legacy', width_input: '896' })
     let state = await start()

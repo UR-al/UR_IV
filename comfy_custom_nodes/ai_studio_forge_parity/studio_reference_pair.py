@@ -1,4 +1,4 @@
-"""Two characters in one SnapRef reference (pack 1.23.0): the words the run's positive prompt gains in front.
+"""Optional words for a two-character SnapRef prompt, shared by V3 and the legacy stitched recipe.
 
 SnapRef's official recipe (v1a README, ``snapref_v2s_two_characters.json``): the two pictures side by side in one
 reference, and the prompt says how many people there are and who stands left and right, e.g.
@@ -71,6 +71,7 @@ def pair_runs(reference, family: str) -> bool:
     from the words (the card's empty-side notice says so)."""
     return (isinstance(reference, dict) and reference.get("on") is True and family == "anima"
             and reference.get("method") == "snapref" and reference.get("characters") == "two"
+            and (reference.get("snapref") or {}).get("mode") != "style_only"
             and bool(reference.get("image") or reference.get("image_right")))
 
 

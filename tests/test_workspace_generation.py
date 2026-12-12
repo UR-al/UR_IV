@@ -51,6 +51,32 @@ def payload(family, **options):
 
 
 class WorkspaceGenerationTests(unittest.TestCase):
+    def test_snapref_v3_mix_keeps_both_identities_ahead_of_styles_and_preserves_strengths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            files = [Path(directory, f"ref{i}.png") for i in range(4)]
+            for index, path in enumerate(files):
+                path.write_bytes(png((10 + index, 42, 7, 255)))
+            backend = MemoryBackend("anima", "reference", reference_engine="snapref_mix",
+                                    reference_images=[path.name for path in files])
+            adapter = r"ANIMA\snapref_v3-3.8B__52b.safetensors"
+            backend.nodes["SnapRefMixSockets"] = {"input": {
+                "required": {"adapter": [[adapter, "ANIMA\\snapref_v3.safetensors"]]},
+                "optional": {"two_characters": ["BOOLEAN"]},
+            }}
+            job = payload("anima", reference_images=list(map(str, files)), reference_engine="snapref_mix",
+                          snapref_mode="cs", two_characters=True, reference_strength=0.9, style_strength=0.45,
+                          reference_fidelity=0.75)
+            self.assertTrue(run_workspace_generation(backend, "t2i", job).success)
+            graph = backend.graphs[0]
+            ref, = [n["inputs"] for n in graph.values() if n["class_type"] == "SnapRefMixSockets"]
+            self.assertTrue(ref["two_characters"])
+            self.assertEqual((ref["character_mode"], ref["character_strength"], ref["style_strength"], ref["fidelity"]),
+                             ("Character & Style", 0.9, 0.45, 0.75))
+            self.assertEqual(ref["adapter"], "ANIMA\\snapref_v3.safetensors")
+            for slot, path in zip(("character", "character_2", "style", "style_2"), files):
+                image = graph[ref[slot][0]]["inputs"]["image"]
+                self.assertEqual(backend.files[image], path.read_bytes())
+
     def test_text_to_image_dispatches_every_workspace(self):
         for family in WORKSPACE_FAMILIES:
             with self.subTest(family=family):

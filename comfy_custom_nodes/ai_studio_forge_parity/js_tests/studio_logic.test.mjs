@@ -860,6 +860,21 @@ const refModes = (reference, options = {}) => {
   return ["reference_image", "reference_image_2", "reference_image_3", "anima_ref"].map((role) => modes[role]);
 };
 
+const V3 = "ANIMA\\LoRA\\snapref-v3\\snapref_v3.safetensors";
+const V3_LIST = [...V2S_LIST, "snapref_moss_pre1.safetensors", "snapref_v3__52b.safetensors", "snapref_v3_fp8.safetensors", V3];
+
+test("Anima prefers an original V3 for an empty file pick, including Style, without changing an explicit V2 pick", () => {
+  const opts = { loras: V3_LIST };
+  const ref = snapref({ image: "a.png", image_2: "outfit.png" }, { file: "", mode: "char" });
+  const run = refRun(ref, opts)("anima_ref");
+  assert.deepEqual([run.file, run.mode, run.two_characters], [V3, "char", false]);
+  assert.equal(missingPicks(ready({ unet: "anima.safetensors", reference: ref }), null, opts), "");
+  const style = refRun(snapref({ style_image_1: "style.png" }, { file: "" }), opts)("anima_ref");
+  assert.deepEqual([style.file, style.mode, style.two_characters], [V3, "style", false]);
+  assert.equal(refRun(snapref({ image: "id.png" }), opts)("anima_ref").file, "snapref_v2a.safetensors");
+  assert.equal(ref.snapref.file, "");
+});
+
 test("1인 stays as before: the character pictures and the panel's settings", () => {
   const reference = snapref({ image: "a.png", image_2: "b.png", style_image_1: "s.png" }, { mode: "char", multi_layout: "separate", weight_2: 0.4 });
   const node = refRun(reference);
@@ -868,7 +883,66 @@ test("1인 stays as before: the character pictures and the panel's settings", ()
   assert.deepEqual(refModes(reference), [0, 0, 4, 0]);
 });
 
-test("2인 stitches the left and right pictures into one reference at weight 1", () => {
+test("V3 2인 sends one reference per character, including a single supplied identity, and clears a stale stitch", () => {
+  for (const mode of ["cs", "char"]) {
+    for (const [left, right] of [["a.png", "b.png"], ["a.png", ""], ["", "b.png"]]) {
+      const reference = snapref({ characters: "two", image: left, image_right: right, image_2: "unused.png", image_3: "unused3.png" },
+        { file: V3, mode, multi_layout: "stitch", weight_1: 0.2, weight_2: 0.3 });
+      const node = refRun(reference);
+      const ref = node("anima_ref");
+      assert.deepEqual([ref.file, ref.mode, ref.multi_layout, ref.two_characters], [V3, mode, "separate", true]);
+      assert.deepEqual([ref.weight_1, ref.weight_2], [1, 1]);
+      assert.equal(node("reference_image").image, left || right);
+      if (left && right) assert.equal(node("reference_image_2").image, right);
+      assert.deepEqual(refModes(reference), [0, left && right ? 0 : 4, 4, 0]);
+    }
+  }
+});
+
+test("V3 Mix assigns character and style slots explicitly and keeps a parked third image out of a two-person scene", () => {
+  const reference = snapref({ characters: "two", image: "a.png", image_right: "b.png", image_3: "old.png",
+    style_image_1: "paint.png", style_image_2: "spare.png", style_weight_1: 0.6 },
+  { file: V3, mode: "mix", weight_1: 1.2, multi_layout: "stitch", fidelity: 0.75 });
+  const run = refRun(reference);
+  const images = (node) => ["reference_image", "reference_image_2", "reference_image_3"].map((role) => node(role).image);
+  assert.deepEqual(images(run), ["a.png", "b.png", "paint.png"]);
+  const ref = run("anima_ref");
+  assert.deepEqual([ref.mode, ref.two_characters, ref.weight_1, ref.weight_2, ref.fidelity], ["mix", true, 1.2, 0.6, 0.75]);
+  assert.deepEqual(refModes(reference), [0, 0, 0, 0]);
+  const one = { ...reference, characters: "one", snapref: { ...reference.snapref, mode: "mix_cs" } };
+  assert.deepEqual(images(refRun(one)), ["a.png", "paint.png", "spare.png"]);
+  assert.equal(refRun(one)("anima_ref").two_characters, false);
+  assert.equal(refRun(one)("anima_ref").mode, "mix_cs");
+  const noRight = { ...reference, image_right: "" };
+  assert.deepEqual(refModes(noRight), [0, 4, 0, 0]);
+  assert.equal(refRun(noRight)("anima_ref").two_characters, true);
+});
+
+test("Mix checks the selected adapter and the weights of connected pictures before queueing", () => {
+  const picks = (changes, options) => missingPicks(ready({ unet: "anima.safetensors",
+    reference: snapref({ image: "id.png", ...changes }, { mode: "mix", file: V3, ...options }) }), null, { loras: V3_LIST });
+  assert.match(picks({ characters: "two" }, { file: "snapref_v2s_pre1.safetensors" }), /V3/);
+  assert.match(picks({ style_image_1: "s.png" }, { file: "snapref_v2a.safetensors" }), /그림체/);
+  assert.equal(picks({ style_image_1: "s.png" }, { file: "snapref_v2s_pre1.safetensors" }), "");
+  assert.match(picks({ characters: "two", image_right: "b.png" }, { weight_1: 0 }), /세기/);
+  assert.match(picks({ style_image_1: "s.png", style_weight_1: 0 }, { weight_1: 0 }), /세기/);
+  assert.equal(picks({ style_image_2: "s.png" }, { weight_1: 0 }), "");
+  assert.equal(picks({ characters: "two", style_image_1: "s.png" }, { weight_1: 0 }), "");
+});
+
+test("Style only parks the saved pair, its count tags and its descriptions until switching back", () => {
+  const reference = snapref({ characters: "two", image: "a.png", image_right: "b.png", style_image_2: "paint.png",
+    pair: { left_text: "a baker", count_tag: true } }, { file: V3, mode: "style_only" });
+  const node = refRun(reference);
+  assert.equal(node("reference_image").image, "paint.png");
+  assert.equal(node("anima_ref").mode, "style");
+  assert.equal(node("anima_ref").two_characters, false);
+  assert.deepEqual(refModes(reference), [0, 4, 4, 0]);
+  assert.equal(effectivePrompt(withDefaults({ reference, prompt: "a cat", unet: "anima.safetensors" })), "a cat");
+  assert.equal(reference.image, "a.png");
+});
+
+test("V2 2인 stitches the left and right pictures into one reference at weight 1", () => {
   const reference = snapref({ characters: "two", image: "left.png", image_right: "right.png", image_2: "same.png", image_3: "third.png" },
     { mode: "char", multi_layout: "separate", weight_1: 0.5, weight_2: 0.3 });
   const node = refRun(reference);

@@ -137,9 +137,19 @@ class StudioStateTests(unittest.TestCase):
         long_text = ss.normalize_state({"reference": {"pair": {"left_text": "x" * 500}}})["reference"]["pair"]["left_text"]
         self.assertEqual(len(long_text), 200)
 
-    def test_style_mode_is_the_runs_never_a_saved_pick(self):
-        self.assertEqual(ss.REFERENCE_MODES, ("cs", "char", "style"))
+    def test_v3_mode_roundtrip_and_legacy_style_pick(self):
+        self.assertEqual(ss.REFERENCE_MODES, ("cs", "char", "style", "mix", "mix_cs"))
+        for mode in ("cs", "char", "mix", "mix_cs", "style_only"):
+            state = ss.normalize_state({"reference": {"snapref": {"mode": mode, "file": "snapref_v3.safetensors"}}})
+            self.assertEqual(ss.normalize_state(state)["reference"]["snapref"]["mode"], mode)
         self.assertEqual(ss.normalize_state({"reference": {"snapref": {"mode": "style"}}})["reference"]["snapref"]["mode"], "cs")
+
+    def test_explicit_style_does_not_add_the_parked_pairs_words(self):
+        state = ss.normalize_state({"prompt": "a cat", "unet": "anima.safetensors",
+                                    "reference": {"on": True, "image": "a.png", "image_right": "b.png",
+                                                  "characters": "two", "snapref": {"mode": "style_only"},
+                                                  "pair": {"count_tag": True, "left_text": "a baker"}}})
+        self.assertEqual(ss.effective_prompt(state), "a cat")
 
     def test_two_characters_put_count_tags_and_sides_in_front_of_the_prompt(self):
         def prompt(pair=None, unet="anima.safetensors", **reference):

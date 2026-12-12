@@ -247,7 +247,7 @@ class TestBundledComfyNodePack(unittest.TestCase):
         self.assertEqual(PACK_VERSION, bundled_pack.__version__)
 
     def test_adherence_release_is_1_17_0(self):
-        self.assertEqual(bundled_pack.__version__, "1.28.0")
+        self.assertEqual(bundled_pack.__version__, "1.29.0")
         root = Path(__file__).resolve().parent.parent
         source = (root / "core" / "comfy_node_pack.py").read_text(encoding="utf-8")
         self.assertIn("# 1.17.0: the studio's prompt adherence controls", source)
@@ -273,7 +273,7 @@ class TestBundledComfyNodePack(unittest.TestCase):
 
     def test_routed_card_release_is_1_28_0(self):
         """1.28.0 = the studio's Routed LoRA card, routed files keeping their trigger, no DoRA magnitude floor."""
-        self.assertEqual(PACK_VERSION, "1.28.0")
+        self.assertEqual(PACK_VERSION, "1.29.0")
         root = Path(__file__).resolve().parent.parent
         source = (root / "core" / "comfy_node_pack.py").read_text(encoding="utf-8")
         self.assertIn("# 1.28.0: the studio's Routed LoRA card (studio_routed.py / routed_plan.js / routed_view.js)", source)

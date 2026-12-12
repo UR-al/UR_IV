@@ -264,9 +264,7 @@ def _adapter_is_asym(path) -> bool:
 
 
 def _check_snapref_mode(file, mode) -> None:
-    """Stops a style run when the (resolved) adapter file's header does not list the style mode (it needs a v2s file),
-    also when the header carries no SnapRef modes at all. cs / char are never checked, as SnapRef's own ``check_mode``:
-    every adapter runs them."""
+    """Check branch modes against the resolved file. Every adapter runs plain cs / char."""
     if mode not in SNAPREF_BRANCH_MODES:
         return
     modes = adapter_modes(folder_paths_module().get_full_path_or_raise("loras", file))
@@ -292,9 +290,9 @@ class AIStudioAnimaReference:
             "image": ("IMAGE",),
             "method": (list(REFERENCE_METHODS),),
             "file": ("STRING", {"default": "", "tooltip": "the adapter's file in the LoRA folders"}),
-            # style (SnapRef v2s, pack 1.23.0) is last, so a saved workflow's mode keeps its meaning
             "mode": (list(REFERENCE_MODES), {"tooltip": "SnapRef: cs = character and style, char = character only, "
-                                                        "style = only the pictures' art style (a v2s file)"}),
+                                                        "style = art style only. Mix: character(s) first, then style. "
+                                                        "mix_cs keeps the character's original style too."}),
             "strength": ("FLOAT", {"default": 0.0, "min": -3.0, "max": 3.0, "step": 0.05,
                                    "tooltip": "SnapRef: log scale, 0 = as trained. Ref Adapter: LoRA strength"}),
             "guidance_on": ("BOOLEAN", {"default": True, "tooltip": "SnapRef only; Ref Adapter always uses guidance"}),
@@ -304,16 +302,18 @@ class AIStudioAnimaReference:
             "megapixels": ("FLOAT", {"default": 1.0, "min": 0.25, "max": 2.0, "step": 0.05}),
             "caption": ("STRING", {"default": "", "multiline": True, "tooltip": "SnapRef: the reference's appearance tags"}),
         }, "optional": {
-            "image_2": ("IMAGE", {"tooltip": "SnapRef: another picture of the same character"}),
-            "weight_1": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 2.0, "step": 0.05, "tooltip": "SnapRef: how much image counts"}),
-            "weight_2": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 2.0, "step": 0.05, "tooltip": "SnapRef: how much image_2 counts"}),
+            "image_2": ("IMAGE", {"tooltip": "SnapRef: another view of this character or the second character in V3"}),
+            "weight_1": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 2.0, "step": 0.05, "tooltip": "SnapRef: weight of image, or character strength in Mix"}),
+            "weight_2": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 2.0, "step": 0.05, "tooltip": "SnapRef: weight of image_2, or style strength in Mix"}),
             "fidelity": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1.0, "step": 0.05,
                                    "tooltip": "SnapRef: 1 keeps the picture's details, lower follows the prompt; off with guidance_on"}),
             # SnapRef v2a (11-09): after the older inputs, so saved workflows keep their widget values in place
-            "image_3": ("IMAGE", {"tooltip": "SnapRef: a third picture of the same character"}),
+            "image_3": ("IMAGE", {"tooltip": "SnapRef: third reference. In Mix this is a style picture."}),
             "weight_3": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 2.0, "step": 0.05, "tooltip": "SnapRef: how much image_3 counts"}),
             "multi_layout": (list(REFERENCE_LAYOUTS), {"tooltip": "SnapRef, several pictures: separate = each encoded on its own "
                                                                   "(sharper, slower); stitch = side by side in one picture"}),
+            "two_characters": ("BOOLEAN", {"default": False, "tooltip": "SnapRef V3: one image per character. "
+                                                                         "With one image, describe the other person in the prompt."}),
         }}
 
     RETURN_TYPES = ("MODEL",)
@@ -323,16 +323,32 @@ class AIStudioAnimaReference:
 
     def apply(self, model, clip, vae, image, method, file, mode, strength, guidance_on, guidance, correction, ref_end,
               megapixels, caption, image_2=None, weight_1=1.0, weight_2=1.0, fidelity=1.0, image_3=None, weight_3=1.0,
-              multi_layout=REFERENCE_LAYOUTS[0]):
+              multi_layout=REFERENCE_LAYOUTS[0], two_characters=False):
         if not file:
             raise ValueError("레퍼런스 파일이 비어 있음")
         file = adapter_for_model(model, file, native=_snapref_native_layouts() if method == "snapref" else frozenset())
         if method == "snapref":
+            two_characters = two_characters and mode != "style"
+            if two_characters:
+                _check_snapref_mode(file, "duo")
+                multi_layout = "separate"
+            if mode in ("mix", "mix_cs"):
+                _check_snapref_mode(file, "style")
+                # In Mix the two strength controls apply to whole roles. The third socket is always style.
+                slots = ({"character_2": image_2, "style": image_3, "two_characters": True} if two_characters
+                         else {"style": image_2, "style_2": image_3})
+                has_style = slots["style"] is not None or slots.get("style_2") is not None
+                _check_snapref_weights([weight_1, weight_2] if has_style else [weight_1])
+                return invoke_provider("SnapRefMixSockets", method="apply", feature="SnapRef Mix", kwargs={
+                    "model": model, "clip": clip, "vae": vae, "adapter": file, "character": image,
+                    "character_mode": "Character" if mode == "mix" else "Character & Style",
+                    "character_strength": weight_1, "style_strength": weight_2, "fidelity": fidelity, **slots,
+                })
             _check_snapref_mode(file, mode)
             if mode == "style":  # small pictures count as much as big ones: every one at the same area
                 image, image_2, image_3 = balance_images((image, image_2, image_3), megapixels)
             # defaults stay out of the call, so an older SnapRef node keeps working
-            newer = {}
+            newer = {"two_characters": True} if two_characters else {}
             # style: the weight of a lone picture counts too (SnapRef adds log w to its keys), and the card shows it
             if mode == "style" or image_2 is not None or image_3 is not None:
                 newer["weight_1"] = weight_1
@@ -354,6 +370,8 @@ class AIStudioAnimaReference:
                     **newer,
                 })[0]
             except TypeError as error:
+                if two_characters and "unexpected keyword argument 'two_characters'" in str(error):
+                    raise RuntimeError("2인 기능을 사용하려면 SnapRef 노드를 V3로 업데이트하세요") from error
                 if newer and "unexpected keyword" in str(error):
                     raise RuntimeError("SnapRef 노드가 옛 버전이라 충실도·두·세 번째 이미지·배치 방식을 못 씀: 노드를 새로 받으세요") from error
                 raise
