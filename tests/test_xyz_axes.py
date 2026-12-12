@@ -11,7 +11,8 @@ FORGE_LABELS = [
     "[Modules] Text Encoder", "[DoRA] Inference mode", "[Attention] Backend", "[SAM3] Enable", "[SAM3] Checkpoint",
     "[SAM3] Detect Prompt", "[SAM3] Denoising Strength", "[SAM3] Steps", "[SAM3] CFG Scale",
 ]
-STUDIO_LABELS = ["[LoRA] Base 먼저 %", "[LoRA] 교차 어텐션 제외"]  # not Forge's: the LoRA card's adherence settings (1.17.0)
+STUDIO_LABELS = ["[LoRA] Base 먼저 %", "[LoRA] 교차 어텐션 제외",  # not Forge's: the LoRA card's adherence settings (1.17.0)
+                 "[Routed] 작가"]  # and the Routed LoRA card's artists (1.28.0)
 CHOICE_KINDS = {"samplers", "schedulers", "unets", "vaes", "tes", "upscalers", "sam3", "dora_modes", "attentions"}
 
 

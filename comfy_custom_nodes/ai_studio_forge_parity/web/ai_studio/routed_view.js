@@ -7,7 +7,7 @@
 import { extLine, flip } from "./ext_view.js";
 import { listedStem, rowFace } from "./lora_rows.js";
 import {
-  INCLUDED_NOTE, MAX_FILES, NOT_ROUTED_NOTE, addRoutedFile, cardRunsFor, fillFromRows, formatG, normalizeRouted, pyStrip,
+  INCLUDED_NOTE, LIMIT_MIN, MAX_FILES, NOT_ROUTED_NOTE, addRoutedFile, cardRunsFor, fillFromRows, formatG, normalizeRouted, pyStrip,
   refreshMeta, routedPlan, routedSummary, runOf,
 } from "./routed_plan.js";
 import { h, numberBox, pill, select } from "./studio_dom.js";
@@ -22,7 +22,8 @@ const MAX = 2; // file, artist and shared strengths: 0..2 (the spec; the LoRA ro
 const ARTISTS_SHOWN = 8; // more than this: the rest fold under one line
 const CAP_ITEMS = [{ value: "auto", label: "자동으로 줄이기" }, { value: "off", label: "쓴 그대로" }];
 const SHARED_ITEMS = [{ value: "auto", label: "자동" }, { value: "manual", label: "수동" }];
-const CAP_TITLE = "자동: 한 파일 안 작가 세기의 L2 합이 1 을 넘거나, 켠 파일들의 실제 세기 L2 합이 1 을 넘으면 비율대로 줄임. 쓴 그대로: 줄이지 않음";
+const CAP_TITLE = "자동: 한 파일 안 작가 세기의 L2 합이 상한을 넘거나, 켠 파일들의 실제 세기 L2 합이 상한을 넘으면 비율대로 상한까지 줄임. 쓴 그대로: 줄이지 않음";
+const LIMIT_TITLE = "자동으로 줄이기의 상한 (0.1~2, 기본 1): 한 파일 안 작가 세기 L2 합과 켠 파일들의 실제 세기 L2 합을 이 값까지 줄임";
 const SHARED_TITLE = "자동: 공통 = min(1, 작가 세기 합), 작가를 안 켜면 공통만 1. 수동: 공통 세기를 직접";
 // the route's error texts (lora_routes.handle_routed): 404 and the two 422s; any other failure is tried again later
 const ROUTE_MISSING = /unknown LoRA/;
@@ -313,14 +314,36 @@ function fileSlot(file, view, write, refs) {
     notes);
 }
 
+/** The folded 고급 head: the cap mode, and the limit when it is not the default 1. */
+function capHead(cap, limit, open) {
+  const label = CAP_ITEMS.find((item) => item.value === cap)?.label || CAP_ITEMS[0].label;
+  const shown = cap === "auto" && limit !== 1 ? ` · 상한 ${numberText(limit)}` : "";
+  return `${open ? "▴" : "▾"} 고급 · 넘치면 ${label}${shown}`;
+}
+
+/** The 0.1..2 limit box of 자동으로 줄이기; `write(value)` gets the clipped value, which the box then shows. */
+function limitBox(value, write) {
+  const box = numberBox(value, (number) => {
+    const next = Math.max(LIMIT_MIN, round2(Math.min(MAX, Number(number))));
+    box.value = String(next);
+    write(next);
+  }, { min: LIMIT_MIN, max: MAX, step: 0.05, width: 58, title: LIMIT_TITLE });
+  return box;
+}
+
 function cardAdvanced(routed, view, write) {
   const open = view.memory.open.has(ADV_KEY);
-  const label = CAP_ITEMS.find((item) => item.value === routed.cap)?.label || CAP_ITEMS[0].label;
   const head = h("button", { type: "button", class: `ais-ext-sec ais-rt-adv${routed.cap === "off" ? " lit" : ""}`, "aria-expanded": open ? "true" : "false",
-    onClick: () => flip(view, ADV_KEY) }, `${open ? "▴" : "▾"} 고급 · 넘치면 ${label}`);
+    onClick: () => flip(view, ADV_KEY) }, capHead(routed.cap, routed.limit, open));
   if (!open) return head;
   const cap = select(CAP_ITEMS, routed.cap, (value) => write((r) => { r.cap = value === "off" ? "off" : "auto"; }, true), { title: CAP_TITLE, "aria-label": "넘치면" });
-  return [head, h("div", { class: "ais-row", "data-rt-cap": "" }, h("span", { class: "ais-label", title: CAP_TITLE }, "넘치면"), h("span", { class: "ais-ctl" }, cap))];
+  const limit = routed.cap === "auto"
+    ? [h("span", { class: "ais-label", title: LIMIT_TITLE }, "상한"), h("span", { "data-rt-limit": "" }, limitBox(routed.limit, (value) => {
+      write((r) => { r.limit = value; }); // no redraw: the lines refresh, the head follows here
+      head.textContent = capHead("auto", value, true);
+    }))]
+    : null;
+  return [head, h("div", { class: "ais-row", "data-rt-cap": "" }, h("span", { class: "ais-label", title: CAP_TITLE }, "넘치면"), h("span", { class: "ais-ctl" }, cap, limit))];
 }
 
 function body(state, view, label) {

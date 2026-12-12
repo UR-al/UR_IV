@@ -3,12 +3,13 @@
 // routed_lokr_weights.cap_weights / resolve_weights; the golden cases (routed_plan, routed_normalize, effective_prompt)
 // bind both to the same floats and text, so the order of operations is Python's, line for line:
 //
-// 1. per file that is switched on and has meta.triggers: resolveWeights (the cap l2 <= 1 inside the file only with
+// 1. per file that is switched on and has meta.triggers: resolveWeights (the cap l2 <= limit inside the file only with
 //    cap "auto"); a file that resolves to off, or has strength 0, is dropped here;
 // 2. parents: of the files left, one whose run is in another left file's meta.parents is skipped;
 // 3. siblings (files sharing a parent), in file order among the files left: the second and later get shared 0 (an
 //    approximation, said in the file's note); one left with no expert is dropped;
-// 4. cap "auto": when sqrt(sum (S * a)^2) > 1 over the files, every file strength S is scaled by 1 / that.
+// 4. cap "auto": when sqrt(sum (S * a)^2) > limit over the files, every file strength S is scaled by limit / that.
+// limit is the card's cap (0.1..2, default 1; with 1 the numbers are the same as before it was adjustable).
 //
 // Squares are s * s and sums run left to right on both sides (studio_routed._sum / routed_lokr_weights._sum), so
 // Python 3.11, 3.13 and JS give the same floats (12-12 ruling: no ** 2, no compensated builtin sum()).
@@ -18,7 +19,8 @@
 // Self-contained on purpose: studio_logic.js imports this module, so nothing here imports studio_logic.js back.
 
 export const MAX_FILES = 8;
-export const ROUTED_DEFAULT = Object.freeze({ on: false, cap: "auto", files: Object.freeze([]) });
+export const ROUTED_DEFAULT = Object.freeze({ on: false, cap: "auto", limit: 1.0, files: Object.freeze([]) });
+export const LIMIT_MIN = 0.1; // studio_routed._LIMIT_MIN
 export const SIBLING_NOTE = "공통이 두 번 걸리지 않게 공통 0 (근사)"; // studio_routed.SIBLING_NOTE
 export const INCLUDED_NOTE = "이미 포함된 파일이에요";
 export const SAME_FILE_NOTE = "이미 카드에 있는 파일이에요";
@@ -106,9 +108,13 @@ function normalizeFile(raw) {
 
 /** studio_routed.normalize_routed: the card state with unknown keys, bad values, unknown artists and files past the 8th dropped. */
 export function normalizeRouted(raw) {
-  if (!isObject(raw)) return { on: false, cap: "auto", files: [] };
+  if (!isObject(raw)) return { on: false, cap: "auto", limit: 1.0, files: [] };
   const files = Array.isArray(raw.files) ? raw.files.map(normalizeFile).filter((file) => file !== null) : [];
-  return { on: raw.on === true, cap: raw.cap === "off" ? "off" : "auto", files: files.slice(0, MAX_FILES) };
+  const limit = num(raw.limit);
+  return {
+    on: raw.on === true, cap: raw.cap === "off" ? "off" : "auto",
+    limit: limit === null ? 1.0 : Math.max(LIMIT_MIN, Math.min(MAX, limit)), files: files.slice(0, MAX_FILES),
+  };
 }
 
 // ----------------------------------------------------------------------------------- routed_lokr_weights, ported
@@ -260,6 +266,7 @@ export function routedPlan(routed, unet) {
   const card = normalizeRouted(routed);
   if (!card.on || family(unet) !== "anima") return [];
   const auto = card.cap === "auto";
+  const limit = card.limit;
   const files = card.files.filter((f) => f.on && f.meta.triggers.length);
 
   const resolvedFiles = [];
@@ -268,7 +275,7 @@ export function routedPlan(routed, unet) {
     const weights = Object.entries(f.artists).map(([t, w]) => [triggers.indexOf(t), w]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
     const manual = f.shared !== "auto";
     const resolved = resolveWeights(weights, {
-      matched: weights.length > 0, normMode: auto ? "l2" : "off", normLimit: 1.0,
+      matched: weights.length > 0, normMode: auto ? "l2" : "off", normLimit: limit,
       sharedMode: manual ? "manual" : "auto", sharedStrength: manual ? f.shared : 1.0,
     });
     if (!resolvedOff(resolved) && f.strength > 0) resolvedFiles.push([f, resolved]);
@@ -299,7 +306,7 @@ export function routedPlan(routed, unet) {
       const s = f.strength * shared;
       return s * s;
     })));
-    if (norm > 1.0) scale = 1.0 / norm;
+    if (norm > limit) scale = limit / norm;
   }
   return entries.map(([f, resolved, shared, note]) => ({
     name: f.name,

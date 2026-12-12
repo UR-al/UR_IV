@@ -115,7 +115,7 @@ test("addRoutedFile adds a slot: on, strength 1, shared auto, no artist (shared 
   const before = structuredClone(ROUTED_DEFAULT);
   const { routed, note } = addRoutedFile(before, "multi7-000015", MULTI7);
   assert.equal(note, "");
-  assert.deepEqual(before, { on: false, cap: "auto", files: [] }); // not mutated
+  assert.deepEqual(before, { on: false, cap: "auto", limit: 1, files: [] }); // not mutated
   assert.deepEqual(routed.files, [{
     on: true, name: "multi7-000015", strength: 1, shared: "auto", artists: {},
     meta: { triggers: TRIGGERS7, labels: LABELS7, strip_trigger: true, run: "multi7", parents: [] },
@@ -194,7 +194,7 @@ test("fillFromRows fills an empty card from the switched-on routed LoRA rows at 
   const map = new Map([["multi7-000015", MULTI7], ["multi7_bjunbae-000010", CHILD]]);
   const merged = fillFromRows(ROUTED_DEFAULT, [{ on: true, name: "multi7-000015", strength: 1 }, { on: true, name: "multi7_bjunbae-000010", strength: 0.6 }], map);
   assert.deepEqual(merged.files.map((f) => [f.name, f.strength]), [["multi7_bjunbae-000010", 0.6]]);
-  assert.deepEqual(fillFromRows(ROUTED_DEFAULT, undefined, undefined), { on: false, cap: "auto", files: [] });
+  assert.deepEqual(fillFromRows(ROUTED_DEFAULT, undefined, undefined), { on: false, cap: "auto", limit: 1, files: [] });
 });
 
 test("fillFromRows leaves a row at strength 0 or below as a LoRA row (12-12 ruling R5)", () => {

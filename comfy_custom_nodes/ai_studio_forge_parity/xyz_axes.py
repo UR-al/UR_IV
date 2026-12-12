@@ -71,6 +71,8 @@ AXES: tuple[AxisSpec, ...] = (
     # Not Forge's (pack 1.17.0): the LoRA card's adherence settings. A column changes the MODEL's patches (a re-merge).
     _axis("lora_base", "[LoRA] Base 먼저 %", "int", "lora_base", 0.5),
     _axis("lora_cross_attn", "[LoRA] 교차 어텐션 제외", "choice", "lora_cross_attn", 0.5, values=CROSS_ATTN_MODES),
+    # not Forge's (pack 1.28.0): the Routed LoRA card's artists per column (xyz_routed)
+    _axis("routed_artist", "[Routed] 작가", "str", "routed", 0.5, "value"),
 )
 
 EXT_COST = 0.2  # a model patch to redo, no file to load

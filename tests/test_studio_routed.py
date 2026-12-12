@@ -12,8 +12,11 @@ TRIGGERS7 = ["@enaa97", "@taesol9743", "@oro9", "@na-eun (ejdbvaaqup08jfy)", "@u
 LABELS7 = ["ena", "taesol", "oro9", "naeun", "illus", "fructua", "mimu"]
 
 
-def _card(on=True, cap="auto", files=()):
-    return {"on": on, "cap": cap, "files": list(files)}
+def _card(on=True, cap="auto", files=(), limit=None):
+    card = {"on": on, "cap": cap, "files": list(files)}
+    if limit is not None:
+        card["limit"] = limit
+    return card
 
 
 def _file(name="multi7-000015", artists=None, shared="auto", triggers=None, labels=None, strip=True, parents=(), run=None,
@@ -126,6 +129,30 @@ class RoutedPlanTests(unittest.TestCase):
         p = routed_plan(_card(files=[_file(artists={"@enaa97": 0.05, "@taesol9743": 0.1, "@oro9": 0.15})]), ANIMA)[0]
         self.assertEqual(p.shared, 0.30000000000000004)     # Python 3.12+'s sum() gives 0.3
 
+    def test_limit_raises_the_in_file_cap(self):
+        written = {"@enaa97": 1.0, "@oro9": 1.0}  # l2 1.414
+        at1 = routed_plan(_card(files=[_file(artists=written)]), ANIMA)[0]
+        self.assertEqual([round(c, 4) for _e, c in at1.coefs], [0.7071, 0.7071])
+        at15 = routed_plan(_card(limit=1.5, files=[_file(artists=written)]), ANIMA)[0]
+        self.assertEqual([c for _e, c in at15.coefs], [1.0, 1.0])  # under 1.5: as written
+        self.assertEqual((at15.shared, at15.magnitude_factor), (1.0, 0.5))
+
+    def test_limit_lowers_the_in_file_cap_and_the_shared(self):
+        p = routed_plan(_card(limit=0.5, files=[_file(artists={"@enaa97": 1.0})]), ANIMA)[0]
+        self.assertEqual([c for _e, c in p.coefs], [0.5])
+        self.assertEqual(p.shared, 0.5)  # auto shared = min(1, artist sum)
+
+    def test_limit_is_the_cross_file_cap_too(self):
+        files = [_file(artists={"@enaa97": 1.0}), _bj(artists={"@bjunbae": 1.0})]  # S*a l2 1.414
+        self.assertAlmostEqual(routed_plan(_card(files=files), ANIMA)[0].strength, 0.7071, places=4)
+        self.assertEqual([p.strength for p in routed_plan(_card(limit=1.5, files=files), ANIMA)], [1.0, 1.0])
+        low = routed_plan(_card(limit=0.5, files=files), ANIMA)  # in-file cap 0.5 -> shared 0.5, then S*a l2 -> 0.5
+        self.assertAlmostEqual(low[1].strength * low[1].shared, 0.3536, places=4)
+
+    def test_cap_off_ignores_the_limit(self):
+        p = routed_plan(_card(cap="off", limit=0.5, files=[_file(artists={"@enaa97": 1.5})]), ANIMA)[0]
+        self.assertEqual(([c for _e, c in p.coefs], p.strength), ([1.5], 1.0))
+
     def test_without_routed_is_an_off_copy(self):
         state = {"routed": _card(files=[_file()]), "unet": ANIMA}
         off = without_routed(state)
@@ -139,6 +166,12 @@ class NormalizeTests(unittest.TestCase):
                                                                "meta": {"triggers": ["@enaa97"]}}] * 10})
         self.assertEqual((n["on"], n["cap"], len(n["files"]), n["files"][0]["strength"], n["files"][0]["artists"]),
                          (False, "auto", 8, 2.0, {}))
+
+    def test_normalize_limit(self):
+        self.assertEqual(normalize_routed({})["limit"], 1.0)
+        for raw, want in ((1.5, 1.5), ("1.25", 1.25), (5, 2.0), (0, 0.1), (-1, 0.1), ("x", 1.0), (True, 1.0), (None, 1.0)):
+            with self.subTest(raw=raw):
+                self.assertEqual(normalize_routed({"limit": raw})["limit"], want)
 
     def test_normalize_is_idempotent(self):
         once = normalize_routed(_card(files=[_file(artists={"@enaa97": 3})]))

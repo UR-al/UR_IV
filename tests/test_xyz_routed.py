@@ -1,0 +1,157 @@
+"""Pack 1.28.0 X/Y/Z "[Routed] 작가" axis: the Routed LoRA card's artists per column
+(comfy_custom_nodes/ai_studio_forge_parity/xyz_routed.py, wired in xyz_plan)."""
+import random
+import unittest
+
+from comfy_custom_nodes.ai_studio_forge_parity import xyz_plan as xp
+from comfy_custom_nodes.ai_studio_forge_parity import xyz_routed as xr
+from comfy_custom_nodes.ai_studio_forge_parity.studio_state import effective_prompt
+
+ANIMA = "anima-2.9b.safetensors"
+TRIGGERS = ["@enaa97", "@taesol9743", "@oro9"]
+LABELS = ["ena", "taesol", "oro9"]
+
+
+def _file(name="multi7-000015", artists=None, triggers=TRIGGERS, labels=LABELS, on=True, parents=()):
+    return {"on": on, "name": name, "strength": 1.0, "shared": "auto", "artists": dict(artists or {}),
+            "meta": {"triggers": list(triggers), "labels": list(labels), "strip_trigger": True,
+                     "run": name.rsplit("-", 1)[0], "parents": list(parents)}}
+
+
+def _bj(name="bj-000010", artists=None):
+    return _file(name=name, artists=artists, triggers=["@bjunbae"], labels=["bj"])
+
+
+def _child(name="multi7_bj-000005", artists=None):
+    return _file(name=name, artists=artists, triggers=TRIGGERS + ["@bjunbae"], labels=LABELS + ["bj"], parents=("multi7",))
+
+
+def _files(cell):
+    return [(f["on"], f["artists"]) for f in cell.state["routed"]["files"]]
+
+
+def _state(files=None, on=True, prompt="1girl", **extra):
+    return {"prompt": prompt, "unet": ANIMA, "seed": 5,
+            "routed": {"on": on, "cap": "auto", "files": [_file()] if files is None else files}, **extra}
+
+
+def _plan(state, x, y=("nothing", "")):
+    axes = [{"axis": x[0], "text": x[1]}, {"axis": y[0], "text": y[1]}]
+    return xp.plan_xyz(state, axes, {}, rng=random.Random(0), families={ANIMA: "2.9b"})
+
+
+class ParseTests(unittest.TestCase):
+    def test_columns(self):
+        self.assertEqual(xr.parse_column("ena"), (("ena", None),))
+        self.assertEqual(xr.parse_column(" ena:0.5 + oro9 "), (("ena", 0.5), ("oro9", None)))
+        self.assertEqual(xr.parse_column("없음"), ())
+        self.assertEqual(xr.parse_column("None"), ())
+
+    def test_bad_columns(self):
+        for text in ("", "ena:", "ena:x", "ena:-1", "ena+", ":0.5", "ena:nan"):
+            with self.subTest(text=text), self.assertRaises(xr.RoutedAxisError):
+                xr.parse_column(text)
+
+
+class PlanTests(unittest.TestCase):
+    def test_on_off_columns_set_the_card_artists(self):
+        plan = _plan(_state(files=[_file(artists={"@enaa97": 0.7})]), ("routed_artist", "ena, oro9, ena+oro9, 없음"))
+        self.assertEqual(plan.errors, [])
+        artists = [cell.state["routed"]["files"][0]["artists"] for cell in plan.cells]
+        # the card's own weight for ena (0.7), 1 for an artist the card had off
+        self.assertEqual(artists, [{"@enaa97": 0.7}, {"@oro9": 1.0}, {"@enaa97": 0.7, "@oro9": 1.0}, {}])
+        self.assertEqual(plan.labels["x"], ["ena", "oro9", "ena+oro9", "없음"])
+        self.assertEqual(plan.infotext_extra["X Type"], "[Routed] 작가")
+
+    def test_strength_columns_and_zero_is_off(self):
+        plan = _plan(_state(), ("routed_artist", "ena:0, ena:0.3, ENA:1.5, @oro9:0.4"))
+        artists = [cell.state["routed"]["files"][0]["artists"] for cell in plan.cells]
+        self.assertEqual(artists, [{}, {"@enaa97": 0.3}, {"@enaa97": 1.5}, {"@oro9": 0.4}])
+
+    def test_cells_keep_the_card_on_and_their_prompt_gets_the_cell_tag(self):
+        state = _state(loras=[{"on": True, "name": "multi7-000010", "strength": 1.0}],
+                       prompt="1girl, <lora:multi7-000012:1>")
+        plan = _plan(state, ("routed_artist", "ena, oro9:0.5"))
+        first, second = (cell.state for cell in plan.cells)
+        self.assertTrue(first["routed"]["on"])
+        self.assertNotIn("<lora:", first["prompt"])  # the card's rows and typed tags left, no card tag baked in
+        # a cell runs what the panel runs with that column's artists set on the card
+        for cell, artists in ((first, {"@enaa97": 1.0}), (second, {"@oro9": 0.5})):
+            panel = _state(files=[_file(artists=artists)], loras=state["loras"], prompt=state["prompt"])
+            self.assertEqual(effective_prompt(cell), effective_prompt(panel))
+        self.assertTrue(effective_prompt(second).endswith("<lora:multi7-000015:1:rc=1:sh=0.5:mf=1:e2=0.5>"))
+
+    def test_with_another_axis(self):
+        plan = _plan(_state(), ("routed_artist", "ena, oro9"), ("cfg", "3, 4"))
+        self.assertEqual(len(plan.cells), 4)
+        self.assertEqual([(c.state["cfg"], tuple(c.state["routed"]["files"][0]["artists"])) for c in plan.cells],
+                         [(3.0, ("@enaa97",)), (3.0, ("@oro9",)), (4.0, ("@enaa97",)), (4.0, ("@oro9",))])
+
+    def test_without_the_axis_the_card_is_baked_as_before(self):
+        cell = _plan(_state(files=[_file(artists={"@enaa97": 1.0})]), ("cfg", "3")).cells[0].state
+        self.assertFalse(cell["routed"]["on"])
+        self.assertIn("<lora:multi7-000015:1:rc=1:sh=1:mf=1:e0=1>", cell["prompt"])
+
+    def test_refusals(self):
+        cases = {
+            "card off": (_state(on=False), "ena"),
+            "no file": (_state(files=[]), "ena"),
+            "unknown artist": (_state(), "ena, nobody"),
+            "bad strength": (_state(), "ena:x"),
+            "in two files": (_state(files=[_file(), _file(name="other-000001")]), "ena"),
+        }
+        for name, (state, text) in cases.items():
+            with self.subTest(name):
+                plan = _plan(state, ("routed_artist", text))
+                self.assertEqual(plan.cells, [])
+                self.assertTrue(any("[Routed] 작가" in error for error in plan.errors), plan.errors)
+        two = _plan(_state(), ("routed_artist", "ena"), ("routed_artist", "oro9"))
+        self.assertTrue(any("한 축에만" in error for error in two.errors))
+
+    def test_a_file_without_the_column_artists_does_not_run_in_it(self):
+        plan = _plan(_state(files=[_file(), _bj()]), ("routed_artist", "ena, bj, ena+bj, 없음"))
+        self.assertEqual([_files(c) for c in plan.cells], [
+            [(True, {"@enaa97": 1.0}), (False, {})],
+            [(False, {}), (True, {"@bjunbae": 1.0})],
+            [(True, {"@enaa97": 1.0}), (True, {"@bjunbae": 1.0})],
+            [(True, {}), (True, {})],  # 없음: every file, shared only
+        ])
+        ena = effective_prompt(plan.cells[0].state)
+        self.assertIn("<lora:multi7-000015:1:rc=1:sh=1:mf=1:e0=1>", ena)  # alone: no cross-file cap, no bj shared
+        self.assertNotIn("bj-000010", ena)
+
+    def test_parent_and_append_child_the_child_has_the_parent_artists(self):
+        plan = _plan(_state(files=[_file(), _child()]), ("routed_artist", "ena, bj, 없음"))
+        self.assertEqual(plan.errors, [])
+        self.assertEqual([_files(c) for c in plan.cells], [
+            [(False, {}), (True, {"@enaa97": 1.0})],
+            [(False, {}), (True, {"@bjunbae": 1.0})],
+            [(True, {}), (True, {})],
+        ])
+        self.assertIn("<lora:multi7_bj-000005:1:rc=1:sh=1:mf=1:e0=1>", effective_prompt(plan.cells[0].state))
+
+    def test_sibling_append_files_the_first_has_the_parent_artists(self):
+        second = _file(name="multi7_x-000003", triggers=TRIGGERS + ["@x"], labels=LABELS + ["x"], parents=("multi7",))
+        plan = _plan(_state(files=[_child(), second]), ("routed_artist", "ena, x"))
+        self.assertEqual(plan.errors, [])
+        self.assertEqual([_files(c) for c in plan.cells], [
+            [(True, {"@enaa97": 1.0}), (False, {})],
+            [(False, {}), (True, {"@x": 1.0})],
+        ])
+
+    def test_a_lora_axis_on_a_card_file_is_refused_with_the_reason(self):
+        block = {"rows": [{"lora": "multi7-000015", "strength": 1}], "epoch_mode": "off"}
+        plan = xp.plan_xyz(_state(), [{"axis": "routed_artist", "text": "ena"}, {"axis": "lora", "text": "", "lora": block}],
+                           {}, rng=random.Random(0), families={ANIMA: "2.9b"}, loras=["multi7-000015.safetensors"])
+        self.assertEqual(plan.cells, [])
+        self.assertTrue(any("LoRA 축으로 카드의 파일" in error for error in plan.errors), plan.errors)
+
+    def test_a_switched_off_file_is_not_searched(self):
+        files = [_file(), _file(name="other-000001", on=False)]
+        plan = _plan(_state(files=files), ("routed_artist", "ena"))
+        self.assertEqual(plan.errors, [])
+        self.assertEqual(plan.cells[0].state["routed"]["files"][1]["artists"], {})
+
+
+if __name__ == "__main__":
+    unittest.main()

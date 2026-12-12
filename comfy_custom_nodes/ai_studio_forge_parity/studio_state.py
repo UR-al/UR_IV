@@ -505,11 +505,13 @@ def _with_packed_triggers(prompt: str, triggers: list) -> str:
     return ", ".join(new) + (", " + prompt if prompt else "")
 
 
-def effective_prompt(state: dict) -> str:
+def effective_prompt(state: dict, *, card_additions: bool = True) -> str:
     """The assembled prompt plus ``<lora:name:strength>`` tags for enabled list LoRAs not already tagged in it. A 2인
     SnapRef run gets its pair's count tag and left / right clauses in front (``studio_reference_pair.with_pair``); the
     camera card (pack 1.27.0) puts its tags in front of all that or after it, and its LoRA's tag last
-    (``studio_camera``), unless the prompt or an enabled list LoRA already has that file."""
+    (``studio_camera``), unless the prompt or an enabled list LoRA already has that file. ``card_additions=False``: the
+    Routed card's runs still leave (rows and typed tags), but its packed triggers and tags are not added (the X/Y/Z
+    "[Routed] 작가" axis bakes that prompt and keeps the card on in the cells)."""
     unet = state.get("unet", "")
     prompt = with_pair(assembled_prompt(state), state.get("reference"), _family_by_name(unet))
     prompt = with_camera(prompt, state.get("camera"), unet)
@@ -517,11 +519,12 @@ def effective_prompt(state: dict) -> str:
     runs = card_runs_for(state.get("routed"), unet)
     if runs:
         prompt = _without_card_run_tags(prompt, runs)
-        prompt = _with_packed_triggers(prompt, packed_triggers(plans))
+        if card_additions:
+            prompt = _with_packed_triggers(prompt, packed_triggers(plans))
     tagged = set(_LORA_TAG.findall(prompt))
     items = [item for item in state.get("loras") or []
              if item.get("on") and item.get("name") and item["name"] not in tagged and run_of(item["name"]) not in runs]
     tags = [f"<lora:{item['name']}:{item['strength']:g}>" for item in items]
     camera_tag = camera_lora_tag(state.get("camera"), unet, tagged | {item["name"] for item in items})
-    card_tags = [routed_lora_tag(plan) for plan in plans]
+    card_tags = [routed_lora_tag(plan) for plan in plans] if card_additions else []
     return " ".join(([prompt] if prompt else []) + tags + ([camera_tag] if camera_tag else []) + card_tags)

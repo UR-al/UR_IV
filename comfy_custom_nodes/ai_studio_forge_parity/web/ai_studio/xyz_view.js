@@ -40,6 +40,8 @@ const FORGE_AXES = Object.freeze([
   // not Forge's (pack 1.17.0): the LoRA card's adherence settings
   ["lora_base", "[LoRA] Base 먼저 %", "int", null],
   ["lora_cross_attn", "[LoRA] 교차 어텐션 제외", "choice", null, CROSS_ATTN_MODES],
+  // not Forge's (pack 1.28.0): the Routed LoRA card's artists per column (xyz_routed.py)
+  ["routed_artist", "[Routed] 작가", "str", null],
 ].map(([id, label, kind, choices, values = []]) => Object.freeze({ id, label, kind, choices, values: [...values], group: "" })));
 
 export const XYZ_AXES = Object.freeze([...FORGE_AXES, ...extAxes().map(Object.freeze)]);
@@ -62,6 +64,7 @@ const PLACEHOLDERS = {
 const TYPED_PLACEHOLDERS = {
   prompt_sr: '첫 값 = 찾을 글\n바꿀 글\n쉼표가 든 값은 "a, b"',
   prompt_order: 'a, b, c\n쉼표가 든 조각은 "a, b"',
+  routed_artist: "ena, oro9, ena+oro9, 없음\n세기: ena:0.5 (적지 않은 작가·그 칸에 작가가 없는 파일은 끔)",
 };
 const TYPED_TITLE = "블록 대신 글자로 고치기 (한 줄에 하나, 쉼표로도 나눔)";
 const ESTIMATE_DELAY_MS = 400;

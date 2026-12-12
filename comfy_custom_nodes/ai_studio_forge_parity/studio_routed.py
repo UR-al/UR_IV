@@ -3,13 +3,17 @@
 Pure Python (no torch / ComfyUI), the twin of the card's JS logic; both must give identical numbers, so the order of
 operations is fixed:
 
-1. per file that is switched on and has ``meta.triggers``: ``routed_lokr_weights.resolve_weights`` (the cap ``l2 <= 1``
-   inside the file only with ``cap == "auto"``); a file that resolves to off, or has strength 0, is dropped here;
+1. per file that is switched on and has ``meta.triggers``: ``routed_lokr_weights.resolve_weights`` (the cap
+   ``l2 <= limit`` inside the file only with ``cap == "auto"``); a file that resolves to off, or has strength 0, is
+   dropped here;
 2. parents: of the files left, one whose run is in another left file's ``meta.parents`` is skipped (the child file
    already holds the parent's experts);
 3. siblings (files sharing a parent), in file order among the files left: the second and later get ``shared = 0`` so the
    shared adapter is not applied twice (an approximation, said in the file's note); one left with no expert is dropped;
-4. ``cap == "auto"``: when ``sqrt(sum (S * a)^2) > 1`` over the files, every file strength S is scaled by ``1 / that``.
+4. ``cap == "auto"``: when ``sqrt(sum (S * a)^2) > limit`` over the files, every file strength S is scaled by
+   ``limit / that``.
+
+``limit`` is the card's cap (0.1..2, default 1; with 1 the numbers are the same as before it was adjustable).
 
 Squares are ``s * s`` and sums a left-to-right loop (``_sum``), never ``** 2`` (the C ``pow()``, 1 ulp off on Windows) or
 the builtin ``sum()`` (compensated from Python 3.12): the same floats on Python 3.11, 3.13 and JS. Numbers are written
@@ -26,12 +30,13 @@ from .routed_lokr_weights import resolve_weights
 from .studio_camera import _family
 
 MAX_FILES = 8
-ROUTED_DEFAULT = {"on": False, "cap": "auto", "files": []}
+ROUTED_DEFAULT = {"on": False, "cap": "auto", "limit": 1.0, "files": []}
 SIBLING_NOTE = "공통이 두 번 걸리지 않게 공통 0 (근사)"
 
 _RUN_SUFFIX = re.compile(r"-\d{6}$")
 _EXPERT_KEY = re.compile(r"^e(\d+)$")
 _MAX = 2.0
+_LIMIT_MIN = 0.1
 
 
 def run_of(name: str) -> str:
@@ -114,16 +119,18 @@ def _normalize_file(raw) -> Optional[dict]:
 def normalize_routed(raw) -> dict:
     """The card state with unknown keys, bad values, unknown artists and files past the 8th dropped."""
     if not isinstance(raw, dict):
-        return {"on": False, "cap": "auto", "files": []}
+        return {"on": False, "cap": "auto", "limit": 1.0, "files": []}
     files = []
     if isinstance(raw.get("files"), list):
         for item in raw["files"]:
             normalized = _normalize_file(item)
             if normalized is not None:
                 files.append(normalized)
+    limit = _num(raw.get("limit"))
     return {
         "on": raw.get("on") is True,
         "cap": "off" if raw.get("cap") == "off" else "auto",
+        "limit": 1.0 if limit is None else max(_LIMIT_MIN, min(_MAX, limit)),
         "files": files[:MAX_FILES],
     }
 
@@ -148,6 +155,7 @@ def routed_plan(routed: dict, unet: str) -> list:
     if not card["on"] or _family(unet) != "anima":
         return []
     auto = card["cap"] == "auto"
+    limit = card["limit"]
     files = [f for f in card["files"] if f["on"] and f["meta"]["triggers"]]
 
     resolved_files = []
@@ -156,7 +164,7 @@ def routed_plan(routed: dict, unet: str) -> list:
         weights = sorted((triggers.index(t), w) for t, w in f["artists"].items())
         manual = f["shared"] != "auto"
         resolved = resolve_weights(
-            weights, matched=bool(weights), norm_mode="l2" if auto else "off", norm_limit=1.0,
+            weights, matched=bool(weights), norm_mode="l2" if auto else "off", norm_limit=limit,
             shared_mode="manual" if manual else "auto", shared_strength=f["shared"] if manual else 1.0)
         if not resolved.off and f["strength"] > 0:
             resolved_files.append((f, resolved))
@@ -181,8 +189,8 @@ def routed_plan(routed: dict, unet: str) -> list:
     if auto and entries:
         scaled = [f["strength"] * shared for f, _r, shared, _n in entries]
         norm = math.sqrt(_sum(s * s for s in scaled))
-        if norm > 1.0:
-            scale = 1.0 / norm
+        if norm > limit:
+            scale = limit / norm
     plans = []
     for f, resolved, shared, note in entries:
         meta = f["meta"]

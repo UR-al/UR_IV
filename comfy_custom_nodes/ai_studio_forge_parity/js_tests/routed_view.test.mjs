@@ -181,6 +181,32 @@ test("the card's folded 고급: 넘치면 자동으로 줄이기 or 쓴 그대�
   assert.match(draw().querySelector(".ais-rt-adv").textContent, /쓴 그대로/);
 });
 
+test("the card's 고급: 상한 sets the auto cap (0.1..2, both in a file and across files); 쓴 그대로 hides it", () => {
+  const files = [slot("multi7-000015", { artists: { "@enaa97": 1, "@oro9": 1 } })];
+  const { s, memory, draw } = openCard({ routed: { files } });
+  memory.open.add("routed/adv");
+  let card = draw();
+  const final = () => card.querySelector(".ais-rt-final").textContent;
+  assert.equal(final(), "실제 적용: multi7-000015: ena 0.707, oro9 0.707, shared 1");
+  const box = () => numberIn(card.querySelector("[data-rt-limit]"));
+  assert.equal(box().value, "1");
+  typeInto(box(), 1.5); // no redraw: the line and the head follow in place
+  assert.equal(s.routed.limit, 1.5);
+  assert.equal(final(), "실제 적용: multi7-000015: ena 1, oro9 1, shared 1");
+  assert.match(card.querySelector(".ais-rt-adv").textContent, /자동으로 줄이기 · 상한 1.5/);
+  typeInto(box(), 5);
+  assert.equal(s.routed.limit, 2);
+  assert.equal(box().value, "2");
+  typeInto(box(), 0);
+  assert.equal(s.routed.limit, 0.1);
+  const pick = card.querySelector("[data-rt-cap]").byTag("select")[0];
+  pick.value = "off";
+  pick.fire("change", { target: pick });
+  card = draw();
+  assert.equal(card.querySelector("[data-rt-limit]"), null);
+  assert.doesNotMatch(card.querySelector(".ais-rt-adv").textContent, /상한/);
+});
+
 // ---------------------------------------------------------------------------------------------- the lines under it
 
 test("실제 적용 is routedSummary of what a run applies, and follows a strength typed in place", () => {

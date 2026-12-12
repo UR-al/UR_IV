@@ -47,7 +47,7 @@ from .studio_choices import unet_family
 from .studio_state import (ATTENTION_MODES, EXT_SCHEMA, NEGATIVE_SWITCH, effective_negative, effective_prompt, generation_size,
                            inpaint_by_detailer, normalize_state, single_prompt, without_pair_words)
 from .studio_wildcards import expand_state, uses_wildcards
-from . import xyz_lora
+from . import xyz_lora, xyz_routed
 from .xyz_axes import AxisSpec, axis_by_id, ext_key
 from .xyz_values import parse_axis_values
 
@@ -334,6 +334,8 @@ def _apply(state: dict, axis: _Axis, value, search) -> None:
         state["prompt"] = _reorder(state["prompt"], value)
     elif spec.id == "lora":
         xyz_lora.apply_column(state, axis.block, value)
+    elif spec.id == xyz_routed.AXIS_ID:
+        xyz_routed.apply_column(state, value)
     elif spec.id == "denoising":
         _set_path(state, "hires.denoise" if state["tab"] == "t2i" else "i2i.denoise", value)
     elif spec.id == "dora_mode":
@@ -450,8 +452,15 @@ def plan_xyz(state: dict, axes: list, options: dict, *, rng: random.Random, fami
     keep_minus1 = bool(options.get("keep_minus1"))
     try:
         parsed = _read_axes(axes)
+        routed_axis = sum(axis.spec.id == xyz_routed.AXIS_ID for axis in parsed)
+        if routed_axis > 1:
+            raise _PlanError("[Routed] 작가: 한 축에만 쓸 수 있어요")
         base = normalize_state(state)
-        prompt = effective_prompt(base)
+        # "[Routed] 작가": the cells keep the card on and add its tags themselves, so the other axes see the prompt
+        # without them (the card runs' rows and typed tags still leave)
+        prompt = effective_prompt(base, card_additions=not routed_axis)
+        if routed_axis:
+            xyz_routed.check_other_axes(base, [xyz_lora.base_lora(axis.block) for axis in parsed if axis.spec.id == "lora"])
         base.update(negative=effective_negative(base), **{NEGATIVE_SWITCH: True})
         _expand_lora_axes(parsed, prompt, base["negative"], loras, lora_epoch)
         counts = {letter: len(axis.values) for letter, axis in zip(LETTERS, parsed)}
@@ -470,7 +479,11 @@ def plan_xyz(state: dict, axes: list, options: dict, *, rng: random.Random, fami
         base.update(single_prompt(prompt), loras=[])
         base = without_pair_words(base)  # the 2인 words are in the baked prompt: the cells add none again
         base = without_camera(base)  # so are the camera card's words and LoRA tag (pack 1.27.0)
-        base = without_routed(base)  # and the Routed card's tags and packed triggers (pack 1.28.0)
+        if routed_axis:  # the cells keep the card on, each with its column's artists (xyz_routed)
+            xyz_routed.check_columns(base, next(values for axis, values in zip(parsed, resolved)
+                                                if axis.spec.id == xyz_routed.AXIS_ID))
+        else:
+            base = without_routed(base)  # and the Routed card's tags and packed triggers (pack 1.28.0)
         searches = [values[0] if axis.spec.id == "prompt_sr" else None for axis, values in zip(parsed, resolved)]
         find_file = xyz_lora.file_finder(_lora_file_list(loras)()) if any(axis.spec.id == "lora" for axis in parsed) else None
         cells = []
@@ -491,7 +504,7 @@ def plan_xyz(state: dict, axes: list, options: dict, *, rng: random.Random, fami
         wildcards_missing = _expand_wildcards(cells, wildcards, rng) if wildcards is not None else []
         if loras is not None:
             _check_loras(cells, loras)
-    except (_PlanError, xyz_lora.LoraAxisError) as exc:
+    except (_PlanError, xyz_lora.LoraAxisError, xyz_routed.RoutedAxisError) as exc:
         return XyzPlan(errors=_refusal(exc.args, axes))
     return XyzPlan(
         cells=cells,

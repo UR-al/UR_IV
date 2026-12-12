@@ -114,10 +114,10 @@ remaps only a core `LoraLoader` to `ForgeNeoAnimaLoraLoader`. Other LoRA nodes
 
 - 스튜디오 패널 확장기능 묶음의 카메라 카드 바로 아래에 **Routed LoRA** 카드를 더했다(`routed_view.js`). 기본은 꺼짐이라
   이전 패널·워크플로는 그대로 돈다. routed 파일을 여러 개 넣고(최대 8), 파일마다 켜기·세기·작가 줄(켜기·세기)·고급(공통
-  자동/수동)을, 카드에서 넘치면 자동으로 줄이기/쓴 그대로를 고른다. 프롬프트에 트리거를 적지 않아도 된다.
+  자동/수동)을, 카드에서 넘치면 자동으로 줄이기(상한 0.1~2, 기본 1)/쓴 그대로를 고른다. 프롬프트에 트리거를 적지 않아도 된다.
   - 계산(`studio_routed.py` ↔ `routed_plan.js`, golden `routed_plan`·`routed_normalize`·`effective_prompt` 로 숫자까지 묶음):
-    작가 세기는 `routed_lokr_weights.resolve_weights` 규칙(파일 안 L2 상한, 공통 자동 = min(1, 작가 합)), 파일끼리는
-    (세기 × 공통 배율) L2 합이 1 을 넘으면 비율대로 줄인다. append 파일은 부모 칸을 대신하고(부모 작가 설정은 트리거로
+    작가 세기는 `routed_lokr_weights.resolve_weights` 규칙(파일 안 L2 ≤ 상한, 공통 자동 = min(1, 작가 합)), 파일끼리는
+    (세기 × 공통 배율) L2 합이 상한을 넘으면 비율대로 상한까지 줄인다(상한 1 이면 고정 1 이던 때와 같은 수). append 파일은 부모 칸을 대신하고(부모 작가 설정은 트리거로
     옮김), 같은 부모의 형제 append 파일은 뒤 파일 공통 0(근사 안내). 두 쪽 모두 `x * x` 와 왼쪽부터 더하기만 써서
     파이썬 3.11·3.13 과 JS 가 같은 수를 낸다.
   - 카드는 최종 계수를 `<lora:파일:S:rc=1:sh=a:mf=m:eK=c…>` 태그로 싣고, `AIStudioLoraStack` 은 다시 계산하지 않고
@@ -126,6 +126,13 @@ remaps only a core `LoraLoader` to `ForgeNeoAnimaLoraLoader`. Other LoRA nodes
   - 묶은 파일(`strip_trigger: false`)의 켠 작가 트리거는 실행 프롬프트 맨 앞에 넣고 다른 파일이 지우지 않는다.
   - 파일 정보 라우트 `/loras/routed`(헤더만: 트리거·라벨·`strip_trigger`·부모 런), LoRA 창의 routed 파일은
     "작가 칸에 넣기" 대신 "Routed 카드에 넣기". PNG 기록에 `Routed` 키, 다시 뽑기·X/Y/Z 칸은 카드 끔(태그가 이미 프롬프트에 있음).
+  - X/Y/Z 축 **[Routed] 작가**(`xyz_routed.py`): 값 하나가 한 칸, `ena` · `ena+oro9` · `ena:0.5` · `없음` 처럼 켤 작가와 세기를
+    적는다(라벨이나 트리거, 대소문자 무시; 세기를 안 적으면 카드의 세기, 카드에서 꺼져 있던 작가는 1; 적지 않은 작가는 끔).
+    그 칸의 작가가 없는 파일은 그 칸에서 꺼서 다른 파일의 공통이 섞이지 않는다(`없음` 은 모든 파일을 공통만으로). 부모와
+    append 파일을 같이 켜면 부모 작가는 append 파일에서, 같은 부모의 형제 append 는 카드 순서상 앞 파일에서 찾는다.
+    이 축이 있으면 칸들은 카드를 켠 채 칸마다 작가만 바꿔 돌고(상한·공통·크기는 카드가 칸마다 다시 계산; 다른 축은 카드
+    태그 없는 프롬프트를 본다), 없으면 이전처럼 카드 태그를 한 번 굽는다. 카드가 꺼졌거나, 켠 파일에 없는 작가, 서로 무관한 두
+    파일에 있는 작가, 두 축에 쓴 경우, LoRA 축으로 카드의 파일을 바꾸려는 경우는 계획을 거부한다.
 - routed 파일이 `strip_trigger: false` 이면(학습기 `tools/routed_lokr_pack.py` 로 따로 구운 LoRA 들을 묶은 파일 —
   각 LoRA 는 캡션에 트리거를 넣고 학습됐다) 트리거를 지우지 않는다: 포지티브(이전부터)뿐 아니라 이제 네거티브와
   하이레스 덮어쓰기·SAM3 프롬프트에서도 그대로 둔다(`_SEEN_TRIGGERS` 에 넣지 않음). `strip_trigger: true`(학습기로
