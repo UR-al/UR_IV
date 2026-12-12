@@ -484,6 +484,43 @@ class FamilyContractsTests(unittest.TestCase):
         self.assertTrue(nodes(graph, "MOSSi2iTextEncode"))
         self.assertEqual(one(graph, "MossSpectrumKSampler")[1]["latent_image"], [one(graph, "MOSSi2iReference")[0], 1])
 
+    def test_moss_works_without_optional_caption_helper_and_uses_aistudio_te_loader(self):
+        info = {
+            "UNETLoader": schema({"unet_name": [["moss_image_sft_bf16.safetensors"]], "weight_dtype": [["default"]]}, ["MODEL"]),
+            "AIStudioTextEncoderLoader": schema({
+                "clip_name": [["qwen3.5_9b_moss_image_sft_bf16.safetensors"]],
+                "type": [["stable_diffusion", "moss_image", "krea2"]],
+            }, ["CLIP"]),
+            "VAELoader": schema({"vae_name": [["moss_image_vae_fp32.safetensors"]]}, ["VAE"]),
+            "MOSSStreamFP32": schema({"model": ["MODEL"]}, ["MODEL"]),
+            "EmptyFlux2LatentImage": schema({"width": ["INT"], "height": ["INT"], "batch_size": ["INT"]}, ["LATENT"]),
+            "CLIPTextEncode": schema({"text": ["STRING"], "clip": ["CLIP"]}, ["CONDITIONING"]),
+            "ModelSamplingAuraFlow": schema({"model": ["MODEL"], "shift": ["FLOAT"]}, ["MODEL"]),
+            "SkipLayerGuidanceDiTSimple": schema({
+                "model": ["MODEL"], "double_layers": ["STRING"], "single_layers": ["STRING"],
+                "start_percent": ["FLOAT"], "end_percent": ["FLOAT"],
+            }, ["MODEL"]),
+            "KSampler": schema({
+                "model": ["MODEL"], "positive": ["CONDITIONING"], "negative": ["CONDITIONING"],
+                "latent_image": ["LATENT"], "cfg": ["FLOAT"], "denoise": ["FLOAT"], "steps": ["INT"], "seed": ["INT"],
+                "sampler_name": [["euler"]], "scheduler": [["sgm_uniform"]],
+            }, ["LATENT"]),
+            "VAEDecode": schema({"samples": ["LATENT"], "vae": ["VAE"]}, ["IMAGE"]),
+            "SaveImage": schema({"images": ["IMAGE"], "filename_prefix": ["STRING"]}, []),
+        }
+        result = build_family_workflow("moss", "t2i", {"prompt": "glass greenhouse"}, object_info=info)
+        self.assertFalse(nodes(result.workflow, "MOSSCaptionHelper"))
+        self.assertNotIn("MOSSCaptionHelper", result.required_node_types)
+        _, te = one(result.workflow, "AIStudioTextEncoderLoader")
+        self.assertEqual(te["type"], "moss_image")
+        self.assertEqual(te["clip_name"], "qwen3.5_9b_moss_image_sft_bf16.safetensors")
+        self.assertEqual(WorkflowGraph(result.workflow).validate_against_object_info(info), [])
+        # Non-default caption task still wires MOSSCaptionHelper explicitly.
+        layout_result = build_family_workflow(
+            "moss", "t2i", {"prompt": "glass greenhouse", "caption_task": "layout"}, object_info=info,
+        )
+        self.assertTrue(nodes(layout_result.workflow, "MOSSCaptionHelper"))
+
     def test_krea_guides_concept_slider_and_explicit_textfusion(self):
         graph = build("krea2", "reference", reference_images=FOUR_IMAGES,
                       concept_sliders=[{"description": "brushwork", "value": 2.5}]).workflow

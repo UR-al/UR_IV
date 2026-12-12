@@ -76,8 +76,13 @@ def build(mode, params, object_info=None):
     model = linked(graph, "UNETLoader", unet_name=asset("moss_unet", "moss_image_sft_bf16.safetensors",
                    ("moss_image_sft*.safetensors",), "UNETLoader", "unet_name"),
                    weight_dtype="default")
-    clip = linked(graph, "CLIPLoader", clip_name=asset("moss_clip", "qwen3.5_9b_moss_image_sft_bf16.safetensors",
-                  ("*9b*moss*image*.safetensors",), "CLIPLoader", "clip_name"), type="moss_image", device="default")
+    if object_info is not None and "AIStudioTextEncoderLoader" in object_info:
+        clip_name = asset("moss_clip", "qwen3.5_9b_moss_image_sft_bf16.safetensors",
+                          ("*9b*moss*image*.safetensors",), "AIStudioTextEncoderLoader", "clip_name")
+        clip = linked(graph, "AIStudioTextEncoderLoader", clip_name=clip_name, type="moss_image")
+    else:
+        clip = linked(graph, "CLIPLoader", clip_name=asset("moss_clip", "qwen3.5_9b_moss_image_sft_bf16.safetensors",
+                      ("*9b*moss*image*.safetensors",), "CLIPLoader", "clip_name"), type="moss_image", device="default")
     vae = linked(graph, "VAELoader", vae_name=asset("moss_vae", "moss_image_vae_fp32.safetensors",
                  ("moss*vae*.safetensors",), "VAELoader", "vae_name"))
     vae = apply_vae_compile(graph, vae, params, object_info)
@@ -125,12 +130,20 @@ def build(mode, params, object_info=None):
         if params.get("layout_boxes") and use_source_canvas(source, params):
             raise CreatorWorkflowError("Pixel layout_boxes in an image edit require source_size or size")
         text = _layout(graph, params, text, width, height)
-    caption_inputs = dict(caption=text, task=task, resolution=resolution)
-    if task == "colorize":
-        if scaled is None:
-            raise CreatorWorkflowError("colorize requires an input image")
-        caption_inputs["image"] = scaled
-    caption = linked(graph, "MOSSCaptionHelper", **caption_inputs)
+    use_caption_helper = (
+        task != "default"
+        or object_info is None
+        or "MOSSCaptionHelper" in object_info
+    )
+    if use_caption_helper:
+        caption_inputs = dict(caption=text, task=task, resolution=resolution)
+        if task == "colorize":
+            if scaled is None:
+                raise CreatorWorkflowError("colorize requires an input image")
+            caption_inputs["image"] = scaled
+        caption = linked(graph, "MOSSCaptionHelper", **caption_inputs)
+    else:
+        caption = text
     negative_text = _text(params.get("negative_prompt", ""), "negative_prompt", required=False)
     if flag(params, "i2i_vision_prompt"):
         if scaled is None:
@@ -162,7 +175,7 @@ def build(mode, params, object_info=None):
     output = add_image_output(graph, image, prefix, params)
     metadata = dict(controls, **dimension_metadata(params, dims, source, mask),
                     uses_reference_image=bool(filenames), i2i_reference=adapter_edit)
-    custom = ("MOSSStreamFP32", "MOSSi2iReference", "MOSSi2iTextEncode", "MOSSCaptionHelper",
+    custom = ("AIStudioTextEncoderLoader", "MOSSStreamFP32", "MOSSi2iReference", "MOSSi2iTextEncode", "MOSSCaptionHelper",
               "SnapRefMossAdvanced", "MOSSImageLayoutStudio", "MossSpectrumKSampler",
               "PathchSageAttentionKJ", "TorchCompileModelAdvanced", "TorchCompileVAE",
               "LanPaint_KSampler", "URIVClothingComposite", "GemmaMossClothingComposite")

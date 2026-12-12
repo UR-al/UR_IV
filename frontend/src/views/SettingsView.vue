@@ -626,23 +626,23 @@
                     type="button"
                     class="btn-pill compact"
                     :disabled="runtimeMutationDisabled(engineId)"
-                    title="PyTorch cuDNN SDPA 무손실 + cuDNN Conv 벤치마크 (대형 모델 포함 안전)"
-                    @click="applyComfyLosslessArgs('--use-pytorch-cross-attention --fast autotune')"
-                  >무손실 기본 (SDPA + Autotune)</button>
+                    title="Anima · MOSS · Krea2 등 DiT 모델 권장 (VRAM 여유 시 풀 상주, 32GB 초과 대형 모델은 자동 CPU 오프로드로 OOM 방지)"
+                    @click="applyComfyLosslessArgs('--use-pytorch-cross-attention --disable-dynamic-vram')"
+                  >무손실 DiT · 32GB 권장 (OOM 방지)</button>
                   <button
                     type="button"
                     class="btn-pill compact"
                     :disabled="runtimeMutationDisabled(engineId)"
-                    title="SDXL·VAE Conv2d 최적화용 channels-last 메모리 레이아웃 추가 (완전 무손실)"
-                    @click="applyComfyLosslessArgs('--use-pytorch-cross-attention --fast autotune --force-channels-last')"
+                    title="SDXL·VAE Conv2d 최적화용 channels-last + autotune (완전 무손실)"
+                    @click="applyComfyLosslessArgs('--use-pytorch-cross-attention --disable-dynamic-vram --fast autotune --force-channels-last')"
                   >SDXL · VAE 특화 (+channels-last)</button>
                   <button
                     type="button"
                     class="btn-pill compact"
                     :disabled="runtimeMutationDisabled(engineId)"
-                    title="32GB 이상 VRAM에서 모델 CPU 스왑 제거 + channels-last (대형 영상 모델 실행 시 VRAM 주의)"
-                    @click="applyComfyLosslessArgs('--use-pytorch-cross-attention --highvram --fast autotune --force-channels-last')"
-                  >무손실 32GB 상주 (+highvram)</button>
+                    title="소형 모델(Anima/SDXL)만 단독 실행 시 VRAM 강제 상주 (Krea2/MOSS/H3는 32GB에서 OOM 위험)"
+                    @click="applyComfyLosslessArgs('--use-pytorch-cross-attention --highvram')"
+                  >소형 모델 전용 (+highvram)</button>
                 </div>
               </section>
 
