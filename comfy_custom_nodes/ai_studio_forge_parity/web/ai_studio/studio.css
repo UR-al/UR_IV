@@ -353,9 +353,33 @@ textarea.ais-negative { min-height: 34px; overflow: hidden; }
   white-space: pre-wrap;
   flex-shrink: 0;
 }
-.ais-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 12px; }
-.ais-stage-img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.ais-stage { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 10px 12px; }
+.ais-stage-img { width: 100%; flex: 1; min-height: 0; object-fit: contain; display: block; }
 .ais-stage-img.zoomable { cursor: zoom-in; }
+.ais-stage-xyz {
+  width: 100%;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: #232018;
+  border: 1px solid #8a6a2f;
+  color: #f5deb3;
+  font-size: 12px;
+  min-width: 0;
+}
+.ais-stage-xyz-idx {
+  flex-shrink: 0;
+  background: #8a6a2f;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+.ais-stage-xyz-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .ais-stage-empty {
   height: 100%;
   aspect-ratio: 832 / 1216;
@@ -379,6 +403,7 @@ textarea.ais-negative { min-height: 34px; overflow: hidden; }
   min-height: 100px;
 }
 .ais-thumb {
+  position: relative;
   width: 62px;
   height: 90px;
   background: #232323;
@@ -390,6 +415,20 @@ textarea.ais-negative { min-height: 34px; overflow: hidden; }
 }
 .ais-thumb.sel { border: 2px solid #60a5fa; }
 .ais-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ais-thumb-xyz {
+  position: absolute;
+  left: 3px;
+  bottom: 3px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(20, 18, 12, 0.85);
+  border: 1px solid #8a6a2f;
+  color: #f3d9a6;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.4;
+  pointer-events: none;
+}
 .ais-buttons {
   display: flex;
   justify-content: center;
@@ -414,10 +453,64 @@ textarea.ais-negative { min-height: 34px; overflow: hidden; }
 .ais-took { color: #c9c9c9; font-size: 12px; font-weight: 400; white-space: nowrap; }
 
 /* EXIF panel */
-.ais-exif { background: #2b2b2b; border: 1px solid #3d3d3d; }
+.ais-exif { background: #242424; border: 1px solid #3d3d3d; }
 .ais-exif-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; overflow-y: auto; }
-.ais-exif-image { width: 100%; height: 300px; flex-shrink: 0; object-fit: contain; background: #232323; border-radius: 4px; display: block; }
-.ais-exif-name { color: #c9c9c9; font-size: 12px; overflow-wrap: anywhere; flex-shrink: 0; }
+.ais-exif-hero { display: flex; align-items: center; gap: 10px; padding: 7px 8px; background: #1d1d1d; border: 1px solid #363636; border-radius: 7px; flex-shrink: 0; }
+.ais-exif-hero-col { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
+.ais-exif-hero-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.ais-exif-image { object-fit: contain; background: #181818; border-radius: 5px; display: block; cursor: pointer; border: 1px solid #383838; }
+.ais-exif-image.compact { width: 60px; height: 80px; flex-shrink: 0; object-fit: cover; }
+.ais-exif-image.big { width: 100%; height: 240px; flex-shrink: 0; }
+.ais-exif-name { color: #e2e2e2; font-size: 12px; font-weight: 600; overflow-wrap: anywhere; flex-shrink: 0; }
+.ais-exif-quick { display: flex; flex-wrap: wrap; gap: 4px; }
+.ais-exif-qchip { background: #2a2a2a; border: 1px solid #424242; border-radius: 4px; padding: 1px 6px; font-size: 10.5px; color: #c8c8c8; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ais-exif-pin-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.ais-exif-pin { background: #2a2a2a; border: 1px solid #4d4d4d; border-radius: 999px; color: #d4d4d4; font-size: 11px; padding: 2px 8px; white-space: nowrap; flex-shrink: 0; }
+.ais-exif-pin:hover { border-color: #8a6a2f; color: #fff; }
+.ais-exif-pin.on { background: #4a3816; border-color: #c2953c; color: #ffe9b8; font-weight: 700; }
+.ais-exif-card { background: #1d1d1d; border: 1px solid #363636; border-radius: 7px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
+.ais-exif-card.changed-box { border-color: #b48a3e; }
+.ais-exif-card-h { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11.5px; font-weight: 700; color: #dcdcdc; }
+.ais-exif-xyz-card { background: #211c13; border-color: #8a6a2f; }
+.ais-exif-xyz-card .ais-exif-card-h { color: #f3d9a6; }
+.ais-exif-xyz-axes { display: flex; flex-direction: column; gap: 4px; }
+.ais-exif-xyz-row { display: flex; align-items: center; gap: 6px; font-size: 12px; min-width: 0; }
+.ais-exif-xyz-letter { background: #8a6a2f; color: #fff; font-size: 10.5px; font-weight: 700; border-radius: 4px; padding: 1px 6px; flex-shrink: 0; }
+.ais-exif-xyz-type { color: #d8c7a8; font-size: 11.5px; flex-shrink: 0; }
+.ais-exif-xyz-val { color: #fff4db; overflow-wrap: anywhere; }
+.ais-exif-diff-card { background: #18231d; border-color: #2f6f4f; }
+.ais-exif-diff-card .ais-exif-card-h { color: #a7f3d0; }
+.ais-exif-diff-list { display: flex; flex-direction: column; gap: 4px; }
+.ais-exif-diff-item { display: flex; flex-direction: column; gap: 1px; padding: 4px 7px; border-radius: 5px; background: #131c17; border: 1px solid #295740; font-size: 11.5px; }
+.ais-exif-diff-item.seed { opacity: 0.72; border-color: #353535; background: #1b1b1b; }
+.ais-exif-diff-k { font-size: 10.5px; font-weight: 700; color: #86efac; }
+.ais-exif-diff-item.seed .ais-exif-diff-k { color: #a8a8a8; }
+.ais-exif-diff-v { color: #e2e8f0; overflow-wrap: anywhere; line-height: 1.35; }
+.ais-exif-old { color: #9ca3af; text-decoration: line-through; }
+.ais-exif-new { color: #fef08a; }
+.ais-exif-lora-list { display: flex; flex-direction: column; gap: 4px; }
+.ais-exif-lora-row { display: flex; align-items: center; gap: 5px; padding: 3px 6px; border-radius: 5px; background: #252525; border: 1px solid #343434; font-size: 11.5px; min-width: 0; }
+.ais-exif-lora-row.changed { border-color: #eab308; background: #292313; }
+.ais-exif-lora-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #ececec; }
+.ais-exif-tag { font-size: 10px; padding: 1px 5px; border-radius: 4px; flex-shrink: 0; font-family: ui-monospace, Consolas, monospace; }
+.ais-exif-tag.mix { background: #1e3a5f; color: #bfdbfe; border: 1px solid #3b82f6; }
+.ais-exif-tag.routed { background: #3b2252; color: #e9d5ff; border: 1px solid #9333ea; }
+.ais-exif-lora-w { color: #fde68a; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.ais-exif-runtime { display: flex; flex-direction: column; gap: 2px; padding: 5px 7px; border-radius: 5px; background: #17202b; border: 1px solid #2b4562; font-size: 11px; }
+.ais-exif-runtime.changed { border-color: #eab308; background: #282212; }
+.ais-exif-rt-k { font-weight: 700; color: #93c5fd; font-size: 10.5px; }
+.ais-exif-rt-v { color: #e2e8f0; font-family: ui-monospace, Consolas, monospace; overflow-wrap: anywhere; line-height: 1.4; }
+.ais-exif-kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+.ais-exif-kv { display: flex; flex-direction: column; gap: 1px; padding: 4px 7px; border-radius: 5px; background: #252525; border: 1px solid #333; min-width: 0; }
+.ais-exif-kv.changed { border-color: #eab308; background: #2b2413; }
+.ais-exif-k { font-size: 10px; color: #9ca3af; }
+.ais-exif-kv.changed .ais-exif-k { color: #fde047; font-weight: 700; }
+.ais-exif-v { font-size: 11.5px; color: #f0f0f0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ais-exif-copy { background: #2b2b2b; border: 1px solid #4a4a4a; border-radius: 5px; color: #cfcfcf; font-size: 10.5px; padding: 1px 7px; }
+.ais-exif-copy:hover { border-color: #60a5fa; color: #fff; }
+.ais-exif-neg-title { color: #fca5a5; }
+.ais-exif-prompt { font-size: 11.5px; line-height: 1.5; color: #e5e5e5; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 120px; overflow-y: auto; }
+.ais-exif-prompt.neg { color: #d6b8b8; max-height: 80px; }
 .ais-exif-entry { flex: 1 0 200px; min-height: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
 .ais-exif-fold { flex-shrink: 0; font-size: 12px; color: #c9c9c9; }
 .ais-exif-fold summary { cursor: pointer; padding: 2px 0; }

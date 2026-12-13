@@ -239,9 +239,11 @@ export class ResultView {
     else box.scrollLeft = target;
   }
 
-  /** Tells the EXIF panel which image is picked now. */
+  /** Tells the EXIF panel which image (and session record, e.g. XYZ cell labels) is picked now. */
   announce() {
-    this.ctx.selected?.(this.view.gallery[this.view.selected] || null);
+    const image = this.view.gallery[this.view.selected] || null;
+    const record = image ? this.records.get(refKey(image)) || null : null;
+    this.ctx.selected?.(image, record);
   }
 
   onStudioEvent(type, payload) {
@@ -355,6 +357,7 @@ export class ResultView {
     if (!this.stage) return;
     let src = "";
     let zoom = null; // what a click on the image opens big (`ref`: what `follow` picks); the live step preview opens nothing
+    let xyzCaption = null;
     let text = this.running ? "생성 중 미리보기 (중간 단계)" : "선택한 이미지";
     if (this.running && this.previewUrl && this.view.tab === "preview") src = this.previewUrl;
     else if (this.view.tab === "grid") {
@@ -363,23 +366,33 @@ export class ResultView {
         zoom = { items: [{ url: src }], index: 0 };
       } else text = "XYZ 격자 없음";
     } else if (this.view.gallery[this.view.selected]) {
-      src = this.ctx.imageUrl(this.view.gallery[this.view.selected]);
+      const pickedRef = this.view.gallery[this.view.selected];
+      src = this.ctx.imageUrl(pickedRef);
       zoom = { items: this.view.gallery.map((ref) => ({ url: this.ctx.imageUrl(ref), ref })), index: this.view.selected };
+      const xyz = this.records.get(refKey(pickedRef))?.xyz;
+      if (xyz?.text) {
+        xyzCaption = h("div", { class: "ais-stage-xyz", "data-stage-xyz": "" },
+          h("span", { class: "ais-stage-xyz-idx" }, `칸 ${xyz.index}/${xyz.total}`),
+          h("span", { class: "ais-stage-xyz-txt" }, xyz.text));
+      }
     }
     const img = src
       ? h("img", { class: `ais-stage-img ${zoom ? "zoomable" : ""}`, src, alt: "결과 이미지", title: zoom ? "클릭하면 확대" : undefined,
         onClick: zoom ? () => openLightbox(zoom.items, zoom.index, undefined, { onShow: (item) => this.follow(item.ref) }) : undefined })
       : null;
-    this.stage.replaceChildren(img || h("div", { class: "ais-stage-empty" }, text));
+    this.stage.replaceChildren(...(img ? [xyzCaption, img].filter(Boolean) : [h("div", { class: "ais-stage-empty" }, text)]));
   }
 
   gallery() {
-    return h("div", { class: "ais-gallery", tabindex: "0", "aria-label": GALLERY_LABEL }, this.view.gallery.map((ref, index) =>
-      h("button", { type: "button", class: `ais-thumb ${index === this.view.selected ? "sel" : ""}`, title: ref.filename, "aria-label": ref.filename,
+    return h("div", { class: "ais-gallery", tabindex: "0", "aria-label": GALLERY_LABEL }, this.view.gallery.map((ref, index) => {
+      const xyz = this.records.get(refKey(ref))?.xyz;
+      return h("button", { type: "button", class: `ais-thumb ${index === this.view.selected ? "sel" : ""}`, title: ref.filename, "aria-label": ref.filename,
         onClick: () => {
           this.pick(index);
           if (!this.holdsFocus()) this.focusGallery(); // where a click does not focus a button (Safari)
         } },
-      h("img", { src: this.ctx.imageUrl(ref, true), loading: "lazy", alt: "" }))));
+      h("img", { src: this.ctx.imageUrl(ref, true), loading: "lazy", alt: "" }),
+      xyz ? h("span", { class: "ais-thumb-xyz", title: `칸 ${xyz.index}/${xyz.total} · ${xyz.text}` }, `#${xyz.index}`) : null);
+    }));
   }
 }

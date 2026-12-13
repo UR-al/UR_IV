@@ -308,7 +308,7 @@ function contextFor(comfyClass) {
       boxPreset: presets.boxPreset,
     };
   }
-  if (comfyClass === RESULT) return { imageUrl, action: galleryAction, selected: (image) => emit("selected", { image }) };
+  if (comfyClass === RESULT) return { imageUrl, action: galleryAction, selected: (image, record) => emit("selected", { image, record }) };
   if (comfyClass === EXIF) return { imageUrl, readImage, pullSettings };
   return { choices, loraBrowser, plan: (body) => route("/xyz/plan", body), getState: () => viewOf(PANEL)?.getState() || {} };
 }

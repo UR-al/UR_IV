@@ -114,6 +114,34 @@ function imageSeed(state, index) {
   return s.forge_like.master && s.forge_like.noise && !inpaintByDetailer(s) ? s.seed + index : s.seed;
 }
 
+/** Human-readable XYZ cell metadata `{index, total, axes: [{letter, type, value, full}], text}` for gallery & EXIF diffing. */
+function xyzCellInfo(job, slot) {
+  if (job?.kind !== "xyz" || !job.plan) return null;
+  const { cells = [], labels = {}, infotext_extra: extra = {} } = job.plan;
+  const cell = cells[slot];
+  if (!cell) return null;
+  const axes = [];
+  for (const [letter, idx] of [["x", cell.ix], ["y", cell.iy], ["z", cell.iz]]) {
+    const upper = letter.toUpperCase();
+    const type = extra[`${upper} Type`];
+    const list = Array.isArray(labels[letter]) ? labels[letter] : [];
+    if (!type && list.length < 2) continue;
+    const rawLabel = String(list[idx] ?? "");
+    const axisName = type || upper;
+    const prefix = `${axisName}: `;
+    const value = rawLabel.startsWith(prefix) ? rawLabel.slice(prefix.length) : rawLabel;
+    const full = rawLabel.startsWith(prefix) || !axisName ? rawLabel : `${axisName}: ${value}`;
+    axes.push({ letter: upper, type: axisName, value, full });
+  }
+  if (!axes.length) return null;
+  return {
+    index: slot + 1,
+    total: cells.length,
+    axes,
+    text: axes.map((a) => a.full).join("  ·  "),
+  };
+}
+
 /** The labels of the plot's axes whose columns all build one prompt: a switch off, a file not picked, a node this workflow lacks. */
 function idleAxes(plan, built, roleIds) {
   const saved = new Set([roleIds.save, roleIds.post_save].map(String));
@@ -637,10 +665,11 @@ export class RunController {
     const images = ok ? entry.images : [];
     if (ok && entry.startedAt) job.durations.push(this.now() - entry.startedAt);
     if (images.length && (job.kind !== "xyz" || job.xyzOptions?.include_images)) {
+      const xyz = xyzCellInfo(job, entry.slot);
       const items = images.map((image, index) => {
-        if (!entry.state) return { image, record: null };
+        if (!entry.state) return { image, record: xyz ? { xyz } : null };
         const seed = imageSeed(entry.state, index);
-        return { image, record: { state: { ...entry.state, seed }, seed } };
+        return { image, record: { state: { ...entry.state, seed }, seed, ...(xyz ? { xyz } : {}) } };
       });
       this.emit("images", { items, replace: this.takeReplace(job) });
     }
