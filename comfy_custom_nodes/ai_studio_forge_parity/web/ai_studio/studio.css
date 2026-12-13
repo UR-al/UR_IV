@@ -552,6 +552,9 @@ textarea.ais-exif-text { flex: 1; width: 100%; resize: none; line-height: 1.45; 
 .ais-xopts { display: flex; flex-direction: column; gap: 9px; border-top: 1px solid #3a3a3a; padding-top: 10px; }
 .ais-estimate { min-width: 90px; text-align: center; }
 .ais-xyz-error { color: #fca5a5; font-size: 12px; white-space: pre-wrap; }
+.ais-xyz-mix-wrap { display: flex; flex-direction: column; gap: 6px; }
+.ais-xyz-mix-order { color: #f3d9a6; overflow-wrap: anywhere; }
+.ais-xyz-mix-presets { display: flex; flex-wrap: wrap; gap: 4px; }
 .ais-lx-row { background: #1d1d1d; border: 1px solid #3d3d3d; border-radius: 6px; padding: 8px; display: flex; flex-direction: column; gap: 7px; }
 .ais-lx-row.base { border-color: #8a6a2f; }
 .ais-lx-row .ais-f { background: #161616; }

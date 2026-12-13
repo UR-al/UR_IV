@@ -1,0 +1,173 @@
+"""X/Y/Z "[LoRA Mix] 비중" axis: sweep per-LoRA mix shares/ratios across grid columns.
+
+Supported column formats:
+1. Positional ratios (`:` or `/` separated, matching the enabled mixed LoRAs from top to bottom):
+   - ``1:0, 1:0.5, 1:1, 0.5:1, 0:1`` (2 LoRAs)
+   - ``1:1:0, 1:0.5:0.5, 0.5:1:1`` (3 LoRAs)
+2. Named shares (`+` separated, matching LoRA name, file stem, or short name, case-insensitive):
+   - ``ena:1.5+uyouu:0.5`` or ``ena=1.5+uyouu=0.5``
+   - ``ena, ena+uyouu, uyouu`` (named without weight -> 1.0 for listed LoRAs, 0.0 for unlisted mixed LoRAs)
+3. ``없음`` / ``none`` / ``0``: sets all mixed LoRAs to share 0.0 (base model without mixed LoRAs).
+
+Pure Python (no ComfyUI / torch).
+"""
+from __future__ import annotations
+
+import math
+import re
+from typing import Iterable
+
+from .studio_state import (
+    LORA_MIX_SHARE_MAX,
+    LORA_MIX_SHARE_MIN,
+    effective_mix_group,
+    effective_mix_share,
+    normalize_lora_mix,
+)
+
+AXIS_ID = "lora_mix_shares"
+NONE_WORDS = frozenset({"없음", "none", "-"})
+_PREFIX = "[LoRA Mix] 비중"
+_POS_SPLIT_RE = re.compile(r"[:/]")
+_PURE_RATIO_RE = re.compile(r"^\s*\d+(?:\.\d+)?(?:\s*[:/]\s*\d+(?:\.\d+)?)*\s*$")
+
+
+class LoraMixAxisError(ValueError):
+    pass
+
+
+def _short_stem(name: str) -> str:
+    base = re.split(r"[\\/]", str(name or "").strip())[-1]
+    return re.sub(r"\.(safetensors|ckpt|pt|pth|bin|sft)$", "", base, flags=re.IGNORECASE)
+
+
+def mixed_members(state: dict) -> list[dict]:
+    """Ordered enabled list LoRAs participating in LoRA Mix when the axis runs (`lora_mix.on` forced True)."""
+    mix = normalize_lora_mix({**(state.get("lora_mix") or {}), "on": True})
+    members: list[dict] = []
+    seen: set[str] = set()
+    for item in state.get("loras") or ():
+        if not isinstance(item, dict) or not item.get("on"):
+            continue
+        name = str(item.get("name") or "").strip()
+        if not name or name in seen:
+            continue
+        group = effective_mix_group(name, mix)
+        if not group:
+            continue
+        seen.add(name)
+        members.append({
+            "name": name,
+            "stem": _short_stem(name),
+            "strength": float(item.get("strength", 1.0)),
+            "group": group,
+            "default_share": effective_mix_share(name, mix),
+        })
+    return members
+
+
+def _parse_weight(text: str, raw_col: str) -> float:
+    try:
+        val = float(text.strip())
+    except ValueError:
+        raise LoraMixAxisError(f'{_PREFIX}: "{raw_col}" 의 비중 "{text.strip()}" 이(가) 숫자가 아니에요') from None
+    if not math.isfinite(val) or val < LORA_MIX_SHARE_MIN or val > LORA_MIX_SHARE_MAX:
+        raise LoraMixAxisError(
+            f'{_PREFIX}: "{raw_col}" 의 비중은 {LORA_MIX_SHARE_MIN:g}~{LORA_MIX_SHARE_MAX:g} 사이여야 해요'
+        )
+    return val
+
+
+def _match_member(query: str, members: list[dict], raw_col: str) -> dict:
+    key = query.strip().casefold()
+    if not key:
+        raise LoraMixAxisError(f'{_PREFIX}: "{raw_col}" 에 LoRA 이름이 비었어요')
+    # 1) 1-based index `#1`, `#2`
+    if key.startswith("#") and key[1:].isdigit():
+        idx = int(key[1:]) - 1
+        if 0 <= idx < len(members):
+            return members[idx]
+    # 2) Exact name or stem match
+    exact = [m for m in members if key in (m["name"].casefold(), m["stem"].casefold())]
+    if len(exact) == 1:
+        return exact[0]
+    # 3) Substring match on stem or full name
+    sub = [m for m in members if key in m["stem"].casefold() or key in m["name"].casefold()]
+    if len(sub) == 1:
+        return sub[0]
+    if len(sub) > 1:
+        names = ", ".join(m["stem"] for m in sub)
+        raise LoraMixAxisError(f'{_PREFIX}: "{query}" 가 여러 LoRA({names})와 겹쳐요. 조금 더 길게 적어 주세요')
+    available = ", ".join(m["stem"] for m in members)
+    raise LoraMixAxisError(f'{_PREFIX}: "{query}" 는 현재 믹스 대상 LoRA({available})에 없어요')
+
+
+def parse_column(text: str, members: list[dict]) -> dict[str, float]:
+    """Parse one XYZ column string into ``{member_name: share_float}`` for every member in ``members``."""
+    if not members:
+        raise LoraMixAxisError(f"{_PREFIX}: LoRA 카드에서 믹스할 LoRA를 최소 1개 이상 켜 주세요")
+    raw = str(text or "").strip()
+    if not raw:
+        raise LoraMixAxisError(f"{_PREFIX}: 빈 값이에요 (예: 1:0, 1:1, 0:1)")
+    if raw.casefold() in NONE_WORDS or raw == "0":
+        return {m["name"]: 0.0 for m in members}
+
+    # Mode 1: pure positional numbers `1:0`, `1:0.5`, `1/1`, etc. (no `+`)
+    if "+" not in raw and "=" not in raw and _PURE_RATIO_RE.match(raw):
+        parts = [p.strip() for p in _POS_SPLIT_RE.split(raw)]
+        if len(parts) != len(members):
+            names = " : ".join(m["stem"] for m in members)
+            raise LoraMixAxisError(
+                f'{_PREFIX}: 현재 믹스 대상 LoRA는 {len(members)}개({names})인데 "{raw}" 에는 {len(parts)}개가 적혔어요'
+            )
+        return {member["name"]: _parse_weight(part, raw) for member, part in zip(members, parts)}
+
+    # Mode 2: named tokens joined by `+` (`ena:1.5+uyouu:0.5`, `ena=1.5+uyouu=0.5`, or `ena+uyouu`)
+    tokens = [tok.strip() for tok in raw.split("+")]
+    if any(not tok for tok in tokens):
+        raise LoraMixAxisError(f'{_PREFIX}: "{raw}" 에 빈 항목이 있어요')
+    parsed_tokens: list[tuple[str, float | None]] = []
+    for tok in tokens:
+        if "=" in tok:
+            lhs, _, rhs = tok.rpartition("=")
+            weight = _parse_weight(rhs, raw)
+        elif ":" in tok:
+            lhs, _, rhs = tok.rpartition(":")
+            weight = _parse_weight(rhs, raw)
+        else:
+            lhs, weight = tok, None
+        member = _match_member(lhs, members, raw)
+        parsed_tokens.append((member["name"], weight))
+
+    # If any token omitted `:weight` (e.g. `ena` or `ena+uyouu`), unlisted members turn off (0.0);
+    # if all tokens gave explicit weights (e.g. `ena:1.5`), unlisted members keep their default share (or 0 if all listed).
+    any_implicit = any(w is None for _, w in parsed_tokens)
+    out = {
+        m["name"]: (0.0 if any_implicit else m["default_share"])
+        for m in members
+    }
+    for name, w in parsed_tokens:
+        out[name] = 1.0 if w is None else w
+    return out
+
+
+def check_columns(state: dict, values: Iterable[str]) -> list[dict]:
+    """Validate every column upfront before building cells; returns ``mixed_members(state)``."""
+    members = mixed_members(state)
+    if not members:
+        raise LoraMixAxisError(f"{_PREFIX}: LoRA 카드에서 믹스할 LoRA를 최소 1개 이상 켜 주세요")
+    for value in values:
+        parse_column(value, members)
+    return members
+
+
+def apply_column(cell: dict, members: list[dict], value: str) -> None:
+    """Write parsed per-LoRA shares into ``cell['lora_mix']['shares']``."""
+    shares_map = parse_column(value, members)
+    mix = dict(cell.get("lora_mix") or {})
+    new_shares = dict(mix.get("shares") or {})
+    for name, share in shares_map.items():
+        new_shares[name] = share
+    mix["shares"] = new_shares
+    mix["on"] = True
+    cell["lora_mix"] = mix

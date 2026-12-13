@@ -2,7 +2,8 @@
 // JSON in the node's hidden `xyz` widget. The grid itself is shown in the result column's "XYZ 격자" tab.
 // Pure ES module: nothing runs at import (ComfyUI also loads this file as an extension).
 import { guardCanvasKeys, h, keepScroll, numberBox, optionItems, pill, select } from "./studio_dom.js";
-import { LORA_MIX_NORMS } from "./lora_mix_plan.js";
+import { LORA_MIX_NORMS, effectiveMixGroup, normalizeLoraMix } from "./lora_mix_plan.js";
+import { rowFace } from "./lora_rows.js";
 import { extAxes } from "./studio_ext.js";
 import { CROSS_ATTN_MODES } from "./studio_logic.js";
 import { BLOCK_AXES, addBlockStyles, blockField } from "./xyz_blocks.js";
@@ -46,6 +47,7 @@ const FORGE_AXES = Object.freeze([
   ["routed_limit", "[Routed] 상한", "float", null],
   // LoRA Mix card settings & order-free DoRA multi-LoRA merge
   ["lora_mix_on", "[LoRA Mix] 켜기", "bool", null],
+  ["lora_mix_shares", "[LoRA Mix] 비중", "str", null],
   ["lora_mix_norm", "[LoRA Mix] 정규화 방식", "choice", null, LORA_MIX_NORMS],
   ["lora_mix_limit", "[LoRA Mix] 상한", "float", null],
   ["lora_mix_equalize", "[LoRA Mix] ||ΔW|| 크기 맞춤", "bool", null],
@@ -75,6 +77,7 @@ const TYPED_PLACEHOLDERS = {
   prompt_sr: '첫 값 = 찾을 글\n바꿀 글\n쉼표가 든 값은 "a, b"',
   prompt_order: 'a, b, c\n쉼표가 든 조각은 "a, b"',
   routed_artist: "ena, oro9, ena+oro9, 없음\n세기: ena:0.5 (적지 않은 작가·그 칸에 작가가 없는 파일은 끔)",
+  lora_mix_shares: "순서대로 비율: 1:0, 1:0.5, 1:1, 0.5:1, 0:1\n이름으로 지정: 작가A:1.5+작가B:0.5, 없음",
 };
 const TYPED_TITLE = "블록 대신 글자로 고치기 (한 줄에 하나, 쉼표로도 나눔)";
 const ESTIMATE_DELAY_MS = 400;
@@ -393,9 +396,56 @@ export class XyzView {
         select(types, entry.axis, (value) => this.pickAxis(index, value), { class: "ais-f ais-grow", "aria-label": `${LETTERS[index]} 종류` }),
         typedPill),
       spec.kind === "lora" ? this.loraBody(index)
-        : listed && !typed ? this.chipBody(index, spec)
-          : blocks && !typed ? this.blockBody(index, spec, blocks)
-            : this.textBody(index, spec));
+        : spec.id === "lora_mix_shares" ? this.mixSharesBody(index, spec)
+          : listed && !typed ? this.chipBody(index, spec)
+            : blocks && !typed ? this.blockBody(index, spec, blocks)
+              : this.textBody(index, spec));
+  }
+
+  /** Helper bar + value box for `[LoRA Mix] 비중`: shows active mixed LoRA order and 1-click ratio presets. */
+  mixSharesBody(index, spec) {
+    const state = this.ctx.getState?.() || {};
+    const mix = normalizeLoraMix({ ...(state.lora_mix || {}), on: true });
+    const members = (state.loras || []).filter((item) => item?.on && item?.name && effectiveMixGroup(item.name, mix));
+    const n = members.length;
+    const orderText = n
+      ? `순서: ${members.map((m, i) => `${i + 1}) ${rowFace(m.name, this.choices.loras).text}`).join("  :  ")}`
+      : "LoRA 카드에서 믹스할 LoRA를 먼저 켜 주세요";
+    let presets = [];
+    if (n === 2) {
+      presets = [
+        ["3단계 (1:0·1:1·0:1)", "1:0, 1:1, 0:1"],
+        ["5단계 그라데이션", "1:0, 1:0.5, 1:1, 0.5:1, 0:1"],
+        ["비중 강조 (1.5:0.5~0.5:1.5)", "1.5:0.5, 1:1, 0.5:1.5"],
+      ];
+    } else if (n >= 3) {
+      const solo = members.map((_, i) => members.map((__, j) => (i === j ? "1" : "0")).join(":")).join(", ");
+      const even = members.map(() => "1").join(":");
+      const boost = members.map((_, i) => members.map((__, j) => (i === j ? "2" : "1")).join(":")).join(", ");
+      presets = [
+        ["각자 단독 + 균등", `${solo}, ${even}`],
+        ["균등 + 각자 2배", `${even}, ${boost}`],
+      ];
+    } else if (n === 1) {
+      presets = [["0 ~ 1.5", "0, 0.5, 1, 1.5"]];
+    }
+    const box = this.textBody(index, spec);
+    const presetRow = presets.length
+      ? h("div", { class: "ais-xyz-mix-presets" }, presets.map(([label, val]) =>
+          h("button", {
+            type: "button",
+            class: "ais-mini",
+            title: val,
+            onClick: () => {
+              box.value = val;
+              this.set((s) => { s.axes[index].text = val; });
+            },
+          }, label)))
+      : null;
+    return h("div", { class: "ais-xyz-mix-wrap" },
+      h("div", { class: "ais-note ais-xyz-mix-order" }, orderText),
+      presetRow,
+      box);
   }
 
   /** The value box as text: an axis that has no list, and a list axis in 직접 입력. The key has the axis: other values start at the top. */

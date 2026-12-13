@@ -204,6 +204,21 @@ class PlanTests(unittest.TestCase):
             [("l2", True), ("l1", True), ("off", True), ("l2", False), ("l1", False), ("off", False)],
         )
 
+        # 4) [LoRA Mix] 비중: positional ratios (1:0 -> 1:0.5 -> 1:1 -> 0:1) & named shares (artist_a:1.5+artist_b:0.5)
+        ratio_plan = _plan(base, ("lora_mix_shares", "1:0, 1:0.5, 1:1, 0:1, artist_a:1.5+artist_b:0.5, 없음"))
+        self.assertEqual(ratio_plan.errors, [], ratio_plan.errors)
+        prompts = [c.state["prompt"] for c in ratio_plan.cells]
+        self.assertEqual(prompts[0], "1girl <lora:artist_a:1:mix=style>")  # 1:0 drops 0-share artist_b cleanly!
+        self.assertEqual(prompts[1], "1girl <lora:artist_a:1:mix=style> <lora:artist_b:0.4:mix=style>")  # 0.8 * 0.5 = 0.4
+        self.assertEqual(prompts[2], "1girl <lora:artist_a:1:mix=style> <lora:artist_b:0.8:mix=style>")
+        self.assertEqual(prompts[3], "1girl <lora:artist_b:0.8:mix=style>")  # 0:1 drops 0-share artist_a!
+        self.assertEqual(prompts[4], "1girl <lora:artist_a:1.5:mix=style> <lora:artist_b:0.4:mix=style>")
+        self.assertEqual(prompts[5], "1girl")  # 없음 drops all mixed LoRAs (base model comparison)
+
+        # Wrong count or empty mixed LoRAs refused cleanly
+        bad_count = _plan(base, ("lora_mix_shares", "1:0:1"))
+        self.assertTrue(any("[LoRA Mix] 비중" in err for err in bad_count.errors), bad_count.errors)
+
 
 if __name__ == "__main__":
     unittest.main()

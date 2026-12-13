@@ -48,7 +48,7 @@ from .studio_state import (ATTENTION_MODES, EXT_SCHEMA, NEGATIVE_SWITCH, effecti
                            effective_negative, effective_prompt, generation_size, inpaint_by_detailer, normalize_state,
                            single_prompt, without_pair_words)
 from .studio_wildcards import expand_state, uses_wildcards
-from . import xyz_lora, xyz_routed
+from . import xyz_lora, xyz_lora_mix, xyz_routed
 from .xyz_axes import AxisSpec, axis_by_id, ext_key
 from .xyz_values import parse_axis_values
 
@@ -339,6 +339,8 @@ def _apply(state: dict, axis: _Axis, value, search) -> None:
         xyz_lora.apply_column(state, axis.block, value)
     elif spec.id == xyz_routed.AXIS_ID:
         xyz_routed.apply_column(state, value)
+    elif spec.id == xyz_lora_mix.AXIS_ID:
+        xyz_lora_mix.apply_column(state, xyz_lora_mix.mixed_members(axis.block.get("_base") or state), value)
     elif spec.id == "denoising":
         _set_path(state, "hires.denoise" if state["tab"] == "t2i" else "i2i.denoise", value)
     elif spec.id == "dora_mode":
@@ -434,7 +436,7 @@ def _refusal(errors, axes) -> list:
 
 _CELL_LORA_TAG = re.compile(r"<lora:([^:>]+):([^>]+)>")
 _LORA_MIX_AXIS_IDS = frozenset({
-    "lora_mix_on", "lora_mix_norm", "lora_mix_limit", "lora_mix_equalize",
+    "lora_mix_on", "lora_mix_shares", "lora_mix_norm", "lora_mix_limit", "lora_mix_equalize",
     "lora_mix_emphasis", "lora_mix_fit", "lora_mix_dora",
 })
 
@@ -464,11 +466,14 @@ def _sync_cell_lora_mix(cell: dict, base_strengths: dict[str, float] | None = No
         group = effective_mix_group(name, mix)
         if has_base:
             w = effective_mix_weight(strengths[key], name, mix) if group else strengths[key]
+            if group and w == 0.0:
+                return ""
             clean_parts = [f"{w:g}"]
         suffix = [f"mix={group}"] if group else []
         return f"<lora:{name}:{':'.join(clean_parts + suffix)}>"
 
-    cell["prompt"] = _CELL_LORA_TAG.sub(rewrite, cell.get("prompt") or "")
+    updated = _CELL_LORA_TAG.sub(rewrite, cell.get("prompt") or "")
+    cell["prompt"] = re.sub(r" {2,}", " ", updated).strip()
 
 
 def _expand_wildcards(cells: list, wildcards, rng: random.Random) -> list:
@@ -495,11 +500,14 @@ def plan_xyz(state: dict, axes: list, options: dict, *, rng: random.Random, fami
     try:
         parsed = _read_axes(axes)
         routed_axis = sum(axis.spec.id == xyz_routed.AXIS_ID for axis in parsed)
+        mix_shares_axis = sum(axis.spec.id == xyz_lora_mix.AXIS_ID for axis in parsed)
         routed_limit_axis = any(axis.spec.id == "routed_limit" for axis in parsed)
         keep_routed = bool(routed_axis or routed_limit_axis)
         has_mix_axis = any(axis.spec.id in _LORA_MIX_AXIS_IDS for axis in parsed)
         if routed_axis > 1:
             raise _PlanError("[Routed] 작가: 한 축에만 쓸 수 있어요")
+        if mix_shares_axis > 1:
+            raise _PlanError("[LoRA Mix] 비중: 한 축에만 쓸 수 있어요")
         base = normalize_state(state)
         base_lora_strengths = {
             item["name"].strip(): item["strength"]
@@ -531,6 +539,12 @@ def plan_xyz(state: dict, axes: list, options: dict, *, rng: random.Random, fami
         if base["seed"] == -1 and not keep_minus1:
             base["seed"] = rng.randrange(SEED_RANGE)
         fixed = _fix_seed_axes(parsed, resolved, rng, keep_minus1)
+        if mix_shares_axis:
+            base_snapshot = copy.deepcopy(base)
+            for axis, values in zip(parsed, resolved):
+                if axis.spec.id == xyz_lora_mix.AXIS_ID:
+                    xyz_lora_mix.check_columns(base_snapshot, values)
+                    axis.block = {**axis.block, "_base": base_snapshot}
         base.update(single_prompt(prompt), loras=[])
         base = without_pair_words(base)  # the 2인 words are in the baked prompt: the cells add none again
         base = without_camera(base)  # so are the camera card's words and LoRA tag (pack 1.27.0)
@@ -561,7 +575,7 @@ def plan_xyz(state: dict, axes: list, options: dict, *, rng: random.Random, fami
         wildcards_missing = _expand_wildcards(cells, wildcards, rng) if wildcards is not None else []
         if loras is not None:
             _check_loras(cells, loras)
-    except (_PlanError, xyz_lora.LoraAxisError, xyz_routed.RoutedAxisError) as exc:
+    except (_PlanError, xyz_lora.LoraAxisError, xyz_routed.RoutedAxisError, xyz_lora_mix.LoraMixAxisError) as exc:
         return XyzPlan(errors=_refusal(exc.args, axes))
     return XyzPlan(
         cells=cells,

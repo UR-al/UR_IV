@@ -15,8 +15,18 @@
         <input v-if="definitionFor(axis)?.type === 'replace'" class="s-input" v-model="axis.search" placeholder="찾을 문자열 (S/R 검색어)" :aria-label="`${axis.name} 검색어`" />
         <CustomSelect v-if="definitionFor(axis)?.type === 'choice'" :model-value="''" :options="definitionFor(axis)?.choices || []"
           placeholder="서버에서 사용 가능한 값 추가" @update:model-value="value => addChoice(axis, String(value))" />
+        <div v-if="definitionFor(axis)?.presets?.length" class="axis-presets">
+          <button
+            v-for="preset in definitionFor(axis)?.presets"
+            :key="preset.label"
+            type="button"
+            class="btn-export axis-preset-btn"
+            :title="preset.values"
+            @click="axis.values = preset.values"
+          >{{ preset.label }}</button>
+        </div>
         <input v-if="axis.type" class="s-input" v-model="axis.values"
-          :placeholder="definitionFor(axis)?.type === 'replace' ? '대체값1, 대체값2 (검색어를 넣으면 원본 유지)' : '값1, 값2 또는 20-40:5'"
+          :placeholder="definitionFor(axis)?.placeholder || (definitionFor(axis)?.type === 'replace' ? '대체값1, 대체값2 (검색어를 넣으면 원본 유지)' : '값1, 값2 또는 20-40:5')"
           :aria-label="`${axis.name} 축 값`"
         />
         <small v-if="definitionFor(axis)?.min !== undefined" class="axis-note">허용 범위 {{ definitionFor(axis)?.min }}–{{ definitionFor(axis)?.max }}{{ ['Width', 'Height'].includes(axis.type) ? ' · 8 단위' : '' }}</small>
@@ -263,6 +273,8 @@ function exportCSV() {
 }
 .config-panel h3 { color: var(--text-primary); font-size: 14px; margin: 0; }
 .axis-config { display: flex; flex-direction: column; gap: 4px; }
+.axis-presets { display: flex; flex-wrap: wrap; gap: 4px; }
+.axis-preset-btn { padding: 3px 8px; font-size: 10.5px; }
 .axis-label { color: var(--accent); font-size: 12px; font-weight: var(--fw-bold); }
 .axes-fieldset { padding: 0; margin: 0; border: 0; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .axes-fieldset:disabled { opacity: .55; pointer-events: none; }

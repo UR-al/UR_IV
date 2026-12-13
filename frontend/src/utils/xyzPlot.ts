@@ -1,11 +1,18 @@
+export interface XYZAxisPreset {
+  label: string
+  values: string
+}
+
 export interface XYZAxisDefinition {
   id: string
   label: string
-  type: 'integer' | 'number' | 'choice' | 'replace'
+  type: 'integer' | 'number' | 'choice' | 'replace' | 'text'
   min?: number
   max?: number
   step?: number
   choices?: string[]
+  placeholder?: string
+  presets?: XYZAxisPreset[]
 }
 
 export function acceptCapabilityEvent(requestId: string, event: any): boolean {

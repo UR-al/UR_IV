@@ -80,6 +80,7 @@ AXES: tuple[AxisSpec, ...] = (
     _axis("routed_limit", "[Routed] 상한", "float", "routed.limit", 0.5),
     # LoRA Mix card settings & order-free DoRA multi-LoRA merge
     _axis("lora_mix_on", "[LoRA Mix] 켜기", "bool", "lora_mix.on", 0.5),
+    _axis("lora_mix_shares", "[LoRA Mix] 비중", "str", "lora_mix.shares", 0.5, "value", switches=_MIX_ON),
     _axis("lora_mix_norm", "[LoRA Mix] 정규화 방식", "choice", "lora_mix.norm", 0.5, values=MIX_NORMS, switches=_MIX_ON),
     _axis("lora_mix_limit", "[LoRA Mix] 상한", "float", "lora_mix.limit", 0.5, switches=_MIX_ON),
     _axis("lora_mix_equalize", "[LoRA Mix] ||ΔW|| 크기 맞춤", "bool", "lora_mix.equalize", 0.5, switches=_MIX_ON),

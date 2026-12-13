@@ -335,9 +335,24 @@ class XYZCapabilityTests(unittest.TestCase):
         cap = comfy_capabilities(schema)
         axis_ids = {axis["id"] for axis in cap["axes"]}
         self.assertTrue({
-            "routed_limit", "lora_mix_on", "lora_mix_norm", "lora_mix_limit",
+            "routed_limit", "lora_mix_on", "lora_mix_shares", "lora_mix_norm", "lora_mix_limit",
             "lora_mix_equalize", "lora_mix_emphasis", "lora_mix_fit", "lora_mix_dora",
         } <= axis_ids)
+
+        # 0) [LoRA Mix] 비중 sweeps ratios cleanly (1:0 -> 1:0.5 -> 1:1 -> 0:1 & named shares)
+        ratio_jobs = build_jobs(
+            {"prompt": "1girl, <lora:artist_a:1.00>, <lora:artist_b:0.80>", "width": 512, "height": 512, "seed": 42},
+            "anima-2.9b.safetensors",
+            [{"id": "lora_mix_shares", "values": ["1:0", "1:0.5", "1:1", "0:1", "artist_a:1.5+artist_b:0.5"]}],
+            cap,
+        )
+        self.assertEqual([j["prompt"] for j in ratio_jobs], [
+            "1girl, <lora:artist_a:1.00:mix=style>",
+            "1girl, <lora:artist_a:1.00:mix=style>, <lora:artist_b:0.40:mix=style>",
+            "1girl, <lora:artist_a:1.00:mix=style>, <lora:artist_b:0.80:mix=style>",
+            "1girl, <lora:artist_b:0.80:mix=style>",
+            "1girl, <lora:artist_a:1.50:mix=style>, <lora:artist_b:0.40:mix=style>",
+        ])
 
         # 1) LoRA Mix False vs True + limit/equalize/dora compilation
         base = {"prompt": "1girl, <lora:artist_a:1.00>, <lora:artist_b:0.80>", "width": 512, "height": 512, "seed": 42}
