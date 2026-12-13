@@ -591,6 +591,15 @@ test("defaultModel picks an Anima 2.9B UNET, the Qwen3 0.6B TE and the Qwen-Imag
   assert.equal(defaultModel("vaes", ["ae.safetensors", "anima_vae.safetensors", "qwen_image_vae.safetensors"]), "qwen_image_vae.safetensors");
   assert.equal(defaultModel("vaes", ["ae.safetensors", "anima_vae.safetensors"]), "anima_vae.safetensors");
   assert.equal(defaultModel("vaes", ["ae.safetensors"]), "");
+  // 12-02 user: generate with the VAE Anima is trained with. The real folder lists the anime decoder fine-tunes and the
+  // HDR decoder before it, and the old pattern took the first Qwen-Image name.
+  const realVaes = ["Qwen2D-Anime-dense_epoch_1.safetensors", "qwen_image_anime_decft_v1.safetensors",
+    "qwen_image_anime_decft_v1_sharp.safetensors", "qwen_image_vae_2dHDR_fp32.safetensors",
+    "qwen_image_vae_HDR_fp32.safetensors", "qwen_image_vae.safetensors"];
+  assert.equal(defaultModel("vaes", realVaes), "qwen_image_vae.safetensors");
+  assert.equal(defaultModel("vaes", ["sub\\qwen_image_vae.safetensors", "qwen_image_anime_decft_v1.safetensors"]),
+    "sub\\qwen_image_vae.safetensors");
+  assert.equal(defaultModel("vaes", ["qwen_image_anime_decft_v1.safetensors"]), "qwen_image_anime_decft_v1.safetensors");
   assert.equal(defaultModel("loras", ["anima.safetensors"]), "");
   assert.equal(defaultModel("unets", undefined), "");
 });

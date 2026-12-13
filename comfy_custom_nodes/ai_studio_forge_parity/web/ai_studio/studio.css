@@ -865,3 +865,77 @@ button.ais-lb-node:hover { background: #242424; }
 .ais-lb-menu-title { padding: 2px 6px 6px; color: #9a9a9a; font-size: 12px; }
 .ais-lb-menu button { text-align: left; padding: 6px 8px; background: #2a2a2a; border: 1px solid transparent; border-radius: 4px; color: inherit; font: inherit; cursor: pointer; }
 .ais-lb-menu button:hover, .ais-lb-menu button:focus-visible { background: #343434; border-color: #60a5fa; outline: none; }
+
+/* LoRA Mix card (right below the LoRA card in 공통 설정, lora_mix_view.js) */
+.ais-mix-head { padding: 6px 12px; }
+.ais-mix-title { cursor: pointer; user-select: none; }
+.ais-mix-badge {
+  font-size: 11px;
+  font-weight: 600;
+  color: #a8a8a8;
+  background: #242424;
+  border: 1px solid #444;
+  border-radius: 999px;
+  padding: 1px 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ais-mix-badge.on { color: #d8f3e3; background: #224735; border-color: #2f6f4f; }
+.ais-mix-body.idle { opacity: 0.65; }
+.ais-mix-limit-wrap { display: flex; flex-direction: column; gap: 5px; }
+.ais-mix-limit-wrap.dim { opacity: 0.5; }
+.ais-mix-range { flex: 1; min-width: 0; margin: 0; accent-color: #60a5fa; }
+.ais-mix-presets { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.ais-mix-preset {
+  background: #232323;
+  border: 1px solid #4a4a4a;
+  border-radius: 999px;
+  color: #d0d0d0;
+  font-size: 11px;
+  padding: 2px 9px;
+  font-variant-numeric: tabular-nums;
+}
+.ais-mix-preset:hover:not(:disabled) { border-color: #60a5fa; color: #fff; }
+.ais-mix-preset.on { background: #1d4f6e; border-color: #60a5fa; color: #eef6ff; font-weight: 700; }
+.ais-mix-opts { display: flex; flex-wrap: wrap; gap: 5px; }
+.ais-mix-opt {
+  background: #232323;
+  border: 1px solid #4a4a4a;
+  border-radius: 6px;
+  color: #c8c8c8;
+  font-size: 11.5px;
+  padding: 3px 9px;
+}
+.ais-mix-opt:hover { border-color: #777; color: #fff; }
+.ais-mix-opt.on { background: #244a38; border-color: #3f8a64; color: #eafff3; font-weight: 700; }
+.ais-mix-loras {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 8px;
+  background: #202020;
+  border: 1px solid #353535;
+  border-radius: 6px;
+}
+.ais-mix-lora-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 40px 104px;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+}
+.ais-mix-lora-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #e0e0e0; }
+.ais-mix-lora-name.missing { color: #fca5a5; }
+.ais-mix-lora-w { text-align: right; color: #a8a8a8; font-variant-numeric: tabular-nums; font-size: 11.5px; }
+.ais-mix-preview {
+  background: #1d1d1d;
+  border: 1px solid #3c4f44;
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #d8f3e3;
+  word-break: break-word;
+}
+.ais-mix-notes { display: flex; flex-direction: column; gap: 2px; }

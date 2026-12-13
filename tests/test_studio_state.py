@@ -437,6 +437,44 @@ class StudioStateTests(unittest.TestCase):
     def test_huge_integer_is_not_a_crash(self):
         self.assertEqual(ss.normalize_state({"cfg": 10 ** 400})["cfg"], 3.0)
 
+    def test_lora_mix_defaults_clamps_and_effective_prompt(self):
+        self.assertEqual(ss.normalize_state({})["lora_mix"], ss.DEFAULT_STATE["lora_mix"])
+        mix = ss.normalize_state({
+            "lora_mix": {
+                "on": True,
+                "norm": "L1",
+                "limit": 9.0,
+                "equalize": True,
+                "emphasis": "yes",
+                "fit": True,
+                "order_free_dora": False,
+                "apply_all": False,
+                "groups": {" a ": "Style!!", "b": "off", "bad": "!!!"},
+                "extra": 1,
+            }
+        })["lora_mix"]
+        self.assertEqual(mix, {
+            "on": True,
+            "norm": "l1",
+            "limit": 4.0,
+            "equalize": True,
+            "emphasis": False,
+            "fit": True,
+            "order_free_dora": False,
+            "apply_all": False,
+            "groups": {"a": "style", "b": "off"},
+        })
+        state = ss.normalize_state({
+            "prompt": "1girl",
+            "loras": [
+                {"on": True, "name": "a", "strength": 1.0},
+                {"on": True, "name": "b", "strength": 0.8},
+                {"on": True, "name": "c", "strength": 0.7},
+            ],
+            "lora_mix": {"on": True, "apply_all": True, "groups": {"b": "char", "c": "off"}},
+        })
+        self.assertEqual(ss.effective_prompt(state), "1girl <lora:a:1:mix=style> <lora:b:0.8:mix=char> <lora:c:0.7>")
+
 
 if __name__ == "__main__":
     unittest.main()

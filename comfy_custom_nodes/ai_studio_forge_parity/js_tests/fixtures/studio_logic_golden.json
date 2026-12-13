@@ -35,6 +35,17 @@
     "loras": [],
     "lora_base": 0,
     "lora_cross_attn": "끔",
+    "lora_mix": {
+      "on": false,
+      "norm": "l2",
+      "limit": 1.0,
+      "equalize": false,
+      "emphasis": false,
+      "fit": false,
+      "order_free_dora": true,
+      "apply_all": true,
+      "groups": {}
+    },
     "negpip": true,
     "moss_negpip": false,
     "attention": "launch",
@@ -3157,6 +3168,103 @@
         }
       },
       "expected": "1girl <lora:a:1.24945:rc=1:sh=0.61:mf=1> <lora:b:0.647383:rc=1:sh=1:mf=1>"
+    },
+    {
+      "state": {
+        "prompt": "1girl",
+        "loras": [
+          {
+            "on": true,
+            "name": "artist_a",
+            "strength": 1.0
+          },
+          {
+            "on": true,
+            "name": "artist_b",
+            "strength": 0.8
+          }
+        ],
+        "lora_mix": {
+          "on": true,
+          "norm": "l2",
+          "limit": 1.5,
+          "apply_all": true
+        }
+      },
+      "expected": "1girl <lora:artist_a:1:mix=style> <lora:artist_b:0.8:mix=style>"
+    },
+    {
+      "state": {
+        "prompt": "1girl",
+        "loras": [
+          {
+            "on": true,
+            "name": "artist_a",
+            "strength": 1.0
+          },
+          {
+            "on": true,
+            "name": "char_x",
+            "strength": 0.9
+          },
+          {
+            "on": true,
+            "name": "keep_raw",
+            "strength": 0.7
+          }
+        ],
+        "lora_mix": {
+          "on": true,
+          "apply_all": true,
+          "groups": {
+            "char_x": "char",
+            "keep_raw": "off"
+          }
+        }
+      },
+      "expected": "1girl <lora:artist_a:1:mix=style> <lora:char_x:0.9:mix=char> <lora:keep_raw:0.7>"
+    },
+    {
+      "state": {
+        "prompt": "1girl",
+        "loras": [
+          {
+            "on": true,
+            "name": "artist_a",
+            "strength": 1.0
+          },
+          {
+            "on": true,
+            "name": "artist_b",
+            "strength": 0.8
+          }
+        ],
+        "lora_mix": {
+          "on": true,
+          "apply_all": false,
+          "groups": {
+            "artist_b": "detail"
+          }
+        }
+      },
+      "expected": "1girl <lora:artist_a:1> <lora:artist_b:0.8:mix=detail>"
+    },
+    {
+      "state": {
+        "prompt": "1girl",
+        "loras": [
+          {
+            "on": true,
+            "name": "artist_a",
+            "strength": 1.0
+          }
+        ],
+        "lora_mix": {
+          "on": false,
+          "apply_all": true
+        }
+      },
+      "expected": "1girl <lora:artist_a:1>"
     }
   ],
   "effective_negative": [

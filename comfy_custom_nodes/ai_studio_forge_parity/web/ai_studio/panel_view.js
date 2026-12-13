@@ -5,6 +5,7 @@ import { dropBlockedExt, extMemory, renderExtensions } from "./ext_view.js";
 import { nodeInstalled, referenceBlock, renderReference } from "./reference_view.js";
 import { cameraBlock, cameraLoraMissing, renderCamera } from "./camera_view.js";
 import { addRoutedPick, renderRouted, routedBlock, routedFileBlock } from "./routed_view.js";
+import { renderLoraMix } from "./lora_mix_view.js";
 import { createAutocomplete } from "./studio_autocomplete.js";
 import { addSession, listedStem, replaceRow, rowFace } from "./lora_rows.js";
 import { hiresCard, hiresSizeText, postCard } from "./post_view.js";
@@ -203,6 +204,7 @@ export class PanelView {
       this.sizeText?.replaceChildren(hiresSizeText(this.state)); // no redraw: it would take the focus from the size boxes
       this.extMemory.cameraRefresh?.(); // the camera card's prompt line follows the prompt boxes and the LoRA card
       this.extMemory.routedRefresh?.(); // the Routed LoRA card's notes follow the prompt boxes
+      this.extMemory.loraMixRefresh?.(); // the LoRA Mix card's preview follows the LoRA card's strength edits
     }
   }
 
@@ -332,7 +334,7 @@ export class PanelView {
     boxes.forEach((box) => this.autocomplete?.attach(box)); // after the panel's own input handler: a picked tag is saved too
     const rows = boxes.map((box, index) => this.promptRow(s, keys[index], box));
     const prompt = card("프롬프트", negpip, rows, "ais-prompts");
-    return group("공통 설정", "#4b6a8f", "", h("div", { class: "ais-stack" }, prompt, this.modelCard(s), this.loraCard(s), postCard(s, this.postView())));
+    return group("공통 설정", "#4b6a8f", "", h("div", { class: "ais-stack" }, prompt, this.modelCard(s), this.loraCard(s), renderLoraMix(s, this.loraMixView()), postCard(s, this.postView())));
   }
 
   /**
@@ -521,6 +523,16 @@ export class PanelView {
     this.scheduleRender();
     if (picked && !listedStem(this.choices.loras, picked)) this.refreshLoras(); // a file newer than the panel's list
     return result;
+  }
+
+  /** What lora_mix_view.js draws with. */
+  loraMixView() {
+    return {
+      set: (mutate, rerender) => this.set(mutate, rerender),
+      memory: this.extMemory,
+      rerender: () => this.scheduleRender(),
+      loras: this.choices.loras || [],
+    };
   }
 
   /** What post_view.js draws with. */

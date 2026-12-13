@@ -386,7 +386,7 @@ test("the common cards and the extension groups stack one per line", async () =>
   const view = await listedPanel();
   const stacks = view.element.byClass("ais-stack");
   assert.equal(stacks.length, 2);
-  assert.deepEqual(stacks[0].children.map((node) => node.byClass("ais-nt")[0].children[0].text), ["프롬프트", "모델 · 샘플링", "LoRA", "후처리 (켜면 바로 적용)"]);
+  assert.deepEqual(stacks[0].children.map((node) => node.byClass("ais-nt")[0].children[0].text), ["프롬프트", "모델 · 샘플링", "LoRA", "LoRA Mix", "후처리 (켜면 바로 적용)"]);
   assert.match(stacks[1].parent.className, /ais-ext-root/);
   assert.equal(view.element.byClass("ais-grid3").length, 0);
 });

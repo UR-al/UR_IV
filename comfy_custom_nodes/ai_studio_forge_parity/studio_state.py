@@ -13,6 +13,7 @@ from pathlib import Path
 
 from .studio_adherence import CROSS_ATTN_MODES, CROSS_ATTN_OFF, LORA_BASE_MAX, base_steps
 from .studio_camera import CAMERA_DEFAULT, camera_lora_tag, normalize_camera, with_camera
+from .studio_lora_tags import MIX_NORMS
 from .studio_routed import (ROUTED_DEFAULT, card_runs_for, normalize_routed, packed_triggers, routed_lora_tag, routed_plan,
                             run_key, run_of)
 from .studio_post_schema import POST_SCHEMA, post_defaults
@@ -52,6 +53,19 @@ BOX_SWITCHES = {**PROMPT_SWITCHES, "negative": NEGATIVE_SWITCH}  # the prompt ca
 # "launch" = what ComfyUI was started with; the others are the core's registered attention functions.
 ATTENTION_MODES = ("launch", "pytorch", "sage", "flash", "comfy_kitchen_int8")
 INPAINT_FILLS = ("original", "fill", "latent noise", "latent nothing")  # ForgeNeoSAM3Detailer's fill_mode
+LORA_MIX_LIMIT_MIN = 0.05
+LORA_MIX_LIMIT_MAX = 4.0
+LORA_MIX_DEFAULT: dict = {
+    "on": False,
+    "norm": "l2",
+    "limit": 1.0,
+    "equalize": False,
+    "emphasis": False,
+    "fit": False,
+    "order_free_dora": True,
+    "apply_all": True,
+    "groups": {},
+}
 
 DEFAULT_STATE: dict = {
     "version": 1,
@@ -77,6 +91,8 @@ DEFAULT_STATE: dict = {
     # LoRA card (pack 1.17.0): the main sampler's first N % of steps without the LoRAs; what the LoRAs leave alone
     "lora_base": 0,
     "lora_cross_attn": CROSS_ATTN_MODES[0],
+    # LoRA Mix card: L2/L1 cap, ||dW|| equalization, trigger emphasis, fit, order-free DoRA; off by default
+    "lora_mix": {**LORA_MIX_DEFAULT, "groups": {}},
     "negpip": True,
     # MOSS has its own switch: on, its tokenizer reads the parentheses of a plain sentence as weights, so it starts off
     # and a panel saved before MOSS had NegPiP stays as it was.
@@ -147,6 +163,59 @@ _ENUMS = {
 }
 _PROMPT_EDGE = " \t\r\n,"  # what a joined prompt box loses at its ends
 _LORA_TAG = re.compile(r"<lora:([^:>]*)[:>]")
+_MIX_GROUP_CLEAN = re.compile(r"[^a-z0-9_-]+")
+
+
+def sanitize_mix_group(value) -> str:
+    """Clean a `mix=<group>` token to lowercase [a-z0-9_-] (at most 32 chars), or empty string."""
+    if not isinstance(value, str):
+        return ""
+    return _MIX_GROUP_CLEAN.sub("", value.strip().lower())[:32]
+
+
+def normalize_lora_mix(raw) -> dict:
+    """Clean LoRA Mix card state; twin of `web/ai_studio/lora_mix_plan.js` `normalizeLoraMix`."""
+    if not isinstance(raw, dict):
+        return {**LORA_MIX_DEFAULT, "groups": {}}
+    norm_raw = raw.get("norm").strip().lower() if isinstance(raw.get("norm"), str) else ""
+    norm = norm_raw if norm_raw in MIX_NORMS else LORA_MIX_DEFAULT["norm"]
+    groups: dict[str, str] = {}
+    raw_groups = raw.get("groups")
+    if isinstance(raw_groups, dict):
+        for key, value in raw_groups.items():
+            if not isinstance(key, str) or not isinstance(value, str):
+                continue
+            name = key.strip()
+            group = sanitize_mix_group(value)
+            if name and group:
+                groups[name] = group
+    return {
+        "on": raw.get("on") is True,
+        "norm": norm,
+        "limit": _float(raw.get("limit"), LORA_MIX_DEFAULT["limit"], LORA_MIX_LIMIT_MIN, LORA_MIX_LIMIT_MAX),
+        "equalize": raw.get("equalize") is True,
+        "emphasis": raw.get("emphasis") is True,
+        "fit": raw.get("fit") is True,
+        "order_free_dora": _bool(raw.get("order_free_dora"), LORA_MIX_DEFAULT["order_free_dora"]),
+        "apply_all": _bool(raw.get("apply_all"), LORA_MIX_DEFAULT["apply_all"]),
+        "groups": groups,
+    }
+
+
+def effective_mix_group(name: str, mix) -> str:
+    """The `mix=<group>` a list LoRA joins, or empty string when off / excluded."""
+    m = normalize_lora_mix(mix)
+    if not m["on"]:
+        return ""
+    key = name.strip() if isinstance(name, str) else ""
+    if not key:
+        return ""
+    override = m["groups"].get(key, "")
+    if override == "off":
+        return ""
+    if override:
+        return override
+    return "style" if m["apply_all"] else ""
 
 
 def _int(value, default, lo, hi, step=1):
@@ -337,6 +406,7 @@ def normalize_state(raw: object) -> dict:
         "loras": [x for x in map(_lora, loras) if x] if isinstance(loras, list) else [],
         "lora_base": _int(raw.get("lora_base"), d["lora_base"], 0, LORA_BASE_MAX),
         "lora_cross_attn": _enum(raw.get("lora_cross_attn"), d["lora_cross_attn"], "lora_cross_attn"),
+        "lora_mix": normalize_lora_mix(raw.get("lora_mix")),
         "negpip": _bool(raw.get("negpip"), d["negpip"]),
         "moss_negpip": _bool(raw.get("moss_negpip"), d["moss_negpip"]),
         "attention": _enum(raw.get("attention"), d["attention"], "attention"),
@@ -524,7 +594,12 @@ def effective_prompt(state: dict, *, card_additions: bool = True) -> str:
     tagged = set(_LORA_TAG.findall(prompt))
     items = [item for item in state.get("loras") or []
              if item.get("on") and item.get("name") and item["name"] not in tagged and run_of(item["name"]) not in runs]
-    tags = [f"<lora:{item['name']}:{item['strength']:g}>" for item in items]
+    mix = state.get("lora_mix")
+    tags = []
+    for item in items:
+        group = effective_mix_group(item["name"], mix)
+        suffix = f":mix={group}" if group else ""
+        tags.append(f"<lora:{item['name']}:{item['strength']:g}{suffix}>")
     camera_tag = camera_lora_tag(state.get("camera"), unet, tagged | {item["name"] for item in items})
     card_tags = [routed_lora_tag(plan) for plan in plans] if card_additions else []
     return " ".join(([prompt] if prompt else []) + tags + ([camera_tag] if camera_tag else []) + card_tags)

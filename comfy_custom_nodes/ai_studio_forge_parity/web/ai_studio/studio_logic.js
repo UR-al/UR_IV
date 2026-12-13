@@ -7,6 +7,7 @@ import { postDefaults, postInputs } from "./studio_post.js";
 import { DEFAULT_PAIR, REFERENCE_CHARACTERS, STYLE_SLOTS, isLegacySnapref, normalizePair, snaprefPlan, supportsStyle, withPair } from "./reference_plan.js";
 import { ROLES } from "./studio_roles.js";
 import { CAMERA_DEFAULT, cameraLora, normalizeCamera, withCamera } from "./camera_plan.js";
+import { LORA_MIX_DEFAULT, effectiveMixGroup, loraMixDoraInputs, loraMixNodeInputs, normalizeLoraMix } from "./lora_mix_plan.js";
 import { ROUTED_DEFAULT, cardRunsFor, normalizeRouted, packedTriggers, routedLoraTag, routedPlan, runOf, withPackedTriggers, withoutCardRunTags } from "./routed_plan.js";
 
 export const DORA_MODES = Object.freeze([
@@ -93,6 +94,8 @@ export const DEFAULT_STATE = deepFreeze({
   // LoRA card (pack 1.17.0): the main sampler's first N % of steps without the LoRAs; what the LoRAs leave alone
   lora_base: 0,
   lora_cross_attn: CROSS_ATTN_MODES[0],
+  // LoRA Mix card: L2/L1 cap, ||dW|| equalization, trigger emphasis, fit, order-free DoRA; off by default
+  lora_mix: LORA_MIX_DEFAULT,
   negpip: true,
   moss_negpip: false, // MOSS's own switch: on, its tokenizer reads a plain sentence's parentheses as weights
   attention: "launch", // what ComfyUI was started with, else a registered attention function
@@ -208,6 +211,7 @@ export function withDefaults(state) {
     else if (key === "routed") out.routed = normalizeRouted(value);
     else if (key === "lora_base") out.lora_base = loraBase(value);
     else if (key === "lora_cross_attn") out.lora_cross_attn = CROSS_ATTN_MODES.includes(value) ? value : CROSS_ATTN_MODES[0];
+    else if (key === "lora_mix") out.lora_mix = normalizeLoraMix(value);
     else if (SWITCHES.has(key)) out[key] = typeof value === "boolean" ? value : DEFAULT_STATE[key];
     else out[key] = structuredClone(value);
   }
@@ -270,7 +274,10 @@ export function effectivePrompt(state) {
   if (runs.size) prompt = withPackedTriggers(withoutCardRunTags(prompt, runs), packedTriggers(plans));
   const tagged = new Set([...prompt.matchAll(/<lora:([^:>]*)[:>]/g)].map((match) => match[1]));
   const items = (state.loras || []).filter((item) => item.on && item.name && !tagged.has(item.name) && !runs.has(runOf(item.name)));
-  const tags = items.map((item) => `<lora:${item.name}:${formatG(item.strength)}>`);
+  const tags = items.map((item) => {
+    const group = effectiveMixGroup(item.name, state.lora_mix);
+    return `<lora:${item.name}:${formatG(item.strength)}${group ? `:mix=${group}` : ""}>`;
+  });
   const camera = cameraLora(state.camera, state.unet, new Set([...tagged, ...items.map((item) => item.name)]));
   if (camera) tags.push(`<lora:${camera.name}:${formatG(camera.strength)}>`);
   tags.push(...plans.map(routedLoraTag));
@@ -300,6 +307,9 @@ const FAMILY_PROFILES = Object.freeze({
   anima: {
     clip_type: "stable_diffusion",
     te: /qwen.*0[._-]?6b/i,
+    // 12-02 user: generate with the VAE Anima is trained with. Exact name first, because the VAE folder also holds the
+    // HDR and anime fine-tuned decoders whose names sort before it.
+    vae_prefer: /(^|[\\/])qwen_image_vae\.safetensors$/i,
     vae: /qwen[_-]?image/i,
     settings: { sampler: DEFAULT_STATE.sampler, scheduler: DEFAULT_STATE.scheduler, steps: DEFAULT_STATE.steps, cfg: DEFAULT_STATE.cfg, shift: DEFAULT_STATE.shift },
   },
@@ -376,7 +386,10 @@ export function defaultModel(kind, items, families, family = "anima") {
   const find = (pattern) => names.find((name) => pattern.test(name)) || "";
   if (kind === "unets") return names.find((name) => /anima/i.test(name) && unetFamily(name, families) === "2.9b") || "";
   if (kind === "tes") return find(FAMILY_PROFILES[family].te);
-  if (kind === "vaes") return find(FAMILY_PROFILES[family].vae) || (family === "anima" ? find(/anima/i) : "");
+  if (kind === "vaes") {
+    const { vae_prefer: prefer, vae } = FAMILY_PROFILES[family];
+    return (prefer && find(prefer)) || find(vae) || (family === "anima" ? find(/anima/i) : "");
+  }
   return "";
 }
 
@@ -736,10 +749,10 @@ function mainInputs(s, options) {
     family_switch_neg: select,
     moss_stream: { stream: Boolean(s.moss_stream), layer_skip: s.moss_layer_skip !== false }, // the node runs on MOSS only (stageModes)
     shift: { shift: s.shift },
-    lora_stack: { positive: effectivePrompt(s), negative: effectiveNegative(s) }, // every pass takes its conds from here
+    lora_stack: { positive: effectivePrompt(s), negative: effectiveNegative(s), ...loraMixNodeInputs(s.lora_mix) }, // every pass takes its conds from here
     lora_ctl: { base_percent: effectiveLoraBase(s), cross_attn: effectiveCrossAttn(s) },
     negpip: { enabled: negpipOn(s) },
-    dora: { enabled: true, mode: effectiveDoraMode(s) },
+    dora: { enabled: true, mode: effectiveDoraMode(s), ...loraMixDoraInputs(s.lora_mix) },
     attention: { mode: effectiveAttention(s) },
     pos_encode: encode,
     neg_encode: encode,
