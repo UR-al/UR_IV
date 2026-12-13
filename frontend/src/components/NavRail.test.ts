@@ -8,6 +8,12 @@ import * as useViewMode from '../composables/useViewMode'
 import * as promptTokens from '../utils/promptTokens'
 import { FAMILY_INFO } from '../composables/useWorkspaceFamily'
 import { compileSfc, stubComponentModule } from '../testing/compileSfc'
+import * as menuOptions from '../theme/menuOptions'
+import * as artworkAssets from '../theme/artworkAssets'
+import menuSource from './workspace/menu/WorkspaceMenu.vue?raw'
+import * as layout from './workspace/menu/layout'
+import * as menuArt from './workspace/menu/useMenuArt'
+import { ICONS } from '../icons'
 import { byClass, mountFake, type Mounted } from '../testing/fakeDomRenderer'
 
 const ROUTES = ['t2i', 'i2i', 'inpaint', 'event', 'search', 'batch', 'gallery', 'xyz', 'png', 'fav', 'settings', 'editor', 'creator', 'chat']
@@ -21,18 +27,29 @@ const VueWithInlineTeleport = {
 
 const route = reactive({ name: 't2i' as string })
 const push = vi.fn()
+let menuEnabled = false
+let surface = 'cosmos'
 
 const NavRail = compileSfc(source, 'nav-rail-test', {
   'vue-router': { useRouter: () => ({ push }), useRoute: () => route },
   '../composables/useWorkspaceFamily': { FAMILY_INFO, useWorkspaceFamily: () => ({ activeFamily: ref('anima') }) },
   '../router.js': { routes: ROUTES },
-  './BatchThemeMenu.vue': stubComponentModule('batch-theme-menu'),
+  '../theme/menuOptions': menuOptions,
+  '../theme/artworkAssets': artworkAssets,
+  './workspace/menu/MenuControls.vue': stubComponentModule('menu-controls'),
+  './workspace/menu/WorkspaceMenu.vue': { __esModule: true, default: compileSfc(menuSource, 'workspace-menu', {
+    './layout': layout,
+    './useMenuArt': menuArt,
+    '../../../utils/navSections': navSections,
+    '../../../composables/useViewMode': useViewMode,
+  }) },
   '../stores/widgetStore.js': { requestAction: vi.fn(), state: { values: {} } },
   '../utils/navSections': navSections,
   '../composables/useViewMode': useViewMode,
   '../theme/applyTheme': {
-    getThemeState: () => ({ preset: 'cosmos', overrides: {}, menuEnabled: true, artworkEnabled: true, bgAnimationEnabled: true, uiMotionEnabled: true, celebrationEnabled: true }),
-    getSurfaceForPreset: () => 'cosmos',
+    getThemeState: () => ({ preset: surface, overrides: {}, menuEnabled, menuOptions: menuOptions.normalizeMenuOptions(),
+      artworkEnabled: true, bgAnimationEnabled: true, uiMotionEnabled: true, celebrationEnabled: true }),
+    getSurfaceForPreset: () => surface,
     subscribeTheme: () => () => {},
   },
   '../utils/promptTokens': promptTokens,
@@ -51,17 +68,20 @@ let view: Mounted | null = null
 
 beforeEach(() => {
   vi.useFakeTimers()
+  menuEnabled = false
+  surface = 'cosmos'
+  push.mockReset()
   route.name = 't2i'
   const storage = new Map<string, string>([['navRailCollapsed', '0']])
-  vi.stubGlobal('window', {
+  vi.stubGlobal('window', Object.assign(new EventTarget(), {
     localStorage: {
       getItem: (k: string) => storage.get(k) ?? null,
       setItem: (k: string, v: string) => { storage.set(k, v) },
       removeItem: (k: string) => { storage.delete(k) },
     },
-    addEventListener() {},
-    removeEventListener() {},
-  })
+  }))
+  useViewMode.setViewMode('batch', 'batch')
+  useViewMode.setViewMode('panel', 'prompt')
 })
 
 afterEach(() => {
@@ -75,7 +95,57 @@ function railClass(): string[] {
   return String(byClass(view!.root, 'nav-rail')[0].props.class).split(/\s+/)
 }
 
-describe('NavRail width motion', () => {
+describe('Themed workspace navigation', () => {
+  it('moves backwards from Chat to the last visible workspace group in the same order', async () => {
+    menuEnabled = true
+    route.name = 'chat'
+    view = mountFake(NavRail)
+    expect(railClass()).not.toContain('has-work-map')
+    window.dispatchEvent(Object.assign(new Event('navRailNavigate'), { detail: { direction: -1 } }))
+    expect(push).toHaveBeenCalledWith('/creator')
+    await nextTick()
+    expect(byClass(view.root, 'map-group').slice(-1)[0].props['data-menu']).toBe('creator')
+  })
+
+  it('honors the stored group order and each shortcut within TOOLS', () => {
+    menuEnabled = true
+    window.localStorage.setItem('tabOrder', JSON.stringify(['I2I', 'T2I', 'BATCH', 'XYZ', 'SEARCH', 'EVENT']))
+    view = mountFake(NavRail)
+    expect(byClass(view.root, 'map-group').slice(0, 4).map(el => el.props['data-menu'])).toEqual(['i2i', 't2i', 'batch', 'tools'])
+    const tools = byClass(view.root, 'map-action').filter(el => !el.props['data-scope'])
+    expect(tools.map(el => el.props['data-action'])).toEqual(['xyz', 'search', 'event'])
+    tools[0].props.onClick()
+    expect(push).toHaveBeenCalledWith('/xyz')
+  })
+
+  it('keeps flat presets and collapsed navigation free of illustrations', async () => {
+    menuEnabled = true
+    surface = 'flat'
+    view = mountFake(NavRail)
+    expect(byClass(view.root, 'arc-slot')).toHaveLength(7)
+    expect(byClass(view.root, 'work-map')).toHaveLength(0)
+    view.unmount()
+    surface = 'cosmos'
+    view = mountFake(NavRail)
+    byClass(view.root, 'rail-toggle')[0].props.onClick()
+    await nextTick()
+    expect(railClass()).toContain('collapsed')
+    expect(byClass(view.root, 'work-map')).toHaveLength(0)
+  })
+
+  it.each(['i2i', 'inpaint'])('keeps the current %s source when toggling panel modes', async name => {
+    menuEnabled = true
+    route.name = name
+    view = mountFake(NavRail)
+    const nodes = byClass(view.root, 'map-action')
+    for (const node of [nodes[1], nodes[0]]) {
+      node.props.onClick()
+      await nextTick()
+      expect(node.props['aria-pressed']).toBe(true)
+    }
+    expect(push).not.toHaveBeenCalled()
+  })
+
   it('uses the saved order for the expanded workspace and nested tools', () => {
     window.localStorage.setItem('tabOrder', JSON.stringify(['I2I', 'T2I', 'XYZ', 'SEARCH', 'EVENT']))
     route.name = 'xyz'
@@ -84,13 +154,27 @@ describe('NavRail width motion', () => {
     expect(byClass(view.root, 'arc-sub-btn').map(el => el.props['aria-current'])).toEqual(['page', undefined, undefined])
   })
 
-  it('uses a dedicated five-action menu when an artwork theme opens Batch', () => {
-    route.name = 'batch'
+  it('offers all ten themed shortcuts before opening Batch, with no permanent captions in Cosmos', () => {
+    menuEnabled = true
     view = mountFake(NavRail)
-    expect(byClass(view.root, 'batch-map-slot')).toHaveLength(1)
-    expect(byClass(view.root, 'arc-sub-btn')).toHaveLength(0)
+    const nodes = byClass(view.root, 'map-action')
+    expect(nodes.map(el => el.props['aria-label'])).toEqual([
+      '프롬프트', '파라미터', 'EVENT', 'SEARCH', 'XYZ', '일괄', '업스케일', 'ADetailer', 'SAM3', '캡션',
+    ])
+    expect(nodes.every(el => !el.textContent.trim())).toBe(true)
   })
 
+  it('makes the ten shortcuts distinguishable even with names off', () => {
+    const icons = [...navSections.sectionsFor('t2i'), ...navSections.sectionsFor('batch')]
+      .map(s => layout.modeAction('t2i', s).icon)
+    icons.push('sparkles', 'search', 'grid')
+    expect(icons.every(name => ICONS[name]?.length)).toBe(true)
+    expect(new Set(icons.map(name => ICONS[name].join(''))).size).toBe(10)
+  })
+
+})
+
+describe('NavRail width motion', () => {
   it('switches between hub (196px) and workspace arc (244px) modes without a width transition', async () => {
     view = mountFake(NavRail)
     expect(railClass()).toContain('workspace-arc')

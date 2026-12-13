@@ -1016,9 +1016,11 @@ function onDragStart(e: DragEvent, path: string) {
 const activeTabName = ref('t2i')
 
 function onTabChanged(tabName: string) {
+  // NavRail, the router and the desktop bridge can all announce the same
+  // navigation. Only the first announcement resets the shared panel.
+  if (activeTabName.value !== tabName) showExtendPanel.value = false
   activeTabName.value = tabName
   showLeftPanel.value = ['t2i', 'i2i', 'inpaint'].includes(tabName)
-  showExtendPanel.value = false
   hideCtxMenu()
 }
 

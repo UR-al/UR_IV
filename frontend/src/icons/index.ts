@@ -106,6 +106,13 @@ export const ICONS: Record<string, string[]> = {
   keyboard: ['M3 6.5h18v11H3z', 'M6.5 10h1', 'M10 10h1', 'M13.5 10h1', 'M17 10h1', 'M8 14h8'],
   shield: ['M12 3.5l7 2.5v5.5c0 4-3 7-7 9-4-2-7-5-7-9V6z'],
   sliders: ['M4 8h10', 'M18 8h2', 'M4 16h4', 'M12 16h8', 'M16 6v4', 'M10 14v4'],
+  // Icons that remain distinct when the workspace menu hides its captions.
+  'prompt-input': ['M7 4h1.5a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7', 'M14 4h-1.5a2 2 0 0 0-2 2m0 12a2 2 0 0 0 2 2H14', 'M6.5 8H5a2 2 0 0 0-2 2v4a2 2 0 0 0 2 2h1.5M14 8h5a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-5'],
+  'panel-controls': ['M3 6h9m4 0h5M3 12h4m4 0h10M3 18h11m4 0h3', 'M14 4v4M9 10v4M16 16v4'],
+  enlarge: ['M4 9V4h5M4 4l6 6M15 4h5v5M20 4l-6 6', 'M4 15v5h5M4 20l6-6M15 20h5v-5M20 20l-6-6'],
+  'face-detail': ['M3.5 8V6A2.5 2.5 0 0 1 6 3.5h2m8 0h2A2.5 2.5 0 0 1 20.5 6v2m0 8v2a2.5 2.5 0 0 1-2.5 2.5h-2m-8 0H6A2.5 2.5 0 0 1 3.5 18v-2', 'M8.5 9v1m7-1v1M9 14q3 3.5 6 0'],
+  'mask-select': ['M8 15c-3-1-5-3-5-5.8C3 5.5 7 3 12 3s9 2.6 9 6.4q0 2.1-1.7 3.5M5 13q-3 6 3 6', 'M12 10.5l8 5.3-4 1-2.8 3.5zM16 17l3 4'],
+  captions: ['M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z', 'M7 11h2m3 0h5M7 15h5m3 0h2'],
   package: ['M12 3l8 4.5v9L12 21l-8-4.5v-9z', 'M4 7.5l8 4.5 8-4.5', 'M12 12v9'],
   // XYZ Plot 은 '축을 바꿔가며 만든 격자'가 결과물이라 격자가 곧 이름이다
   grid: ['M4 4h16v16H4z', 'M4 9.33h16', 'M4 14.67h16', 'M9.33 4v16', 'M14.67 4v16'],

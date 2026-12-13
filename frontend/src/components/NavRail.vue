@@ -1,13 +1,13 @@
 <template>
   <nav
     class="nav-rail"
-    :class="{ collapsed, 'workspace-arc': isWorkspaceArc && !collapsed, 'is-collapse-animating': collapseAnimating, 'has-batch-map': !!batchSkin && !collapsed }"
+    :class="{ collapsed, 'workspace-arc': isWorkspaceArc && !collapsed, 'is-collapse-animating': collapseAnimating, 'has-work-map': isWorkspaceArc && !!menuSkin && !collapsed }"
     :data-rail-mode="isWorkspaceArc ? 'workspace' : 'global'"
     aria-label="탭 내비게이션"
   >
     <!-- ══ STATE 2: 모델 작업공간 — 좌측 상하 관통 대곡선 아크 작업 레일 ══ -->
     <template v-if="isWorkspaceArc && !collapsed">
-      <svg ref="arcSvgRef" class="rail-grand-arc" viewBox="0 0 244 820" preserveAspectRatio="none" aria-hidden="true">
+      <svg v-if="!menuSkin" ref="arcSvgRef" class="rail-grand-arc" viewBox="0 0 244 820" preserveAspectRatio="none" aria-hidden="true">
         <defs>
           <radialGradient id="urArcActiveGlow" cx="50%" cy="50%" r="50%">
             <stop offset="0%" class="arc-glow-start" />
@@ -17,7 +17,7 @@
         <path :d="GRAND_ARC_PATH" fill="none" class="arc-ribbon" stroke-width="18" />
         <path :d="GRAND_ARC_INNER_PATH" fill="none" class="arc-inner-stroke" stroke-width="0.95" stroke-dasharray="3 6" />
         <path :d="GRAND_ARC_PATH" fill="none" class="arc-primary-stroke" stroke-width="1.5" />
-        <circle v-if="!batchSkin" :cx="activeArcPoint.x" :cy="activeArcPoint.y" r="38" fill="url(#urArcActiveGlow)" />
+        <circle :cx="activeArcPoint.x" :cy="activeArcPoint.y" r="38" fill="url(#urArcActiveGlow)" />
         <g v-if="activeSurface === 'botanical'" class="arc-vine-leaves" stroke-width="0.95" :transform="`translate(${ARC_SHIFT_X} 0)`">
           <path d="M22,78 C12,72 12,60 24,62 C27,68 26,74 22,78 Z" />
           <path d="M50,318 C40,312 40,300 52,303 C54,309 53,315 50,318 Z" />
@@ -45,24 +45,23 @@
         </button>
       </div>
 
-      <div ref="arcListRef" class="arc-list" role="list" aria-label="모델 작업 선택지"
+      <WorkspaceMenu v-if="menuSkin" :key="menuSkin + ':' + userOrder.join('|')" :skin="menuSkin"
+        :current="currentTab" :entries="arcEntries" :tools="toolTabs" :badge="badgeText"
+        :motion-enabled="themeState.uiMotionEnabled && themeState.menuOptions.motion"
+        :speed="themeState.menuOptions.speed" :show-names="menuNames(themeState.menuOptions, menuSkin)"
+        :paused="paused" @select="selectWorkspace" />
+      <div v-else ref="arcListRef" class="arc-list" role="list" aria-label="모델 작업 선택지"
         :style="{ '--arc-x-max': `${arcPeakPx}px` }" @scroll.passive="scheduleArcMeasure">
         <div
           v-for="(entry, idx) in arcEntries"
           :key="entry.key"
           class="arc-slot"
-          :class="{ 'batch-map-slot': batchSkin && entry.key === 'batch', 'current-slot': entry.active }"
+          :class="{ 'current-slot': entry.active }"
           role="listitem"
           :data-arc-key="entry.key"
           :style="{ '--arc-x': `${entry.leftPx}px`, '--arc-wrap': `${entry.wrapPx}px` }"
         >
-          <BatchThemeMenu v-if="batchSkin && entry.key === 'batch'" :key="batchSkin"
-            :skin="batchSkin" :code="entry.code" :subtitle="entry.subtitle"
-            :sections="batchSections" :active="batchSections.findIndex(isSectionOpen)"
-            :available-height="listHeight" :motion-enabled="themeState.uiMotionEnabled"
-            :paused="paused" @choose="goSection" @resize="revealCurrentSlot" />
           <button
-            v-else
             type="button"
             class="arc-item"
             :class="{ active: entry.active }"
@@ -102,7 +101,7 @@
 
           <!-- 활성 탭의 하위 모드 칩 (T2I 프롬프트·파라미터 / I2I / Batch / Creator) -->
           <div
-            v-if="!batchSkin && entry.tab && currentTab === entry.tab.name && drawerFor(entry.tab).length"
+            v-if="entry.tab && currentTab === entry.tab.name && drawerFor(entry.tab).length"
             class="arc-sub-drawer arc-branches"
             role="group" :aria-label="entry.code + ' 하위 메뉴'"
           >
@@ -141,6 +140,7 @@
       </div>
 
       <div class="rail-foot arc-foot">
+        <MenuControls v-if="menuSkin" compact :paused="paused" />
         <button
           type="button"
           class="rail-toggle"
@@ -258,8 +258,10 @@
  *    좌측 상하를 꽉 채워 관통하는 대곡선 아크 레일로 변신하며, `← 허브 · 갤러리`로 언제든 바깥 메뉴로 복귀한다.
  */
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
-import BatchThemeMenu from './BatchThemeMenu.vue'
-import type { ThemeSurface } from '../theme/presets'
+import WorkspaceMenu from './workspace/menu/WorkspaceMenu.vue'
+import MenuControls from './workspace/menu/MenuControls.vue'
+import { menuNames } from '../theme/menuOptions'
+import { isArtworkSurface } from '../theme/artworkAssets'
 import { useRouter, useRoute } from 'vue-router'
 import { FAMILY_INFO, useWorkspaceFamily } from '../composables/useWorkspaceFamily'
 import { routes } from '../router.js'
@@ -343,14 +345,7 @@ watch(route, (r) => { currentTab.value = String(r.name || '') })
 
 const isWorkspaceArc = computed(() => WORKSPACE_TAB_NAMES.has(currentTab.value))
 const toolsExpanded = ref(false)
-const batchSections = sectionsFor('batch')
-// Below 350 logical pixels keep buttons readable using the linked list layout.
 const listHeight = ref(0)
-const batchSkin = computed(() => {
-  const surface = activeSurface.value as ThemeSurface
-  return currentTab.value === 'batch' && themeState.value.menuEnabled && surface !== 'flat'
-    && (!listHeight.value || listHeight.value >= 350) && batchSections.length === 5 ? surface : null
-})
 
 const workspaceChipLabel = computed(() => {
   if (currentTab.value === 'creator') return 'CREATOR'
@@ -400,6 +395,13 @@ const toolTabs = computed<RailTab[]>(() =>
   TOOL_TAB_NAMES.map((n) => tabByName.get(n)).filter((t): t is RailTab => Boolean(t))
     .sort((a, b) => tabRank(a) - tabRank(b)),
 )
+// Keep the same order when Ctrl+Tab crosses the hub/workspace boundary.
+// If a future mode has no illustrated position, the list still exposes it.
+const menuSkin = computed(() => {
+  const surface = activeSurface.value
+  return themeState.value.menuEnabled && isArtworkSurface(surface)
+    && sectionsFor('batch').length === 5 && sectionsFor('t2i').length === 2 && toolTabs.value.length === 3 ? surface : null
+})
 
 const arcEntries = computed<ArcEntry[]>(() => {
   const defs: Array<{ key: string; code: string; subtitle: string; tabName?: string; isTools?: boolean }> = [
@@ -411,8 +413,14 @@ const arcEntries = computed<ArcEntry[]>(() => {
     { key: 'creator', code: 'CREATOR', subtitle: '영상 · 코믹', tabName: 'creator' },
     { key: 'tools', code: 'TOOLS', subtitle: '이벤트 · 검색 · XYZ', isTools: true },
   ]
-  // Keep the three tools together at the user's first tool position.
-  const rank = (key: string) => tabRank(key === 'tools' ? toolTabs.value[0] : tabByName.get(key))
+  // Keep the tools together at the first tool position. Append unsaved groups
+  // in Settings order for illustrated menus, or their original arc order.
+  const rank = (key: string) => {
+    const tab = key === 'tools' ? toolTabs.value[0] : tabByName.get(key)
+    const saved = tabRank(tab)
+    if (saved !== Number.MAX_SAFE_INTEGER || !tab || !menuSkin.value) return saved
+    return userOrder.value.length + allTabs.indexOf(tab)
+  }
   defs.sort((a, b) => rank(a.key) - rank(b.key))
   return defs.map((def, idx) => {
     const t = ARC_NODE_TS[idx] ?? 0.5
@@ -586,7 +594,7 @@ function revealCurrentSlot() {
     ? item.top - bounds.top : Math.max(0, item.bottom - bounds.bottom)
   list.scrollTop += delta / zoom
 }
-watch([arcListRef, currentTab, batchSkin, userOrder, listHeight], revealCurrentSlot, { flush: 'post' })
+watch([arcListRef, currentTab, userOrder, listHeight], revealCurrentSlot, { flush: 'post' })
 // 활성 항목·하위 칩이 바뀌면 슬롯 수·높이가 달라진다 — 새 슬롯도 관찰 대상에 넣는다.
 watch(() => arcEntries.value.map((e) => `${e.key}:${e.active}`).join('|') + `|${currentTab.value}|${toolsExpanded.value}`,
   () => { if (arcListRef.value) attachArcObserver() }, { flush: 'post' })
@@ -603,6 +611,18 @@ function onArcEntryClick(entry: ArcEntry) {
     toolsExpanded.value = false
     switchTo(entry.tab)
   }
+}
+
+function selectWorkspace(name: string, section?: NavSection) {
+  // These three routes share a single panel. Keep its source image and mask.
+  if (section?.scope === 'panel' && ['t2i', 'i2i', 'inpaint'].includes(currentTab.value)) {
+    goSection(section)
+    return
+  }
+  const tab = tabByName.get(name)
+  if (!tab) return
+  if (name !== currentTab.value) switchTo(tab)
+  if (section) goSection(section)
 }
 
 function goHub() {
@@ -798,6 +818,10 @@ onUnmounted(() => {
   width: 244px;
   padding: 12px 10px 30px 14px;
 }
+.nav-rail.workspace-arc.has-work-map:not(.collapsed) {
+  container: menu-rail / size;
+  padding: 8px 0 28px;
+}
 
 /* ── STATE 2: 상하 관통 대곡선 아크 레일 ── */
 .rail-grand-arc {
@@ -918,7 +942,6 @@ onUnmounted(() => {
    넓히고(margin-left: -14px) 같은 만큼 패딩으로 되돌려 내용 위치는 그대로 둔다 — 곡선 두 끝 노드의
    링·광채가 목록 가장자리에서 세로로 잘리지 않는다. 노드 x 는 navRailArc.ts 가 이 내용 상자 기준으로 푼다. */
 .arc-list {
-  container: work-list / size;
   position: relative;
   z-index: 2;
   flex: 1;
@@ -937,34 +960,6 @@ onUnmounted(() => {
   flex-direction: column;
   flex-shrink: 0;
   transform: translateX(var(--arc-x, 0px));
-}
-.has-batch-map .arc-list {
-  margin-right: -10px;
-  padding-block: 8px;
-  scrollbar-width: thin;
-}
-.arc-slot.batch-map-slot {
-  transform: none;
-  margin-left: -14px;
-  width: calc(100% + 14px);
-}
-.has-batch-map .arc-item { padding-block: 0; }
-@container work-list (max-height: 690px) {
-  .has-batch-map .arc-pill {
-    flex-direction: row;
-    align-items: center;
-    gap: 7px;
-    padding: 3px 6px;
-    border: none;
-    background: transparent;
-    backdrop-filter: none;
-  }
-  .has-batch-map .arc-sub { font-size: 10px; }
-  .has-batch-map .arc-node { height: 28px; }
-}
-@container work-list (max-height: 600px) {
-  .has-batch-map .arc-node { height: 26px; }
-  .has-batch-map .arc-sub { display: none; }
 }
 .arc-item {
   position: relative;
@@ -1004,7 +999,6 @@ onUnmounted(() => {
   pointer-events: none;
 }
 .arc-item.active .arc-halo { opacity: 1; }
-.has-batch-map .arc-halo { display: none; }
 
 .arc-dot {
   width: 6.5px;

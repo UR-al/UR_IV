@@ -1012,9 +1012,10 @@
               </div>
               <div class="toggle-row">
                 <span>테마별 작업 메뉴
-                  <small class="hint-inline">BATCH에 테마별 궤도·가지 메뉴를 표시합니다. 끄면 간단한 목록이 보입니다. 움직임은 UI 마이크로 애니메이션 설정을 따릅니다.</small>
+                  <small class="hint-inline">프롬프트·파라미터, TOOLS, BATCH 바로가기를 함께 표시합니다. 끄면 기존 목록으로 돌아갑니다. 이름 표시 여부는 테마마다 저장됩니다.</small>
                 </span>
                 <ToggleSwitch
+                  aria-label="테마별 작업 메뉴"
                   :model-value="themeMenuEnabled"
                   @update:model-value="setThemeMenuEnabled($event)"
                 />
@@ -1038,6 +1039,7 @@
                 />
               </div>
             </div>
+            <MenuControls v-if="themeMenuEnabled && isCurrentArtworkTheme" />
           </div>
 
           <div class="glass-card mt-16 icon-animation-card">
@@ -1452,6 +1454,7 @@ import ForgeOptionOverridesSettings from '../components/ForgeOptionOverridesSett
 import ComfyCompatibilitySettings from '../components/ComfyCompatibilitySettings.vue'
 import ComfyWorkflowControls from '../components/ComfyWorkflowControls.vue'
 import AiAssistInstructionsSettings from '../components/AiAssistInstructionsSettings.vue'
+import MenuControls from '../components/workspace/menu/MenuControls.vue'
 import { DEFAULT_PRESET, EDITABLE_KEYS, PRESETS, PRESET_IDS, type EditableKey } from '../theme/presets'
 import {
   getThemeState,

@@ -127,6 +127,22 @@ describe('9개 테마 프리셋 계약 (기본 3종 + 아트워크 6종)', () =>
 })
 
 describe('분리된 서피스·모션 설정과 DOM 속성 계약', () => {
+  it('restores the rail speed, motion and per-theme captions from disk and the boot cache', () => {
+    const storage = createMemoryStorage({})
+    vi.stubGlobal('window', { localStorage: storage })
+    bootTheme()
+    expect(getThemeState().menuOptions).toEqual({ motion: true, speed: 100, names: {} })
+    const saved: ThemePersistPayload[] = []
+    setTheme({ menuOptions: { motion: false, speed: 75, names: { cosmos: true, ember: false } } }, p => saved.push(p))
+    expect(saved[0].themeMenuOptions).toEqual({ motion: false, speed: 75, names: { cosmos: true, ember: false } })
+    bootTheme()
+    expect(getThemeState().menuOptions).toEqual(saved[0].themeMenuOptions)
+    expect(reconcileTheme({ themeMenuOptions: saved[0].themeMenuOptions })).toBeNull()
+    reconcileTheme({ themeMenuOptions: { motion: true, speed: 800, names: { cosmos: false, unknown: true, washi: 'no' } } })
+    expect(getThemeState().menuOptions).toEqual({ motion: true, speed: 150, names: { cosmos: false } })
+    expect(getThemeState().uiMotionEnabled).toBe(true)
+  })
+
   it('메타데이터(mode/label/surface)는 CSS 변수로 내보내지 않고 data-* 속성으로 세운다', () => {
     const { root, attrs, vars } = createMockRoot()
     const colors = resolveTheme('cosmos')
@@ -227,6 +243,7 @@ describe('분리된 서피스·모션 설정과 DOM 속성 계약', () => {
       themeBgAnimationEnabled: false,
       themeUiMotionEnabled: false,
       themeMenuEnabled: false,
+      themeMenuOptions: { motion: true, speed: 100, names: {} },
       themeCelebrationEnabled: true,
     })
     expect(storage.store.get('theme.preset')).toBe('ember')
