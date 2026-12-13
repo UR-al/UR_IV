@@ -7,22 +7,38 @@
     <!-- id 는 세로 레일 서랍의 스크롤 대상이다 — `utils/navSections.ts` 와 글자 그대로
          같아야 하고, tests/test_nav_rail_contract.py 가 그걸 지킨다. -->
     <div id="sec-prompt" class="glass-card highlight">
-      <div class="card-header" title="// 줄 주석 · /* 블록 주석 */ 은 보내지 않습니다 (앞이 공백·쉼표·줄 처음일 때)">
-        최종 프롬프트
-        <span class="token-info">토큰 {{ tokenCount }}</span>
+      <PromptEditor ref="editor" :text="widgets.total_prompt_display ?? ''" :negative="widgets.neg_prompt_text ?? ''"
+        :lookup="blockColorClass" :changed="aiChanges" @clear="aiChanges=[]"
+        @edit="editFinal" @negative="editNegative" @open-wildcard="forwardWildcard" />
+      <div v-if="customFinal" class="custom-final">
+        <span title="생성에는 최종 원문을 사용합니다. 원문과 연결되지 않은 칸을 바꿨다면 직접 다시 조립할 수 있어요.">원문 직접 편집 중</span>
+        <button type="button" @click="writePrompt({total_prompt_display:composedText})">입력칸 순서로 조립</button>
       </div>
-      <TagBlockField v-if="tagBlockMode" data-prompt-undo :model-value="widgets.total_prompt_display" :color-fn="blockColorClass" placeholder=""
-        @update:model-value="onTotalBlockChange" @open-wildcard="forwardWildcard" />
-      <!-- 블록 모드 최종 프롬프트는 onTotalBlockChange 로 추적 칸에만 되쓰므로 스냅숏 범위다.
-           텍스트 모드 최종 프롬프트는 스냅숏 대상(PROMPT_UNDO_KEYS)이 아니라 네이티브 실행 취소를 둔다 -->
-      <textarea v-else ref="totalPromptRef" v-model="widgets.total_prompt_display"
-        class="total-prompt auto-grow" placeholder="최종 프롬프트" @input="autoGrow($event.target)"></textarea>
       <div class="prompt-actions">
         <button class="optimize-btn accent-tint" @click="optimizePrompt" title="메인 태그의 중복(다른 칸과 겹친 태그 포함)을 지우고 순서를 정리합니다"><Icon name="wand" /> 최적화</button>
         <button class="optimize-btn info-tint" @click="toggleSeparate" title="표정/배경/포즈/사물/메타 태그를 분류해서 제거하거나 추출"><Icon name="tag" /> 분류</button>
-        <button class="optimize-btn history-tint" @click="openPromptHistory" title="프롬프트 스냅숏 기록 · 비교 · 복원"><Icon name="history" /> 기록<span v-if="promptHistoryCount" class="hist-count">{{ promptHistoryCount }}</span></button>
+        <button class="optimize-btn accent-tint" @click="toggleAiMenu('final')" :disabled="ollamaLoading"
+          :aria-expanded="aiMenu==='final'" title="최종 프롬프트의 태그를 제안받고 선택해서 반영"><Icon name="sparkles" /> 태그 AI</button>
+        <button class="optimize-btn history-tint" @click="openPromptHistory" aria-label="프롬프트 기록"
+          :title="'프롬프트 기록 · 비교 · 복원 ('+promptHistoryCount+')'"><Icon name="history" /></button>
         <span class="opt-result" v-if="optResult">{{ optResult }}</span>
       </div>
+      <div v-if="aiMenu==='final'" class="final-ai-menu" @keydown.esc="aiMenu=''">
+        <button class="ai-btn" @click="runAi('expand','final')">태그 확장</button>
+        <button class="ai-btn" @click="runAi('suggest','final')">유사 태그</button>
+        <button class="ai-btn" @click="openNlInput('nl2tags','final')">자연어 → 태그</button>
+      </div>
+      <div class="nl-input-row" v-if="showNlInput && inputTarget==='final'">
+        <input v-model="nlPrompt" ref="finalNlInput" placeholder="자연어 설명을 입력..." aria-label="자연어 설명"
+          @keydown.enter="onNlEnter" class="nl-input" />
+        <button class="ai-btn go" @click="runPendingNl()" :disabled="ollamaLoading">실행</button>
+        <button class="ai-btn" @click="showNlInput=false" aria-label="자연어 입력 닫기"><Icon name="close" /></button>
+      </div>
+      <div class="ai-loading" v-if="ollamaLoading && aiTarget!=='main'" role="status"><Icon name="cpu" /> AI 처리 중…</div>
+      <Teleport v-if="review && review.target!=='main'" :to="reviewDock ?? 'body'" :disabled="!reviewDock">
+        <PromptAiReview :key="reviewId" :review="review" :stale="staleReview" :docked="!!reviewDock"
+          @accept="acceptReview" @cancel="review=null" />
+      </Teleport>
       <!-- 🧹 OPTIMIZE before/after 미리보기 → [적용] 클릭 시 반영 -->
       <div class="opt-preview" v-if="optPreview">
         <div class="opt-prev-head">
@@ -57,13 +73,17 @@
       <div class="conflicts" v-if="promptConflicts.length > 0">
         <div v-for="c in promptConflicts" :key="c.group" class="conflict-item"><Icon name="alert" /> {{ c.group }}: {{ c.tags.join(', ') }}</div>
       </div>
-      <details class="neg-section">
+      <details ref="negSection" class="neg-section" open>
         <summary class="danger-label neg-toggle">
           <span class="neg-label-group">네거티브 <Icon name="chevron-down" size="12" /></span>
           <button class="ai-btn neg-ai" @click.prevent.stop="runSmartNegative()" :disabled="ollamaLoading" title="AI 네거티브 자동 생성"><Icon name="cpu" /></button>
         </summary>
         <TagBlockField v-if="tagBlockMode" data-prompt-undo v-model="widgets.neg_prompt_text" :color-fn="() => 'neg'" class="neg" placeholder="네거티브 추가..." />
         <textarea v-else ref="negRef" data-prompt-undo v-model="widgets.neg_prompt_text" class="neg-prompt auto-grow" placeholder="Negative prompt..." @input="autoGrow($event.target)"></textarea>
+        <div v-if="negativeChanges.length" class="negative-changes">
+          <Icon name="sparkles" /> AI 추가 · {{ negativeChanges.join(', ') }}
+          <button class="ai-btn" title="강조 해제" aria-label="네거티브 강조 해제" @click="negativeChanges=[]"><Icon name="close" /></button>
+        </div>
       </details>
     </div>
 
@@ -240,13 +260,17 @@
                 </div>
               </div>
             </div>
-            <div v-if="aiMenu" class="ai-menu-backdrop" @click="aiMenu = ''"></div>
-            <div class="nl-input-row" v-if="showNlInput">
+            <div v-if="aiMenu && aiMenu!=='final'" class="ai-menu-backdrop" @click="aiMenu = ''"></div>
+            <div class="nl-input-row" v-if="showNlInput && inputTarget==='main'">
               <input v-model="nlPrompt" ref="nlInputRef" :placeholder="pendingNlMode === 'nl2tags' ? '자연어 설명을 입력...' : '키워드를 입력...'" @keydown.enter="onNlEnter" class="nl-input" />
               <button class="ai-btn go" @click="runPendingNl()" :disabled="ollamaLoading">실행</button>
               <button class="ai-btn" @click="showNlInput = false" title="닫기" aria-label="자연어 입력 닫기"><Icon name="close" /></button>
             </div>
-            <div class="ai-loading" v-if="ollamaLoading"><Icon name="cpu" /> AI 처리 중...</div>
+            <div class="ai-loading" v-if="ollamaLoading && aiTarget==='main'"><Icon name="cpu" /> AI 처리 중...</div>
+            <Teleport v-if="review?.target==='main'" :to="reviewDock ?? 'body'" :disabled="!reviewDock">
+              <PromptAiReview :key="reviewId" :review="review" :stale="staleReview" :docked="!!reviewDock"
+                @accept="acceptReview" @cancel="review=null" />
+            </Teleport>
             <div class="nl-result" v-if="nlResult">
               <textarea :value="nlResult" readonly class="nl-result-text" rows="4"></textarea>
               <div class="nl-result-btns">
@@ -256,7 +280,8 @@
                 <button class="ai-btn" @click="nlResult = ''; nlRes = null" title="닫기" aria-label="AI 결과 닫기"><Icon name="close" /></button>
               </div>
             </div>
-            <TagBlockField v-if="tagBlockMode" data-prompt-undo v-model="widgets.main_prompt_text" :color-fn="blockColorClass" placeholder="태그 추가..." @open-wildcard="forwardWildcard" />
+            <TagBlockField v-if="tagBlockMode" data-prompt-undo :model-value="widgets.main_prompt_text" :color-fn="blockColorClass"
+              placeholder="태그 추가..." @update:model-value="appendComposition" @open-wildcard="forwardWildcard" />
             <textarea v-else ref="mainRef" data-prompt-undo v-model="widgets.main_prompt_text" class="auto-grow" placeholder="메인 태그..."
               @input="onMainInput($event)" @keydown="onAutoKey($event)" @click="closeFieldAc" @blur="closeFieldAc" rows="3"></textarea>
             <div class="ac-popup" v-if="!tagBlockMode && ac.isOpenFor('main_prompt_text')">
@@ -400,11 +425,21 @@ import {
 import { appendPromptText, isCaretInComment, stripPromptComments } from '../utils/promptComments'
 import { approxTokens } from '../utils/promptTokens'
 import { useModalLayer } from '../composables/useModalLayer'
-import { addedTagsInTotal, syncFieldToTotal, totalTags } from '../utils/totalBlockSync'
+import { appModalStack } from '../utils/modalStack'
+import PromptEditor from './prompt/PromptEditor.vue'
+import PromptAiReview from './prompt/PromptAiReview.vue'
+import { reviewSuggestions, reviewInput, applySuggestions, type PromptReview, type ReviewTarget, type Suggestion } from '../utils/promptReview'
+import { createLatestRequest } from '../utils/bridgeRequest'
+import { PROMPT_UNDO_KEYS } from '../utils/promptUndoKeys'
+import { parsePrompt, type PromptEdit } from '../utils/promptEditor'
+import { composeSections, planPromptEdit, planSectionEdit, promptWidgets, type PromptPatch } from '../utils/promptPatches'
 import CustomSelect from './CustomSelect.vue'
 import TagBlockField from './TagBlockField.vue'
 import CompositionControl from './CompositionControl.vue'
 import RelatedTagsControl from './RelatedTagsControl.vue'
+
+defineProps<{ reviewDock?: HTMLElement | null }>()
+const editor = ref<InstanceType<typeof PromptEditor>>()
 
 // 타입 문법 — 배열 문법은 emit 배선 가드(tests/test_component_emit_contract.py)가 읽지 못해
 // 아무도 안 쏘는 'toggle-extend' 선언과 App 의 죽은 리스너가 남아 있었다.
@@ -414,8 +449,29 @@ function forwardWildcard(name: string | undefined) {
   if (name) emit('open-wildcard', name)
 }
 const store = useWidgetStore()
-const widgets = store.widgets
 const { sectionOrder } = usePromptOrder()
+const positiveKeys = new Set<string>(Object.values(promptWidgets))
+const composedText = computed(() => composeSections(store.widgets,sectionOrder.value))
+const customFinal = computed(() => typeof store.widgets.total_prompt_display==='string'
+  && String(store.widgets.total_prompt_display).trim()!==composedText.value
+  && !(store.widgets.total_prompt_display===store.widgets.main_prompt_text &&
+    composedText.value===stripPromptComments(store.widgets.main_prompt_text || '').trim()))
+// Mirror a section edit synchronously. A second keystroke can arrive before
+// QWebChannel returns the first join and must not be treated as a manual override.
+const widgets = new Proxy(store.widgets,{
+  set(target,field,value) {
+    if (typeof field==='string' && positiveKeys.has(field) && typeof value==='string') {
+      if (target[field]===value) return true
+      if (customFinal.value) store.applyPromptPatch(planSectionEdit(target,sectionOrder.value,field,value))
+      else {
+        const text=composeSections(target,sectionOrder.value,{ [field]:value })
+        store.applyPromptPatch({ [field]:value, total_prompt_display:text },true)
+      }
+      return true
+    }
+    return Reflect.set(target,field,value)
+  },
+})
 const route = useRoute()
 const compositionOtherPrompts = computed(() => [
   widgets.char_count_input, widgets.character_input, widgets.copyright_input,
@@ -423,13 +479,7 @@ const compositionOtherPrompts = computed(() => [
 ].filter(Boolean).join(', '))
 
 function appendComposition(text: string) {
-  // Main-tag writes use the same Python proxy/recomposition path as text and blocks.
-  // Save both sides immediately so even a rapid Ctrl+Z restores the full old prompt
-  // (focus stays on the panel button or falls back to body — both are in the undo scope,
-  //  utils/promptUndoKeys.promptUndoScope).
-  commitUndoSnapshot()
-  widgets.main_prompt_text = text
-  commitUndoSnapshot()
+  writePrompt(planSectionEdit(widgets,sectionOrder.value,'main_prompt_text',text))
 }
 
 // 옵션 라벨 = Python ComboBoxProxy 항목(대소문자 구분) — utils/generationFamily.ts 참고.
@@ -558,7 +608,6 @@ const artistLocked = computed({
 })
 function toggleArtistLock() { artistLocked.value = !artistLocked.value; requestAction('set_artist_locked', { locked: artistLocked.value }) }
 
-const totalPromptRef = ref<HTMLTextAreaElement | null>(null)
 const negRef = ref<HTMLTextAreaElement | null>(null)
 const artistRef = ref<HTMLTextAreaElement | null>(null)
 const prefixRef = ref<HTMLTextAreaElement | null>(null)
@@ -643,8 +692,22 @@ function tokenBadgeClass(n: number) {
 
 // ── Undo/Redo ──
 // 기록(스냅숏 스택·debounce·대기 변경 확정)은 composables/usePromptUndo, 추적 키는
-// utils/promptUndoKeys.PROMPT_UNDO_KEYS (인물수·캐릭터·작품·작가·메인·접두·접미·네거티브·제외).
-const promptUndo = usePromptUndo(widgets)
+// utils/promptUndoKeys.PROMPT_UNDO_KEYS (최종 원문·7개 입력칸·네거티브·제외).
+const aiChanges = ref<Suggestion[]>([])
+const negativeChanges = ref<string[]>([])
+const highlights = new WeakMap<PromptPatch,{positive:Suggestion[];negative:string[]}>()
+const promptUndo = usePromptUndo(widgets, {
+  remember(snap) {
+    highlights.set(snap,{positive:aiChanges.value,negative:negativeChanges.value})
+  },
+  write(snap) {
+    const marks=highlights.get(snap)
+    aiChanges.value=marks?.positive ?? []
+    negativeChanges.value=marks?.negative ?? []
+    store.applyPromptPatch(snap)
+  },
+})
+const canUndo = promptUndo.canUndo
 const undoStack = promptUndo.undoStack    // 템플릿: Undo/Redo 버튼 disabled
 const redoStack = promptUndo.redoStack
 const performUndo = promptUndo.undo
@@ -668,7 +731,7 @@ function recordCurrentSnapshot(label = '') {
 
 function restoreHistoryPrompt(snapshot: PromptHistorySnapshot) {
   commitUndoSnapshot()
-  applySnapshotToWidgets(widgets, snapshot, false)
+  applySnapshotToWidgets(widgets, snapshot, false,store.applyPromptPatch)
   commitUndoSnapshot()
   growAll()
   closePromptHistory()
@@ -677,7 +740,7 @@ function restoreHistoryPrompt(snapshot: PromptHistorySnapshot) {
 
 function restoreHistoryAll(snapshot: PromptHistorySnapshot) {
   commitUndoSnapshot()
-  applySnapshotToWidgets(widgets, snapshot, true)
+  applySnapshotToWidgets(widgets, snapshot, true,store.applyPromptPatch)
   if (managedModel.value && snapshot.model) workspaceModel.value = snapshot.model
   commitUndoSnapshot()
   growAll()
@@ -685,7 +748,7 @@ function restoreHistoryAll(snapshot: PromptHistorySnapshot) {
   requestAction('show_toast', { type: 'success', msg: '프롬프트와 파라미터를 스냅숏에서 복원했습니다' })
 }
 
-defineExpose({ recordCurrentSnapshot, openPromptHistory })
+defineExpose({ recordCurrentSnapshot, openPromptHistory, tokenCount, canUndo, redoStack, performUndo, performRedo })
 
 // 키보드 단축키 (Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z)
 // 이 패널은 v-show 로 늘 마운트돼 있다. 패널이 보이고 포커스가 프롬프트 필드([data-prompt-undo])
@@ -695,9 +758,10 @@ defineExpose({ recordCurrentSnapshot, openPromptHistory })
 // (프롬프트 필드 안에서는 네이티브 textarea undo 대신 이 스냅숏이 쓰인다 — 값이 Python 과
 //  같이 움직여야 해서다.)
 function onKeyDownGlobal(e: KeyboardEvent) {
+  if (appModalStack.isAnyOpen()) return
   const root = rootRef.value
   const command = promptUndoCommand(e, {
-    target: e.target,
+    target: e.target instanceof Element && e.target.closest('.ws-undo, .prompt-review-slot .pe-review') ? root : e.target,
     root,
     visible: !!root && root.offsetParent !== null,
     unobscured: () => isPanelOnTop(root, document, { width: window.innerWidth, height: window.innerHeight }),
@@ -712,7 +776,7 @@ function onKeyDownGlobal(e: KeyboardEvent) {
 
 // 블록 색상 분류
 const countPattern = /^(\d+)?(girl|boy|other)s?$|^solo$|^multiple_/
-const blockColorCache = ref<Record<string, string>>({})
+const blockColorCache = ref<Record<string, string>>(Object.create(null))
 
 // ── Exclude Manager ──
 const showExcludeManager = ref(false)
@@ -825,27 +889,17 @@ function toggleException(tag: string) {
   if (next !== cur) widgets.exclude_prompt_local_input = next
 }
 
-// 최종 프롬프트 블록 변경 시 → 원본 필드에서 태그 제거/재정렬 + 새로 입력한 태그는 메인 칸에 추가
-function onTotalBlockChange(newVal: string) {
-  // 각 필드: (1) FINAL에서 사라진 태그 제거 (FINAL에서 지우면 인물수 칸 등에 남던 버그 수정)
-  //          (2) 남은 태그를 FINAL 순서로 재정렬 → FINAL에서 블록을 옮기면 해당 필드 내부 순서가 따라감.
-  //          (3) FINAL에 새로 입력한 태그는 main_prompt_text에 덧붙여 증발을 방지.
-  //   (필드 순서 자체는 구조상 고정이므로 필드 경계를 넘는 이동은 각 필드 영역 내 재정렬로만 반영됨)
-  // 규칙은 utils/totalBlockSync — FINAL 은 주석을 뗀 합본이라, 주석이 든 칸은 주석·주석 붙은 태그를 지키고 순서를 두고 쓴다.
-  const total = totalTags(newVal)
-  for (const key of ['char_count_input', 'character_input', 'copyright_input', 'artist_input',
-                     'main_prompt_text', 'prefix_prompt_text', 'suffix_prompt_text']) {
-    const result = syncFieldToTotal(widgets[key] || '', total)
-    if (result !== null) widgets[key] = result
-  }
-  const sourceFields = [
-    widgets.char_count_input, widgets.character_input, widgets.copyright_input, widgets.artist_input,
-    widgets.main_prompt_text, widgets.prefix_prompt_text, widgets.suffix_prompt_text,
-  ].map(v => String(v || ''))
-  const added = addedTagsInTotal(newVal, sourceFields)
-  if (added.length > 0) {
-    widgets.main_prompt_text = appendPromptText(String(widgets.main_prompt_text || ''), added.join(', '))
-  }
+function writePrompt(patch: PromptPatch, atomic=true) {
+  if (!Object.keys(patch).length) return
+  if (atomic) commitUndoSnapshot()
+  store.applyPromptPatch(patch)
+  if (atomic) commitUndoSnapshot()
+}
+function editFinal(text:string, op?:PromptEdit) {
+  writePrompt(planPromptEdit(widgets,sectionOrder.value,text,op),!!op)
+}
+function editNegative(text:string) {
+  writePrompt({neg_prompt_text:text,total_prompt_display:widgets.total_prompt_display ?? ''})
 }
 
 // 규칙 종류별 색 — 예외(초록)·완전 일치(노랑)·포함(bc-nsfw)·접미(주황)·접두(보라). 분류는 파서와 같다.
@@ -863,11 +917,14 @@ function blockColorClass(text: string) {
 // 태그 분류 요청
 async function classifyVisibleTags() {
   const allTags = new Set<string>()
-  for (const key of ['main_prompt_text', 'prefix_prompt_text', 'suffix_prompt_text', 'total_prompt_display']) {
-    const text: string = stripPromptComments(widgets[key] || '')   // 주석(// · /* */)은 태그가 아니다
-    for (const t of text.split(',')) {
-      let tag = t.trim().replace(/ /g, '_').replace(/^\(+/, '').replace(/[\):.\d]+$/, '').trim()
-      if (tag && !countPattern.test(tag.toLowerCase()) && !blockColorCache.value[tag.toLowerCase()] && !/__(.+?)__/.test(tag)) allTags.add(tag)
+  const fields = tagBlockMode.value
+    ? ['total_prompt_display','main_prompt_text','prefix_prompt_text','suffix_prompt_text'] : ['total_prompt_display']
+  for (const key of fields) {
+    for (const p of parsePrompt(widgets[key] || '').parts) {
+      if (!p.key || p.comment || p.lora || p.wildcard || p.label.length>80) continue
+      const tag = p.key.replace(/ /g,'_')
+      if (!countPattern.test(tag) && !(tag in blockColorCache.value)) allTags.add(tag)
+      if (allTags.size >= 300) break
     }
   }
   if (allTags.size === 0) return
@@ -878,13 +935,19 @@ async function classifyVisibleTags() {
         const r = JSON.parse(json)
         if (!r.error) {
           const m: Record<string, string> = { sexual:'nsfw', body_parts:'body', clothing:'clothing', pose:'action', expression:'expression', background:'bg', composition:'bg', effect:'effect', objects:'objects', color:'color', character_trait:'trait' }
+          if (Object.keys(blockColorCache.value).length>6000) blockColorCache.value=Object.create(null)
+          for (const tag of allTags) blockColorCache.value[tag] = ''
           for (const [tag, cat] of Object.entries(r)) blockColorCache.value[tag.toLowerCase()] = m[cat as string] || ''
         }
       } catch {}
     })
   }
 }
-watch(tagBlockMode, v => { if (v) setTimeout(classifyVisibleTags, 200) })
+watch([tagBlockMode, () => widgets.total_prompt_display, () => tagBlockMode.value && widgets.main_prompt_text],
+  (_current, _old, cleanup) => {
+    const timer=setTimeout(classifyVisibleTags,240)
+    cleanup(() => clearTimeout(timer))
+  }, { immediate:true })
 
 // 딥 프롬프트 클리너
 interface Conflict { group: string; tags: string[]; [k: string]: any }
@@ -938,9 +1001,7 @@ function applyOptimize() {
   }
   // 적용 전후를 바로 스냅숏으로 남겨, 곧바로 Ctrl+Z 해도 최적화 전으로 돌아간다
   // ([적용] 버튼은 미리보기와 함께 사라져 포커스가 body 로 떨어진다 — promptUndoKeys 의 'unfocused')
-  commitUndoSnapshot()
-  widgets.main_prompt_text = p.after
-  commitUndoSnapshot()
+  appendComposition(p.after)
   recordCurrentSnapshot()
   promptConflicts.value = p.conflicts || []
   optResult.value = `${p.removed}개 중복 제거, ${p.tagCount}개 태그`
@@ -986,10 +1047,10 @@ async function applySeparate(mode: string) {
       const groups = d.groups || {}
       const picked = selected.flatMap(k => groups[k] || [])
       if (mode === 'remove') {
-        widgets.main_prompt_text = d.rest || ''
+        appendComposition(d.rest || '')
         sepResult.value = `${picked.length}개 제거`
       } else {
-        widgets.main_prompt_text = picked.join(', ')
+        appendComposition(picked.join(', '))
         sepResult.value = `${picked.length}개만 남김`
       }
       refreshSepCounts()
@@ -1024,7 +1085,51 @@ function applyOfficialTags() { if (charInsight.value.raw) { widgets.main_prompt_
 
 // Ollama
 const ollamaLoading = ref(false)
-const ollamaMode = ref('expand')
+const negSection = ref<HTMLDetailsElement>()
+const inputTarget = ref<ReviewTarget>('main')
+const aiTarget = ref<ReviewTarget>('main')
+const finalNlInput = ref<HTMLInputElement>()
+const review = ref<PromptReview|null>(null)
+const reviewId = ref('')
+const fingerprint = computed(() => JSON.stringify([activeFamily.value, sectionOrder.value,...PROMPT_UNDO_KEYS.map(k=>widgets[k])]))
+const staleReview = computed(() => review.value?.fingerprint!==fingerprint.value)
+function acceptReview(items:Suggestion[]) {
+  const pending=review.value
+  if (!pending || !items.length || staleReview.value) return
+  try {
+    const patch=applySuggestions(widgets,sectionOrder.value,pending.target,items)
+    writePrompt(patch)
+    if (pending.target==='negative') {
+      negativeChanges.value=items.map(item=>item.raw)
+      if (negSection.value) negSection.value.open=true
+    } else {
+      aiChanges.value=items
+      if (pending.target==='final') nextTick(() => editor.value?.showChanges())
+    }
+    commitUndoSnapshot()
+    if (pending.mode==='nl2tags') { showNlInput.value=false; nlPrompt.value='' }
+    review.value=null
+    recordCurrentSnapshot()
+    growAll()
+  } catch(e) { requestAction('show_toast',{type:'error',msg:String(e)}) }
+}
+watch(activeFamily,() => {
+  aiChanges.value=[]; negativeChanges.value=[]; review.value=null
+  aiRequest.cancel(); ollamaLoading.value=false
+  resetUndoBaseline()
+},{flush:'post'})
+watch(() => widgets.neg_prompt_text, value => {
+  if (negativeChanges.value.length) {
+    const kept=new Set(parsePrompt(value || '').parts.map(p=>p.raw))
+    negativeChanges.value=negativeChanges.value.filter(t=>kept.has(t))
+  }
+})
+watch(() => widgets.total_prompt_display, value => {
+  if (aiChanges.value.length) {
+    const kept=new Set(parsePrompt(value || '').parts.map(p=>p.raw))
+    aiChanges.value=aiChanges.value.filter(t=>kept.has(t.raw))
+  }
+})
 const showNlInput = ref(false)
 const nlPrompt = ref('')
 // LLM 버튼 2개(태그 AI / 자연어 AI) 드롭다운
@@ -1032,17 +1137,17 @@ const aiMenu = ref('')           // '' | 'tag' | 'nl'
 const pendingNlMode = ref('nl2tags')
 const nlInputRef = ref<HTMLInputElement | null>(null)
 function toggleAiMenu(which: string) { aiMenu.value = aiMenu.value === which ? '' : which }
-function runAi(mode: string) { aiMenu.value = ''; ollamaMode.value = mode; runOllama() }
-function openNlInput(mode: string) {
+function runAi(mode: string, target:ReviewTarget='main') { aiMenu.value = ''; runOllama(mode,target) }
+function openNlInput(mode: string,target:ReviewTarget='main') {
+  inputTarget.value=target
   aiMenu.value = ''
   pendingNlMode.value = mode
   showNlInput.value = true
-  nextTick(() => { try { nlInputRef.value?.focus() } catch {} })
+  nextTick(() => { try { (target==='final' ? finalNlInput : nlInputRef).value?.focus() } catch {} })
 }
 function runPendingNl() {
   if (ollamaLoading.value) return
-  ollamaMode.value = pendingNlMode.value || 'nl2tags'
-  runOllama()
+  runOllama(pendingNlMode.value || 'nl2tags',inputTarget.value)
 }
 /** 자연어 입력 Enter — IME 조합 확정 Enter 는 실행이 아니다(마지막 음절이 잘린 채 나간다) */
 function onNlEnter(e: KeyboardEvent) {
@@ -1051,10 +1156,15 @@ function onNlEnter(e: KeyboardEvent) {
 }
 const nlResult = ref('')
 const nlRes = ref<{ w: string; h: string } | null>(null)   // 창의 모드 추천 해상도 {w, h}
-let ollamaTimer: ReturnType<typeof setTimeout> | null = null
-async function runOllama() {
-  const mode = ollamaMode.value
-  const main = widgets.main_prompt_text || ''
+interface AiReply { requestId?:string; tags?:string; error?:string; mode?:string }
+const aiRequest=createLatestRequest<AiReply>({ prefix:'prompt-assist',timeoutMs:65000 })
+onUnmounted(aiRequest.cancel)
+async function runOllama(mode:string,target:ReviewTarget) {
+  if (ollamaLoading.value) return
+  const whole=String(widgets.total_prompt_display ?? widgets.main_prompt_text ?? '')
+  const source=target==='negative' ? widgets.neg_prompt_text || ''
+    : target==='final' ? whole : widgets.main_prompt_text || ''
+  const main=reviewInput(target==='negative' ? whole : source)
   let contentArg = main
   let extraPrompt = ''
   let creativeChar = ''
@@ -1071,40 +1181,52 @@ async function runOllama() {
   } else {
     if (!main.trim()) { requestAction('show_toast', { type: 'info', msg: '프롬프트를 먼저 입력하세요' }); return }
   }
-  ollamaLoading.value = true
-  // 타임아웃 안전장치
-  if (ollamaTimer) clearTimeout(ollamaTimer)
-  ollamaTimer = setTimeout(() => {
-    if (ollamaLoading.value) {
-      ollamaLoading.value = false
-      requestAction('show_toast', { type: 'error', msg: 'AI 응답 시간 초과 — Ollama 서버 상태를 확인하세요' })
-    }
-  }, 65000)
-  const backend: any = await getBackend()
-  if (!backend.ollamaEnhance) { ollamaLoading.value = false; if (ollamaTimer) clearTimeout(ollamaTimer); return }
-  const url = storedOllamaUrl()
-  const model = storedOllamaModel()   // 비면 백엔드 워커가 설치 모델로 정한다
-  backend.ollamaEnhance(contentArg, mode, JSON.stringify({ prompt: extraPrompt, character: creativeChar, url, model }))
-}
-
-async function runSmartNegative() {
-  const positivePrompt = widgets.total_prompt_display || widgets.main_prompt_text || ''
-  if (!positivePrompt.trim()) {
-    requestAction('show_toast', { type: 'info', msg: '포지티브 프롬프트를 먼저 입력하세요' })
+  const fingerprintAtRequest=fingerprint.value
+  const tagMode=['expand','suggest','nl2tags','negative'].includes(mode)
+  if (tagMode && (parsePrompt(source).incomplete || (target!=='negative' && parsePrompt(whole).incomplete))) {
+    requestAction('show_toast',{type:'info',msg:'닫히지 않은 괄호나 주석을 먼저 확인해 주세요.'})
     return
   }
-  ollamaLoading.value = true
-  if (ollamaTimer) clearTimeout(ollamaTimer)
-  ollamaTimer = setTimeout(() => {
-    if (ollamaLoading.value) {
-      ollamaLoading.value = false
-      requestAction('show_toast', { type: 'error', msg: 'AI 응답 시간 초과' })
+  ollamaLoading.value=true
+  aiTarget.value=target
+  if (tagMode) review.value=null
+  const ticket=aiRequest.begin()
+  try {
+    const backend=await getBackend()
+    if (ticket.id!==aiRequest.currentId) return
+    if (!backend?.ollamaEnhance) throw new Error('AI 어시스트에 연결할 수 없습니다.')
+    backend.ollamaEnhance(contentArg,mode,JSON.stringify({
+      prompt:extraPrompt,character:creativeChar,url:storedOllamaUrl(),model:storedOllamaModel(),requestId:ticket.id,
+    }))
+    const d=await ticket.done
+    if (ticket.outcome()==='cancelled' || ticket.outcome()==='superseded') return
+    if (!d) throw new Error('AI 응답 시간 초과')
+    if (d.error) throw new Error(d.error)
+    if (!d.tags?.trim()) throw new Error('AI 응답에 내용이 없어요.')
+    if (tagMode) {
+      const items=reviewSuggestions(source,d.tags,mode,target==='main' ? whole : '')
+      if (!items.length) {
+        requestAction('show_toast',{type:'info',msg:'새로 추가하거나 바꿀 태그가 없어요.'})
+        return
+      }
+      reviewId.value=ticket.id
+      review.value={mode,target,items,fingerprint:fingerprintAtRequest}
+    } else {
+      nlResult.value=d.tags
+      const rm=d.tags.match(/Resolution:\s*(\d{3,4})\s*[x×]\s*(\d{3,4})/i)
+      nlRes.value=rm ? {w:rm[1],h:rm[2]} : null
+      const label = mode==='translate' ? '번역' : mode==='nl_caption' ? '캡션' : mode==='creative' ? '창의 생성' : '장면묘사'
+      requestAction('show_toast',{type:'success',msg:'AI '+label+' 완료'})
     }
-  }, 65000)
-  const backend: any = await getBackend()
-  if (!backend.ollamaEnhance) { ollamaLoading.value = false; if (ollamaTimer) clearTimeout(ollamaTimer); return }
-  backend.ollamaEnhance(positivePrompt, 'negative', JSON.stringify({ url: storedOllamaUrl(), model: storedOllamaModel() }))
+  } catch (error) {
+    if (aiRequest.currentId===ticket.id) aiRequest.cancel()
+    requestAction('show_toast',{type:'error',msg:error instanceof Error ? error.message : 'AI 응답 오류'})
+  } finally {
+    if (!aiRequest.pending) ollamaLoading.value=false
+  }
 }
+
+function runSmartNegative() { runOllama('negative','negative') }
 
 function copyNlResult() {
   try { navigator.clipboard?.writeText(nlResult.value) } catch {}
@@ -1119,7 +1241,10 @@ function useNlAsMain() {
   // 앞에 내용(태그)이 있으면 ', '로 구분해서 자연어를 이어붙임.
   // 예: "muscular" 뒤에 자연어 → "muscular, A muscular man ..." (줄 주석으로 끝나면 줄바꿈으로)
   const cur = (widgets.main_prompt_text || '').trim().replace(/[,\s]+$/, '')
-  widgets.main_prompt_text = appendPromptText(cur, add)
+  appendComposition(appendPromptText(cur,add))
+  const existing=new Set(parsePrompt(cur).parts.map(p=>p.key))
+  aiChanges.value=parsePrompt(add).parts.filter(p=>!p.comment && !existing.has(p.key)).map(p=>({raw:p.raw}))
+  commitUndoSnapshot()
   nlResult.value = ''
   nlRes.value = null
   recordCurrentSnapshot()
@@ -1225,55 +1350,22 @@ function onMainInput(e: Event) { autoGrow(e.target); onFieldInput(e, 'main_promp
 function onAutoKey(e: KeyboardEvent) { onFieldKey(e, 'main_prompt_text') }
 
 function autoGrow(el: any) { if (!el) return; el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px' }
-function growAll() { nextTick(() => { ;[totalPromptRef, negRef, artistRef, prefixRef, mainRef, suffixRef].forEach(r => { if (r.value) autoGrow(r.value) }) }) }
+function growAll() { nextTick(() => { ;[negRef, artistRef, prefixRef, mainRef, suffixRef].forEach(r => { if (r.value) autoGrow(r.value) }) }) }
 
 onMounted(() => {
   setTimeout(growAll, 500); setTimeout(growAll, 1500)
   // 생성 시작 시 프롬프트 스냅숏 자동 기록 (연속 동일 항목은 usePromptHistory 가 자동 중복 제거)
   _backendUnsubs.push(onBackendEvent('generationStarted', () => { recordCurrentSnapshot() }))
   // 블록 모드의 재시작 복원·localStorage 미러는 App.vue uiPrefsLoaded 한 곳이 맡는다(composables/uiPrefs).
-  _backendUnsubs.push(onBackendEvent('ollamaResult', (json: string) => {
-    ollamaLoading.value = false
-    if (ollamaTimer) clearTimeout(ollamaTimer)
-    try {
-      const d = JSON.parse(json)
-      if (d.error) {
-        const msg = d.error.includes('연결') ? 'Ollama 서버에 연결할 수 없습니다' :
-                    d.error.includes('시간') || d.error.includes('Timeout') ? 'AI 응답 시간 초과' :
-                    `AI 오류: ${d.error}`
-        requestAction('show_toast', { type: 'error', msg })
-        return
-      }
-      if (d.tags) {
-        const NL = ['nl_caption', 'nl_scene', 'translate', 'creative']
-        if (NL.includes(d.mode)) {
-          nlResult.value = d.tags
-          // 추천 해상도 파싱 (창의 모드)
-          nlRes.value = null
-          const rm = d.tags.match(/Resolution:\s*(\d{3,4})\s*[x×]\s*(\d{3,4})/i)
-          if (rm) nlRes.value = { w: rm[1], h: rm[2] }
-          const label = d.mode === 'translate' ? '번역' : d.mode === 'nl_caption' ? '캡션'
-                      : d.mode === 'creative' ? '창의 생성' : '장면묘사'
-          requestAction('show_toast', { type: 'success', msg: `AI ${label} 완료` })
-        } else if (d.mode === 'negative') {
-          const existing = (widgets.neg_prompt_text || '').trim()
-          widgets.neg_prompt_text = appendPromptText(existing, d.tags)   // 줄 주석으로 끝나면 줄바꿈으로
-          requestAction('show_toast', { type: 'success', msg: 'AI 네거티브 생성 완료' })
-        } else {
-          widgets.main_prompt_text = d.tags
-          showNlInput.value = false
-          nlPrompt.value = ''
-          requestAction('show_toast', { type: 'success', msg: `AI ${d.mode === 'nl2tags' ? '변환' : d.mode === 'suggest' ? '추천' : '확장'} 완료` })
-        }
-      }
-    } catch {}
-  }))
+  _backendUnsubs.push(onBackendEvent('ollamaResult', aiRequest.receive))
 })
 
-watch(() => widgets.total_prompt_display, () => nextTick(() => { if (totalPromptRef.value) autoGrow(totalPromptRef.value) }))
+
 watch(() => widgets.neg_prompt_text, () => nextTick(() => { if (negRef.value) autoGrow(negRef.value) }))
 watch(() => widgets.artist_input, () => nextTick(() => { if (artistRef.value) autoGrow(artistRef.value) }))
-watch(() => widgets.main_prompt_text, () => { nextTick(() => { if (mainRef.value) autoGrow(mainRef.value) }); if (tagBlockMode.value) classifyVisibleTags() })
+watch(() => widgets.main_prompt_text, () => { nextTick(() => { if (mainRef.value) autoGrow(mainRef.value) }) })
+watch(() => widgets.prefix_prompt_text, () => nextTick(() => autoGrow(prefixRef.value)))
+watch(() => widgets.suffix_prompt_text, () => nextTick(() => autoGrow(suffixRef.value)))
 </script>
 
 <style scoped>
@@ -1296,7 +1388,7 @@ summary::-webkit-details-marker { display: none; }
 .lock-btn { width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; background: none; border: none; border-radius: var(--radius-base); color: var(--text-muted); cursor: pointer; padding: 0; opacity: 0.72; transition: opacity 140ms ease, color 140ms ease, background 140ms ease; }
 .lock-btn:hover { opacity: 1; color: var(--text-primary); background: var(--bg-button); }
 .lock-btn.locked { opacity: 1; color: var(--accent); }
-.total-prompt { min-height: 60px; font-family: 'Consolas', monospace; font-size: 12px; line-height: 1.5; color: var(--accent); border-color: var(--accent-dim); }
+
 .neg-section { margin-top: 8px; }
 .neg-toggle { cursor: pointer; list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .neg-toggle::-webkit-details-marker { display: none; }
@@ -1307,15 +1399,23 @@ summary::-webkit-details-marker { display: none; }
 .danger-label { color: var(--state-alert-fg); font-size: var(--fs-label); font-weight: var(--fw-bold); letter-spacing: 0; }
 .neg-prompt { min-height: 30px; color: var(--state-alert-fg); border-color: color-mix(in srgb, var(--state-alert-fg) 32%, transparent); }
 .auto-grow { resize: none; overflow: hidden; min-height: 32px; }
-.token-info { font-size: var(--fs-label); color: var(--text-muted); }
+
 .prompt-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.custom-final { display:flex; align-items:center; flex-wrap:wrap; gap:5px; justify-content:space-between; color:var(--text-muted); font-size:var(--fs-label); margin:4px 0; }
+.custom-final button { border:none; padding:3px 0; color:var(--accent); font-size:inherit; background:none; cursor:pointer; }
+.custom-final button:hover { text-decoration:underline; }
 .optimize-btn { min-height: 28px; padding: 4px 10px; background: var(--bg-button); border: 1px solid var(--border); border-radius: var(--radius-base); color: var(--text-secondary); font-size: var(--fs-meta); font-weight: var(--fw-bold); cursor: pointer; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; flex-shrink: 0; line-height: 1.2; transition: background 140ms ease, border-color 140ms ease, color 140ms ease; }
 .optimize-btn:hover { border-color: var(--accent); color: var(--accent); }
 .optimize-btn.accent-tint { background: var(--accent-dim); border-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--accent); }
 .optimize-btn.accent-tint:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); border-color: var(--accent); }
 .optimize-btn.info-tint { background: color-mix(in srgb, var(--state-info-fg) 12%, transparent); border-color: color-mix(in srgb, var(--state-info-fg) 40%, transparent); color: var(--state-info-fg); }
 .optimize-btn.info-tint:hover { background: color-mix(in srgb, var(--state-info-fg) 20%, transparent); border-color: var(--state-info-fg); color: var(--state-info-fg); }
-.optimize-btn.history-tint { margin-left: auto; background: var(--bg-button); border-color: var(--border); color: var(--text-secondary); }
+.optimize-btn.history-tint { margin-left: auto; background: var(--bg-button); color: var(--text-secondary); padding-inline:7px; }
+.prompt-actions .optimize-btn { padding-inline: 6px; gap: 4px; }
+.final-ai-menu, .negative-changes { display:flex; gap:5px; flex-wrap:wrap; align-items:center; margin-top:7px; }
+.final-ai-menu button { width:auto; padding: 5px 7px; }
+.negative-changes { color: var(--state-ok-fg); font-size: var(--fs-label); overflow-wrap: anywhere; }
+.negative-changes button { margin-left:auto; }
 .optimize-btn.history-tint:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-dim); }
 .hist-count { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 5px; border-radius: var(--radius-pill); background: var(--accent-dim); color: var(--accent); font-size: var(--fs-label); font-weight: var(--fw-bold); }
 .opt-result { font-size: var(--fs-label); color: var(--state-ok-fg); }

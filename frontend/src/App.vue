@@ -1,5 +1,5 @@
 <template>
-  <div class="app-container">
+  <div class="app-container" :data-compact-page="showLeftPanel ? compactPage : undefined">
     <!-- 아트워크 테마 6종의 배경 일러스트 + 초경량 2D 캔버스 환경 입자 (생성 중 자동 일시정지) -->
     <AmbientBackdrop :paused="isGenerating" />
     <!-- 테마별 고유 화면 코너 장식 · 질감 오버레이 (중앙 캔버스 방해 없음) -->
@@ -30,12 +30,27 @@
     <NavRail :paused="isGenerating" @tab-changed="onTabChanged" />
 
     <main class="main-workspace" :data-tab="activeTabName">
+      <div v-if="showLeftPanel" class="compact-pages" role="group" aria-label="작업실 화면">
+        <button v-for="item of compactPages" :key="item.id" type="button"
+          :aria-label="item.text" :aria-pressed="compactPage===item.id"
+          @click="openCompactPage(item.id)">
+          <Icon :name="item.icon" :size="16" />
+          <span v-if="compactPage===item.id">{{ item.text }}</span>
+        </button>
+      </div>
       <!-- Left Panel -->
       <aside class="side-panel left" v-show="showLeftPanel" :class="{ 'ws-panel-collapsed': leftCollapsed }" :style="leftPanelStyle">
         <OrganicThemeBorder variant="panel" inset-mode="inside" :seed="101" />
         <div class="ws-left-bar" v-show="panelMode === 'prompt'">
           <span class="ws-left-title">프롬프트</span>
+          <span class="ws-token-info" title="최종 프롬프트 예상 토큰 수">토큰 {{ promptPanel?.tokenCount ?? 0 }}</span>
           <div class="ws-panel-actions">
+            <button type="button" class="ws-panel-toggle ws-undo" :disabled="!promptPanel?.canUndo" title="실행 취소 (Ctrl+Z)" aria-label="실행 취소" @click="promptPanel?.performUndo()">
+              <Icon name="undo" :size="14" />
+            </button>
+            <button type="button" class="ws-panel-toggle ws-undo" :disabled="!promptPanel?.redoStack.length" title="다시 실행 (Ctrl+Y)" aria-label="다시 실행" @click="promptPanel?.performRedo()">
+              <Icon name="redo" :size="14" />
+            </button>
             <button type="button" class="ws-panel-toggle" :class="{ active: isZen }" title="집중 모드 (좌·우 패널 접기/복원)" aria-label="집중 모드 전환" @click="toggleZen">
               <Icon name="target" :size="12" /><span>집중</span>
             </button>
@@ -45,7 +60,9 @@
           </div>
         </div>
         <div class="panel-scroll" v-show="panelMode === 'prompt'" v-scroll-memory="'leftPanel'">
-          <PromptPanel @open-wildcard="openWildcardByName" />
+          <PromptPanel ref="promptPanel"
+            :review-dock="showLeftPanel && panelMode==='prompt' && !leftCollapsed && canDockReview ? reviewDock : null"
+            @open-wildcard="openWildcardByName" />
           <!-- 워크플로우 프로필 -->
           <div class="tool-card profile-card">
             <div class="profile-row">
@@ -221,6 +238,7 @@
           </div>
           <div class="exif-content" v-else>{{ currentExif.params_line || currentExif.raw || 'No parameters' }}</div>
         </div>
+        <div ref="reviewDock" class="prompt-review-slot"></div>
       </section>
 
       <!-- Right: History -->
@@ -456,6 +474,9 @@ const {
 import PromptPanel from './components/PromptPanel.vue'
 import CustomSelect from './components/CustomSelect.vue'
 import NavRail from './components/NavRail.vue'
+const promptPanel = ref<InstanceType<typeof PromptPanel>>()
+const reviewDock = ref<HTMLElement | null>(null)
+const canDockReview = ref(false)
 const props = defineProps<{ launchWorkspace?: boolean }>()
 const { activeFamily, recent, bindWorkspace, openHubOnStart, restoreWorkspacePrefs, workspaceParams, acceleration, backendKind } = useWorkspaceFamily()
 import AmbientBackdrop from './components/AmbientBackdrop.vue'
@@ -529,6 +550,18 @@ const showLeftPanel = ref(true)
  * 기존 호출부가 `showExtendPanel.value = …` 그대로 산다.
  */
 const panelMode = viewMode('panel')
+const compactPages = [
+  {id:'menu',icon:'grid',text:'메뉴'}, {id:'prompt',icon:'prompt-input',text:'프롬프트'},
+  {id:'params',icon:'sliders',text:'파라미터'}, {id:'image',icon:'image',text:'이미지'},
+  {id:'history',icon:'history',text:'히스토리'},
+] as const
+type CompactPage = typeof compactPages[number]['id']
+const compactPage = ref<CompactPage>(panelMode.value==='params' ? 'params':'prompt')
+function openCompactPage(page:CompactPage) {
+  compactPage.value=page
+  if (page==='prompt' || page==='params') setViewMode('panel',page)
+}
+watch(panelMode,mode => { compactPage.value=mode==='params' ? 'params':'prompt' })
 const showExtendPanel = computed({
   get: () => panelMode.value === 'params',
   set: (open: boolean) => setViewMode('panel', open ? 'params' : 'prompt'),
@@ -1061,6 +1094,7 @@ function onTabChanged(tabName: string) {
   if (activeTabName.value !== tabName) showExtendPanel.value = false
   activeTabName.value = tabName
   showLeftPanel.value = ['t2i', 'i2i', 'inpaint'].includes(tabName)
+  if (showLeftPanel.value) compactPage.value=panelMode.value==='params' ? 'params':'prompt'
   hideCtxMenu()
 }
 
@@ -1108,6 +1142,7 @@ const {
   sessionRestore, applySessionRestore, dismissSessionRestore, startSessionBackup,
 } = useSessionRestore({
   storeWidgets,
+  writePrompt: wStore.applyPromptPatch,
   currentTab: () => (route && route.name) || 't2i',
   goToTab: (tab: string) => { void router.push({ name: tab }) },
   getBackend,
@@ -1143,11 +1178,22 @@ onUnmounted(() => {
 
 onMounted(async () => {
   const signal = _appAbort.signal
+  const area = reviewDock.value?.parentElement
+  if (area && typeof ResizeObserver !== 'undefined') {
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect
+      canDockReview.value = width >= 264 && height >= 420 && !window.matchMedia('(max-width: 780px)').matches
+    })
+    observer.observe(area)
+    signal.addEventListener('abort', () => observer.disconnect(), { once: true })
+  }
   // 히스토리 썸네일: thumbnailReady 수신 + 부팅 폴백 폭(localStorage; uiPrefsLoaded 가 override) + 설정 즉시 반영
   bindHistoryThumbs()
   setPreviewThumbWidth(normalizePreviewThumbWidth(window.localStorage.getItem('previewThumbWidth')), historyImages.value)
   window.addEventListener('previewThumbWidthChanged', onPreviewThumbWidthChanged, { signal })
-  window.addEventListener('resize', clampToViewport, { signal })
+  window.addEventListener('resize', () => {
+    if (!window.matchMedia('(max-width: 780px)').matches) clampToViewport()
+  }, { signal })
   if (!await connectAppBridge(signal, addToast)) return
   // 게이트를 가장 먼저 붙인다. 파이썬은 Vue 로드 직후 backendSelectionRequired 를
   // 보내기 시작하므로(0.3초 뒤 첫 재전송), 다른 구독보다 늦으면 첫 신호를 흘린다.
@@ -1444,9 +1490,53 @@ onMounted(async () => {
 
 .side-panel { position: relative; width: 360px; display: flex; flex-direction: column; background: var(--bg-secondary); border-right: 1px solid var(--border); z-index: 10; }
 .side-panel.right { width: 220px; border-right: none; border-left: 1px solid var(--border); }
-.ws-left-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--border); flex-shrink: 0; }
+.ws-left-bar { display: flex; align-items: center; justify-content: space-between; gap: 5px; flex-wrap: wrap; padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--border); flex-shrink: 0; }
 .ws-left-title { font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--text-muted); }
+.ws-token-info { margin-right: auto; color: var(--text-muted); white-space: nowrap; font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.ws-panel-actions .ws-undo { border-color: transparent; background: transparent; padding: 3px; }
+.ws-panel-actions .ws-undo:disabled { opacity: .52; }
 .ws-panel-actions { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.compact-pages { display: none; }
+/* Narrow workspaces use the existing single instances. No changes to the user's desktop panel sizes. */
+@media (max-width: 780px) {
+  .app-container[data-compact-page] > .main-workspace {
+    flex-direction: column; padding: 4px 7px 30px !important; gap: 5px !important; min-height: 0;
+  }
+  .compact-pages {
+    display: flex; align-items: center; gap: 2px; min-height: 40px; flex: none; padding-right: 84px;
+  }
+  .compact-pages button {
+    display: inline-flex; justify-content: center; align-items: center; gap: 4px; height: 36px;
+    min-width: 32px; flex: 1; color: var(--text-muted); background: transparent; border: 1px solid transparent;
+    font-size: var(--fs-label); border-radius: var(--radius-base); white-space: nowrap;
+  }
+  .compact-pages button[aria-pressed=true] {
+    background: var(--accent-dim); border-color: var(--border); color: var(--accent);
+    flex: 0 0 auto; padding: 0 8px;
+  }
+  .app-container[data-compact-page] > :deep(.nav-rail), [data-compact-page] .ws-splitter,
+  [data-compact-page] .ws-rail-restore, [data-compact-page] .ws-panel-toggle:not(.ws-undo),
+  [data-compact-page] :deep(.pe-expand), [data-compact-page] .side-panel,
+  [data-compact-page] .viewport-area { display: none !important; }
+  .app-container[data-compact-page=menu] > :deep(.nav-rail) {
+    display:flex !important; position:absolute; top:48px; left:0; bottom:0; right:0; margin-inline:auto;
+  }
+  [data-compact-page=prompt] .main-workspace > .side-panel.left,
+  [data-compact-page=params] .main-workspace > .side-panel.left,
+  [data-compact-page=history] .main-workspace > .side-panel.right,
+  [data-compact-page=image] .viewport-area {
+    display:flex !important; flex: 1 1 0 !important; width:100% !important; min-height:0; min-width:0;
+  }
+  [data-compact-page] .side-panel .panel-scroll { padding: 10px; }
+  [data-compact-page] .side-panel .ws-left-bar { padding-block: 4px; }
+  [data-compact-page] :deep(.notif-bell) { top: 7px; right: 8px; }
+  [data-compact-page] :deep(.queue-pin) { top: 7px; right:48px; bottom:auto; min-width:34px; padding: 0 8px; gap:2px; }
+  [data-compact-page] :deep(.queue-pin :is(.qp-caret,.qp-label)) { display:none; }
+  [data-compact-page] :deep(.qdk-menu) { top: 48px; right: 12px; bottom:auto; }
+}
+@media (max-width: 350px) {
+  .compact-pages button[aria-pressed=true] span { display: none; }
+}
 .hist-header-left { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .panel-scroll { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
 
@@ -1536,6 +1626,9 @@ onMounted(async () => {
 /* Viewport */
 .viewport-area { position: relative; flex: 1; display: flex; flex-direction: column; overflow: hidden; background: var(--bg-primary); }
 .viewport-main { flex: 1; position: relative; overflow: hidden; }
+.prompt-review-slot { flex: none; min-height: 0; max-height: 50%; overflow: auto; }
+.prompt-review-slot:not(:has(.pe-review)) { display: none; }
+.viewport-area:has(.pe-review:not(.folded)) > .exif-bar { display: none; }
 
 /* EXIF Bar */
 .exif-bar { flex-shrink: 0; background: var(--bg-secondary); border-top: 1px solid var(--border); }

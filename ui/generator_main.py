@@ -172,8 +172,13 @@ class GeneratorMainUI(
             self._clean_timer.timeout.connect(self._deferred_clean_all)
             self._setup_realtime_cleaning()
 
-            # 8. 초기값 강제 업데이트
-            QTimer.singleShot(500, self.update_total_prompt_display)
+            # 8. Vue가 보관한 최종 원문을 복원한 뒤에 재조립하지 않도록 초기화 때 한 번만 갱신한다.
+            self.update_total_prompt_display()
+            settings = getattr(self, 'loaded_settings', None)
+            saved_prompt = settings.get('prompt_editor_override') if isinstance(settings, dict) else None
+            if isinstance(saved_prompt, str):
+                self._prompt_editor_override = saved_prompt
+                self.total_prompt_display.setPlainText(saved_prompt)
 
             # 9. 조건식 + 기본값 + ui_prefs 적용 — 동기로. Vue 는 바인딩 직후 getInitialConfig 로
             #    같은 파일을 당겨 가므로(bridge.js _requestInitialConfig) 1회 emit 에 기대지 않는다.
@@ -2195,12 +2200,28 @@ class GeneratorMainUI(
         if self.is_programmatic_change: return
         self.is_programmatic_change = True
         try:
+            # A pending cleanup (or typing in the negative box) must not rewrite
+            # the sources of a manual final edit behind the editor's back.
+            if getattr(self, '_prompt_editor_override', None) is not None:
+                negative = self.neg_prompt_text.toPlainText()
+                cleaned = self.prompt_cleaner.clean(negative)
+                if negative != cleaned:
+                    self.neg_prompt_text.setPlainText(cleaned)
+                return
+            assembled = self.total_prompt_display.toPlainText() == self._composed_prompt()
+            changed = False
             for w in [self.char_count_input, self.character_input, self.copyright_input]:
                 cleaned = self.prompt_cleaner.clean(w.text())
-                if w.text() != cleaned: w.setText(cleaned)
+                if w.text() != cleaned:
+                    w.setText(cleaned)
+                    changed = True
             for w in [self.artist_input, self.prefix_prompt_text, self.main_prompt_text, self.suffix_prompt_text, self.neg_prompt_text]:
                 cleaned = self.prompt_cleaner.clean(w.toPlainText())
-                if w.toPlainText() != cleaned: w.setPlainText(cleaned)
+                if w.toPlainText() != cleaned:
+                    w.setPlainText(cleaned)
+                    changed = changed or w is not self.neg_prompt_text
+            if changed and assembled:
+                self.update_total_prompt_display()
         finally: self.is_programmatic_change = False
 
     def _setup_queue(self):

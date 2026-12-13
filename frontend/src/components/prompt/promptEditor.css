@@ -1,0 +1,171 @@
+/* The same color and mark vocabulary is used in the textarea mirror and the tag controls.
+   Keep the text metrics constant so weights and diagnostics never move the caret. */
+.prompt-editor {
+  --pe-person: color-mix(in srgb, var(--tag-wear) 70%, var(--text-primary));
+  --pe-visual: color-mix(in srgb, var(--tag-nsfw) 78%, var(--text-primary));
+  --pe-motion: color-mix(in srgb, var(--state-warn-fg) 83%, var(--text-primary));
+  --pe-scene: color-mix(in srgb, var(--tag-person) 60%, var(--tag-scene));
+  --pe-light: color-mix(in srgb, var(--tag-scene) 75%, var(--tag-pose));
+  --pe-lora: color-mix(in srgb, var(--accent) 78%, var(--text-primary));
+  --pe-ai: color-mix(in srgb, var(--tag-scene) 66%, var(--state-ok-fg));
+  --pe-corner: var(--radius-base, 7px);
+  --pe-edge: color-mix(in srgb, var(--text-primary) 14%, var(--border));
+  color: var(--text-primary);
+  min-width: 0;
+  container: prompt-editor / inline-size;
+}
+.prompt-editor .pe-person { --ink: var(--pe-person); }
+.prompt-editor .pe-visual { --ink: var(--pe-visual); }
+.prompt-editor .pe-motion { --ink: var(--pe-motion); }
+.prompt-editor .pe-scene { --ink: var(--pe-scene); }
+.prompt-editor .pe-light { --ink: var(--pe-light); }
+.prompt-editor .pe-lora { --ink: var(--pe-lora); }
+.prompt-editor .pe-general { --ink: var(--text-primary); }
+.prompt-editor .pe-comment { --ink: var(--text-muted); }
+.prompt-editor .pe-wildcard { --ink: var(--state-warn-fg); }
+.prompt-editor .pe-dup { --ink: var(--state-warn-fg); }
+.prompt-editor .pe-conflict { --ink: var(--state-alert-fg); }
+.prompt-editor .pe-ai { --ink: var(--pe-ai); }
+.prompt-editor .pe-heading,
+.prompt-editor .pe-row,
+.prompt-editor .pe-badges,
+.prompt-editor .pe-options {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.prompt-editor .pe-heading { margin-bottom: 9px; color: var(--text-secondary); }
+.prompt-editor .pe-heading strong { font-size: var(--fs-body); font-weight: var(--fw-medium); margin-right: auto; }
+.prompt-editor button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 26px;
+  min-height: 26px;
+  padding: 3px 6px;
+  border-radius: var(--pe-corner);
+  border: 1px solid var(--pe-edge);
+  background: var(--bg-button);
+  color: var(--text-secondary);
+  font-size: var(--fs-label);
+  line-height: 1.35;
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+}
+.prompt-editor button:disabled { cursor: default; }
+.prompt-editor button.pe-icon { padding-inline: 4px; }
+.prompt-editor button.pe-quiet { border-color: transparent; background: transparent; color: var(--text-muted); }
+.prompt-editor button.pe-delete { margin-left: auto; color: var(--state-alert-fg); }
+.prompt-editor button.pe-apply { color: var(--on-accent); background: var(--accent-fill); border-color: transparent; }
+.prompt-editor button .icon { flex: none; }
+.prompt-editor button:focus-visible { outline-color: var(--accent); outline-offset: 1px; }
+.prompt-editor .pe-modes {
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  padding: 2px;
+  background: var(--bg-input);
+  border: 1px solid var(--pe-edge);
+  border-radius: calc(var(--pe-corner) + 2px);
+  position: relative;
+  isolation: isolate;
+}
+.prompt-editor .pe-modes::before {
+  content: '';
+  position: absolute;
+  inset: 2px auto 2px 2px;
+  width: calc(50% - 3px);
+  background: color-mix(in srgb, var(--accent) 17%, var(--bg-card));
+  border-radius: var(--pe-corner);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+  z-index: -1;
+}
+.prompt-editor .pe-modes.tags::before { transform: translateX(calc(100% + 2px)); }
+.prompt-editor .pe-modes button {
+  background: transparent;
+  border: 0;
+  padding: 3px 7px;
+  min-height: 25px;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+.prompt-editor .pe-modes button[aria-pressed=true],
+.prompt-editor button.pe-quiet[aria-pressed=true] { color: var(--accent); }
+.prompt-editor .pe-badges { margin-top: 7px; font-size: var(--fs-label); }
+.prompt-editor .pe-badges .pe-legend { margin-left: auto; }
+.prompt-editor .pe-count { display: inline-flex; gap: 5px; align-items: center; color: var(--text-muted); }
+.prompt-editor button.pe-badge {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+  min-height: 24px;
+  padding: 3px 5px;
+  border-color: transparent;
+}
+.prompt-editor button.pe-badge[aria-pressed=true] { border-color: var(--ink); }
+.prompt-editor .pe-inspector {
+  margin-top: 6px;
+  border-top: 1px solid var(--pe-edge);
+  padding: 9px 1px 2px;
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  font-size: var(--fs-label);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.prompt-editor .pe-detail-name { color: var(--ink, var(--text-primary)); overflow-wrap: anywhere; }
+.prompt-editor .pe-info { color: var(--text-muted); line-height: 1.55; font-size: var(--fs-label); }
+.prompt-editor .pe-detail-head { flex-wrap: nowrap; }
+.prompt-editor .pe-detail-head strong { flex: 0 1 auto; min-width: 0; }
+.prompt-editor .pe-detail-head small { color: var(--text-muted); white-space: nowrap; }
+.prompt-editor .pe-detail-head .pe-icon { margin-left: auto; }
+.prompt-editor .pe-swatch { display: inline-flex; gap: 6px; align-items: center; color: var(--ink); }
+.prompt-editor .pe-swatch::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.prompt-editor .pe-swatches { display: grid; gap: 6px; grid-template-columns: repeat(2,minmax(0,1fr)); }
+.prompt-editor .pe-weight {
+  display: grid;
+  grid-template-columns: auto auto minmax(42px,1fr) auto minmax(30px,auto);
+  align-items: center;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.prompt-editor .pe-weight output { text-align: right; color: var(--ink); font-weight: var(--fw-bold); }
+.prompt-editor .pe-weight input[type=range] {
+  min-width: 0; width: 100%; padding: 0; border: none; height: 22px;
+  background: transparent; accent-color: var(--ink); cursor: pointer; box-shadow: none;
+}
+.prompt-editor .pe-weight input:focus-visible { outline: 2px solid var(--accent); }
+.prompt-editor .pe-key-hint { font-size: var(--fs-label); color: var(--text-muted); }
+@media (hover:hover) and (pointer:fine) {
+  .prompt-editor button:hover:not(:disabled) { color: var(--ink, var(--accent)); border-color: var(--ink, var(--accent)); }
+  .prompt-editor button.pe-apply:hover:not(:disabled) { color: var(--on-accent); background: var(--accent-fill-hover); }
+  .prompt-editor button.pe-delete:hover { color: var(--state-alert-fg); background: color-mix(in srgb,var(--state-alert-fg) 10%,transparent); }
+}
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-ui-motion=off]) .prompt-editor .pe-modes::before { transition: transform 155ms cubic-bezier(.2,.75,.25,1); }
+  :root:not([data-ui-motion=off]) .prompt-editor button { transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease; }
+}
+@container prompt-editor (max-width: 302px) {
+  .prompt-editor .pe-modes button { padding-inline: 4px; }
+  .prompt-editor .pe-badges { gap: 3px; }
+  .prompt-editor .pe-badges:has(.pe-badge:nth-of-type(4)) .pe-badge { padding-inline: 4px; }
+  .prompt-editor .pe-badges:has(.pe-badge:nth-of-type(4)) .pe-badge .icon { display: none; }
+}
+@container prompt-editor (max-width: 265px) {
+  .prompt-editor .pe-options .pe-dir-label { display:none; }
+  .prompt-editor .pe-expand { display:none; }
+}
+@container prompt-editor (max-width: 230px) {
+  .prompt-editor .pe-heading strong { width: 100%; }
+  .prompt-editor .pe-expand { margin-left: auto; }
+  .prompt-editor .pe-weight .pe-weight-label { display: none; }
+  .prompt-editor .pe-weight { grid-template-columns: auto minmax(36px,1fr) auto auto; }
+}
+@media (pointer:coarse) {
+  .prompt-editor button, .prompt-editor .pe-modes button, .prompt-editor button.pe-badge { min-width: 34px; min-height: 36px; }
+  .prompt-editor .pe-key-hint { display:none; }
+}

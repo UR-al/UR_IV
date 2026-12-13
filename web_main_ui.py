@@ -156,7 +156,7 @@ def _origin_matches(origin_text: str, request_host: str) -> bool:
 # 웹 브라우저가 실제로 사용하는 메서드/시그널만 네트워크 QWebChannel에 공개한다.
 # 새 프론트 기능이 슬롯을 추가하면 이 목록도 함께 갱신해야 한다.
 _WEB_METHODS = frozenset({
-    "onWidgetChanged", "onAction", "getWidgetValue", "getAllWidgetValues",
+    "onWidgetChanged", "applyPromptEdit", "onAction", "getWidgetValue", "getAllWidgetValues",
     # 위젯 속성(콤보 선택지 등) 스냅숏 — 웹 클라이언트는 늘 _setup_ui 의 push 뒤에 붙는다.
     "getAllWidgetProperties",
     # 갤러리 목록은 워커 스레드 스캔만(응답: galleryImagesReady) — 동기 getGalleryImages 는 없앴다.
@@ -188,7 +188,7 @@ _WEB_METHODS = frozenset({
     # 동기 getLoras 는 슬롯이 아닌 파이썬 전용 메서드라 여기(웹)에도 두지 않는다.
     # 업스케일러·Ollama·ADetailer 목록도 request* 만 — 동기 getUpscalers·ollamaListModels·
     # getADetailerModels 슬롯(GUI 스레드 HTTP)은 없앴다(tests/test_async_bridge_lookups.py 가 지킨다).
-    "requestCharacterTagsOnline", "requestLoras", "requestCompareGif",
+    "requestCharacterTagsOnline", "requestLoras", "requestPromptLora", "requestCompareGif",
     # 하단 상태줄 마지막 한 줄 — 늦게 붙은 클라이언트가 한 번 읽는다(statusMessage 짝)
     "getStatusMessage",
     "saveCharacterPreset", "deleteCharacterPreset",
@@ -268,7 +268,7 @@ _WEB_SIGNALS = frozenset({
     # 하단 계기 스트립의 상태 한 줄(show_status) — 빠지면 웹 모드에서만 상태 문구가 사라진다.
     "statusMessage",
     # 비동기 조회 결과(request* 짝) — 빠지면 웹 모드에서 LoRA 매니저·danbooru·GIF 가 '불러오는 중'에 멈춘다.
-    "lorasReady", "routedLoraMetaReady", "characterTagsOnlineReady", "compareGifReady",
+    "lorasReady", "promptLoraReady", "routedLoraMetaReady", "characterTagsOnlineReady", "compareGifReady",
     # 연관 태그 추천·표 만들기 진행(related_tags_* 짝) — 빠지면 웹 모드에서 패널이 '불러오는 중'에 멈춘다.
     "relatedTagsEvent",
 })

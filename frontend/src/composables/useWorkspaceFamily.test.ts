@@ -134,6 +134,12 @@ describe('image workspaces', () => {
     expect(state.recent.value).toBe('moss')
     expect(live.steps_input).toBe('42')
     expect(state.referenceImages.value).toEqual(['/b.png', '/a.png', '/c.png'])
+    // An intentionally empty final prompt must not send an older main field.
+    live.total_prompt_display = ''
+    state.selectFamily('sdxl')
+    state.selectFamily('moss')
+    expect(live.main_prompt_text).toBe('woven silk')
+    expect(state.workspaceParams().prompt).toBe('')
   })
   it('applies settings defaults to other families, while panel overrides stay with their workspace', async () => {
     const state = await start()

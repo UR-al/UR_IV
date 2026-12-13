@@ -157,7 +157,7 @@ describe('usePromptHistory', () => {
       suffix_prompt_text: 'detailed background',
       exclude_prompt_local_input: 'short hair',
       neg_prompt_text: 'lowres, bad anatomy',
-      total_prompt_display: '1girl, hatsune miku, vocaloid, artist:example, masterpiece, blue dress, smile, detailed background',
+      total_prompt_display: '  (blue dress:1.25), 1girl,\n// custom order\nhatsune miku, <lora:Harbor:0.8:0.5>  ',
       model_combo: 'anima_v2.safetensors',
       seed_input: '777',
       steps_input: '30',
@@ -183,6 +183,7 @@ describe('usePromptHistory', () => {
 
     // Prompt-only restore leaves params untouched
     applySnapshotToWidgets(targetWidgets, snap, false)
+    expect(targetWidgets.total_prompt_display).toBe(sourceWidgets.total_prompt_display)
     expect(targetWidgets.main_prompt_text).toBe('blue dress, smile')
     expect(targetWidgets.character_input).toBe('hatsune miku')
     expect(targetWidgets.neg_prompt_text).toBe('lowres, bad anatomy')
@@ -190,7 +191,9 @@ describe('usePromptHistory', () => {
     expect(targetWidgets.model_combo).toBe('other.safetensors')
 
     // Prompt + params restore updates both
-    applySnapshotToWidgets(targetWidgets, snap, true)
+    targetWidgets.total_prompt_display = 'unrelated edit'
+    applySnapshotToWidgets(targetWidgets, snap, true, patch => Object.assign(targetWidgets, patch))
+    expect(targetWidgets.total_prompt_display).toBe(sourceWidgets.total_prompt_display)
     expect(targetWidgets.steps_input).toBe('30')
     expect(targetWidgets.cfg_input).toBe('6.5')
     expect(targetWidgets.seed_input).toBe('777')

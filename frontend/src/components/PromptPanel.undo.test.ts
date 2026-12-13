@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import source from './PromptPanel.vue?raw'
+import editor from './prompt/PromptRaw.vue?raw'
+import { promptWidgets } from '../utils/promptPatches'
 import { PROMPT_UNDO_KEYS } from '../utils/promptUndoKeys'
 
 /**
@@ -37,43 +39,39 @@ const template = source.slice(0, source.indexOf('<script')).replace(/<!--[\s\S]*
 const script = source.slice(source.indexOf('<script'))
 const tags = startTags(template)
 const hasUndoAttr = (t: StartTag) => /(^|\s)data-prompt-undo(?=[\s/=]|$)/.test(t.attrs)
-const vModelKey = (t: StartTag) => /(?:^|\s)v-model="widgets\.(\w+)"/.exec(t.attrs)?.[1]
+const vModelKey = (t: StartTag) => /(?:^|\s)(?:v-model|:model-value)="widgets\.(\w+)"/.exec(t.attrs)?.[1]
 const FIELD_TAGS = new Set(['TagBlockField', 'input', 'textarea'])
-
-/** onTotalBlockChange 가 블록 모드 최종 프롬프트 편집을 되쓰는 칸들 */
-function totalBlockTargets(): string[] {
-  const body = /function onTotalBlockChange[\s\S]*?for \(const key of \[([\s\S]*?)\]\)/.exec(script)?.[1] || ''
-  return [...body.matchAll(/'(\w+)'/g)].map(m => m[1])
-}
 
 describe('PromptPanel undo scope ↔ PROMPT_UNDO_KEYS', () => {
   const marked = tags.filter(hasUndoAttr)
+  const sectionKeys = PROMPT_UNDO_KEYS.filter(key => key !== 'total_prompt_display')
 
   it('finds the marked prompt fields', () => {
-    expect(marked.length).toBeGreaterThanOrEqual(PROMPT_UNDO_KEYS.length * 2)
+    expect(marked.length).toBeGreaterThanOrEqual(sectionKeys.length * 2)
   })
 
   it('every [data-prompt-undo] field writes a tracked key', () => {
     for (const t of marked) {
       const key = vModelKey(t)
-      if (key) {
-        expect(PROMPT_UNDO_KEYS, `${t.name} v-model=${key}`).toContain(key)
-        continue
+      if (t.attrs.includes(':model-value=')) {
+        expect(key).toBe('main_prompt_text')
+        expect(t.attrs).toContain('@update:model-value="appendComposition"')
       }
-      // v-model 이 없는 유일한 표시 칸: 블록 모드 최종 프롬프트 — 추적 칸으로만 되쓴다
-      expect(t.attrs).toMatch(/:model-value="widgets\.total_prompt_display"/)
-      expect(t.attrs).toMatch(/@update:model-value="onTotalBlockChange"/)
+      expect(PROMPT_UNDO_KEYS, `${t.name} v-model=${key}`).toContain(key)
     }
   })
 
-  it('the block-mode final prompt only rewrites tracked keys', () => {
-    const targets = totalBlockTargets()
-    expect(targets).toContain('char_count_input')
-    for (const key of targets) expect(PROMPT_UNDO_KEYS, key).toContain(key)
+  it('both final editor modes share the tracked final text and source keys', () => {
+    expect(PROMPT_UNDO_KEYS).toContain('total_prompt_display')
+    for (const key of Object.values(promptWidgets)) expect(PROMPT_UNDO_KEYS, key).toContain(key)
+    const final = tags.find(t => t.name === 'PromptEditor')
+    expect(final?.attrs).toContain(':text="widgets.total_prompt_display')
+    expect(final?.attrs).toContain('@edit="editFinal"')
+    expect(startTags(editor.split('<script')[0]).some(t => t.name === 'textarea' && hasUndoAttr(t))).toBe(true)
   })
 
   it('every tracked key is marked in both block and text mode, and never left unmarked', () => {
-    for (const key of PROMPT_UNDO_KEYS) {
+    for (const key of sectionKeys) {
       const bound = tags.filter(t => FIELD_TAGS.has(t.name) && vModelKey(t) === key)
       expect(bound.some(t => t.name === 'TagBlockField'), `${key} block field`).toBe(true)
       expect(bound.some(t => t.name !== 'TagBlockField'), `${key} text field`).toBe(true)
@@ -82,7 +80,7 @@ describe('PromptPanel undo scope ↔ PROMPT_UNDO_KEYS', () => {
   })
 
   it('uses the shared history composable with the shared keys', () => {
-    expect(script).toMatch(/usePromptUndo\(widgets\)/)
+    expect(script).toMatch(/usePromptUndo\(widgets[,)]/)
     expect(script).not.toMatch(/const UNDO_KEYS\s*=/)
   })
 })

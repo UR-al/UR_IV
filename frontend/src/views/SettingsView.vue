@@ -845,7 +845,7 @@
                 <ToggleSwitch :model-value="cleanUnderscore" @update:model-value="cleanUnderscore = $event; saveCleanPrefs()" />
               </div>
               <div class="toggle-row">
-                <span>태그 블록 모드</span>
+                <span title="인물·메인 태그 등 세부 입력칸과 네거티브에 적용합니다. 최종 프롬프트는 입력창에서 원문 강조와 태그 편집을 전환할 수 있습니다.">세부 입력칸 태그 블록 모드</span>
                 <ToggleSwitch :model-value="tagBlockMode" @update:model-value="setTagBlockMode($event)" />
               </div>
               <div class="toggle-row">

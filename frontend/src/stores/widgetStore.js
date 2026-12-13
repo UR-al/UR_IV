@@ -78,6 +78,18 @@ function applyBackendValues(data) {
   }
 }
 
+// Mutate the local store and the corresponding Python proxies as one edit. In particular,
+// the exact final text can differ from a simple join of the seven source fields.
+function applyPromptPatch(changes, cleanSections = false) {
+  if (_backend?.applyPromptEdit && typeof changes.total_prompt_display === 'string') {
+    for (const key of Object.keys(changes)) _pendingWidgetChanges.delete(key)
+    applyBackendValues(changes)
+    _backend.applyPromptEdit(JSON.stringify(cleanSections ? { ...changes, _cleanSections: true } : changes))
+    return
+  }
+  Object.assign(widgetValues, changes)
+}
+
 function applyBackendProperty(id, prop, value) {
   if (!state.properties[id]) state.properties[id] = {}
   state.properties[id][prop] = value
@@ -207,6 +219,7 @@ export function requestAction(action, payload = {}) {
 export function useWidgetStore() {
   return {
     widgets: widgetValues,
+    applyPromptPatch,
     getProperty: (id, prop, def = '') => state.properties[id]?.[prop] ?? def,
     getValue,
     requestAction,

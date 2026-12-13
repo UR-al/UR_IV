@@ -112,6 +112,10 @@ class SettingsMixin:
             return False
         try:
             settings = self._build_settings_dict()
+            # Only the app session needs a manual final edit. Presets still contain fields/templates.
+            override = getattr(self, '_prompt_editor_override', None)
+            if isinstance(override, str) and override == self.total_prompt_display.toPlainText():
+                settings["prompt_editor_override"] = override
             # 원자적 쓰기 — 비정상 종료/디스크 오류 시 핵심 설정 파일 절단 방지
             from utils.atomic_json import atomic_write_json
             atomic_write_json(PROMPT_SETTINGS_FILE, settings, indent=4)

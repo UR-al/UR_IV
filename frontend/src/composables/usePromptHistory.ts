@@ -88,9 +88,14 @@ function normalizeBlocks(raw?: Partial<PromptBlocks> | null): PromptBlocks {
   const base = emptyBlocks()
   if (!raw || typeof raw !== 'object') return base
   for (const key of BLOCK_KEYS) {
-    base[key] = typeof raw[key] === 'string' ? raw[key]!.trim() : ''
+    base[key] = promptText(raw[key])
   }
   return base
+}
+
+// Keep spacing and line breaks in non-empty prompt text. Parameters remain normalized.
+function promptText(val:unknown) {
+  return typeof val==='string' && val.trim() ? val : ''
 }
 
 function normField(val: unknown): string {
@@ -143,14 +148,14 @@ export function extractSnapshotFromWidgets(
   extra?: { label?: string; model?: string },
 ): PromptSnapshotInput {
   const blocks: PromptBlocks = {
-    char_count: normField(widgets?.char_count_input),
-    character: normField(widgets?.character_input),
-    copyright: normField(widgets?.copyright_input),
-    artist: normField(widgets?.artist_input),
-    prefix: normField(widgets?.prefix_prompt_text),
-    main: normField(widgets?.main_prompt_text),
-    suffix: normField(widgets?.suffix_prompt_text),
-    exclude: normField(widgets?.exclude_prompt_local_input),
+    char_count: promptText(widgets?.char_count_input),
+    character: promptText(widgets?.character_input),
+    copyright: promptText(widgets?.copyright_input),
+    artist: promptText(widgets?.artist_input),
+    prefix: promptText(widgets?.prefix_prompt_text),
+    main: promptText(widgets?.main_prompt_text),
+    suffix: promptText(widgets?.suffix_prompt_text),
+    exclude: promptText(widgets?.exclude_prompt_local_input),
   }
   const composedFallback = [
     blocks.char_count,
@@ -161,12 +166,12 @@ export function extractSnapshotFromWidgets(
     blocks.main,
     blocks.suffix,
   ].filter(Boolean).join(', ')
-  const positive = normField(widgets?.total_prompt_display) || composedFallback
+  const positive = widgets?.total_prompt_display == null ? composedFallback : promptText(widgets.total_prompt_display)
 
   return {
     label: extra?.label ?? '',
     positive,
-    negative: normField(widgets?.neg_prompt_text),
+    negative: promptText(widgets?.neg_prompt_text),
     blocks,
     model: extra?.model !== undefined ? normField(extra.model) : normField(widgets?.model_combo),
     seed: normField(widgets?.seed_input),
@@ -182,6 +187,7 @@ export function applySnapshotToWidgets(
   widgets: Record<string, any>,
   snapshot: PromptHistorySnapshot,
   includeParams: boolean,
+  write?: (changes: Record<string,string>) => void,
 ): void {
   if (!widgets || !snapshot) return
   const b = snapshot.blocks ?? emptyBlocks()
@@ -189,16 +195,15 @@ export function applySnapshotToWidgets(
     b.char_count || b.character || b.copyright || b.artist || b.prefix || b.main || b.suffix,
   )
 
-  widgets.char_count_input = b.char_count || ''
-  widgets.character_input = b.character || ''
-  widgets.copyright_input = b.copyright || ''
-  widgets.artist_input = b.artist || ''
-  widgets.prefix_prompt_text = b.prefix || ''
-  widgets.main_prompt_text = hasAnyPositiveBlock ? (b.main || '') : (snapshot.positive || '')
-  widgets.suffix_prompt_text = b.suffix || ''
-  widgets.exclude_prompt_local_input = b.exclude || ''
-  widgets.neg_prompt_text = snapshot.negative || ''
-  widgets.total_prompt_display = snapshot.positive || ''
+  const prompt = {
+    char_count_input: b.char_count || '', character_input: b.character || '', copyright_input: b.copyright || '',
+    artist_input: b.artist || '', prefix_prompt_text: b.prefix || '',
+    main_prompt_text: hasAnyPositiveBlock ? (b.main || '') : (snapshot.positive || ''),
+    suffix_prompt_text: b.suffix || '', exclude_prompt_local_input: b.exclude || '',
+    neg_prompt_text: snapshot.negative || '', total_prompt_display: snapshot.positive || '',
+  }
+  if (write) write(prompt)
+  else Object.assign(widgets, prompt)
 
   if (includeParams) {
     if (snapshot.steps) widgets.steps_input = snapshot.steps
@@ -219,8 +224,8 @@ function sanitizeStoredSnapshot(raw: unknown): PromptHistorySnapshot | null {
     createdAt: typeof r.createdAt === 'number' && Number.isFinite(r.createdAt) ? r.createdAt : 0,
     pinned: Boolean(r.pinned),
     label: typeof r.label === 'string' ? r.label : '',
-    positive: normField(r.positive),
-    negative: normField(r.negative),
+    positive: promptText(r.positive),
+    negative: promptText(r.negative),
     blocks: normalizeBlocks(r.blocks as Partial<PromptBlocks> | undefined),
     model: normField(r.model),
     seed: normField(r.seed),
@@ -312,8 +317,8 @@ export function createPromptHistory(options: PromptHistoryOptions = {}) {
     ].filter(Boolean).join(', ')
 
     const content = {
-      positive: normField(input?.positive) || fallbackPositive,
-      negative: normField(input?.negative),
+      positive: input?.positive == null ? fallbackPositive : promptText(input.positive),
+      negative: promptText(input?.negative),
       blocks,
       model: normField(input?.model),
       seed: normField(input?.seed),

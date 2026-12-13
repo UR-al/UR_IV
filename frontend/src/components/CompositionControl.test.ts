@@ -181,8 +181,8 @@ it('orbit ↑/↓ change the elevation only — the same key does not also move 
   expect(navigateHistory).not.toHaveBeenCalled()
 })
 
-it('connects the panel to the same main_prompt_text proxy used by text and block inputs', () => {
+it('applies composition edits through the shared prompt history and section mapping', () => {
   expect(panelSource).toContain('<CompositionControl :model-value="widgets.main_prompt_text')
   expect(panelSource).toContain('@append="appendComposition"')
-  expect(panelSource).toMatch(/function appendComposition\(text: string\)[\s\S]*?widgets\.main_prompt_text = text/)
+  expect(panelSource).toMatch(/function appendComposition\(text: string\)\s*\{\s*writePrompt\(planSectionEdit\(widgets,\s*sectionOrder\.value,\s*'main_prompt_text',\s*text\)\)/)
 })

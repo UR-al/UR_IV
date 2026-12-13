@@ -6,6 +6,8 @@ import { readStoredBool } from '../utils/uiPrefMirror'
 import { modelKind } from '../utils/anima38Card'
 import { readSnapref, snaprefParams, type SnaprefSettings } from '../utils/animaSnapref'
 import { createTrailingDebounce, flushOnPageHide } from '../utils/trailingDebounce'
+import { composeSections } from '../utils/promptPatches'
+import { usePromptOrder } from './usePromptOrder'
 
 export const FAMILY_IDS = ['anima', 'moss', 'krea2', 'qwen', 'sdxl'] as const
 export type WorkspaceFamily = typeof FAMILY_IDS[number]
@@ -155,9 +157,10 @@ const modelChoices = ref<Choices>({})
 const backendKind = ref('')
 const clothingInstruction = ref<{ route: string; prompt: string; id: string } | null>(null)
 function applyClothingInstruction(route: string, prompt: string, id: string) {
-  const live = widgets()
-  live.main_prompt_text = prompt
-  live.total_prompt_display = prompt
+  const store = useWidgetStore()
+  const edits = { main_prompt_text: prompt, total_prompt_display: prompt }
+  if (store.applyPromptPatch) store.applyPromptPatch(edits)
+  else Object.assign(store.widgets, edits)
   clothingInstruction.value = { route, prompt, id }
 }
 const canUseLanpaint = computed(() => availability.value[activeFamily.value]?.registered_features?.lanpaint === true)
@@ -209,7 +212,20 @@ function restore(id: WorkspaceFamily) {
   }
   const live = widgets()
   live.generation_family_combo = id === 'krea2' ? 'Krea2' : 'Standard'
+  const write = useWidgetStore().applyPromptPatch
+  const batch = typeof write === 'function'
+  if (batch) {
+    const patch = Object.fromEntries(promptWidgetKeys.map(key => [key, value[key] ?? '']))
+    // Old snapshots can contain only the individual fields. A stored empty
+    // final, however, was explicitly cleared: never substitute the main field.
+    patch.total_prompt_display = value.total_prompt_display ?? composeSections(value, usePromptOrder().sectionOrder.value)
+    write(patch)
+  }
   for (const key of widgetKeys) {
+    if (batch && promptWidgetKeys.some(k => k === key)) continue
+    // Older workspaces can have only the individual fields. Don't create a blank
+    // override when neither the loaded snapshot nor the host supplied a final.
+    if (key === 'total_prompt_display' && value[key] == null && live[key] == null) continue
     if (key === 'model_combo') {
       restoreCheckpoint(id, value.model_combo)
       continue
@@ -356,7 +372,7 @@ function workspaceParams() {
     if (id === 'anima' && current.value.qwen35) preset.anima_qwen35 = current.value.qwen35
   }
   return {
-    family: id, prompt: String(live.total_prompt_display || live.main_prompt_text || ''), negative_prompt: String(live.neg_prompt_text || ''),
+    family: id, prompt: String(live.total_prompt_display ?? live.main_prompt_text ?? ''), negative_prompt: String(live.neg_prompt_text || ''),
     steps: Number(live.steps_input || FAMILY_INFO[id].steps), cfg: Number(live.cfg_input ?? FAMILY_INFO[id].cfg),
     width: Number(live.width_input || 1024), height: Number(live.height_input || 1024),
     reference_images: [...referenceImages.value], preserve_alpha: preserveAlpha.value, ...acceleration.value,

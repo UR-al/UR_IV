@@ -17,8 +17,8 @@ class PromptHandlingMixin:
             return False
         return self.tag_classifier.classify_tag(tag) == 'character_trait'
     
-    def update_total_prompt_display(self):
-        """최종 프롬프트 디스플레이 업데이트.
+    def _composed_prompt(self) -> str:
+        """7개 입력칸만으로 최종 프롬프트를 조립한다. 원문 편집 내용은 건드리지 않는다.
 
         섹션 순서는 ``config/prompt_order.json``에서 로드 — 사용자가
         Studio Tools의 ORDER 매니저로 변경 가능. 기본 순서는 기존과 동일:
@@ -48,7 +48,11 @@ class PromptHandlingMixin:
             ]]
             final = ", ".join(s for s in texts if s)
 
-        self.total_prompt_display.setPlainText(final)
+        return final
+
+    def update_total_prompt_display(self):
+        self._prompt_editor_override = None
+        self.total_prompt_display.setPlainText(self._composed_prompt())
     
     def apply_prompt_from_data(self, bundle, preserve_locked=False, comma_only=False):
         """검색 결과 데이터를 프롬프트 입력창에 적용.

@@ -145,6 +145,7 @@ class VueBridge(QObject):
     statusMessage = pyqtSignal(str)
     # GUI 스레드를 막던 동기 슬롯의 비동기 짝 — 모두 JSON 에 요청 식별자(requestId)를 되돌려 준다.
     lorasReady = pyqtSignal(str)                 # {requestId, mode, loras:[...]} | {requestId, mode, error}
+    promptLoraReady = pyqtSignal(str)
     routedLoraMetaReady = pyqtSignal(str)        # {requestId, kind:'meta'|'list', ...}
     characterTagsOnlineReady = pyqtSignal(str)   # {requestId, name, tags, sampled} | {requestId, name, error}
     compareGifReady = pyqtSignal(str)            # {requestId, path, frames} | {requestId, error}
@@ -251,6 +252,7 @@ class VueBridge(QObject):
         self._action_handler = None  # 액션 디스패처 (메인 윈도우에서 설정)
         self._async_lookup_inflight = set()
         self._async_lookup_lock = threading.Lock()
+        self._prompt_catalog_lock = threading.Lock()
         self._caption_job_lock = threading.Lock()
         # Caption signals are broadcast by QWebChannel.  Keep a small keyed
         # journal so the initiating Vue client can ignore another client's job
@@ -344,6 +346,46 @@ class VueBridge(QObject):
             preset_changed = getattr(self.parent(), '_comfy_quality_user_change', None)
             if callable(preset_changed):
                 preset_changed(widget_id, previous, self.getWidgetValue(widget_id))
+
+    @pyqtSlot(str)
+    def applyPromptEdit(self, patch_json: str):
+        """Apply one editor transaction without echoing intermediate section joins to Vue."""
+        allowed = {
+            'char_count_input', 'character_input', 'copyright_input', 'artist_input',
+            'prefix_prompt_text', 'main_prompt_text', 'suffix_prompt_text',
+            'neg_prompt_text', 'exclude_prompt_local_input', 'total_prompt_display',
+        }
+        try:
+            edits = json.loads(patch_json)
+        except (ValueError, TypeError):
+            return
+        if not isinstance(edits, dict) or 'total_prompt_display' not in edits:
+            return
+        clean_sections = edits.pop('_cleanSections', False)
+        if not isinstance(clean_sections, bool):
+            return
+        if any(k not in allowed or not isinstance(v, str) for k, v in edits.items()):
+            return
+        final = edits.pop('total_prompt_display')
+        host = self.parent()
+        previous = getattr(host, 'is_programmatic_change', False)
+        if host is not None:
+            host.is_programmatic_change = True
+        try:
+            for key, value in edits.items():
+                if self.getWidgetValue(key) == value:
+                    continue
+                self.onWidgetChanged(key, value)
+                if host is not None and key in ('prefix_prompt_text', 'suffix_prompt_text', 'neg_prompt_text'):
+                    setattr(host, 'base_' + key.removesuffix('_text'), value)
+            self.onWidgetChanged('total_prompt_display', final)
+            if host is not None:
+                host._prompt_editor_override = None if clean_sections else final
+                if clean_sections and getattr(host, '_clean_timer', None) is not None:
+                    host._clean_timer.start()
+        finally:
+            if host is not None:
+                host.is_programmatic_change = previous
 
     @pyqtSlot(str, str)
     def onAction(self, action: str, payload_json: str):
@@ -1863,6 +1905,17 @@ class VueBridge(QObject):
     def ollamaEnhance(self, tags: str, mode: str, extra_json: str):
         """AI Assist 태그 강화 (비동기 — Ollama + 5-LLM 공용). 슬롯은 워커만 띄우고 곧바로 돌아온다 —
         설치 모델 대조(/api/tags, core.ollama_client.resolve_model)도 워커 스레드에서 한다."""
+        request_id = ''
+
+        def reply(raw):
+            # Preserve the unwrapped result for old clients and other callers.
+            if request_id:
+                try:
+                    raw = json.dumps({**json.loads(raw), 'requestId': request_id}, ensure_ascii=False)
+                except (ValueError, TypeError):
+                    raw = json.dumps({'error': 'AI 응답 형식 오류', 'requestId': request_id})
+            self.ollamaResult.emit(raw)
+
         try:
             from core.ui_prefs import read_ui_prefs
             from workers.ollama_worker import (
@@ -1871,6 +1924,7 @@ class VueBridge(QObject):
             # 이전 요청의 결과 연결만 끊는다(HTTP 는 취소 불가). 끝나면 워커가 스스로 정리된다.
             detach_result_signals(getattr(self, '_ollama_worker', None))
             extra = json.loads(extra_json) if extra_json else {}
+            request_id = str(extra.get('requestId') or '')[:160]
             cfg = resolve_ai_assist_config(extra, read_ui_prefs())
             url = cfg['url']
             model = cfg['model']   # 비면 워커가 설치/기본 모델로 정한다
@@ -1882,13 +1936,13 @@ class VueBridge(QObject):
                 url, model, tags, mode, extra_prompt, self, resolve_installed=True,
                 provider=cfg['provider'], images=cfg.get('images') or None,
             )
-            worker.finished.connect(lambda r: self.ollamaResult.emit(r))
-            worker.error.connect(lambda e: self.ollamaResult.emit(json.dumps({'error': e})))
+            worker.finished.connect(reply)
+            worker.error.connect(lambda e: reply(json.dumps({'error': e})))
             release_when_done(worker, self, '_ollama_worker')
             self._ollama_worker = worker
             worker.start()
         except Exception as e:
-            self.ollamaResult.emit(json.dumps({'error': str(e)}))
+            reply(json.dumps({'error': str(e)}))
 
     @pyqtSlot(str, str)
     def convertPromptToNl(self, text: str, extra_json: str):
@@ -2600,6 +2654,21 @@ class VueBridge(QObject):
                                   ensure_ascii=False)
 
         self._run_async_lookup(f'loras:{request_id}:{mode}', _load, self.lorasReady)
+
+    @pyqtSlot(str, str)
+    def requestPromptLora(self, name: str, request_id: str):
+        """Resolve only a catalog name. Return bounded previews without disclosing local paths."""
+        def _load():
+            try:
+                from ui.lora_catalog_cache import prompt_catalog
+                from core.prompt_lora import prompt_lora_details
+                info = prompt_lora_details(name, prompt_catalog(self))
+            except Exception as exc:
+                logger.warning("LoRA preview unavailable: %s", exc)
+                info = {"status": "error"}
+            return json.dumps({**info, "requestId": request_id}, ensure_ascii=False)
+
+        self._run_async_lookup(f'prompt-lora:{request_id}', _load, self.promptLoraReady)
 
     @pyqtSlot(result=str)
     def getStatusMessage(self) -> str:

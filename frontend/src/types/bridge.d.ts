@@ -106,7 +106,7 @@ export type BackendEvent =
   | 'loraManagerUrlReady' | 'refineResult'
   | 'samExtraCapabilities'
   | 'statusMessage'
-  | 'lorasReady' | 'routedLoraMetaReady' | 'characterTagsOnlineReady' | 'compareGifReady'
+  | 'lorasReady' | 'promptLoraReady' | 'routedLoraMetaReady' | 'characterTagsOnlineReady' | 'compareGifReady'
   | 'memoState'
 
 /** statusMessage — 파이썬 show_status 한 줄(core/status_message.py). 하단 계기 스트립이 보인다.
