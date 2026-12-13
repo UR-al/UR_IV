@@ -74,13 +74,25 @@ export function grove(scene: Scene) {
       const dir = i % 2 ? -1 : 1, ang = a + dir * (21 + r() * 36)
       const sizeL = (.64 + r() * .56) * size, mid = r()
       const index = mid < .36 ? 0 : mid < .7 ? 1 : mid < .83 ? 2 : mid < .92 ? 5 : 3
-      leaf(shoot, library, x, y, ang, sizeL, index, dir === 1, i % 3 !== 1, .92)
+      // Each sprig pivots at the exact sampled attachment. The golden stem
+      // is already fully drawn, including between the staggered leaves.
+      const sprig = scene.entrance ? group(shoot) : shoot
+      if (scene.entrance) {
+        const delay = (j ? (j <= 2 ? 24 : j <= 4 ? 96 : 145) + 255 * v : 235 * v) + (i * 17 + j * 31) % 65
+        sprig.style.transformOrigin = num(x) + 'px ' + num(y) + 'px'
+        scene.entrance.play(sprig, [
+          { transform: 'rotate(' + -dir * 22 + 'deg) scale(.04)', opacity: 0 },
+          { opacity: 1, offset: .42 },
+          { transform: 'none', opacity: 1 },
+        ], Math.round(delay), 196 + (i % 4) * 13, 'cubic-bezier(.23,.59,.28,1)')
+      }
+      leaf(sprig, library, x, y, ang, sizeL, index, dir === 1, i % 3 !== 1, .92)
       if (i % 3 === 1) {
         const leafA = (a + dir * 66) * PI / 180
         const x1 = x + cos(leafA) * 11, y1 = y + sin(leafA) * 11
-        stroke(shoot, 'M' + xy([x, y]) + 'L' + xy([x1, y1]), '#a0a465', .77, .93)
-        leaf(shoot, library, x1, y1, ang + dir * 32, .66, 1, dir !== 1, true, .94)
-        bud(shoot, x1 + 2, y1, 1.33, .92)
+        stroke(sprig, 'M' + xy([x, y]) + 'L' + xy([x1, y1]), '#a0a465', .77, .93)
+        leaf(sprig, library, x1, y1, ang + dir * 32, .66, 1, dir !== 1, true, .94)
+        bud(sprig, x1 + 2, y1, 1.33, .92)
       }
     }
     if (j) {
@@ -90,6 +102,16 @@ export function grove(scene: Scene) {
   }
   for (const t of scene.nodes) {
     const layer = group(scene.layers[t.key], { transform: translate(t.x, t.y) })
+    if (scene.entrance) {
+      const delay = Math.round(30 + t.x * 1.23 + t.y * .29)
+      const frames = [
+        { opacity: 0, transform: 'rotate(' + (t.index % 2 ? 14 : -14) + 'deg) scale(.28)' },
+        { opacity: 1, offset: .45 },
+        { opacity: 1, transform: 'none' },
+      ]
+      scene.entrance.fade(layer, delay - 52, 205)
+      scene.entrance.icon(t, frames, delay, 248)
+    }
     for (const [i, a] of [-88, -43, 12, 57].entries()) {
       const step = t.index % 2 ? -1 : 1
       leaf(layer, library, step * 14, 2, step === 1 ? a : 180 - a, .63 + r() * .28, [1, 2, 0, 1][i], step > 0, i % 2 !== 0, .92)

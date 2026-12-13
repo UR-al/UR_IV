@@ -1,4 +1,5 @@
 import type { Cluster, Point, Skin } from './layout'
+import type { MenuEntrance } from './entrance'
 
 export const tau = Math.PI * 2
 export const num = (n: number) => Math.round(n * 100) / 100
@@ -69,6 +70,7 @@ export interface NodeArt {
   tassel?: SVGElement
 }
 export interface Scene {
+  entrance?: MenuEntrance
   skin: Skin
   id: string
   defs: SVGDefsElement
@@ -85,8 +87,8 @@ export interface Scene {
   rest?: () => void
 }
 
-export function tracer(scene: Scene, key: Cluster, d: string, color: string, w: number, period: number, offset: number) {
-  const arm = group(scene.layers[key], { 'data-tracer': key })
+export function tracer(scene: Scene, key: Cluster, d: string, color: string, w: number, period: number, offset: number, parent = scene.layers[key]) {
+  const arm = group(parent, { 'data-tracer': key })
   for (const [len, width, alpha] of [[30, w * .7, .36], [13, w, .62], [2, w * 1.7, .96]]) {
     stroke(arm, d, color, width, alpha, { pathLength: 200, 'stroke-dasharray': len + ' ' + (230 - len) })
   }

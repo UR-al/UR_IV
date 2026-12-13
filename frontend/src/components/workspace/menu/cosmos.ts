@@ -58,7 +58,9 @@ function drawOrbit(scene: Scene) {
   const base = scene.layers.tools
   trails(scene, 'tools', x, y, rx, ry, 0, tau, 31, 27)
   stroke(base, arc(x, y, rx, ry, .001, tau), '#d7daff', .67, .32)
-  const moving = group(group(base, { transform: translate(x, y) + ' scale(1 ' + (ry / rx) + ')' }))
+  const track = group(base, { transform: translate(x, y) + ' scale(1 ' + (ry / rx) + ')' })
+  const moving = group(track)
+  scene.entrance?.fade(track, 220, 340)
   const angles = scene.tools.map((_, i) => -.48 + i * tau / 3)
   for (const [i, t] of scene.tools.entries()) {
     const tail = group(moving, { transform: 'rotate(' + num(angles[i] * 180 / Math.PI) + ')' })
@@ -86,7 +88,64 @@ function drawOrbit(scene: Scene) {
   }
 }
 
-export function cosmos(scene: Scene) {
+// A twin star on the prompt trail, a radial launch at Tools and a fan
+// opening from the crescent at Batch. Offsets are relative to the live
+// orbital position, so arrival can hand straight back to the moving sky.
+function launch(scene: Scene, track: HTMLElement) {
+  const entrance = scene.entrance
+  if (!entrance) return
+  const spark = entrance.temporary(group(scene.layers.t2i, { opacity: 0 }))
+  star(scene, spark, 126, 132, 2.15, true)
+  entrance.play(spark, [{ opacity: 0 }, { opacity: 1, offset: .24 }, { opacity: 0 }], 0, 355, 'ease-in-out')
+  const tools = track.querySelector('[data-menu="tools"]')
+  entrance.fade(tools?.querySelector('.main-title') ?? null, 197, 160)
+  const ease = 'cubic-bezier(.23,.52,.24,1)'
+  for (const t of scene.nodes) {
+    const { x, y, key, index } = t
+    const at = (x0: number, y0: number) => 'translate(' + num(x0 - x) + 'px,' + num(y0 - y) + 'px)'
+    let start: string, bend: string, delay: number, duration: number
+    if (key === 't2i') {
+      start = at(126, 132)
+      bend = index ? at(154, 121) : at(98, 135)
+      delay = 55
+      duration = 412
+    } else if (key === 'tools') {
+      const dx = x - 122, dy = y - 313
+      start = at(122, 313)
+      bend = at(122 + dx * .66 + dy * .31, 313 + dy * .66 - dx * .19)
+      delay = 62 + index * 18
+      duration = 476
+    } else {
+      const spoke = index - 2
+      start = at(119 - 2 * Math.abs(spoke), 502 + spoke * 6)
+      bend = at(172 - 4 * Math.abs(spoke), 502 + spoke * 22)
+      delay = 164 + Math.abs(spoke) * 54
+      duration = 382
+    }
+    // Keep the first few pixels legible as light, before the small line
+    // icons are large enough to read. Clear the center before the title.
+    if (key !== 'batch') {
+      const origin = entrance.temporary(group(scene.layers[key], { transform: translate(x, y) }))
+      const light = group(origin, { opacity: 0 })
+      dot(light, 0, 0, 13, scene.halo, .82)
+      dot(light, 0, 0, 1.65, '#e9edff')
+      entrance.play(light, [
+        { opacity: 0, transform: start },
+        { opacity: 1, offset: .16 },
+        { opacity: 0, transform: bend, offset: .6 },
+        { opacity: 0, transform: 'none' },
+      ], delay, duration, ease)
+    }
+    entrance.icon(t, [
+      { opacity: 0, transform: start + ' scale(.24)' },
+      { opacity: key === 'batch' ? .38 : .2, offset: .25 },
+      { opacity: .92, transform: bend + ' scale(.8)', offset: .6 },
+      { opacity: 1, transform: 'none' },
+    ], delay, duration, ease)
+  }
+}
+
+export function cosmos(scene: Scene, track: HTMLElement) {
   const r = scene.random
   for (let i = 0; i < 129; i++) star(scene, scene.sky, r() * 244, r() * 648, .26 + r() ** 2 * .87, i % 17 === 1)
   const trail = 'M11 65 C33 172 117 142 178 109 Q217 87 232 34'
@@ -114,4 +173,5 @@ export function cosmos(scene: Scene) {
     stroke(base, arc(113, 502, 87, 73, a - .53, a - .18), '#e7deff', 1.06, .78)
   }
   tracer(scene, 'batch', arc(113, 502, 71, 59, 1.72, -1.72), '#eef5ff', 1.41, 10, .29)
+  launch(scene, track)
 }

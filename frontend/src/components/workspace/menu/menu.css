@@ -21,29 +21,15 @@
 }
 .nav-rail.has-work-map .rail-toggle { margin: 0; }
 
-/* Expose the spine and the rows in reading order. No width animation or
-   movement of the buttons; a user can immediately select any shortcut. */
+/* Keep navigation and inputs immediately usable. Each illustration handles
+   its own entrance on the same visit, independently of the panel chrome. */
 @media (prefers-reduced-motion: no-preference) {
-  :root[data-ui-motion=on] .nav-rail.from-hub .map-art {
-    animation: map-trace-in .45s cubic-bezier(.24,.72,.32,1) backwards;
+  :root[data-ui-motion=on] .nav-rail.from-hub :is(.arc-header, .arc-foot, .map-title) {
+    animation: map-row-in .21s ease-out backwards;
   }
-  :root[data-ui-motion=on] .nav-rail.from-hub :is(.arc-header, .map-row, .arc-foot) {
-    animation: map-row-in .25s var(--reveal, 0ms) cubic-bezier(.25,.72,.32,1) backwards;
-  }
-  .nav-rail.from-hub .map-row:nth-of-type(1) { --reveal: 32ms; }
-  .nav-rail.from-hub .map-row:nth-of-type(2) { --reveal: 62ms; }
-  .nav-rail.from-hub .map-row:nth-of-type(3) { --reveal: 90ms; }
-  .nav-rail.from-hub .map-row:nth-of-type(4) { --reveal: 117ms; }
-  .nav-rail.from-hub .map-row:nth-of-type(5) { --reveal: 146ms; }
-  .nav-rail.from-hub .map-row:nth-of-type(6) { --reveal: 170ms; }
-  .nav-rail.from-hub .map-row:nth-of-type(7), .nav-rail.from-hub .arc-foot { --reveal: 192ms; }
   :root[data-ui-motion=on] .nav-rail.from-hub + .main-workspace > .side-panel.left:not(.ws-panel-collapsed) > :is(.ws-left-bar, .panel-scroll) {
     animation: map-row-in .31s .06s ease-out backwards;
   }
-}
-@keyframes map-trace-in {
-  from { clip-path: inset(-32px -4px 97% -4px); opacity: .3; }
-  to { clip-path: inset(-32px -4px -32px -4px); opacity: 1; }
 }
 @keyframes map-row-in {
   from { opacity: .15; }

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { nextTick, reactive } from 'vue'
+import { nextTick, reactive, toRaw } from 'vue'
 import { byClass, FakeNode, findAll, mountFake, type Mounted } from '../../../testing/fakeDomRenderer'
 import { compileSfc } from '../../../testing/compileSfc'
 import * as navSections from '../../../utils/navSections'
@@ -66,15 +66,16 @@ beforeEach(() => {
 afterEach(() => {
   mounted?.unmount()
   mounted = undefined
-  for (const key of [...Object.keys(primitives), 'classList', 'dataset']) Reflect.deleteProperty(FakeNode.prototype, key)
+  for (const key of [...Object.keys(primitives), 'classList', 'dataset', 'animate']) Reflect.deleteProperty(FakeNode.prototype, key)
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
-function show(skin: string, motionEnabled = true) {
+function show(skin: string, motionEnabled = true, entering = false, order = ['t2i', 'tools', 'batch']) {
   const props = reactive({
+    entering,
     skin, motionEnabled, speed: 100, paused: false, showNames: false, current: 't2i', summitFlag: true,
-    entries: ['t2i', 'tools', 'batch'].map(key => ({ key, code: key.toUpperCase(), subtitle: key, active: key === 't2i' })),
+    entries: order.map(key => ({ key, code: key.toUpperCase(), subtitle: key, active: key === 't2i' })),
     tools: ['event', 'search', 'xyz'].map(name => ({ name, title: name.toUpperCase(), icon: name })),
     onSelect: vi.fn(), badge: () => '',
   })
@@ -93,9 +94,131 @@ function tick(n = 4) {
   }
 }
 
+function recordAnimations() {
+  const played: { target: FakeNode; frames: Keyframe[]; delay: number; duration: number; cancel: ReturnType<typeof vi.fn> }[] = []
+  Object.assign(FakeNode.prototype, {
+    animate(this: FakeNode, frames: Keyframe[], options: KeyframeAnimationOptions) {
+      const anim = { target: toRaw(this), frames, delay: Number(options.delay), duration: Number(options.duration), cancel: vi.fn() }
+      played.push(anim)
+      return anim
+    },
+  })
+  return played
+}
+
 describe('Illustrated workspace menu', () => {
+  it('grows Washi from the bottom before spreading the branches and revealing each flower', () => {
+    const played = recordAnimations()
+    show('washi', true, true)
+    const lines = played.filter(a => a.target.tag === 'path' && a.frames[0].strokeDashoffset != null)
+    const flowers = played.filter(a => a.target.tag === 'g' && String(a.frames[0].transform).includes('rotate'))
+    expect(lines.length).toBeGreaterThan(5)
+    expect(parseFloat(String(lines[0].frames[0].strokeDashoffset))).toBeLessThan(0)
+    expect(Math.min(...flowers.map(a => a.delay))).toBeGreaterThan(lines[0].delay)
+    const glyphs = byClass(mounted!.root, 'map-glyph')
+    const stamps = glyphs.map(el => played.find(a => a.target === el)!.delay)
+    expect(Math.min(...stamps.slice(5))).toBeLessThan(Math.min(...stamps.slice(0, 2)))
+  })
+
+  it('follows the visible bottom-to-top order if the Washi groups were rearranged', () => {
+    const played = recordAnimations()
+    show('washi', true, true, ['batch', 'tools', 't2i'])
+    const stamps = byClass(mounted!.root, 'map-glyph').map(el => played.find(a => a.target === el)!.delay)
+    expect(Math.min(...stamps.slice(8))).toBeLessThan(Math.min(...stamps.slice(5, 8)))
+    expect(Math.min(...stamps.slice(5, 8))).toBeLessThan(Math.min(...stamps.slice(0, 5)))
+    expect(played.every(a => a.delay >= 0 && a.delay + a.duration < 950)).toBe(true)
+  })
+
+  it('lets the bubbles lift past the Abyssal symbols, then removes the transient froth', async () => {
+    const played = recordAnimations()
+    const props = show('abyssal', true, true)
+    const bubbles = played.filter(a => a.target.tag === 'g' && a.frames[a.frames.length - 1].opacity === 0)
+    expect(bubbles.length).toBeGreaterThanOrEqual(10)
+    expect(bubbles.every(a => String(a.frames[a.frames.length - 1].transform).includes('translate'))).toBe(true)
+    const remove = vi.spyOn(FakeNode.prototype as FakeNode & { remove(): void }, 'remove')
+    props.entering = false
+    await nextTick()
+    expect(remove).toHaveBeenCalled()
+    expect(items()).toHaveLength(10)
+    remove.mockRestore()
+  })
+
+  it('splits the T2I pair, launches three satellites and fans the Batch shortcuts outwards without stopping the tracer', () => {
+    const played = recordAnimations()
+    show('cosmos', true, true)
+    const glyphs = byClass(mounted!.root, 'map-glyph')
+    const moves = glyphs.map(g => played.find(a => a.target === g))
+    expect(moves.every(Boolean)).toBe(true)
+    // Five points of light travel ahead of the pair and the satellites,
+    // then vanish. Batch keeps its single fan, with no added sparkles.
+    const sparks = played.filter(a => a.target.tag === 'g' && a.frames[0].transform && a.frames[a.frames.length - 1].opacity === 0)
+    expect(sparks).toHaveLength(5)
+    const title = byClass(mounted!.root, 'main-title')[1]
+    const reveal = played.find(a => a.target === title)!
+    expect(reveal.delay).toBeGreaterThan(Math.max(...moves.slice(2, 5).map(a => a!.delay)))
+    const start = moves.map(a => String(a?.frames[0].transform))
+    expect(start[0]).toMatch(/translate\(\d/)
+    expect(start[1]).toMatch(/translate\(-/)
+    expect(new Set(start.slice(2, 5)).size).toBe(3)
+    expect(new Set(start.slice(5)).size).toBe(5)
+    expect(moves[7]!.delay).toBeLessThan(moves[5]!.delay)
+    expect(moves[7]!.delay).toBeLessThan(moves[9]!.delay)
+    const first = meteor()
+    tick(10)
+    expect(meteor()).not.toBe(first)
+  })
+
+  it('sprouts Botanical foliage in a quick wave while the branch paths stay rooted even on a pick', () => {
+    const played = recordAnimations()
+    show('botanical', true, true)
+    const shoots = played.filter(a => a.target.tag === 'g' && String(a.frames[0].transform).includes('scale'))
+    expect(shoots.length).toBeGreaterThan(10)
+    expect(new Set(shoots.map(a => a.delay)).size).toBeGreaterThan(8)
+    expect(played.some(a => a.target.tag === 'path')).toBe(false)
+    const leaf = items()[1]
+    const count = played.length
+    leaf.props.onClick({ currentTarget: leaf })
+    expect(played).toHaveLength(count + 1)
+    expect(played[count].target === byClass(leaf, 'map-glyph')[0]).toBe(true)
+    expect(shoots.every(a => a.cancel.mock.calls.length === 1)).toBe(true)
+  })
+
+  it('raises the mountain silhouettes from their feet before the trail markers settle', () => {
+    const played = recordAnimations()
+    show('glacier', true, true)
+    const ranges = played.filter(a => a.target.tag === 'g' && String(a.frames[0].transform).includes('scaleY'))
+    const markers = played.filter(a => byClass(mounted!.root, 'map-glyph').includes(a.target))
+    expect(ranges.length).toBeGreaterThan(2)
+    for (const range of ranges) {
+      expect(range.target.style.transformOrigin).toMatch(/^0 \d+px$/)
+      expect(range.frames[0].transform).toBe('scaleY(.06)')
+    }
+    expect(new Set(ranges.map(a => a.delay)).size).toBeGreaterThan(2)
+    expect(markers.length).toBe(10)
+    expect(Math.min(...ranges.map(a => a.delay))).toBeLessThan(Math.min(...markers.map(a => a.delay)))
+  })
+
+  it('hangs the lamps in sequence on arrival without moving buttons, and leaves no animation after a pause', async () => {
+    const played = recordAnimations()
+    const props = show('ember', true, true)
+    const lamps = byClass(mounted!.root, 'map-glyph')
+    const delays = lamps.map(el => played.find(a => a.target === el)?.delay)
+    expect(delays.every(Number.isFinite)).toBe(true)
+    expect(new Set(delays).size).toBe(10)
+    expect(played.some(a => items().includes(a.target))).toBe(false)
+    const count = played.length
+    props.paused = true
+    await nextTick()
+    expect(played.every(a => a.cancel.mock.calls.length === 1)).toBe(true)
+    props.paused = false
+    await nextTick()
+    expect(played.length).toBe(count)
+  })
+
   it.each(Object.keys(layout.layouts))('%s exposes each Batch action immediately even with motion off', async skin => {
-    const props = show(skin, false)
+    const played = recordAnimations()
+    const props = show(skin, false, true)
+    expect(played).toHaveLength(0)
     expect(items()).toHaveLength(10)
     expect(frames.size).toBe(0)
     props.current = 'batch'
@@ -109,6 +232,34 @@ describe('Illustrated workspace menu', () => {
       expect(items().filter(el => el.props['aria-pressed'])).toEqual([node])
     }
     expect(frames.size).toBe(0)
+  })
+
+  it.each(['onFocusin', 'onPointerdownCapture'])('%s releases all arrival effects without replaying', async event => {
+    const played = recordAnimations()
+    const props = show('cosmos', true, true)
+    const count = played.length
+    expect(count).toBeGreaterThan(0)
+    const rail = byClass(mounted!.root, 'work-map')[0]
+    rail.props[event]()
+    rail.props[event]()
+    props.entering = false
+    await nextTick()
+    tick()
+    expect(played).toHaveLength(count)
+    expect(played.every(a => a.cancel.mock.calls.length === 1)).toBe(true)
+    expect(frames.size).toBe(1)
+  })
+
+  it('skips a reduced-motion arrival even after system motion is enabled again', () => {
+    media.matches = true
+    const played = recordAnimations()
+    show('abyssal', true, true)
+    expect(played).toHaveLength(0)
+    media.matches = false
+    media.dispatchEvent(new Event('change'))
+    tick()
+    expect(frames.size).toBe(1)
+    expect(played).toHaveLength(0)
   })
 
   it('holds only the orbit under the pointer and keeps the Batch trail running', async () => {

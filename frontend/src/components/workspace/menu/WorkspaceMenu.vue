@@ -1,6 +1,6 @@
 <template>
   <div ref="rail" class="work-map" :data-skin="skin" :data-motion="motionEnabled && !paused ? 'on' : 'off'"
-    role="group" aria-label="모델 작업 선택지">
+    role="group" aria-label="모델 작업 선택지" @pointerdown.capture="finishEntrance" @focusin="finishEntrance">
     <div ref="track" class="map-track">
       <svg ref="art" class="map-art" aria-hidden="true" focusable="false" />
       <div v-for="row in rows" :key="row[0].key" class="map-row" :class="{ paired: row.length === 2 }">
@@ -75,6 +75,7 @@ const props = defineProps<{
   summitFlag: boolean
   speed: number
   paused?: boolean
+  entering?: boolean
 }>()
 const emit = defineEmits<{ select: [tab: string, section?: NavSection] }>()
 const rail = ref<HTMLElement>()
@@ -140,7 +141,7 @@ const hovered = shallowRef<Shortcut | null>(null)
 const focused = shallowRef<Shortcut | null>(null)
 const touched = shallowRef<Shortcut | null>(null)
 const pressed = shallowRef<Shortcut | null>(null)
-const { track, art, pick } = useMenuArt(props, () => !!peek('tools'), () => hasNames('tools'))
+const { track, art, pick, finishEntrance } = useMenuArt(props, () => !!peek('tools'), () => hasNames('tools'))
 let timeout: ReturnType<typeof setTimeout> | undefined
 function peek(key: Cluster) {
   return [pressed.value, hovered.value, focused.value, touched.value]

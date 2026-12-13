@@ -50,7 +50,7 @@
         :current="currentTab" :entries="arcEntries" :tools="toolTabs" :badge="badgeText"
         :motion-enabled="themeState.uiMotionEnabled && themeState.menuOptions.motion"
         :speed="themeState.menuOptions.speed" :show-names="menuNames(themeState.menuOptions, menuSkin)"
-        :summit-flag="themeState.menuOptions.summitFlag"
+        :summit-flag="themeState.menuOptions.summitFlag" :entering="entering"
         :paused="paused" @select="selectWorkspace" />
       <div v-else ref="arcListRef" class="arc-list" role="list" aria-label="모델 작업 선택지"
         :style="{ '--arc-x-max': `${arcPeakPx}px` }" @scroll.passive="scheduleArcMeasure">
@@ -754,12 +754,12 @@ const collapsed = ref(readCollapsed())
 // bridge. Animate the committed hub → workspace change once, never a remount.
 const entering = ref(false)
 watch([currentTab, menuSkin, collapsed, () => props.paused,
-  () => themeState.value.uiMotionEnabled && themeState.value.menuOptions.motion],
+  () => themeState.value.uiMotionEnabled && themeState.value.menuOptions.motion, userOrder],
   ([tab, skin, closed, busy, motion], [previous], onCleanup) => {
     if (previous !== 'hub' || !WORKSPACE_TAB_NAMES.has(tab) || !skin || closed || busy || !motion
       || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || globalThis.document?.hidden) return
     entering.value = true
-    const timer = setTimeout(() => { entering.value = false }, 500)
+    const timer = setTimeout(() => { entering.value = false }, 950)
     onCleanup(() => { clearTimeout(timer); entering.value = false })
   })
 function readCollapsed(): boolean {

@@ -57,15 +57,44 @@ export function medusa(scene: Scene) {
     stroke(p, arc(x, y, a * .93, a * .93, 3.59, 4.72), '#e3fffd', 1.12, min(1, alpha * 1.8))
     if (a > 3) dot(p, x - a * .46, y - a * .48, min(1.16, a * .12), '#edffff', .85)
   }
+  const entrance = scene.entrance
   for (const t of scene.nodes) {
     const ring = group(scene.layers[t.key], { transform: translate(t.x, t.y) })
     if (t.key === 'tools') rings.push(ring)
-    bubble(ring, 0, 0, t.key === 't2i' ? 21 : 18, .45)
-    bubble(ring, 16, -15, 3.3, .76)
-    bubble(ring, 19, -21, 1.22, .6)
-    t.mark = group(ring)
+    const surface = group(ring)
+    bubble(surface, 0, 0, t.key === 't2i' ? 21 : 18, .45)
+    bubble(surface, 16, -15, 3.3, .76)
+    bubble(surface, 19, -21, 1.22, .6)
+    t.mark = group(surface)
     dot(t.mark, 0, 0, 38, scene.halo, .62)
     stroke(t.mark, arc(0, 0, 24, 24, 2.83, 5.87), '#cbffff', 1.1, .86)
+    if (entrance) {
+      // Leave the normal rings with the icons. The rush of air continues
+      // past them and disperses, without changing the ambient particle seed.
+      const delay = Math.round((590 - t.y) * .34 + (t.index * 37) % 84)
+      const side = t.index % 2 ? -1 : 1
+      const frames = [
+        { transform: 'translate(' + (-side * 6) + 'px,52px) scale(.72)', opacity: 0 },
+        { transform: 'translate(' + side * 3 + 'px,18px) scale(.93)', opacity: .85, offset: .6 },
+        { transform: 'none', opacity: 1 },
+      ]
+      entrance.play(surface, frames, delay, 415)
+      entrance.icon(t, frames, delay, 415)
+      const foam = entrance.temporary(group(ring))
+      for (let j = 0; j < 3; j++) {
+        const puff = group(foam, { opacity: 0 })
+        const dx = [side * 16, -side * 20, side * 3][j]
+        const rise = 52 + 19 * j + (t.index * 11) % 31
+        bubble(puff, 0, 0, [7.4, 4.6, 2.8][j], .79)
+        bubble(puff, side * 7, 10, 1.6, .64)
+        entrance.play(puff, [
+          { transform: 'translate(' + dx + 'px,72px) scale(.53)', opacity: 0 },
+          { opacity: .9, offset: .23 },
+          { transform: 'translate(' + (dx + side * 8) + 'px,0px) scale(.96)', opacity: .95, offset: .54 },
+          { transform: 'translate(' + (dx - side * 6) + 'px,-' + rise + 'px) scale(1.25)', opacity: 0 },
+        ], delay + j * 29, 476 + j * 41, 'cubic-bezier(.29,.39,.42,.9)')
+      }
+    }
   }
   particles(scene, 17, (p, r) => bubble(p, 0, 0, 1.3 + 3 * r(), .4 + .4 * r()), -1)
   const top = placement('abyssal', 'tools').top

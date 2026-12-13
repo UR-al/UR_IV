@@ -6,6 +6,7 @@ import { medusa } from './medusa'
 import { lantern } from './lantern'
 import { plum } from './plum'
 import { ridge } from './ridge'
+import type { MenuEntrance } from './entrance'
 
 const clusters: Cluster[] = ['t2i', 'tools', 'batch']
 const illustrators = { cosmos, botanical: grove, abyssal: medusa, ember: lantern, washi: plum, glacier: ridge }
@@ -20,7 +21,11 @@ const routes: Partial<Record<Skin, string>> = {
 function spine(scene: Scene) {
   const path = routes[scene.skin] || 'M17 0 C39 170 44 421 19 648'
   const axis = stroke(scene.path, path, 'var(--map-key)', .96, .53)
-  stroke(scene.path, path, 'var(--accent)', 4, .1)
+  const edge = stroke(scene.path, path, 'var(--accent)', 4, .1)
+  if (scene.skin === 'washi' && scene.entrance) {
+    scene.entrance.draw(axis, 0, 448, true)
+    scene.entrance.draw(edge, 0, 448, true)
+  }
   if (scene.skin === 'cosmos' || scene.skin === 'ember') {
     stroke(scene.path, path, 'var(--map-sub)', .6, .3, { transform: 'translate(-4 0)' })
   }
@@ -36,7 +41,7 @@ function spine(scene: Scene) {
   }
 }
 
-export function drawMenu(track: HTMLElement, art: SVGSVGElement, skin: Skin, id: string) {
+export function drawMenu(track: HTMLElement, art: SVGSVGElement, skin: Skin, id: string, entrance?: MenuEntrance) {
   const base = document.createElementNS('http://www.w3.org/2000/svg', 'g')
   base.setAttribute('opacity', '.94')
   const defs = svg(base, 'defs')
@@ -53,7 +58,7 @@ export function drawMenu(track: HTMLElement, art: SVGSVGElement, skin: Skin, id:
     })
   }
   const scene: Scene = {
-    id, skin, defs, path, foothills, layers, nodes, tools: nodes.filter(n => n.key === 'tools'),
+    id, skin, defs, path, foothills, layers, nodes, entrance, tools: nodes.filter(n => n.key === 'tools'),
     sky: group(base), random: random(222), effects: [],
     halo: gradient(defs, id + '-light', [
       [0, 'var(--map-glow)', .7], [.24, 'var(--map-glow)', .3],
@@ -61,16 +66,21 @@ export function drawMenu(track: HTMLElement, art: SVGSVGElement, skin: Skin, id:
     ], 'radialGradient'),
   }
   const xAt = spine(scene)
-  illustrators[skin](scene)
+  illustrators[skin](scene, track)
   for (const t of nodes) {
     if (!t.mark) t.mark = dot(layers[t.key], t.x, t.y, 30, scene.halo, .72)
     t.mark.classList.add('map-glow')
+    // A selection halo may be off or moving. Fade to its real opacity,
+    // without overriding the orbit's transform or lighting every star.
+    if (skin === 'cosmos') entrance?.play(t.mark, [{ opacity: 0 }, {}], 315, 240)
   }
 
   const places = group(base)
-  const marks = Array.from(track.querySelectorAll<HTMLElement>('.map-group'), section => {
+  const sections = track.querySelectorAll<HTMLElement>('.map-group')
+  const marks = Array.from(sections, (section, index) => {
     const key = section.dataset.menu!
     const link = group(places)
+    if (skin === 'washi') entrance?.fade(link, (1 - index / Math.max(1, sections.length - 1)) * 305)
     const line = stroke(link, '', 'var(--map-key)', .93, .52)
     const point = dot(link, 0, 0, 2.15, 'var(--map-sub)', .8, { stroke: 'var(--map-deep)', 'stroke-width': .8 })
     const selected = group(link, { class: 'map-glow' })

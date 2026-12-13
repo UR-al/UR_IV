@@ -32,9 +32,29 @@ export function lantern(scene: Scene) {
   const hinges: Array<(time: number) => void> = []
   for (const [i, t] of scene.nodes.entries()) {
     const knot = ropes[i] - t.y
-    const p = group(group(scene.layers[t.key], { transform: translate(t.x, t.y) }))
+    const hanger = group(group(scene.layers[t.key], { transform: translate(t.x, t.y) }))
     const d = 'M0 ' + knot + 'V-16'
-    stroke(p, d, '#ffd197', 1, .68)
+    const cord = stroke(hanger, d, '#ffd197', 1, .68)
+    const p = group(hanger)
+    if (scene.entrance) {
+      // Each lamp catches its cord in turn. The two support lines and the
+      // hanging point are already in place before the shade comes down.
+      const delay = [28, 78, 158, 204, 248, 356, 312, 272, 444, 400][i]
+      const drop = (fraction: number) => 'translateY(' + num((knot + 16) * (1 - fraction)) + 'px)'
+      const frames = [
+        { transform: drop(0), opacity: 0 },
+        { transform: drop(.35), opacity: 1, offset: .35 },
+        { transform: drop(1.025), opacity: 1, offset: .83 },
+        { transform: drop(1), opacity: 1 },
+      ]
+      const ease = 'cubic-bezier(.27,.38,.22,1)'
+      scene.entrance.play(cord, [0, .35, 1.025, 1].map((scale, j) => ({
+        transform: 'translateY(' + knot + 'px) scaleY(' + scale + ') translateY(' + -knot + 'px)',
+        offset: frames[j].offset ?? (j === 0 ? 0 : 1),
+      })), delay, 295, ease)
+      scene.entrance.play(p, frames, delay, 295, ease)
+      scene.entrance.icon(t, frames, delay, 295, ease)
+    }
     const glow = dot(p, 0, 0, 38, scene.halo, .6)
     const phase = i * 2.39
     const frequency = 2.12 * Math.sqrt(44 / -knot) + .09 * sin(phase)
@@ -48,7 +68,7 @@ export function lantern(scene: Scene) {
       const swing = .68 * sin(time * frequency + phase) + .32 * sin(wind * 1.53)
       const degrees = time ? num(Math.min(1, time * 1.7) * reach * swell * swing) : 0
       if (previous !== degrees) {
-        p.setAttribute('transform', 'rotate(' + degrees + ' 0 ' + knot + ')')
+        hanger.setAttribute('transform', 'rotate(' + degrees + ' 0 ' + knot + ')')
         t.button.style.setProperty('--swing', degrees + 'deg')
         previous = degrees
       }

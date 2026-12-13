@@ -1,4 +1,5 @@
-import { dot, gradient, group, particles, sample, stroke, svg, tau, trace, translate, xy, type Scene } from './drawing'
+import { clamp, dot, gradient, group, particles, sample, stroke, svg, tau, trace, translate, xy, type Scene } from './drawing'
+import { isCluster, placement } from './layout'
 
 const { sin, cos, PI, hypot, round } = Math
 function blossom(scene: Scene) {
@@ -25,10 +26,46 @@ function blossom(scene: Scene) {
   }
 }
 
-export function plum(scene: Scene) {
+// The stem reaches the bottom rows first, even after Settings reorders the
+// groups. Measure only at entrance, while the SVG is still detached.
+function branchTimes(track: HTMLElement) {
+  const height = track.offsetHeight
+  const rows = track.querySelectorAll<HTMLElement>('.map-group')
+  const delay = { t2i: 344, tools: 213, batch: 65 }
+  rows.forEach((row, index) => {
+    const key = row.dataset.menu!
+    if (!isCluster(key)) return
+    const root = key === 't2i' ? 65 : key === 'tools' ? 253 : 586
+    const y = height
+      ? (row.parentElement!.offsetTop + row.offsetTop + (row.firstElementChild as HTMLElement).offsetTop
+        + root - placement('washi', key).top) / height
+      : (index + .5) / rows.length
+    delay[key] = Math.round(20 + 345 * clamp(1 - y, 0, 1))
+  })
+  return [delay.t2i, delay.tools, delay.batch + 17, delay.batch + 38, delay.batch]
+}
+
+export function plum(scene: Scene, track: HTMLElement) {
   const r = scene.random
+  const entry = scene.entrance
   const ink = gradient(scene.defs, scene.id + '-ink', [[0, '#463534', .96], [.37, '#825147', .92], [.8, '#543632', .69], [1, '#9f7763', .78]])
   const flower = blossom(scene)
+  const start = entry ? branchTimes(track) : [0, 0, 0, 0, 0]
+  const spread = 322
+  const arriveAt = (x: number, y: number) => {
+    const branch = y < 161 ? 0 : y < 375 ? 1 : y <= 444 ? 2 : y <= 527 ? 3 : 4
+    return Math.round(start[branch] + (x / 230) * 228 + 50)
+  }
+  function bloom(base: SVGElement, x: number, y: number, delay: number) {
+    if (!entry) return base
+    const bud = group(base)
+    bud.style.transformOrigin = x + 'px ' + y + 'px'
+    entry.play(bud, [
+      { transform: 'rotate(-14deg) scale(.1)', opacity: 0 },
+      { opacity: 1, transform: 'none' },
+    ], Math.round(delay), 176)
+    return bud
+  }
   const stems = [
     'M8 65 C15 113 39 138 74 128 L105 122 152 110 177 102 204 82',
     'M13 253 Q24 327 65 351 L103 347 139 328 170 312 202 288 229 284',
@@ -38,8 +75,9 @@ export function plum(scene: Scene) {
   for (const [idx, d] of stems.entries()) {
     const base = idx === 0 ? scene.layers.t2i : idx === 1 ? scene.layers.tools : scene.layers.batch
     const b = stroke(base, d, ink, idx === 2 ? 2.9 : 1.99, .88)
-    stroke(base, d, '#b17c69', .76, .82, { transform: 'translate(-1.4 -1.7)' })
-    stroke(base, d, '#633934', 3.8, .1, { transform: 'translate(.8 1)' })
+    const edge = stroke(base, d, '#b17c69', .76, .82, { transform: 'translate(-1.4 -1.7)' })
+    const wash = stroke(base, d, '#633934', 3.8, .1, { transform: 'translate(.8 1)' })
+    for (const path of [b, edge, wash]) entry?.draw(path, start[idx], spread)
     const at = sample(b)
     for (let k = 1; k < 13; k++) {
       const [x, y, angle] = at(k / 13)
@@ -47,20 +85,27 @@ export function plum(scene: Scene) {
       const a = (angle + (k % 2 ? 48 : -53)) * PI / 180
       const l = 12 + 19 * r(), tx = x + cos(a) * l, ty = y + sin(a) * l
       if (scene.nodes.some(t => hypot(t.x - tx, t.y - ty) < 19)) continue
-      stroke(base, trace([[x, y], [x + cos(a - .3) * l * .6, y + sin(a - .3) * l * .6], [tx, ty]]), ink, 1, .9)
-      if (k % 4 === 0) dot(base, tx, ty, 2.51, '#b64959', .74)
+      const delay = start[idx] + Math.round(k / 13 * 236)
+      const twig = stroke(base, trace([[x, y], [x + cos(a - .3) * l * .6, y + sin(a - .3) * l * .6], [tx, ty]]), ink, 1, .9)
+      entry?.draw(twig, delay, 115)
+      const tip = bloom(base, tx, ty, delay + 76)
+      if (k % 4 === 0) dot(tip, tx, ty, 2.51, '#b64959', .74)
       else {
-        flower(base, tx, ty, round(90 * r()), .59 + .81 * r())
-        if (k % 2 === 0) flower(base, tx + 9, ty - 8, round(120 * r()), .57)
+        flower(tip, tx, ty, round(90 * r()), .59 + .81 * r())
+        if (k % 2 === 0) flower(tip, tx + 9, ty - 8, round(120 * r()), .57)
       }
-      dot(base, tx - 4, ty + 6, 1.31, '#9e4d48', .78)
+      dot(tip, tx - 4, ty + 6, 1.31, '#9e4d48', .78)
     }
   }
   for (const [x, y] of [[191, 89], [210, 271], [154, 454], [165, 483], [201, 565], [69, 116], [42, 531]]) {
-    flower(y < 170 ? scene.layers.t2i : y < 387 ? scene.layers.tools : scene.layers.batch, x, y, round(90 * r()), 1.23)
+    const base = y < 170 ? scene.layers.t2i : y < 387 ? scene.layers.tools : scene.layers.batch
+    flower(bloom(base, x, y, arriveAt(x, y)), x, y, round(90 * r()), 1.23)
   }
   for (const t of scene.nodes) {
     const p = group(scene.layers[t.key], { transform: translate(t.x, t.y) })
+    const delay = arriveAt(t.x, t.y)
+    entry?.fade(p, delay, 195)
+    entry?.icon(t, [{ opacity: 0, transform: 'scale(.73)' }, { opacity: 1, transform: 'none' }], delay, 220)
     flower(p, 14, -12, 45, .85)
     const seal = group(p, { transform: 'rotate(-5)' })
     t.mark = seal

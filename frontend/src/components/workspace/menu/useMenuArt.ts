@@ -1,12 +1,14 @@
 import { onBeforeUnmount, onMounted, onUpdated, ref, useId, watch } from 'vue'
 import type { Skin } from './layout'
 import { drawMenu } from './scene'
+import { MenuEntrance } from './entrance'
 
 interface AnimationProps {
   skin: Skin
   motionEnabled: boolean
   speed: number
   paused?: boolean
+  entering?: boolean
 }
 
 // One transient accent per selection. Position, ambient sway, press and the
@@ -35,8 +37,14 @@ export function useMenuArt(props: AnimationProps, toolsHeld: () => boolean, name
     return props.motionEnabled && !props.paused && !media?.matches && !document.hidden && visible
   }
 
+  function finishEntrance() {
+    if (!view?.scene.entrance) return
+    view.scene.entrance.finish()
+    view.scene.entrance = undefined
+  }
   function pick(event: MouseEvent) {
     if (!view || !canMove()) return
+    finishEntrance()
     const button = event?.currentTarget as HTMLElement | null
     if (!button) return
     reaction?.cancel()
@@ -60,6 +68,7 @@ export function useMenuArt(props: AnimationProps, toolsHeld: () => boolean, name
   }
 
   function stop() {
+    finishEntrance()
     if (frame) cancelAnimationFrame(frame)
     reaction?.cancel()
     reaction = undefined
@@ -94,13 +103,15 @@ export function useMenuArt(props: AnimationProps, toolsHeld: () => boolean, name
     else if (!frame) frame = requestAnimationFrame(tick)
   }
   watch([() => props.motionEnabled, () => props.paused], refresh)
+  watch(() => props.entering, entering => { if (!entering) finishEntrance() })
   watch(names, () => view?.scene.orbit?.(orbit, names()), { flush: 'post' })
   onUpdated(() => view?.select(names()))
 
   onMounted(() => {
     if (!track.value || !art.value || typeof document === 'undefined') return
     media = window.matchMedia('(prefers-reduced-motion: reduce)')
-    view = drawMenu(track.value, art.value, props.skin, prefix)
+    const entrance = props.entering && canMove() ? new MenuEntrance() : undefined
+    view = drawMenu(track.value, art.value, props.skin, prefix, entrance)
     view.layout()
     view.select(names())
     view.scene.orbit?.(0, names())
@@ -128,5 +139,5 @@ export function useMenuArt(props: AnimationProps, toolsHeld: () => boolean, name
       view = undefined
     }
   })
-  return { track, art, pick }
+  return { track, art, pick, finishEntrance }
 }
