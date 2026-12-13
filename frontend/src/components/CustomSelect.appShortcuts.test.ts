@@ -108,6 +108,25 @@ function setup(opts: { paramsPanelOpen?: boolean; stack?: ModalStack } = {}) {
 }
 
 describe('CustomSelect keys do not leak into the global shortcuts', () => {
+  it('reveals the selected option on every open, even when its index did not change', async () => {
+    const { press, clickTrigger } = setup()
+    const revealed: string[] = []
+    const spy = vi.spyOn(document, 'getElementById').mockImplementation(id => ({
+      scrollIntoView: () => { revealed.push(id) },
+    } as HTMLElement))
+    try {
+      await clickTrigger()
+      await Vue.nextTick()
+      await press('Escape')
+      await clickTrigger()
+      await Vue.nextTick()
+      expect(revealed).toHaveLength(2)
+      expect(revealed[1]).toBe(revealed[0])
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
   it('↑/↓ open and move the dropdown without moving the history behind it', async () => {
     const { deps, press, isOpen, activeOption } = setup()
     await press('ArrowDown')

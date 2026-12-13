@@ -96,6 +96,30 @@ function railClass(): string[] {
 }
 
 describe('Themed workspace navigation', () => {
+  it('reveals the illustrated rail only on entering from the hub, without replaying it between tools', async () => {
+    menuEnabled = true
+    route.name = 'hub'
+    const props = reactive({ paused: false })
+    view = mountFake(NavRail, () => ({ ...props }))
+    const go = async (name: string) => { route.name = name; await nextTick() }
+    await go('t2i')
+    expect(railClass()).toContain('from-hub')
+    vi.advanceTimersByTime(600)
+    await nextTick()
+    expect(railClass()).not.toContain('from-hub')
+    await go('batch')
+    expect(railClass()).not.toContain('from-hub')
+    await go('hub')
+    await go('i2i')
+    expect(railClass()).toContain('from-hub')
+    props.paused = true
+    await nextTick()
+    expect(railClass()).not.toContain('from-hub')
+    props.paused = false
+    await nextTick()
+    expect(railClass()).not.toContain('from-hub')
+  })
+
   it('moves backwards from Chat to the last visible workspace group in the same order', async () => {
     menuEnabled = true
     route.name = 'chat'

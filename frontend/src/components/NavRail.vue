@@ -1,7 +1,8 @@
 <template>
   <nav
     class="nav-rail"
-    :class="{ collapsed, 'workspace-arc': isWorkspaceArc && !collapsed, 'is-collapse-animating': collapseAnimating, 'has-work-map': isWorkspaceArc && !!menuSkin && !collapsed }"
+    :class="{ collapsed, 'workspace-arc': isWorkspaceArc && !collapsed, 'is-collapse-animating': collapseAnimating,
+      'has-work-map': isWorkspaceArc && !!menuSkin && !collapsed, 'from-hub': entering }"
     :data-rail-mode="isWorkspaceArc ? 'workspace' : 'global'"
     aria-label="탭 내비게이션"
   >
@@ -49,6 +50,7 @@
         :current="currentTab" :entries="arcEntries" :tools="toolTabs" :badge="badgeText"
         :motion-enabled="themeState.uiMotionEnabled && themeState.menuOptions.motion"
         :speed="themeState.menuOptions.speed" :show-names="menuNames(themeState.menuOptions, menuSkin)"
+        :summit-flag="themeState.menuOptions.summitFlag"
         :paused="paused" @select="selectWorkspace" />
       <div v-else ref="arcListRef" class="arc-list" role="list" aria-label="모델 작업 선택지"
         :style="{ '--arc-x-max': `${arcPeakPx}px` }" @scroll.passive="scheduleArcMeasure">
@@ -320,7 +322,7 @@ const GROUPED_NAMES = new Set(GROUPS.flatMap((g) => g.names))
 const WORKSPACE_TAB_NAMES = new Set(['t2i', 'i2i', 'inpaint', 'editor', 'batch', 'creator', 'event', 'search', 'xyz'])
 const TOOL_TAB_NAMES = ['event', 'search', 'xyz'] as const
 
-defineProps<{ paused?: boolean }>()
+const props = defineProps<{ paused?: boolean }>()
 const router = useRouter()
 const route = useRoute()
 const { activeFamily } = useWorkspaceFamily()
@@ -747,6 +749,19 @@ function badgeText(section: NavSection): string {
 // ── 접기 ───────────────────────────────────────────────────────────────
 const COLLAPSE_KEY = 'navRailCollapsed'
 const collapsed = ref(readCollapsed())
+
+// The same navigation can be announced by the router and by the desktop
+// bridge. Animate the committed hub → workspace change once, never a remount.
+const entering = ref(false)
+watch([currentTab, menuSkin, collapsed, () => props.paused,
+  () => themeState.value.uiMotionEnabled && themeState.value.menuOptions.motion],
+  ([tab, skin, closed, busy, motion], [previous], onCleanup) => {
+    if (previous !== 'hub' || !WORKSPACE_TAB_NAMES.has(tab) || !skin || closed || busy || !motion
+      || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || globalThis.document?.hidden) return
+    entering.value = true
+    const timer = setTimeout(() => { entering.value = false }, 500)
+    onCleanup(() => { clearTimeout(timer); entering.value = false })
+  })
 function readCollapsed(): boolean {
   try { return window.localStorage.getItem(COLLAPSE_KEY) === '1' } catch { return false }
 }
@@ -840,7 +855,7 @@ onUnmounted(() => {
 .nav-rail.workspace-arc .rail-grand-arc {
   animation: ur-rail-arc-sweep 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-.nav-rail.workspace-arc .arc-header,
+.nav-rail.workspace-arc:not(.has-work-map) .arc-header,
 .nav-rail.workspace-arc .arc-slot {
   animation: ur-rail-arc-follow 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
 }

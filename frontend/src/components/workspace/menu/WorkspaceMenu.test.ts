@@ -25,10 +25,12 @@ let time = 0
 const primitives = {
   append(this: FakeNode, child: FakeNode) { this.children.push(child) },
   remove() {},
+  matches() { return false },
   getAttribute(this: FakeNode, key: string) { return String(this.props[key]) },
   getTotalLength() { return 100 },
   getPointAtLength(x: number) { return { x, y: x } },
   querySelector(this: FakeNode, selector: string) {
+    if (selector.startsWith('.')) return byClass(this, selector.slice(1))[0] ?? null
     return byClass(this, 'map-group').find(el => selector === '[data-menu="' + el.props['data-menu'] + '"]')
   },
   querySelectorAll(this: FakeNode, selector: string) {
@@ -71,7 +73,7 @@ afterEach(() => {
 
 function show(skin: string, motionEnabled = true) {
   const props = reactive({
-    skin, motionEnabled, speed: 100, paused: false, showNames: false, current: 't2i',
+    skin, motionEnabled, speed: 100, paused: false, showNames: false, current: 't2i', summitFlag: true,
     entries: ['t2i', 'tools', 'batch'].map(key => ({ key, code: key.toUpperCase(), subtitle: key, active: key === 't2i' })),
     tools: ['event', 'search', 'xyz'].map(name => ({ name, title: name.toUpperCase(), icon: name })),
     onSelect: vi.fn(), badge: () => '',
@@ -142,25 +144,101 @@ describe('Illustrated workspace menu', () => {
     expect(star()).not.toBe(held)
   })
 
-  it('cancels the previous branch and checks reduced motion before its change event arrives', () => {
+  it('moves only the tapped leaf, cancels the previous tap and honours an immediate motion change', () => {
     const cancel = vi.fn()
-    const animate = vi.fn(() => ({ cancel }))
-    Object.assign(FakeNode.prototype, { animate })
+    const targets: FakeNode[] = []
+    Object.assign(FakeNode.prototype, { animate(this: FakeNode) { targets.push(this); return { cancel } } })
     try {
       show('botanical')
-      items()[0].props.onClick()
-      items()[1].props.onClick()
-      expect(animate).toHaveBeenCalledTimes(2)
+      const [a, b] = items()
+      a.props.onClick({ currentTarget: a })
+      b.props.onClick({ currentTarget: b })
+      expect(targets[0]).toBe(byClass(a, 'map-glyph')[0])
+      expect(targets[1]).toBe(byClass(b, 'map-glyph')[0])
       expect(cancel).toHaveBeenCalledOnce()
       media.matches = true
-      items()[0].props.onClick()
-      expect(animate).toHaveBeenCalledTimes(2)
+      a.props.onClick({ currentTarget: a })
+      expect(targets).toHaveLength(2)
       tick()
       expect(cancel).toHaveBeenCalledTimes(2)
       expect(frames.size).toBe(0)
     } finally {
       Reflect.deleteProperty(FakeNode.prototype, 'animate')
     }
+  })
+
+  it.each(['cosmos', 'abyssal', 'ember', 'washi', 'glacier'])('%s gives one short accent to the selected icon without transforming the hit area or the symbol', async skin => {
+    const played: { target: FakeNode; duration: number }[] = []
+    Object.assign(FakeNode.prototype, {
+      animate(this: FakeNode, _frames: Keyframe[], options: KeyframeAnimationOptions) {
+        played.push({ target: this, duration: Number(options.duration) })
+        return { cancel() {} }
+      },
+    })
+    try {
+      const props = show(skin)
+      const button = items()[6]
+      button.props.onClick({ currentTarget: button })
+      expect(played).toHaveLength(1)
+      expect(played[0].target === byClass(button, 'map-echo')[0]).toBe(true)
+      expect(played[0].duration).toBeLessThanOrEqual(450)
+      props.paused = true
+      await nextTick()
+      button.props.onClick({ currentTarget: button })
+      expect(played).toHaveLength(1)
+      expect(props.onSelect).toHaveBeenCalledTimes(2)
+    } finally {
+      Reflect.deleteProperty(FakeNode.prototype, 'animate')
+    }
+  })
+
+  it('lets each lantern sway differently without moving its target, and rests when motion is disabled', async () => {
+    const props = show('ember')
+    const lamps = () => items().map(node => node.style['--swing'])
+    const start = lamps()
+    tick(20)
+    const positions = lamps()
+    expect(new Set(positions).size).toBeGreaterThan(5)
+    expect(positions).not.toEqual(start)
+    for (const node of items()) {
+      expect(Math.abs(parseFloat(node.style['--swing']))).toBeLessThanOrEqual(7)
+      expect(node.style['--live-x']).toBeUndefined()
+    }
+    props.paused = true
+    await nextTick()
+    tick(10)
+    expect(lamps()).toEqual(positions)
+    props.paused = false
+    await nextTick()
+    media.matches = true
+    tick(1) // Chromium can update .matches inside a frame before dispatching change.
+    expect(lamps().every(value => value === '0deg')).toBe(true)
+    media.matches = false
+    media.dispatchEvent(new Event('change'))
+    tick(14)
+    expect(new Set(lamps()).size).toBeGreaterThan(5)
+    props.motionEnabled = false
+    await nextTick()
+    expect(lamps().every(value => value === '0deg')).toBe(true)
+    expect(frames.size).toBe(0)
+  })
+
+  it('marks only the active Glacier shortcut even at rest, and can hide its flag without losing the selection', async () => {
+    const props = show('glacier', false)
+    const flagged = () => items().filter(el => byClass(el, 'summit-flag').length)
+    props.current = 'batch'
+    modes.setViewMode('batch', 'upscale')
+    await nextTick()
+    expect(flagged().length).toBe(1)
+    expect(flagged()[0]).toBe(items()[6])
+    modes.setViewMode('batch', 'sam3')
+    await nextTick()
+    expect(flagged()[0]).toBe(items()[8])
+    props.summitFlag = false
+    await nextTick()
+    expect(flagged().length).toBe(0)
+    expect(items()[8].props['aria-pressed']).toBe(true)
+    expect(frames.size).toBe(0)
   })
 
   it('stops for generation, hidden documents, reduced motion and unmount, with one clock on resume', async () => {

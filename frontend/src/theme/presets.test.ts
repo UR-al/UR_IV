@@ -127,19 +127,34 @@ describe('9개 테마 프리셋 계약 (기본 3종 + 아트워크 6종)', () =>
 })
 
 describe('분리된 서피스·모션 설정과 DOM 속성 계약', () => {
+  it('keeps the summit flag preference when reloading or switching artwork', () => {
+    const storage = createMemoryStorage({})
+    vi.stubGlobal('window', { localStorage: storage })
+    bootTheme()
+    expect(getThemeState().menuOptions.summitFlag).toBe(true)
+    const saved: ThemePersistPayload[] = []
+    setTheme({ preset: 'glacier', menuOptions: { ...getThemeState().menuOptions, summitFlag: false } }, p => saved.push(p))
+    expect(saved[0].themeMenuOptions.summitFlag).toBe(false)
+    setTheme({ preset: 'cosmos' })
+    bootTheme()
+    expect(getThemeState().menuOptions.summitFlag).toBe(false)
+    reconcileTheme({ themeMenuOptions: { motion: false, summitFlag: 'false' } })
+    expect(getThemeState().menuOptions.summitFlag).toBe(true)
+  })
+
   it('restores the rail speed, motion and per-theme captions from disk and the boot cache', () => {
     const storage = createMemoryStorage({})
     vi.stubGlobal('window', { localStorage: storage })
     bootTheme()
-    expect(getThemeState().menuOptions).toEqual({ motion: true, speed: 100, names: {} })
+    expect(getThemeState().menuOptions).toEqual({ motion: true, speed: 100, names: {}, summitFlag: true })
     const saved: ThemePersistPayload[] = []
-    setTheme({ menuOptions: { motion: false, speed: 75, names: { cosmos: true, ember: false } } }, p => saved.push(p))
-    expect(saved[0].themeMenuOptions).toEqual({ motion: false, speed: 75, names: { cosmos: true, ember: false } })
+    setTheme({ menuOptions: { motion: false, speed: 75, names: { cosmos: true, ember: false }, summitFlag: true } }, p => saved.push(p))
+    expect(saved[0].themeMenuOptions).toEqual({ motion: false, speed: 75, names: { cosmos: true, ember: false }, summitFlag: true })
     bootTheme()
     expect(getThemeState().menuOptions).toEqual(saved[0].themeMenuOptions)
     expect(reconcileTheme({ themeMenuOptions: saved[0].themeMenuOptions })).toBeNull()
     reconcileTheme({ themeMenuOptions: { motion: true, speed: 800, names: { cosmos: false, unknown: true, washi: 'no' } } })
-    expect(getThemeState().menuOptions).toEqual({ motion: true, speed: 150, names: { cosmos: false } })
+    expect(getThemeState().menuOptions).toEqual({ motion: true, speed: 150, names: { cosmos: false }, summitFlag: true })
     expect(getThemeState().uiMotionEnabled).toBe(true)
   })
 
@@ -243,7 +258,7 @@ describe('분리된 서피스·모션 설정과 DOM 속성 계약', () => {
       themeBgAnimationEnabled: false,
       themeUiMotionEnabled: false,
       themeMenuEnabled: false,
-      themeMenuOptions: { motion: true, speed: 100, names: {} },
+      themeMenuOptions: { motion: true, speed: 100, names: {}, summitFlag: true },
       themeCelebrationEnabled: true,
     })
     expect(storage.store.get('theme.preset')).toBe('ember')

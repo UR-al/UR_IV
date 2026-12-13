@@ -611,7 +611,12 @@ async function apply(includeName: boolean) {
 
 function close() { emit('close') }
 
-function onKey(e: KeyboardEvent) { if (e.key === 'Escape') { e.stopPropagation(); close() } }
+function onKey(e: KeyboardEvent) {
+  if (e.key !== 'Escape') return
+  e.stopPropagation()
+  // An open base-select focuses its option. Leave the first Esc to the picker.
+  if ((e.target as HTMLElement | null)?.tagName !== 'OPTION') close()
+}
 // 열려 있는 동안 앱 모달 스택에 올라간다 — App 의 ↑/↓ 히스토리 이동이 이 모달 뒤에서 넘어가지 않게.
 // ESC 는 위 onKey 가 직접 처리한다(window capture + stopPropagation, utils/modalStack).
 useModalLayer()

@@ -156,7 +156,8 @@ function onPointerDown(event: PointerEvent) {
   const target = event.target as HTMLElement | null
   if (!target || typeof target.closest !== 'function') return
   const hit = target.closest(INTERACTIVE_SELECTOR)
-  if (!hit) return
+  // Keep feedback local to the map and leave the current dropdown value legible.
+  if (!hit || hit.matches('.map-action, .map-mode, .map-title, .csel-display')) return
   const isPrimary = hit.matches('.btn-generate, .btn-gen, .primary-button, .ct-new, .btn-pill.primary, .family-card')
   const scale = isPrimary ? 1.15 : 0.9
   // 플랫 테마에서 아트워크 테마 카드를 누른 경우에도 전환 직후 새 테마 버스트를 띄울 수 있게 자리를 기억한다.

@@ -20,6 +20,35 @@
   align-items: center;
 }
 .nav-rail.has-work-map .rail-toggle { margin: 0; }
+
+/* Expose the spine and the rows in reading order. No width animation or
+   movement of the buttons; a user can immediately select any shortcut. */
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-ui-motion=on] .nav-rail.from-hub .map-art {
+    animation: map-trace-in .45s cubic-bezier(.24,.72,.32,1) backwards;
+  }
+  :root[data-ui-motion=on] .nav-rail.from-hub :is(.arc-header, .map-row, .arc-foot) {
+    animation: map-row-in .25s var(--reveal, 0ms) cubic-bezier(.25,.72,.32,1) backwards;
+  }
+  .nav-rail.from-hub .map-row:nth-of-type(1) { --reveal: 32ms; }
+  .nav-rail.from-hub .map-row:nth-of-type(2) { --reveal: 62ms; }
+  .nav-rail.from-hub .map-row:nth-of-type(3) { --reveal: 90ms; }
+  .nav-rail.from-hub .map-row:nth-of-type(4) { --reveal: 117ms; }
+  .nav-rail.from-hub .map-row:nth-of-type(5) { --reveal: 146ms; }
+  .nav-rail.from-hub .map-row:nth-of-type(6) { --reveal: 170ms; }
+  .nav-rail.from-hub .map-row:nth-of-type(7), .nav-rail.from-hub .arc-foot { --reveal: 192ms; }
+  :root[data-ui-motion=on] .nav-rail.from-hub + .main-workspace > .side-panel.left:not(.ws-panel-collapsed) > :is(.ws-left-bar, .panel-scroll) {
+    animation: map-row-in .31s .06s ease-out backwards;
+  }
+}
+@keyframes map-trace-in {
+  from { clip-path: inset(-32px -4px 97% -4px); opacity: .3; }
+  to { clip-path: inset(-32px -4px -32px -4px); opacity: 1; }
+}
+@keyframes map-row-in {
+  from { opacity: .15; }
+  to { opacity: 1; }
+}
 .work-map {
   position: relative;
   isolation: isolate;
@@ -148,6 +177,7 @@
   height: 36px;
   color: var(--map-sub);
 }
+.work-map .map-mini { display: grid; place-items: center; pointer-events: none; }
 .work-map .paired .current:has(.map-mode) {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -227,9 +257,9 @@
   .work-map .map-title:hover b { color: var(--map-key); }
 }
 @media (prefers-reduced-motion:no-preference) {
-  :root[data-ui-motion=on] .work-map .map-glyph { transition: transform .11s, color .14s; }
-  :root[data-ui-motion=on] .work-map .map-glyph::after { transition: opacity .15s; }
-  :root[data-ui-motion=on] .work-map .map-action:active .map-glyph { transform: scale(.94); }
+  :root[data-ui-motion=on] .work-map[data-motion=on] .map-glyph { transition: scale .11s, color .14s; }
+  :root[data-ui-motion=on] .work-map[data-motion=on] .map-glyph::after { transition: opacity .15s; }
+  :root[data-ui-motion=on] .work-map[data-motion=on] .map-action:active .map-glyph { scale: .95; }
 }
 
 /* Ink and silhouettes are specific to each illustration. */
@@ -239,6 +269,42 @@
 .work-map[data-skin=ember] { --map-glow: #ff9a53; }
 .work-map[data-skin=washi] { --map-glow: #dc847e; }
 .work-map[data-skin=glacier] { --map-glow: #69b8ea; }
+.work-map .map-echo {
+  position: absolute;
+  inset: -2px;
+  opacity: 0;
+  pointer-events: none;
+  border-radius: 50%;
+  color: var(--map-glow);
+}
+.work-map .map-echo::before, .work-map .map-echo::after { content: ''; position: absolute; }
+.work-map[data-skin=cosmos] .map-echo {
+  background: conic-gradient(transparent 58%, currentColor 90%, var(--map-ink) 99%, transparent);
+  mask: radial-gradient(closest-side, transparent 88%, #000 94%, transparent);
+}
+.work-map[data-skin=cosmos] .map-action .map-echo { inset: -5px; }
+.work-map[data-skin=abyssal] .map-echo { border: 1px solid currentColor; box-shadow: inset 0 1px 4px #8af7ff55; }
+.work-map[data-skin=abyssal] .map-echo::before {
+  top: 2px; right: 1px; width: 4px; height: 4px;
+  background: #cdfaff; border-radius: 50%; box-shadow: 4px -4px 0 -1px currentColor;
+}
+.work-map[data-skin=ember] .map-echo {
+  box-shadow: 0 0 15px #ffbd68bb, inset 0 0 8px #ffb346aa;
+}
+.work-map[data-skin=ember] .map-echo::before {
+  width: 2px; height: 3px; top: -3px; left: 23%; border-radius: 50%;
+  background: #ffdf92; box-shadow: 9px -4px 2px #ffebae, 17px 1px 0 #ffc05f;
+}
+.work-map[data-skin=washi] .map-echo {
+  inset: -4px -5px auto auto; width: 8px; height: 10px;
+  background: linear-gradient(30deg, var(--accent-fill), #f7b6c1);
+  border-radius: 90% 8% 90% 12%;
+}
+.work-map[data-skin=washi] .map-echo::after {
+  width: 6px; height: 8px; top: -3px; left: -7px; border-radius: inherit;
+  background: var(--map-glow); transform: rotate(-70deg);
+}
+.work-map[data-skin=glacier] .map-echo { inset: 0; border: 1.5px solid var(--accent); border-radius: 3px; }
 .work-map[data-skin=cosmos] .map-glyph::after { display: none; }
 .work-map[data-skin=cosmos] .map-action:is(.lit,[aria-pressed=true]) .map-glyph::before {
   background: radial-gradient(closest-side, var(--map-deep) 8%, color-mix(in srgb, var(--accent) 23%, var(--map-deep)) 40%, transparent);
@@ -248,6 +314,8 @@
 .work-map[data-skin=cosmos] [data-action=batch-mode-batch] .map-name { top: 2px; transform: translateX(-100%); }
 .work-map[data-skin=cosmos] [data-action=batch-mode-sam3] .map-name { top: 12px; }
 .work-map[data-skin=cosmos] [data-action=batch-mode-caption] .map-name { top: 38px; left: 50%; transform: translateX(-50%); }
+.work-map[data-skin=botanical] .map-glyph { transform-origin: 14% 58%; }
+.work-map[data-skin=botanical] .map-action:nth-of-type(odd) .map-glyph { transform-origin: 86% 58%; }
 .work-map[data-skin=botanical] .map-action .map-glyph::after {
   border-radius: 88% 8% 88% 8%;
   transform: rotate(25deg) scale(1.08);
@@ -289,6 +357,49 @@
   background: linear-gradient(145deg,#458dc7,#144775 75%);
 }
 .work-map[data-skin=glacier] .map-action:is(.lit,[aria-pressed=true]) svg { color: white; }
+/* The pole ends on the upper right bevel, clear of both the symbol and name. */
+.work-map .summit-flag {
+  position: absolute;
+  left: 32px;
+  bottom: 32px;
+  width: 1.5px;
+  height: 17px;
+  border-radius: 1px;
+  background: var(--accent-fill);
+  pointer-events: none;
+  transform-origin: 50% 100%;
+  box-shadow: 0 0 0 1px var(--map-veil);
+}
+.work-map .summit-flag::before {
+  content: '';
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 12px;
+  height: 8px;
+  clip-path: polygon(0 0, 100% 33%, 0 100%);
+  background: linear-gradient(130deg, var(--state-alert), color-mix(in srgb, var(--state-alert) 70%, var(--map-ink)));
+  transform-origin: left center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .work-map[data-motion=on] .summit-flag { animation: map-plant .29s cubic-bezier(.19,.66,.32,1) both; }
+  .work-map[data-motion=on] .summit-flag::before { animation: map-unfurl .25s .08s ease-out both; }
+}
+@keyframes map-plant {
+  from { opacity: 0; transform: translateY(-7px) rotate(12deg); }
+  54% { opacity: 1; transform: translateY(1px) rotate(-3deg); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes map-unfurl {
+  from { transform: scaleX(.22) skewY(18deg); }
+  64% { transform: scaleX(1) skewY(-7deg); }
+  to { transform: none; }
+}
+.work-map[data-skin=ember] .map-glyph {
+  transform-origin: 50% calc(50% + var(--knot, 0px));
+  rotate: var(--swing, 0deg);
+}
+:root[data-ui-motion=on] .work-map[data-skin=ember] .map-action:active .map-glyph { scale: none; }
 .work-map[data-skin=ember] .map-glyph::before { background: none; }
 .work-map[data-skin=ember] .map-glyph::after {
   border: 0;

@@ -122,6 +122,19 @@ afterEach(() => {
 })
 
 describe('ThemeFxOverlay 컴포넌트', () => {
+  it('작업 메뉴의 자체 효과나 드롭다운 텍스트에 전체 화면 버스트를 겹치지 않는다', async () => {
+    mounted = mountFake(ThemeFxOverlay, { paused: false })
+    attachCanvas(mounted.root)
+    await Vue.nextTick()
+    for (const cls of ['map-action', 'map-mode', 'map-title', 'csel-display']) {
+      const target = fakeElement(['button', cls])
+      for (const fn of winListeners.pointerdown || []) fn({ button: 0, target, clientX: 90, clientY: 74 })
+    }
+    expect(spawnClickSpy).not.toHaveBeenCalled()
+    pressButton(50, 50)
+    expect(spawnClickSpy).toHaveBeenCalledOnce()
+  })
+
   it('클릭 버스트는 현재 서피스로, 강조색 덮어쓰기가 없으면 accent=null(프리셋 시그니처 색)로 뿌린다', async () => {
     mounted = mountFake(ThemeFxOverlay, { paused: false })
     attachCanvas(mounted.root)

@@ -59,7 +59,8 @@ export interface AppShortcutDeps {
 /** ↑/↓ 를 그 요소가 써야 하는가(입력 · 텍스트 영역 · 셀렉트 · contenteditable). */
 export function isEditableElement(el: FocusedElementLike | null | undefined): boolean {
   const tag = (el?.tagName || '').toLowerCase()
-  return tag === 'input' || tag === 'textarea' || tag === 'select' || !!el?.isContentEditable
+  // In a customizable select the option itself receives focus while the list is open.
+  return tag === 'input' || tag === 'textarea' || tag === 'select' || tag === 'option' || !!el?.isContentEditable
 }
 
 export function createAppKeydownHandler(deps: AppShortcutDeps): (e: AppShortcutEvent) => void {
@@ -79,7 +80,7 @@ export function createAppKeydownHandler(deps: AppShortcutDeps): (e: AppShortcutE
     if (e.key === 'Escape') {
       // 0) 포커스된 위젯이 이미 쓴 ESC(열린 드롭다운 닫기 · 생성 중지)는 그 위젯의 몫 — 모달·파라미터 열을
       //    같이 닫지 않는다
-      if (e.defaultPrevented) return
+      if (e.defaultPrevented || deps.activeElement()?.tagName?.toLowerCase() === 'option') return
       // 1) 모달이 떠 있으면 맨 위 것부터(z-index 2000). 제 ESC 를 가진 모달(LoRA · 조건부 …)은 window
       //    capture 에서 stopPropagation 하므로 보통 여기까지 오지 않고, 와도 스택이 "먹기만" 한다.
       if (stack.closeTop()) return

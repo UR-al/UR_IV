@@ -26,7 +26,7 @@ function fakeImageFactory() {
 
 function themeState(preset: string): ThemeState {
   return { preset, overrides: {}, artworkEnabled: true, bgAnimationEnabled: true, uiMotionEnabled: true,
-    menuEnabled: true, menuOptions: { motion: true, speed: 100, names: {} }, celebrationEnabled: true }
+    menuEnabled: true, menuOptions: { motion: true, speed: 100, names: {}, summitFlag: true }, celebrationEnabled: true }
 }
 
 describe('hubArtworkUrlsFor', () => {

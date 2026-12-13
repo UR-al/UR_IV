@@ -59,11 +59,8 @@ export function grove(scene: Scene) {
     ['M39 504 C91 508 97 536 101 572', 12, 1],
     ['M154 494 Q118 481 139 438', 6, .83]
   ]
-  // The growing branch, the swaying leaves and the click targets have
-  // independent transforms. The stem at the left edge stays anchored.
-  const branches = scene.branches = {
-    t2i: group(scene.layers.t2i), tools: group(scene.layers.tools), batch: group(scene.layers.batch),
-  }
+  // The branch stays rooted. Only the leaf on the button reacts to a pick.
+  const branches = scene.layers
   for (const [j, [d, count, size]] of trails.entries()) {
     const p = j === 0 ? scene.path : j <= 2 ? branches.t2i : j <= 4 ? branches.tools : branches.batch
     const branch = stroke(p, d, '#523e22', j === 0 ? 4.35 : 3.4, .89)

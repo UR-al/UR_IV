@@ -1,0 +1,170 @@
+/* CustomSelect teleports to body. Set the mark and silhouette on the theme
+   root so native pickers and floating grouped menus speak the same language. */
+:root[data-surface="cosmos"] {
+  --pick-corners: 10px;
+  --pick-mark: polygon(50% 0,63% 36%,100% 50%,63% 64%,50% 100%,37% 64%,0 50%,37% 36%);
+}
+:root[data-surface="botanical"] {
+  --pick-corners: 13px 5px;
+  --pick-round: 90% 8%;
+  --pick-paint: linear-gradient(135deg, currentColor 44%, transparent 45% 52%, currentColor 54%);
+}
+:root[data-surface="abyssal"] {
+  --pick-corners: 14px;
+  --pick-round: 50%;
+  --pick-paint: radial-gradient(circle at 32% 28%,currentColor 0 8%,transparent 13%),
+    radial-gradient(closest-side,transparent 49%,currentColor 74%,currentColor 90%,transparent);
+}
+:root[data-surface="ember"] {
+  --pick-corners: 6px;
+  --pick-round: 48% / 60%;
+  --pick-paint: repeating-linear-gradient(0deg,currentColor 0 2px,transparent 2px 3px);
+}
+:root[data-surface="washi"] {
+  --pick-corners: 4px;
+  --pick-paint: radial-gradient(circle at 50% 21%,currentColor 19%,transparent 23%),
+    radial-gradient(circle at 79% 42%,currentColor 17%,transparent 21%),
+    radial-gradient(circle at 67% 75%,currentColor 20%,transparent 24%),
+    radial-gradient(circle at 33% 75%,currentColor 20%,transparent 24%),
+    radial-gradient(circle at 21% 42%,currentColor 17%,transparent 21%);
+}
+:root[data-surface="glacier"] {
+  --pick-corners: 5px 10px;
+  --pick-mark: polygon(50% 0,100% 50%,50% 100%,0 50%);
+  --pick-paint: linear-gradient(135deg,color-mix(in srgb,currentColor 48%,transparent) 50%,currentColor 50%);
+}
+
+:root[data-surface]:not([data-surface="flat"]) {
+  --pick-line: color-mix(in srgb, var(--accent) 35%, var(--border));
+  --pick-focus: color-mix(in srgb, var(--accent) 8%, var(--bg-card));
+  --pick-selected: linear-gradient(100deg, color-mix(in srgb, var(--accent) 19%, var(--bg-card)),
+    color-mix(in srgb, var(--accent) 6%, var(--bg-card)));
+  --pick-ink: color-mix(in srgb,var(--accent) 55%,var(--text-primary));
+  --pick-shadow: 0 8px 28px rgba(0,0,0,.17), 0 2px 6px rgba(0,0,0,.08);
+}
+:root[data-surface]:not([data-surface="flat"]) .csel-display {
+  gap: 8px;
+  background: linear-gradient(104deg, var(--bg-input) 69%, color-mix(in srgb,var(--accent) 6%,var(--bg-input)));
+  border-color: color-mix(in srgb, var(--pick-line) 52%, var(--border));
+  border-radius: var(--pick-corners);
+}
+:root[data-surface]:not([data-surface="flat"]) .csel-display:is(:hover:not(:disabled), [aria-expanded=true]) {
+  border-color: var(--pick-line);
+}
+:root[data-surface]:not([data-surface="flat"]) .csel-display[aria-expanded=true] {
+  box-shadow: 0 0 0 2px var(--accent-dim);
+  border-color: var(--accent);
+}
+:root[data-surface]:not([data-surface="flat"]) .csel-arrow { color: var(--pick-ink); }
+:root[data-surface]:not([data-surface="flat"]) .csel-dropdown {
+  background: var(--bg-card);
+  border: 1px solid var(--pick-line);
+  border-radius: var(--pick-corners);
+  box-shadow: var(--pick-shadow);
+  padding: 4px;
+  scroll-padding-block: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--pick-line) transparent;
+}
+:root[data-surface]:not([data-surface="flat"]) .csel-dropdown:has(.csel-group) { scroll-padding-top: 38px; }
+:root[data-surface]:not([data-surface="flat"]) .csel-group-header {
+  top: -4px;
+  background: var(--bg-card);
+  font-size: 11.5px;
+  padding: 8px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+  flex-wrap: wrap;
+}
+:root[data-surface]:not([data-surface="flat"]) :is(.csel-group-source,.csel-group-main) {
+  background: var(--pick-focus);
+  color: var(--pick-ink);
+  border-color: var(--pick-line);
+  font-size: 10px;
+  line-height: 1.25;
+}
+:root[data-surface]:not([data-surface="flat"]) .csel-group + .csel-group { margin-top: 4px; }
+:root[data-surface]:not([data-surface="flat"]) .csel-option,
+:root[data-surface]:not([data-surface="flat"]) select:not([multiple],[size]) option {
+  padding: 8px 12px 8px 30px;
+  position: relative;
+  border-radius: var(--pick-corners);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+  white-space: normal;
+  line-height: 1.45;
+}
+:root[data-surface]:not([data-surface="flat"]) .csel-option:is(.active,:hover):not(.selected),
+:root[data-surface]:not([data-surface="flat"]) select:not([multiple],[size]) option:is(:focus-visible,:hover):not(:checked) {
+  background: var(--pick-focus);
+  color: var(--text-primary);
+  box-shadow: inset 0 0 0 1px var(--pick-line);
+}
+:root[data-surface]:not([data-surface="flat"]) .csel-option.selected,
+:root[data-surface]:not([data-surface="flat"]) select:not([multiple],[size]) option:checked {
+  background: var(--pick-selected);
+  color: var(--text-primary);
+  font-weight: var(--fw-bold);
+}
+:root[data-surface]:not([data-surface="flat"]) .csel-option.selected::before,
+:root[data-surface]:not([data-surface="flat"]) select:not([multiple],[size]) option:checked::before {
+  content: '';
+  position: absolute;
+  left: 10px;
+  top: calc(50% - 6px);
+  width: 12px;
+  height: 12px;
+  color: var(--pick-ink);
+  background: var(--pick-paint, currentColor);
+  border-radius: var(--pick-round, 0);
+  clip-path: var(--pick-mark, none);
+  pointer-events: none;
+}
+
+/* Chromium in Qt supports customizable single-selects. Unsupported engines
+   keep their native list, input behavior and platform accessibility. */
+@supports (appearance: base-select) and selector(select::picker(select)) {
+  :root[data-surface]:not([data-surface="flat"]) select:not([multiple],[size]),
+  :root[data-surface]:not([data-surface="flat"]) select:not([multiple],[size])::picker(select) {
+    appearance: base-select;
+  }
+  :root[data-surface]:not([data-surface="flat"]) select:not([multiple],[size]) {
+    background-image: none;
+    border-radius: var(--pick-corners);
+    padding-right: 10px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    align-items: center;
+  }
+  :root[data-surface]:not([data-surface="flat"]) select:not([multiple],[size]):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+  :root[data-surface]:not([data-surface="flat"]) select::picker-icon { color: var(--pick-ink); }
+  :root[data-surface]:not([data-surface="flat"]) select::picker(select) {
+    padding: 4px;
+    margin-block: 4px;
+    background: var(--bg-card);
+    color: var(--text-primary);
+    border: 1px solid var(--pick-line);
+    box-shadow: var(--pick-shadow);
+    border-radius: var(--pick-corners);
+    max-block-size: min(280px, 45dvh);
+    max-inline-size: calc(100% - 16px);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  :root[data-surface]:not([data-surface="flat"]) select option::checkmark { display: none; }
+  :root[data-surface]:not([data-surface="flat"]) select:not([multiple],[size]) option:focus-visible {
+    outline: 2px solid var(--pick-ink);
+    outline-offset: -2px;
+  }
+  :root[data-surface]:not([data-surface="flat"]) select option:disabled { opacity: .62; }
+}
+@media (pointer:coarse) {
+  :root[data-surface]:not([data-surface="flat"]) :is(.csel-option, select:not([multiple],[size]) option) {
+    min-height: 44px;
+    padding-block: 12px;
+  }
+}

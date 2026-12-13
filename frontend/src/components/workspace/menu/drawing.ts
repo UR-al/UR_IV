@@ -74,7 +74,6 @@ export interface Scene {
   defs: SVGDefsElement
   path: SVGGElement
   sky: SVGGElement
-  branches?: Record<Cluster, SVGGElement>
   foothills: SVGGElement
   layers: Record<Cluster, SVGGElement>
   nodes: NodeArt[]
@@ -83,6 +82,7 @@ export interface Scene {
   random: () => number
   effects: ((time: number) => void)[]
   orbit?: (elapsed: number, names: boolean) => void
+  rest?: () => void
 }
 
 export function tracer(scene: Scene, key: Cluster, d: string, color: string, w: number, period: number, offset: number) {

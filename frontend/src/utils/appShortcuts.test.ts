@@ -64,8 +64,8 @@ describe('history ↑/↓ behind a modal (audit #186)', () => {
     expect(deps.navigateHistory).toHaveBeenCalledWith(-1)
   })
 
-  it('leaves the arrows to a focused input, textarea, select or contenteditable', () => {
-    for (const el of [{ tagName: 'INPUT' }, { tagName: 'textarea' }, { tagName: 'SELECT' }, { tagName: 'DIV', isContentEditable: true }]) {
+  it('leaves arrows to inputs, textareas, selects, open native options and contenteditable', () => {
+    for (const el of [{ tagName: 'INPUT' }, { tagName: 'textarea' }, { tagName: 'SELECT' }, { tagName: 'OPTION' }, { tagName: 'DIV', isContentEditable: true }]) {
       const { deps, handle } = setup({ activeElement: () => el })
       const e = key('ArrowDown')
       handle(e)
@@ -99,6 +99,17 @@ describe('history ↑/↓ behind a modal (audit #186)', () => {
 })
 
 describe('ESC', () => {
+  it('lets an open base-select close before the containing modal or parameters', () => {
+    const { deps, stack, handle } = setup({ activeElement: () => ({ tagName: 'OPTION' }), isParamsPanelOpen: () => true })
+    const close = vi.fn()
+    const release = stack.open({ close })
+    handle(key('Escape'))
+    expect(close).not.toHaveBeenCalled()
+    release()
+    handle(key('Escape'))
+    expect(deps.closeParamsPanel).not.toHaveBeenCalled()
+  })
+
   it('closes only the top modal and leaves the params column alone', () => {
     const closeUnder = vi.fn()
     const closeTop = vi.fn()

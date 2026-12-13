@@ -1,5 +1,6 @@
 <template>
-  <div ref="rail" class="work-map" :data-skin="skin" role="group" aria-label="모델 작업 선택지">
+  <div ref="rail" class="work-map" :data-skin="skin" :data-motion="motionEnabled && !paused ? 'on' : 'off'"
+    role="group" aria-label="모델 작업 선택지">
     <div ref="track" class="map-track">
       <svg ref="art" class="map-art" aria-hidden="true" focusable="false" />
       <div v-for="row in rows" :key="row[0].key" class="map-row" :class="{ paired: row.length === 2 }">
@@ -20,10 +21,14 @@
                 :style="position(entry.key, plots[entry.key].points[index])"
                 :data-action="item.name" :data-scope="item.section?.scope"
                 :aria-label="item.title" :aria-description="hint(item)" :aria-pressed="selected(item)"
-                @click="choose(entry.key, item)" @pointerenter="enter(item, $event)" @pointerleave="leave(item)"
+                @click="choose(item, $event)" @pointerenter="enter(item, $event)" @pointerleave="leave(item)"
                 @pointerdown="hold(item, $event)" @pointercancel="clearPointer"
                 @focus="focus(item, $event)" @blur="focused = null" @keydown="navigate($event, index)">
-                <span class="map-glyph"><Icon :name="item.icon" size="18" stroke-width="1.8" /></span>
+                <span class="map-glyph">
+                  <Icon :name="item.icon" size="18" stroke-width="1.8" />
+                  <span v-if="skin !== 'botanical'" class="map-echo" aria-hidden="true" />
+                </span>
+                <span v-if="skin === 'glacier' && summitFlag && selected(item)" class="summit-flag" aria-hidden="true" />
                 <span v-if="hasNames(entry.key)" class="map-name" aria-hidden="true">{{ item.title }}</span>
               </button>
             </div>
@@ -36,8 +41,11 @@
             </button>
             <button v-for="section in extraModes(entry)" :key="section.id" class="map-mode" type="button"
               :aria-pressed="isOpen(section)" :data-scope="section.scope" :aria-label="section.label"
-              :title="section.label" @click="emit('select', entry.key, section)">
-              <Icon :name="section.icon" size="17" />
+              :title="section.label" @click="pick($event); emit('select', entry.key, section)">
+              <span class="map-mini">
+                <Icon :name="section.icon" size="17" />
+                <span v-if="skin !== 'botanical'" class="map-echo" aria-hidden="true" />
+              </span>
             </button>
           </template>
         </div>
@@ -64,6 +72,7 @@ const props = defineProps<{
   badge: (section: NavSection) => string
   motionEnabled: boolean
   showNames: boolean
+  summitFlag: boolean
   speed: number
   paused?: boolean
 }>()
@@ -117,14 +126,13 @@ function subtitle(key: Cluster) {
   return actions.value[key].find(selected)?.title || (key === 'batch' ? '일괄 처리' : '도구')
 }
 function open(key: string) {
-  if (isCluster(key)) pick(key)
   if (key === 'tools') {
     const tools = actions.value.tools
     emit('select', (tools.find(selected) || tools[0]).route)
   } else emit('select', key)
 }
-function choose(key: string, item: Shortcut) {
-  if (isCluster(key)) pick(key)
+function choose(item: Shortcut, event: MouseEvent) {
+  pick(event)
   emit('select', item.route, item.section)
 }
 

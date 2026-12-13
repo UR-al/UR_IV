@@ -18,6 +18,11 @@
         <ToggleSwitch aria-label="이름 항상 표시" :model-value="menuNames(options, skin)"
           @update:model-value="saveNames" />
       </div>
+      <div v-if="skin === 'glacier'" class="menu-line">
+        <span data-setting-label data-keywords="글레이셔 설릉 아이콘 선택 표식">정상 깃발</span>
+        <ToggleSwitch aria-label="정상 깃발" :model-value="options.summitFlag"
+          @update:model-value="save({ summitFlag: $event })" />
+      </div>
       <label class="menu-speed">
         <span>흐름 속도</span><output>{{ draft }}%</output>
         <input type="range" min="50" max="150" step="5" aria-label="움직임 속도"

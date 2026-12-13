@@ -82,7 +82,12 @@ import { useModalLayer } from '../composables/useModalLayer'
 // 끌 수 있는 값이 아니었고 어디에도 연결되지 않은 채 보이기만 했다(audit #97).
 const emit = defineEmits<{ close: [] }>()
 function close() { emit('close') }
-function onKey(e: KeyboardEvent) { if (e.key === 'Escape') { e.stopPropagation(); close() } }
+function onKey(e: KeyboardEvent) {
+  if (e.key !== 'Escape') return
+  e.stopPropagation()
+  // An open base-select focuses its option. Leave the first Esc to the picker.
+  if ((e.target as HTMLElement | null)?.tagName !== 'OPTION') close()
+}
 // 열려 있는 동안 앱 모달 스택에 올라간다 — App 의 ↑/↓ 히스토리 이동이 이 모달 뒤에서 넘어가지 않게.
 // ESC 는 위 onKey 가 직접 처리한다(window capture + stopPropagation, utils/modalStack).
 useModalLayer()

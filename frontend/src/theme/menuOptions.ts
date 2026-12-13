@@ -2,6 +2,7 @@ import { ARTWORK_SURFACE_IDS, type ArtworkSurfaceId } from './artworkAssets'
 
 export interface MenuOptions {
   motion: boolean
+  summitFlag: boolean
   speed: number
   names: Partial<Record<ArtworkSurfaceId, boolean>>
 }
@@ -20,6 +21,7 @@ export function normalizeMenuOptions(value?: unknown): MenuOptions {
   const speed = typeof raw.speed === 'number' && Number.isFinite(raw.speed) ? raw.speed : 100
   return {
     motion: typeof raw.motion === 'boolean' ? raw.motion : true,
+    summitFlag: typeof raw.summitFlag === 'boolean' ? raw.summitFlag : true,
     speed: Math.max(50, Math.min(150, Math.round(speed / 5) * 5)),
     names,
   }

@@ -26,13 +26,34 @@ export function lantern(scene: Scene) {
     stroke(base, d, '#35150d', 3, .8)
     stroke(base, d, metal, .93, .88)
   }
-  const ropes = [91, 75, 291, 300, 273, 386, 395, 385, 483, 480]
+  // Attachment heights on the four quadratic cords above. Rotate the SVG
+  // and the inner glyph about the same knot, never the hit area or its label.
+  const ropes = [91.8, 75.4, 292.6, 298.9, 273.4, 388.1, 396.7, 387.9, 484.8, 481.3]
+  const hinges: Array<(time: number) => void> = []
   for (const [i, t] of scene.nodes.entries()) {
-    const p = group(scene.layers[t.key], { transform: translate(t.x, t.y) })
-    const d = 'M0 ' + (ropes[i] - t.y) + 'V-16'
+    const knot = ropes[i] - t.y
+    const p = group(group(scene.layers[t.key], { transform: translate(t.x, t.y) }))
+    const d = 'M0 ' + knot + 'V-16'
     stroke(p, d, '#ffd197', 1, .68)
     const glow = dot(p, 0, 0, 38, scene.halo, .6)
-    scene.effects.push(time => glow.setAttribute('opacity', String(num(.6 + .24 * sin(1.9 * time + i * 4) + .08 * sin(3.6 * time + i * 2)))))
+    const phase = i * 2.39
+    const frequency = 2.12 * Math.sqrt(44 / -knot) + .09 * sin(phase)
+    const reach = Math.min(6.4, 275 / -knot)
+    t.button.style.setProperty('--knot', knot + 'px')
+    let previous = NaN
+    hinges.push(time => {
+      // Wind travels along the cord. Different lengths drift in and out of phase.
+      const wind = time - t.x / 190 - t.y / 620
+      const swell = .68 + .2 * sin(wind * .73) + .12 * sin(time * .43 + phase)
+      const swing = .68 * sin(time * frequency + phase) + .32 * sin(wind * 1.53)
+      const degrees = time ? num(Math.min(1, time * 1.7) * reach * swell * swing) : 0
+      if (previous !== degrees) {
+        p.setAttribute('transform', 'rotate(' + degrees + ' 0 ' + knot + ')')
+        t.button.style.setProperty('--swing', degrees + 'deg')
+        previous = degrees
+      }
+      glow.setAttribute('opacity', String(num(.6 + .21 * sin(1.9 * time + i * 4) + .08 * sin(3.6 * time + i * 2))))
+    })
     const lampShape = 'M-11 -16 Q-23 0 -11 16 Q0 20 11 16 Q23 0 11 -16 Q0 -19 -11 -16Z'
     svg(p, 'path', { d: lampShape, fill: lamp, stroke: '#eeaa76', 'stroke-width': .9 })
     for (let j = -3; j <= 3; j++) {
@@ -44,6 +65,9 @@ export function lantern(scene: Scene) {
     t.tassel = stroke(p, 'M0 19v9', '#edbd76', 1.25, .82)
     t.mark = dot(p, 0, 0, 43, scene.halo, .9)
   }
+  const wind = (time: number) => { for (const hinge of hinges) hinge(time) }
+  scene.effects.push(wind)
+  scene.rest = () => wind(0)
   const leaves = [
     [33, 61, 140, .8], [220, 76, 24, .94], [218, 265, 17, .84], [54, 373, -105, .88],
     [31, 592, -34, .9], [218, 603, 36, 1.2], [199, 615, 91, .55], [20, 531, -5, .67],

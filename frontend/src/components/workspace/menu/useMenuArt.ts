@@ -1,5 +1,5 @@
 import { onBeforeUnmount, onMounted, onUpdated, ref, useId, watch } from 'vue'
-import type { Cluster, Skin } from './layout'
+import type { Skin } from './layout'
 import { drawMenu } from './scene'
 
 interface AnimationProps {
@@ -7,6 +7,16 @@ interface AnimationProps {
   motionEnabled: boolean
   speed: number
   paused?: boolean
+}
+
+// One transient accent per selection. Position, ambient sway, press and the
+// symbol's own icon animation live on different elements or CSS properties.
+const accents: Record<Exclude<Skin, 'botanical'>, [number, string, string, string]> = {
+  cosmos: [390, 'rotate(-100deg) scale(.78)', 'rotate(-34deg)', 'rotate(68deg) scale(1.08)'],
+  abyssal: [420, 'scale(.74)', 'scale(1.12)', 'scale(1.65)'],
+  ember: [400, 'translateY(4px) scale(.83)', 'translateY(0) scale(1)', 'translateY(-9px) scale(1.16)'],
+  washi: [420, 'translate(-4px,4px) rotate(-32deg) scale(.6)', 'translate(0,-2px)', 'translate(8px,-10px) rotate(51deg)'],
+  glacier: [300, 'rotate(45deg) scale(.82)', 'rotate(45deg) scale(1.12)', 'rotate(45deg) scale(1.48)'],
 }
 
 export function useMenuArt(props: AnimationProps, toolsHeld: () => boolean, names: () => boolean) {
@@ -18,27 +28,47 @@ export function useMenuArt(props: AnimationProps, toolsHeld: () => boolean, name
   let visible = true
   let resize: ResizeObserver | undefined, observer: IntersectionObserver | undefined
   let frame = 0, last = 0, time = 0, orbit = 0
-  let growth: Animation | undefined
+  let reaction: Animation | undefined
 
   // The media query can already match before the browser delivers 'change'.
   function canMove() {
     return props.motionEnabled && !props.paused && !media?.matches && !document.hidden && visible
   }
 
-  function pick(key: Cluster) {
-    const branch = view?.scene.branches?.[key]
-    if (!frame || !branch?.animate || !canMove()) return
-    growth?.cancel()
-    growth = branch.animate([
-      { transform: 'translateX(2px) scaleX(.93)', opacity: .62 },
-      { transform: 'translateX(0) scaleX(1)', opacity: 1 },
-    ], { id: 'branch-grow', duration: 310, easing: 'cubic-bezier(.22,.7,.24,1)' })
+  function pick(event: MouseEvent) {
+    if (!view || !canMove()) return
+    const button = event?.currentTarget as HTMLElement | null
+    if (!button) return
+    reaction?.cancel()
+    if (props.skin !== 'botanical') {
+      const [duration, start, peak, end] = accents[props.skin]
+      reaction = button.querySelector<HTMLElement>('.map-echo')?.animate?.([
+        { opacity: 0, transform: start },
+        { opacity: 1, transform: peak, offset: .32 },
+        { opacity: 0, transform: end },
+      ], { id: 'menu-pick', duration, easing: 'cubic-bezier(.2,.56,.34,1)' })
+      return
+    }
+    const glyph = button.querySelector<HTMLElement>('.map-glyph') ?? button.querySelector<HTMLElement>('.map-mini')
+    const direction = button.matches(':nth-of-type(odd)') ? -1 : 1
+    reaction = glyph?.animate?.([
+      { transform: 'rotate(0)' },
+      { transform: 'rotate(' + direction * 9 + 'deg)', offset: .32 },
+      { transform: 'rotate(' + direction * -1.6 + 'deg)', offset: .72 },
+      { transform: 'rotate(0)' },
+    ], { id: 'menu-pick', duration: 325, easing: 'cubic-bezier(.26,.62,.36,1)' })
   }
 
   function stop() {
     if (frame) cancelAnimationFrame(frame)
-    growth?.cancel()
-    growth = undefined
+    reaction?.cancel()
+    reaction = undefined
+    // Reading .matches in tick() may consume the pending change in Chromium.
+    // Rest the hanging lamps here, even when no change event follows.
+    if (view?.scene.rest && (!props.motionEnabled || media?.matches)) {
+      view.scene.rest()
+      time = 0
+    }
     frame = last = 0
   }
   function tick(now: number) {

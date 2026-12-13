@@ -92,7 +92,7 @@ let triggerObserver: ResizeObserver | undefined
 const activeIndex = ref(-1)
 const listboxId = `csel-listbox-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
 
-const displayText = computed(() => props.modelValue || props.placeholder)
+const displayText = computed(() => props.modelValue === '' ? props.placeholder : props.modelValue)
 const normalizedGroups = computed<SelectOptionGroup[]>(() => props.optionGroups
   .filter(group => group && Array.isArray(group.options) && group.options.length > 0)
   .map(group => ({
@@ -109,12 +109,9 @@ const activeDescendant = computed(() => isOpen.value && activeIndex.value >= 0
   ? optionDomId(activeIndex.value)
   : undefined)
 
-watch(activeIndex, index => {
-  if (!isOpen.value || index < 0) return
-  void nextTick(() => {
-    document.getElementById(optionDomId(index))?.scrollIntoView({ block: 'nearest' })
-  })
-})
+watch([isOpen, activeIndex], ([open, index]) => {
+  if (open && index >= 0) document.getElementById(optionDomId(index))?.scrollIntoView({ block: 'nearest' })
+}, { flush: 'post' })
 
 function optionFlatIndex(groupIndex: number, optionIndex: number) {
   return normalizedGroups.value
@@ -144,6 +141,7 @@ function updatePlacement() {
   if (!trigger.value) return
   const { above, ...position } = dropdownPlacement(trigger.value.getBoundingClientRect(), {
     width: document.documentElement.clientWidth, height: window.innerHeight,
+    zoom: Number(document.documentElement.style?.zoom) || 1,
   })
   isAbove.value = Boolean(above)
   menuStyle.value = Object.fromEntries(Object.entries(position).map(([key, value]) => [key, `${value}px`]))
@@ -226,6 +224,7 @@ onMounted(() => {
   document.addEventListener('click', onClickOutside)
   window.addEventListener('scroll', schedulePlacement, true)
   window.addEventListener('resize', schedulePlacement)
+  window.addEventListener('uiScaleChanged', schedulePlacement)
   triggerObserver = new ResizeObserver(schedulePlacement)
   if (trigger.value) triggerObserver.observe(trigger.value)
 })
@@ -239,6 +238,7 @@ onUnmounted(() => {
   document.removeEventListener('click', onClickOutside)
   window.removeEventListener('scroll', schedulePlacement, true)
   window.removeEventListener('resize', schedulePlacement)
+  window.removeEventListener('uiScaleChanged', schedulePlacement)
   triggerObserver?.disconnect()
   cancelAnimationFrame(placementFrame)
 })
@@ -283,8 +283,8 @@ onUnmounted(() => {
   from { opacity: 0; transform: scale(0.97) translateY(4px); }
   to { opacity: 1; transform: scale(1) translateY(0); }
 }
-:global(:root[data-ui-motion='off']) .csel-arrow { transition: none; }
-:global(:root[data-ui-motion='off']) .csel-dropdown { animation: none; }
+:global(:root[data-ui-motion='off'] .csel-arrow) { transition: none; }
+:global(:root[data-ui-motion='off'] .csel-dropdown) { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   .csel-arrow { transition: none; }
   .csel-dropdown { animation: none; }
