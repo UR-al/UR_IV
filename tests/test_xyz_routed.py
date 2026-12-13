@@ -219,6 +219,57 @@ class PlanTests(unittest.TestCase):
         bad_count = _plan(base, ("lora_mix_shares", "1:0:1"))
         self.assertTrue(any("[LoRA Mix] 비중" in err for err in bad_count.errors), bad_count.errors)
 
+    def test_lora_mix_shares_matches_partial_stem_folder_alias_and_index_leaving_unlisted_at_default(self):
+        lora_files = [
+            r"ANIMA\LoKr\ena (@enaa97)\@enaa97_f4_const_v1212-000018.safetensors",
+            r"ANIMA\LoKr\illus (@uyouu19)\@uyouu19_f4_const_v1213.safetensors",
+            r"ANIMA\LoKr\태솔 (@taesol9743)\@taesol9743_f4_const_v1214.safetensors",
+        ]
+        state3 = {
+            "prompt": "1girl",
+            "unet": ANIMA,
+            "seed": 11,
+            "loras": [
+                {"on": True, "name": "@enaa97_f4_const_v1212-000018", "strength": 1.0},
+                {"on": True, "name": "@uyouu19_f4_const_v1213", "strength": 1.0},
+                {"on": True, "name": "@taesol9743_f4_const_v1214", "strength": 1.0},
+            ],
+            "lora_mix": {
+                "on": True,
+                "norm": "l2",
+                "limit": 1.0,
+                "groups": {},
+                "shares": {"@uyouu19_f4_const_v1213": 0.8},
+            },
+        }
+        plan = xp.plan_xyz(
+            state3,
+            [{"axis": "lora_mix_shares", "text": "taesol:0.5, 태솔:1.5, illus:0.25, #1:0+taesol:2.0"}],
+            {},
+            rng=random.Random(0),
+            families={ANIMA: "2.9b"},
+            loras=lora_files,
+        )
+        self.assertEqual(plan.errors, [], plan.errors)
+        prompts = [c.state["prompt"] for c in plan.cells]
+        # Col 0: taesol=0.5 (partial stem), ena keeps 1.0, illus keeps its default share 0.8
+        self.assertEqual(
+            prompts[0],
+            "1girl <lora:@enaa97_f4_const_v1212-000018:1:mix=style> "
+            "<lora:@uyouu19_f4_const_v1213:0.8:mix=style> "
+            "<lora:@taesol9743_f4_const_v1214:0.5:mix=style>",
+        )
+        # Col 1: 태솔=1.5 (Korean folder group_label alias!)
+        self.assertIn("<lora:@taesol9743_f4_const_v1214:1.5:mix=style>", prompts[1])
+        self.assertIn("<lora:@uyouu19_f4_const_v1213:0.8:mix=style>", prompts[1])
+        # Col 2: illus=0.25 (folder group_label alias even though file stem only has @uyouu19!)
+        self.assertIn("<lora:@uyouu19_f4_const_v1213:0.25:mix=style>", prompts[2])
+        self.assertIn("<lora:@taesol9743_f4_const_v1214:1:mix=style>", prompts[2])
+        # Col 3: #1=0 (drops ena), illus keeps 0.8, taesol=2.0
+        self.assertNotIn("@enaa97", prompts[3])
+        self.assertIn("<lora:@uyouu19_f4_const_v1213:0.8:mix=style>", prompts[3])
+        self.assertIn("<lora:@taesol9743_f4_const_v1214:2:mix=style>", prompts[3])
+
 
 if __name__ == "__main__":
     unittest.main()

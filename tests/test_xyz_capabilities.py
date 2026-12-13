@@ -354,6 +354,28 @@ class XYZCapabilityTests(unittest.TestCase):
             "1girl, <lora:artist_a:1.50:mix=style>, <lora:artist_b:0.40:mix=style>",
         ])
 
+        # 0b) Single-LoRA named share + folder alias (e.g. `illus`, `태솔`, `taesol`, `#3`) leaves unlisted LoRAs intact
+        alias_jobs = build_jobs(
+            {
+                "prompt": "1girl, <lora:@enaa97_v1:1.00>, <lora:@uyouu19_v1:1.00>, <lora:@taesol9743_v1:1.00>",
+                "width": 512, "height": 512, "seed": 42,
+            },
+            "anima-2.9b.safetensors",
+            [{"id": "lora_mix_shares", "values": ["taesol:0.5", "태솔:1.5", "illus:0.25", "#3:2.0"]}],
+            cap,
+            lora_entries=[
+                {"name": "ANIMA/LoKr/ena (@enaa97)/@enaa97_v1.safetensors", "weight": 1.0},
+                {"name": "ANIMA/LoKr/illus (@uyouu19)/@uyouu19_v1.safetensors", "weight": 1.0, "mixShare": 0.8},
+                {"name": "ANIMA/LoKr/태솔 (@taesol9743)/@taesol9743_v1.safetensors", "weight": 1.0},
+            ],
+        )
+        self.assertEqual([j["prompt"] for j in alias_jobs], [
+            "1girl, <lora:@enaa97_v1:1.00:mix=style>, <lora:@uyouu19_v1:0.80:mix=style>, <lora:@taesol9743_v1:0.50:mix=style>",
+            "1girl, <lora:@enaa97_v1:1.00:mix=style>, <lora:@uyouu19_v1:0.80:mix=style>, <lora:@taesol9743_v1:1.50:mix=style>",
+            "1girl, <lora:@enaa97_v1:1.00:mix=style>, <lora:@uyouu19_v1:0.25:mix=style>, <lora:@taesol9743_v1:1.00:mix=style>",
+            "1girl, <lora:@enaa97_v1:1.00:mix=style>, <lora:@uyouu19_v1:0.80:mix=style>, <lora:@taesol9743_v1:2.00:mix=style>",
+        ])
+
         # 1) LoRA Mix False vs True + limit/equalize/dora compilation
         base = {"prompt": "1girl, <lora:artist_a:1.00>, <lora:artist_b:0.80>", "width": 512, "height": 512, "seed": 42}
         toggle_jobs = build_jobs(

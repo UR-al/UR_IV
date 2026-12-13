@@ -340,7 +340,10 @@ def _apply(state: dict, axis: _Axis, value, search) -> None:
     elif spec.id == xyz_routed.AXIS_ID:
         xyz_routed.apply_column(state, value)
     elif spec.id == xyz_lora_mix.AXIS_ID:
-        xyz_lora_mix.apply_column(state, xyz_lora_mix.mixed_members(axis.block.get("_base") or state), value)
+        members = axis.block.get("_members")
+        if members is None:
+            members = xyz_lora_mix.mixed_members(axis.block.get("_base") or state)
+        xyz_lora_mix.apply_column(state, members, value)
     elif spec.id == "denoising":
         _set_path(state, "hires.denoise" if state["tab"] == "t2i" else "i2i.denoise", value)
     elif spec.id == "dora_mode":
@@ -461,7 +464,7 @@ def _sync_cell_lora_mix(cell: dict, base_strengths: dict[str, float] | None = No
                 clean_parts = [f"{strengths[key]:g}"]
             return f"<lora:{name}:{':'.join(clean_parts)}>"
         override = (mix.get("groups") or {}).get(key, "")
-        if explicit_mix and not override:
+        if explicit_mix and not override and not has_base:
             return f"<lora:{name}:{':'.join(clean_parts + [explicit_mix])}>"
         group = effective_mix_group(name, mix)
         if has_base:
@@ -543,8 +546,8 @@ def plan_xyz(state: dict, axes: list, options: dict, *, rng: random.Random, fami
             base_snapshot = copy.deepcopy(base)
             for axis, values in zip(parsed, resolved):
                 if axis.spec.id == xyz_lora_mix.AXIS_ID:
-                    xyz_lora_mix.check_columns(base_snapshot, values)
-                    axis.block = {**axis.block, "_base": base_snapshot}
+                    members = xyz_lora_mix.check_columns(base_snapshot, values, loras=loras)
+                    axis.block = {**axis.block, "_base": base_snapshot, "_members": members}
         base.update(single_prompt(prompt), loras=[])
         base = without_pair_words(base)  # the 2인 words are in the baked prompt: the cells add none again
         base = without_camera(base)  # so are the camera card's words and LoRA tag (pack 1.27.0)

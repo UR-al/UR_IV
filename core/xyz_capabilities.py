@@ -378,16 +378,17 @@ def fetch_capabilities(backend, kind, *, hires=False, family="standard", text_en
 
 def _extract_mix_members_from_prompt(prompt: str, mix_cfg: dict, lora_entries=None) -> list[dict]:
     """Ordered mixed LoRAs in `prompt` for `[LoRA Mix] 비중` ratio validation and mapping."""
-    from comfy_custom_nodes.ai_studio_forge_parity.xyz_lora_mix import _short_stem
+    from comfy_custom_nodes.ai_studio_forge_parity.xyz_lora_mix import _short_stem, enrich_member_aliases
     from core.lora_mix import DEFAULT_GROUP, sanitize_mix_group, sanitize_mix_share
 
     apply_all = mix_cfg.get("apply_all") is not False
     entry_map: dict[str, dict] = {}
     for entry in lora_entries or ():
         if isinstance(entry, dict):
-            key = str(entry.get("name") or "").strip().casefold()
-            if key:
-                entry_map[key] = entry
+            raw_name = str(entry.get("name") or "").strip()
+            for candidate in (raw_name.casefold(), _short_stem(raw_name).casefold()):
+                if candidate and candidate not in entry_map:
+                    entry_map[candidate] = entry
 
     members: list[dict] = []
     seen: set[str] = set()
@@ -415,13 +416,14 @@ def _extract_mix_members_from_prompt(prompt: str, mix_cfg: dict, lora_entries=No
         raw_w = entry.get("weight")
         base_w = float(raw_w) if isinstance(raw_w, (int, float)) and not isinstance(raw_w, bool) and math.isfinite(raw_w) else tag_w
         seen.add(key)
-        members.append({
+        full_entry = str(entry.get("path") or entry.get("file") or entry.get("name") or name).strip()
+        members.append(enrich_member_aliases({
             "name": name,
             "stem": _short_stem(name),
             "strength": base_w,
             "group": group,
             "default_share": sanitize_mix_share(entry.get("mixShare")),
-        })
+        }, full_entry=full_entry))
     return members
 
 

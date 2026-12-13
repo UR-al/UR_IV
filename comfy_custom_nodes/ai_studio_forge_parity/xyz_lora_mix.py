@@ -17,6 +17,8 @@ import math
 import re
 from typing import Iterable
 
+from .lora_index import parse_lora_path
+from .studio_lora_tags import resolve_lora_name
 from .studio_state import (
     LORA_MIX_SHARE_MAX,
     LORA_MIX_SHARE_MIN,
@@ -38,12 +40,54 @@ class LoraMixAxisError(ValueError):
 
 def _short_stem(name: str) -> str:
     base = re.split(r"[\\/]", str(name or "").strip())[-1]
-    return re.sub(r"\.(safetensors|ckpt|pt|pth|bin|sft)$", "", base, flags=re.IGNORECASE)
+    return re.sub(r"\.(safetensors|ckpt|pt|pt2|pth|bin|sft|pkl)$", "", base, flags=re.IGNORECASE)
 
 
-def mixed_members(state: dict) -> list[dict]:
+def _read_lora_files(loras) -> list[str]:
+    if loras is None:
+        return []
+    try:
+        items = loras() if callable(loras) else loras
+        return [str(x) for x in items if x]
+    except Exception:
+        return []
+
+
+def enrich_member_aliases(member: dict, full_entry: str = "") -> dict:
+    """Attach folder/display aliases (``group_label``, ``group``, ``run_short``, ``e<epoch>``) for flexible lookup."""
+    name = str(member.get("name") or "").strip()
+    full = str(full_entry or "").strip()
+    stem = str(member.get("stem") or _short_stem(full or name)).strip()
+    parsed = parse_lora_path(full or name)
+    group_label = str(parsed.get("group_label") or "").strip()
+    group = str(parsed.get("group") or "").strip()
+    run = str(parsed.get("run") or "").strip()
+    run_short = str(parsed.get("run_short") or "").strip()
+    epoch = parsed.get("epoch")
+    epoch_tag = f"e{epoch}" if isinstance(epoch, int) else ""
+
+    alias_exact = tuple(dict.fromkeys(
+        s for s in (group_label, group, run, run_short, epoch_tag, full) if s
+    ))
+    alias_sub = tuple(dict.fromkeys(
+        s for s in (stem, name, group_label, group, run_short) if s
+    ))
+    display = f"{group_label} ({stem})" if group_label and group_label.casefold() not in stem.casefold() else stem
+    return {
+        **member,
+        "stem": stem,
+        "full_entry": full,
+        "group_label": group_label,
+        "alias_exact": alias_exact,
+        "alias_sub": alias_sub,
+        "display": display,
+    }
+
+
+def mixed_members(state: dict, loras=None) -> list[dict]:
     """Ordered enabled list LoRAs participating in LoRA Mix when the axis runs (`lora_mix.on` forced True)."""
     mix = normalize_lora_mix({**(state.get("lora_mix") or {}), "on": True})
+    lora_files = _read_lora_files(loras)
     members: list[dict] = []
     seen: set[str] = set()
     for item in state.get("loras") or ():
@@ -56,13 +100,14 @@ def mixed_members(state: dict) -> list[dict]:
         if not group:
             continue
         seen.add(name)
-        members.append({
+        resolved = resolve_lora_name(name, lora_files) if lora_files else None
+        members.append(enrich_member_aliases({
             "name": name,
             "stem": _short_stem(name),
             "strength": float(item.get("strength", 1.0)),
             "group": group,
             "default_share": effective_mix_share(name, mix),
-        })
+        }, full_entry=resolved or ""))
     return members
 
 
@@ -79,7 +124,8 @@ def _parse_weight(text: str, raw_col: str) -> float:
 
 
 def _match_member(query: str, members: list[dict], raw_col: str) -> dict:
-    key = query.strip().casefold()
+    raw_key = query.strip()
+    key = raw_key.casefold()
     if not key:
         raise LoraMixAxisError(f'{_PREFIX}: "{raw_col}" 에 LoRA 이름이 비었어요')
     # 1) 1-based index `#1`, `#2`
@@ -87,18 +133,32 @@ def _match_member(query: str, members: list[dict], raw_col: str) -> dict:
         idx = int(key[1:]) - 1
         if 0 <= idx < len(members):
             return members[idx]
-    # 2) Exact name or stem match
-    exact = [m for m in members if key in (m["name"].casefold(), m["stem"].casefold())]
+    key_stem = _short_stem(raw_key).casefold()
+    # 2) Exact name or stem match (with or without `.safetensors` extension)
+    exact = [m for m in members if key in (m["name"].casefold(), m["stem"].casefold())
+             or (key_stem and key_stem in (m["name"].casefold(), m["stem"].casefold()))]
     if len(exact) == 1:
         return exact[0]
-    # 3) Substring match on stem or full name
-    sub = [m for m in members if key in m["stem"].casefold() or key in m["name"].casefold()]
+    # 3) Exact folder/display alias match (e.g. panel group label `illus`, `태솔`, `e18`)
+    alias_exact = [m for m in members if any(key == a.casefold() for a in m.get("alias_exact", ()))]
+    if len(alias_exact) == 1:
+        return alias_exact[0]
+    # 4) Substring match on stem, name, or folder/display aliases (excluding top-level model/algo folders)
+    sub = [
+        m for m in members
+        if any(key in a.casefold() for a in m.get("alias_sub", (m["stem"], m["name"])))
+    ]
     if len(sub) == 1:
         return sub[0]
+    # 5) Fallback substring match against full relative path if nothing matched above
+    if not sub:
+        sub = [m for m in members if m.get("full_entry") and key in m["full_entry"].casefold()]
+        if len(sub) == 1:
+            return sub[0]
     if len(sub) > 1:
-        names = ", ".join(m["stem"] for m in sub)
+        names = ", ".join(m.get("display") or m["stem"] for m in sub)
         raise LoraMixAxisError(f'{_PREFIX}: "{query}" 가 여러 LoRA({names})와 겹쳐요. 조금 더 길게 적어 주세요')
-    available = ", ".join(m["stem"] for m in members)
+    available = ", ".join(m.get("display") or m["stem"] for m in members)
     raise LoraMixAxisError(f'{_PREFIX}: "{query}" 는 현재 믹스 대상 LoRA({available})에 없어요')
 
 
@@ -151,9 +211,9 @@ def parse_column(text: str, members: list[dict]) -> dict[str, float]:
     return out
 
 
-def check_columns(state: dict, values: Iterable[str]) -> list[dict]:
-    """Validate every column upfront before building cells; returns ``mixed_members(state)``."""
-    members = mixed_members(state)
+def check_columns(state: dict, values: Iterable[str], loras=None) -> list[dict]:
+    """Validate every column upfront before building cells; returns ``mixed_members(state, loras)``."""
+    members = mixed_members(state, loras=loras)
     if not members:
         raise LoraMixAxisError(f"{_PREFIX}: LoRA 카드에서 믹스할 LoRA를 최소 1개 이상 켜 주세요")
     for value in values:
