@@ -157,7 +157,7 @@ function onPointerDown(event: PointerEvent) {
   if (!target || typeof target.closest !== 'function') return
   const hit = target.closest(INTERACTIVE_SELECTOR)
   // Keep feedback local to the map and leave the current dropdown value legible.
-  if (!hit || hit.matches('.map-action, .map-mode, .map-title, .csel-display')) return
+  if (!hit || hit.matches('.map-action, .map-mode, .map-title, .csel-display, .favorite-tap')) return
   // The selected ornament is the feedback on routes with an illustrated entrance.
   if (hit.matches('.family-card, [data-sec="sdxl"], [data-sec="creator"]')
     && themeState.value.menuEnabled && themeState.value.menuOptions.motion
@@ -188,11 +188,11 @@ function onThemeFxEvent(event: Event) {
   if (detail.kind === 'celebrate') {
     if (!celebrationEnabled.value) return
     spawnCelebrationBurst(fxState, surface, w, h, Math.random, particleAccent.value)
-  } else if (detail.kind === 'toast') {
+  } else if (detail.kind === 'toast' || detail.kind === 'favorite') {
     if (!clickFxEnabled.value) return
     const x = typeof detail.x === 'number' ? detail.x : w - 120
     const y = typeof detail.y === 'number' ? detail.y : 88
-    spawnClickBurst(fxState, surface, x, y, Math.random, 0.85, particleAccent.value)
+    spawnClickBurst(fxState, surface, x, y, Math.random, detail.kind === 'favorite' ? 0.64 : 0.85, particleAccent.value)
   }
   wakeLoop()
 }

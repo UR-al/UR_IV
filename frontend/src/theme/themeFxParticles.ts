@@ -55,7 +55,7 @@ export const MAX_FX_PARTICLES = 120
 export const MAX_FX_RINGS = 16
 
 export interface ThemeFxEventDetail {
-  kind: 'celebrate' | 'toast'
+  kind: 'celebrate' | 'toast' | 'favorite'
   x?: number
   y?: number
 }
@@ -464,7 +464,7 @@ export function renderThemeFx(ctx: Canvas2DLike, state: ThemeFxState, width: num
 }
 
 /** 앱 어디서나 테마 시그니처 이펙트(생성 완료 · 알림)를 발생시키는 경량 헬퍼. */
-export function emitThemeFx(kind: 'celebrate' | 'toast', x?: number, y?: number): void {
+export function emitThemeFx(kind: ThemeFxEventDetail['kind'], x?: number, y?: number): void {
   try {
     if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function' || typeof CustomEvent !== 'function') {
       return
@@ -474,4 +474,12 @@ export function emitThemeFx(kind: 'celebrate' | 'toast', x?: number, y?: number)
   } catch {
     /* 비브라우저 환경 무시 */
   }
+}
+
+/** 마우스와 키보드 모두 별이 켜진 지점에 한 번만 표시한다. */
+export function emitFavoriteFx(target?: EventTarget | null): void {
+  const el = target as HTMLElement | undefined
+  if (!el?.getBoundingClientRect) return
+  const box = (el.querySelector?.('svg') || el).getBoundingClientRect()
+  if (box.width && box.height) emitThemeFx('favorite', box.left + box.width / 2, box.top + box.height / 2)
 }

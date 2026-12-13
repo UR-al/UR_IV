@@ -238,6 +238,7 @@
                       <span class="card-pip accent" aria-hidden="true" />
                       <h4>Positive Prompt</h4>
                       <span v-if="promptTagCount" class="count-pill mono">{{ promptTagCount }} tags</span>
+                      <PromptMode v-model="showTags" />
                     </div>
                     <div class="card-tools">
                       <button
@@ -259,7 +260,10 @@
                       </button>
                     </div>
                   </header>
-                  <pre class="prompt-block selectable" :class="{ expanded: promptExpanded }">{{ exif.prompt }}</pre>
+                  <div v-if="showTags" class="prompt-block tag-block" :class="{ expanded: promptExpanded }">
+                    <MetadataPrompt tags :text="exif.prompt" />
+                  </div>
+                  <pre v-else class="prompt-block selectable" :class="{ expanded: promptExpanded }">{{ exif.prompt }}</pre>
                 </section>
 
                 <!-- Negative Prompt 카드 -->
@@ -269,6 +273,7 @@
                       <span class="card-pip alert" aria-hidden="true" />
                       <h4>Negative Prompt</h4>
                       <span v-if="negativeTagCount" class="count-pill mono">{{ negativeTagCount }} tags</span>
+                      <PromptMode v-if="!exif.prompt" v-model="showTags" />
                     </div>
                     <div class="card-tools">
                       <button
@@ -290,7 +295,10 @@
                       </button>
                     </div>
                   </header>
-                  <pre class="prompt-block selectable" :class="{ expanded: negativeExpanded }">{{ exif.negative }}</pre>
+                  <div v-if="showTags" class="prompt-block tag-block" :class="{ expanded: negativeExpanded }">
+                    <MetadataPrompt tags :text="exif.negative" />
+                  </div>
+                  <pre v-else class="prompt-block selectable" :class="{ expanded: negativeExpanded }">{{ exif.negative }}</pre>
                 </section>
 
                 <!-- 생성 파라미터 카드 -->
@@ -568,11 +576,14 @@ import { getBackend, onBackendEvent } from '../bridge.js'
 import { requestAction } from '../stores/widgetStore.js'
 import { vHostDialog } from '../utils/hostDialogs'
 import { useViewMode } from '../composables/useViewMode'
-import { compareImageTags } from '../utils/promptDiff'
+import { compareImageTags, imageTags } from '../utils/promptDiff'
+import { displayParameters } from '../utils/galleryMetadata'
 import { mediaUrl } from '../utils/media.js'
 import CompareSlider from '../components/CompareSlider.vue'
 import CustomSelect from '../components/CustomSelect.vue'
 import ComfyMetadataDetails from '../components/ComfyMetadataDetails.vue'
+import MetadataPrompt from '../components/gallery/MetadataPrompt.vue'
+import PromptMode from '../components/gallery/PromptMode.vue'
 import OrganicThemeBorder from '../components/OrganicThemeBorder.vue'
 import { copyTextToClipboard } from '../utils/clipboard'
 import { diffParameters } from '../utils/paramDiff'
@@ -658,6 +669,7 @@ function onDragLeave() {
 }
 
 // 긴 프롬프트 / 확장 파라미터 펼치기 상태
+const showTags = ref(false)
 const promptExpanded = ref(false)
 const negativeExpanded = ref(false)
 const showAllExtraParams = ref(false)
@@ -718,7 +730,7 @@ const stageSpecBadges = computed(() => {
 
 function countPromptTags(text?: string): number {
   if (!text) return 0
-  return text.split(',').map(t => t.trim()).filter(Boolean).length
+  return imageTags(text).length
 }
 
 const promptTagCount = computed(() => countPromptTags(exif.value.prompt))
@@ -767,7 +779,7 @@ function _parseGroupedTextEntries(p: ExifParams): Array<{ key: string; value: st
 }
 
 const parsedParameterEntries = computed(() => {
-  const raw = exif.value.parameters
+  const raw = displayParameters(exif.value)
   if (raw && typeof raw === 'object' && Object.keys(raw).length > 0) {
     const out: Array<{ key: string; value: string }> = []
     for (const [k, v] of Object.entries(raw)) {
@@ -871,9 +883,8 @@ async function loadCompareExif(path: string, target: 'before' | 'after') {
   } catch { /* the empty slot already reflects that EXIF was unavailable */ }
 }
 
-// 파라미터 diff — core 가 따옴표를 풀어 파싱한 parameters dict 를 그대로 비교한다
-// (표시용 params_line 을 다시 정규식으로 쪼개지 않는다 — utils/paramDiff.ts)
-const paramDiffRows = computed(() => diffParameters(beforeExif.value.parameters, afterExif.value.parameters))
+// 구조화된 파라미터를 비교하되 64비트 시드는 원래 자릿수를 보존한다.
+const paramDiffRows = computed(() => diffParameters(displayParameters(beforeExif.value), displayParameters(afterExif.value)))
 
 // 프롬프트 diff (태그 단위)
 const promptDiff = computed(() => compareImageTags(beforeExif.value.prompt, afterExif.value.prompt))
@@ -1839,6 +1850,8 @@ onUnmounted(() => {
   overflow-wrap: break-word;
 }
 
+.prompt-card .card-head, .negative-card .card-head, .card-title-group { flex-wrap: wrap; }
+.prompt-block.tag-block { white-space: normal; font-family: inherit; padding: 8px; }
 .prompt-block.expanded {
   max-height: none;
 }

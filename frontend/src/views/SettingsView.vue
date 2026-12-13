@@ -849,7 +849,7 @@
                 <ToggleSwitch :model-value="tagBlockMode" @update:model-value="setTagBlockMode($event)" />
               </div>
               <div class="toggle-row">
-                <span>갤러리 메타데이터 패널</span>
+                <span title="이미지를 누르면 오른쪽에 메타데이터가 열립니다. 상단 사진을 누르면 확대·편집할 수 있습니다. 끄면 바로 확대합니다.">갤러리 메타데이터 패널</span>
                 <ToggleSwitch :model-value="galleryShowMetadata" @update:model-value="setGalleryShowMetadata($event)" />
               </div>
               <div class="toggle-row">

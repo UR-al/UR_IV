@@ -12,7 +12,7 @@ export const ICON_MOTION_GROUPS = {
   add: ['plus'],
   inspect: ['search', 'target', 'eyedropper', 'face-detail'],
   configure: ['settings', 'sliders', 'panel-controls'],
-  store: ['save', 'clipboard', 'file', 'folder', 'folder-open', 'book', 'note'],
+  store: ['save', 'clipboard', 'pin', 'file', 'folder', 'folder-open', 'book', 'note'],
   'travel-up': ['upload', 'arrow-up', 'chevron-up'],
   'travel-down': ['download', 'arrow-down', 'chevron-down'],
   'travel-left': ['arrow-left', 'chevron-left'],

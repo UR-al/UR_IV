@@ -1,4 +1,5 @@
-import { stripPromptComments } from './promptComments'
+import { splitCompositionPrompt } from './compositionPrompt'
+import { commentSegments, stripPromptComments } from './promptComments'
 
 /**
  * 프롬프트 스냅숏 ↔ 현재 상태 태그/파라미터 diff 순수 유틸리티.
@@ -67,11 +68,46 @@ export function normalizeTagKey(tag: string): string {
   return tag.trim().replace(/\s+/g, ' ').toLowerCase()
 }
 
+/** 이미지의 원문은 그대로 두고, 칩과 비교에서만 태그 경계를 해석한다. */
+export const imageLoraPattern = /(<(?:lora|lyco):[^<>\r\n]+>)/i
+export function imageTags(text = ''): string[] {
+  const tags: string[] = []
+  for (const line of stripPromptComments(text).split(/[\r\n]+/)) {
+    for (const tag of splitCompositionPrompt(line)) {
+      // Forge는 구분자 없이 연속된 LoRA도 인식한다. 가중치 그룹 내부는 분리하지 않는다.
+      if (/^[(\[{]/.test(tag)) tags.push(tag)
+      else for (const part of tag.split(imageLoraPattern)) if (part.trim()) tags.push(part.trim())
+    }
+  }
+  return tags
+}
+
+/** 원문의 쉼표, 줄바꿈, 주석은 그대로 남기고 바뀐 태그에만 표시한다. */
+export function imagePromptParts(text: string, added: ReadonlySet<string>) {
+  const parts: { text: string; kind: 'plain' | 'lora' | 'added' }[] = []
+  for (const segment of commentSegments(text)) {
+    const raw = segment.text
+    let cursor = 0
+    if (!segment.comment) {
+      const tokens = added.size ? imageTags(raw) : raw.split(imageLoraPattern).filter((_, i) => i % 2)
+      for (const token of tokens) {
+        const offset = raw.indexOf(token, cursor)
+        if (offset < 0) continue
+        if (offset > cursor) parts.push({ text: raw.slice(cursor, offset), kind: 'plain' })
+        parts.push({ text: token, kind: added.has(normalizeTagKey(token)) ? 'added' : imageLoraPattern.test(token) ? 'lora' : 'plain' })
+        cursor = offset + token.length
+      }
+    }
+    if (cursor < raw.length) parts.push({ text: raw.slice(cursor), kind: 'plain' })
+  }
+  return parts
+}
+
 /** Side-by-side image comparison ignores duplicate tags and their position. */
 export function compareImageTags(before?: string, after?: string) {
   function unique(text?: string) {
     const tags = new Map<string, string>()
-    for (const tag of tokenizePromptTags(text)) {
+    for (const tag of imageTags(text)) {
       const key = normalizeTagKey(tag)
       if (!tags.has(key)) tags.set(key, tag)
     }

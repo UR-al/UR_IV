@@ -96,7 +96,7 @@
         <div class="ql-hud-actions">
           <button
             type="button"
-            class="ql-btn ql-fav-btn"
+            ref="favoriteButton" class="ql-btn ql-fav-btn favorite-tap"
             :class="{ active: isCurrentFavorite, pulse: favPulse }"
             :aria-pressed="isCurrentFavorite"
             :title="isCurrentFavorite ? '즐겨찾기 해제 (F)' : '즐겨찾기 추가 (F)'"
@@ -156,6 +156,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useModalLayer } from '../composables/useModalLayer'
+import { emitFavoriteFx } from '../theme/themeFxParticles'
 import { isImeComposing } from '../utils/imeComposition'
 import { imagePathKey } from '../utils/imageDeleteResult'
 import { mediaUrl, withUrlVersion } from '../utils/media.js'
@@ -259,8 +260,10 @@ function jumpTo(index: number) {
   }
 }
 
+const favoriteButton = ref<HTMLButtonElement>()
 function onToggleFavorite() {
   if (!currentPath.value) return
+  if (!isCurrentFavorite.value) emitFavoriteFx(favoriteButton.value)
   triggerFavFeedback(isCurrentFavorite.value)
   emit('toggleFavorite', currentPath.value)
 }
@@ -712,8 +715,8 @@ onBeforeUnmount(() => {
   color: var(--accent);
 }
 
-.ql-fav-btn.pulse {
-  transform: scale(1.08);
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-ui-motion='on'] .ql-fav-btn.pulse { transform: scale(1.04); }
 }
 
 .ql-trash-btn:hover {

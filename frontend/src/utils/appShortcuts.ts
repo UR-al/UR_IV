@@ -83,7 +83,11 @@ export function createAppKeydownHandler(deps: AppShortcutDeps): (e: AppShortcutE
       if (e.defaultPrevented || deps.activeElement()?.tagName?.toLowerCase() === 'option') return
       // 1) 모달이 떠 있으면 맨 위 것부터(z-index 2000). 제 ESC 를 가진 모달(LoRA · 조건부 …)은 window
       //    capture 에서 stopPropagation 하므로 보통 여기까지 오지 않고, 와도 스택이 "먹기만" 한다.
-      if (stack.closeTop()) return
+      if (stack.closeTop()) {
+        // document에서 닫힌 모달의 ESC가 window의 패널·선택 해제까지 이어지지 않도록 한다.
+        e.preventDefault()
+        return
+      }
       // 2) 파라미터 열 → 프롬프트로
       if (deps.isParamsPanelOpen()) { deps.closeParamsPanel(); return }
     }

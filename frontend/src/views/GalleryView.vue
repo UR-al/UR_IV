@@ -46,10 +46,11 @@
     <section class="gallery-content" :class="{ 'has-batch-bar': selection.hasSelection.value }" ref="galleryContentRef" @scroll="onGalleryScroll">
       <div class="masonry-grid" :class="{ 'selection-active': selection.hasSelection.value }" :style="{ '--thumb-size': `${thumbSize}px` }">
         <div v-for="img in displayImages" :key="img" class="gallery-card"
-          :class="{ selected: selection.isSelected(img) }"
+          :class="{ selected: selection.isSelected(img), inspecting: showMetadata && isSameImagePath(img, exifData?.path) }"
           :data-path="img"
           role="button" tabindex="0" :aria-label="filenameOf(img)"
           @focus="focusedPath = img"
+          @pointerenter="peek?.schedule($event, img)" @pointerleave="peek?.hide()"
           @click="onCardClick($event, img)"
           @keydown.enter.self.prevent="viewImage(img)"
           @keydown.space.self.prevent="viewImage(img)"
@@ -77,8 +78,9 @@
           <span v-if="mediaKind(img) !== 'image' || isAnimated(img)" class="media-kind-badge">
             {{ mediaLabel(img) }}
           </span>
+          <ReferenceButton v-if="isImage(img)" :path="img" :reference="referencePath" @act="referenceAction" />
           <div class="card-hover-actions">
-            <button class="tiny-btn" :class="{ 'fav-active': isFavoritePath(img) }" @click.stop="toggleFavoriteSingle(img)" :title="isFavoritePath(img) ? '즐겨찾기 해제' : '즐겨찾기 추가'" :aria-label="isFavoritePath(img) ? '즐겨찾기 해제' : '즐겨찾기 추가'"><Icon name="star" /></button>
+            <button class="tiny-btn favorite-tap" :aria-pressed="isFavoritePath(img)" :class="{ 'fav-active': isFavoritePath(img) }" @click.stop="toggleFavoriteSingle(img, $event)" :title="isFavoritePath(img) ? '즐겨찾기 해제' : '즐겨찾기 추가'" :aria-label="isFavoritePath(img) ? '즐겨찾기 해제' : '즐겨찾기 추가'"><Icon name="star" /></button>
             <button v-if="isImage(img)" class="tiny-btn" @click.stop="copyImageAndNotify(img)" title="이미지 복사" aria-label="이미지 복사"><Icon name="clipboard" /></button>
           </div>
         </div>
@@ -120,7 +122,10 @@
               <button v-if="isImage(largeView.path)" class="lv-btn" @click="action('send_to_i2i', { path: largeView.path })">I2I</button>
               <button v-if="isImage(largeView.path)" class="lv-btn" @click="action('send_to_inpaint', { path: largeView.path })">인페인트</button>
               <button v-if="isImage(largeView.path)" class="lv-btn" @click="action('send_to_editor', { path: largeView.path })">에디터</button>
-              <button class="lv-btn" @click="quickAction('add_favorite', largeView.path)"><Icon name="star" /> 즐겨찾기</button>
+              <button class="lv-btn favorite-tap" :class="{ 'fav-active': isFavoritePath(largeView.path) }"
+                :aria-pressed="isFavoritePath(largeView.path)" @click="toggleFavoriteSingle(largeView.path, $event)">
+                <Icon name="star" /> {{ isFavoritePath(largeView.path) ? '즐겨찾기 해제' : '즐겨찾기' }}
+              </button>
               <button v-if="isImage(largeView.path)" class="lv-btn accent" :disabled="largeView.can_apply === false" @click="sendExifToT2I">프롬프트 사용</button>
               <button class="lv-close" :disabled="exifSaving" @click="closeLargeView" title="닫기" aria-label="닫기"><Icon name="close" /></button>
             </div>
@@ -132,101 +137,70 @@
               <img v-else :src="versionedMediaUrl(largeView.path)" />
             </div>
             <div class="large-exif">
-              <div class="meta-card">
-                <div class="meta-row"><span>종류</span><p>{{ largeView.mediaType || mediaLabel(largeView.path) }}</p></div>
-                <div class="meta-row"><span>크기</span><p>{{ largeView.size }}</p></div>
-                <div class="meta-row path-row"><span>경로</span><p class="selectable">{{ largeView.path }}</p></div>
-              </div>
-              <div v-if="largeView.prompt || exifData?.prompt" class="meta-block">
-                <label>프롬프트</label>
-                <div class="code-box selectable" :class="{ editable: largeView.source !== 'comfyui' }" :contenteditable="largeView.source !== 'comfyui' && !exifSaving" @blur="onExifEdit($event, 'prompt')" @keydown.escape="onExifEditEscape($event)">{{ largeView.prompt }}</div>
-              </div>
-              <div v-if="largeView.negative || exifData?.negative" class="meta-block mt-8">
-                <label class="danger">네거티브</label>
-                <div class="code-box selectable" :class="{ editable: largeView.source !== 'comfyui' }" :contenteditable="largeView.source !== 'comfyui' && !exifSaving" @blur="onExifEdit($event, 'negative')" @keydown.escape="onExifEditEscape($event)">{{ largeView.negative }}</div>
-              </div>
-              <div v-if="largeView.raw && !largeView.prompt && !largeView.raw_prompt && !largeView.raw_workflow" class="meta-block">
-                <label>원본</label>
-                <div class="code-box selectable">{{ largeView.raw }}</div>
-              </div>
-              <div v-if="largeViewParams" class="meta-block mt-8">
-                <label>파라미터</label>
-                <div class="code-box params selectable">{{ largeViewParams }}</div>
-              </div>
-              <ComfyMetadataDetails :data="largeView" />
+              <PictureHeader :data="largeView" :reference="referencePath" @pin="pin" @compare="compareWith" />
+              <GenerationDetails v-if="isImage(largeView.path)" v-model:tags="editorTags"
+                :data="largeView" :original="exifData" :baseline="baseline">
+                <template v-if="largeView.source !== 'comfyui'" #prompt>
+                  <div class="code-box selectable editable" role="textbox" aria-multiline="true" aria-label="프롬프트 편집"
+                    :contenteditable="!exifSaving" @blur="onExifEdit($event, 'prompt')"
+                    @keydown.escape="onExifEditEscape($event)">{{ largeView.prompt }}</div>
+                </template>
+                <template v-if="largeView.source !== 'comfyui'" #negative>
+                  <div class="code-box selectable editable" role="textbox" aria-multiline="true" aria-label="네거티브 편집"
+                    :contenteditable="!exifSaving" @blur="onExifEdit($event, 'negative')"
+                    @keydown.escape="onExifEditEscape($event)">{{ largeView.negative }}</div>
+                </template>
+                <template #actions>
+                  <button v-if="importable.length" type="button" class="sx-import-btn" :title="IMPORT_TITLE"
+                    @click="importFromImage">sam-extra 값 가져오기 ({{ importLabel }})</button>
+                </template>
+              </GenerationDetails>
             </div>
           </div>
         </div>
       </div>
     </transition>
 
-    <!-- Slide-out EXIF Panel (간단 사이드바 — 하위호환) -->
+    <!-- 잔광 패널은 격자 위에 뜬다. 확대 중에도 스크롤 위치와 프롬프트 모드를 유지한다. -->
     <transition name="slide">
-      <aside v-if="exifData && !largeView && showMetadata" class="exif-sidebar">
-        <div class="exif-close" role="button" tabindex="0" title="사이드바 닫기" aria-label="사이드바 닫기" @click="exifData = null" @keydown.enter.prevent="exifData = null" @keydown.space.prevent="exifData = null"><Icon name="arrow-right" /></div>
-        <div class="exif-content">
-          <div class="exif-preview" role="button" tabindex="0" aria-label="이미지 확대 보기" @click="largeView = exifData" @keydown.enter.self.prevent="largeView = exifData" @keydown.space.self.prevent="largeView = exifData">
-            <video v-if="isVideo(exifData.path)" :src="mediaUrl(exifData.path)" muted preload="metadata" playsinline />
-            <div v-else-if="isAudio(exifData.path)" class="sidebar-audio-preview">
-              <span><Icon name="music" /></span>
-              <audio :src="mediaUrl(exifData.path)" controls preload="metadata" @click.stop />
-            </div>
-            <img v-else :src="versionedMediaUrl(exifData.path)" />
-            <div class="click-hint">클릭하여 확대</div>
-          </div>
+      <aside v-if="exifData && isImage(exifData.path) && showMetadata" v-show="!largeView"
+        class="exif-sidebar" aria-label="이미지 메타데이터" :aria-busy="metadataLoading">
+        <button type="button" class="exif-close" title="사이드바 닫기 (Esc)" aria-label="사이드바 닫기"
+          @click="closePanel"><Icon name="arrow-right" /></button>
+        <div ref="panelScroller" class="exif-content">
+          <PictureHeader cover :data="exifData" :favorite="isFavoritePath(exifData.path)" :reference="referencePath"
+            :index="panelIndex" :count="displaySource.length" :loading="metadataLoading"
+            @favorite="toggleFavoriteSingle" @step="stepPanel" @pin="pin" @compare="compareWith" @expand="openDetail" />
           <div class="exif-meta">
-            <h3>메타데이터</h3>
-            <div class="meta-card">
-              <div class="meta-row"><span>파일</span><p class="selectable">{{ exifData.filename }}</p></div>
-              <div class="meta-row"><span>종류</span><p>{{ exifData.mediaType || mediaLabel(exifData.path) }}</p></div>
-              <div class="meta-row"><span>크기</span><p>{{ exifData.size }}</p></div>
-            </div>
-
-            <div v-if="exifData.prompt" class="meta-block mt-12">
-              <label>프롬프트</label>
-              <div class="code-box selectable">{{ exifData.prompt }}</div>
-            </div>
-            <div v-if="exifData.negative" class="meta-block mt-12">
-              <label class="danger">네거티브</label>
-              <div class="code-box selectable">{{ exifData.negative }}</div>
-            </div>
-            <div v-if="exifData.params" class="meta-block mt-12">
-              <label>파라미터</label>
-              <div class="params-grid selectable">
-                <div class="param-line" v-if="exifData.params.generation"><span class="pl">생성</span><span>{{ exifData.params.generation }}</span></div>
-                <div class="param-line" v-if="exifData.params.core"><span class="pl">기본</span><span>{{ exifData.params.core }}</span></div>
-                <div class="param-line" v-if="exifData.params.model"><span class="pl">모델</span><span>{{ exifData.params.model }}</span></div>
-                <div class="param-line" v-if="exifData.params.hires"><span class="pl">고해상도</span><span>{{ exifData.params.hires }}</span></div>
-                <div class="param-line" v-if="exifData.params.extensions"><span class="pl">확장</span><span>{{ exifData.params.extensions }}</span></div>
-                <div v-if="importable.length" class="param-line sx-import">
-                  <button type="button" class="sx-import-btn" :title="IMPORT_TITLE" @click="importFromImage">sam-extra 값 가져오기
-                    ({{ importLabel }})</button>
-                </div>
-                <div class="param-line" v-if="exifData.params.other"><span class="pl">기타</span><span>{{ exifData.params.other }}</span></div>
-              </div>
-            </div>
-            <div v-else-if="sidebarParams" class="meta-block mt-12">
-              <label>파라미터</label>
-              <div class="code-box params">{{ sidebarParams }}</div>
-            </div>
-            <ComfyMetadataDetails :data="exifData" />
+            <div v-if="metadataLoading" role="status">메타데이터 읽는 중…</div>
+            <GenerationDetails v-else :key="exifData.path" v-model:tags="panelTags" :data="exifData" :baseline="baseline">
+              <template #actions>
+                <button v-if="importable.length" type="button" class="sx-import-btn" :title="IMPORT_TITLE"
+                  @click="importFromImage">sam-extra 값 가져오기 ({{ importLabel }})</button>
+              </template>
+            </GenerationDetails>
           </div>
-          <div v-if="isImage(exifData.path)" class="exif-footer">
-            <button class="main-apply-btn" :disabled="exifData.can_apply === false" @click="sendExifToT2I">T2I에서 사용</button>
-            <div class="grid-2 mt-8">
-              <button class="mini-action" @click="action('send_to_i2i', { path: exifData.path })">I2I</button>
-              <button class="mini-action" @click="action('send_to_inpaint', { path: exifData.path })">인페인트</button>
-            </div>
+        </div>
+        <div class="exif-footer">
+          <button class="main-apply-btn" :disabled="metadataLoading || exifData.can_apply === false" @click="sendExifToT2I">
+            <Icon name="arrow-up" :size="15" /> T2I에서 사용
+          </button>
+          <div class="grid-2 mt-8">
+            <button class="mini-action" @click="action('send_to_i2i', { path: exifData.path })"><Icon name="image" :size="14" /> I2I</button>
+            <button class="mini-action" @click="action('send_to_inpaint', { path: exifData.path })"><Icon name="scissors" :size="14" /> 인페인트</button>
           </div>
         </div>
       </aside>
     </transition>
 
+    <ImagePeek ref="peek" />
     <!-- Context Menu -->
     <transition name="pop">
       <div v-if="ctxMenu.show" ref="ctxMenuEl" class="modern-ctx-menu" :style="ctxMenuStyle">
         <div class="ctx-item" @click="ctxQuickLook"><Icon name="search" /> 빠른 보기 (Space)</div>
-        <div class="ctx-item" @click="ctx('add_favorite')"><Icon name="star" /> 즐겨찾기 추가</div>
+        <div class="ctx-item favorite-tap" @click="toggleFavoriteSingle(ctxMenu.path, $event); hideMenu()">
+          <Icon name="star" /> {{ isFavoritePath(ctxMenu.path) ? '즐겨찾기 해제' : '즐겨찾기 추가' }}
+        </div>
         <div class="ctx-item" @click="ctx('gallery_load_exif')"><Icon name="clipboard" /> 정보 보기</div>
         <div v-if="isImage(ctxMenu.path)" class="ctx-item" @click="ctx('send_to_i2i')"><Icon name="image" /> I2I로 보내기</div>
         <div v-if="isImage(ctxMenu.path)" class="ctx-item" @click="ctx('send_to_inpaint')"><Icon name="palette" /> 인페인트로 보내기</div>
@@ -323,6 +297,7 @@ import UnsavedChangesDialog from '../components/UnsavedChangesDialog.vue'
 import { getBackend, onBackendEvent } from '../bridge.js'
 import { requestAction } from '../stores/widgetStore.js'
 // 이미지 복사 — 데스크톱은 호스트 Qt 클립보드, 웹은 이 브라우저 클립보드(호스트 PC 클립보드 금지)
+import { emitFavoriteFx } from '../theme/themeFxParticles'
 import { copyImageAndNotify } from '../utils/clipboardImageCopy'
 import { vHostDialog } from '../utils/hostDialogs'
 import { isImeComposing } from '../utils/imeComposition'
@@ -345,35 +320,17 @@ import { useContextMenu } from '../composables/useContextMenu'
 import { useModalLayer } from '../composables/useModalLayer'
 import { galleryShowMetadata } from '../composables/uiPrefs'
 import type { ActionName, ActionPayload, BackendEvent } from '../types/bridge'
-import ComfyMetadataDetails from '../components/ComfyMetadataDetails.vue'
 import GalleryCompareModal from '../components/GalleryCompareModal.vue'
 import QuickLookModal, { type QuickLookSendTarget } from '../components/QuickLookModal.vue'
 import OrganicThemeBorder from '../components/OrganicThemeBorder.vue'
 import { IMPORT_LABELS, IMPORT_TITLE, importSamExtra, importText, importableFeatures } from '../utils/samExtraImport'
 
-interface ExifParams {
-  generation?: string
-  core?: string
-  model?: string
-  hires?: string
-  extensions?: string
-  other?: string
-  [k: string]: any
-}
-interface ExifData {
-  source?: string
-  path: string
-  filename: string
-  mediaType?: string
-  size?: string
-  prompt?: string
-  negative?: string
-  raw?: string
-  params?: ExifParams | null
-  params_line?: string
-  [k: string]: any
-}
-
+import { pictureStub, readGalleryMetadata, type PictureInfo as ExifData } from '../utils/galleryMetadata'
+import { useImageReference } from '../composables/useImageReference'
+import GenerationDetails from '../components/gallery/GenerationDetails.vue'
+import PictureHeader from '../components/gallery/PictureHeader.vue'
+import ReferenceButton from '../components/gallery/ReferenceButton.vue'
+import ImagePeek from '../components/gallery/ImagePeek.vue'
 const images = ref<string[]>([])
 const currentFolder = ref('')
 const isLoading = ref(false)
@@ -451,8 +408,9 @@ const batchActionBusy = ref(false)
 const batchBusy = computed(() => batchActionBusy.value || trash.busy.value)
 let batchSeq = 0
 let activeBatchReqId = ''
-const compareOpen = ref(false)
-const comparePaths = ref<[string, string]>(['', ''])
+const { referencePath, baseline, comparePaths, compareOpen, pin, referenceAction, compareWith } =
+  useImageReference(() => images.value, () => metadataLoading.value ? null : exifData.value)
+const peek = ref<InstanceType<typeof ImagePeek>>()
 const quickLookOpen = ref(false)
 const quickLookIndex = ref(0)
 let isViewActive = true
@@ -475,7 +433,7 @@ async function loadFavoriteSet() {
   } catch {}
 }
 
-function toggleFavoriteSingle(path: string) {
+function toggleFavoriteSingle(path: string, event?: MouseEvent) {
   if (!path) return
   const key = imagePathKey(path)
   const next = new Set(favoriteKeys.value)
@@ -486,7 +444,7 @@ function toggleFavoriteSingle(path: string) {
   } else {
     next.add(key)
     favoriteKeys.value = next
-    requestAction('add_favorite', { path })
+    if (requestAction('add_favorite', { path })) emitFavoriteFx(event?.currentTarget)
   }
 }
 
@@ -663,6 +621,18 @@ function onWindowKeyDown(e: KeyboardEvent) {
     if (!e.repeat && !batchBusy.value && trash.undo()) e.preventDefault()
     return
   }
+  if (showMetadata.value && exifData.value && !ctxMenu.value.show && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      closePanel()
+      return
+    }
+    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.shiftKey) {
+      e.preventDefault()
+      stepPanel(e.key === 'ArrowLeft' ? -1 : 1)
+      return
+    }
+  }
   if (e.key === 'Escape' && selection.hasSelection.value) {
     e.preventDefault()
     selection.clear()
@@ -705,9 +675,13 @@ let exifViewGen = 0
 // 첫 방문 뒤 멈추지 않는 500ms setInterval 로 localStorage 를 폴링했다(감사 #145).
 const showMetadata = galleryShowMetadata
 
-// 파라미터 표시 — core 가 만든 params_line(WebUI 는 원문 꼬리 그대로, 따옴표 보존)
-const largeViewParams = computed(() => largeView.value?.params_line || '')
-const sidebarParams = computed(() => exifData.value?.params_line || '')
+const panelTags = ref(false)
+const editorTags = ref(false)
+const metadataLoading = ref(false)
+let panelVersion = ''
+const panelScroller = ref<HTMLElement>()
+const panelIndex = computed(() => exifData.value
+  ? displaySource.value.findIndex(item => isSameImagePath(item, exifData.value?.path)) : -1)
 /** 'EXIF 저장' — PNG 의 A1111 parameters 만. ComfyUI 그래프는 읽기 전용. */
 const canSaveExif = computed(() => !!largeView.value && isPng(largeView.value.path) && largeView.value.source === 'webui')
 
@@ -742,12 +716,19 @@ function applyRename(oldPath: string, newPath: string) {
   if (next) images.value = next
   // 새 이름에는 목록 버전이 없다 — 예전에 같은 이름이던(지운) 파일의 캐시된 카드 URL 과 겹치지 않게
   bumpMediaVersion(newPath)
+  if (isSameImagePath(referencePath.value, oldPath)) referencePath.value = newPath
+  if (isFavoritePath(oldPath)) {
+    const updated = new Set(favoriteKeys.value)
+    updated.delete(imagePathKey(oldPath))
+    favoriteKeys.value = updated.add(imagePathKey(newPath))
+  }
   selection.renamePath(oldPath, newPath)
   exifSearchState.rename(listed, newPath)
   for (const view of [largeView.value, exifData.value]) {
     if (view && isSameImagePath(view.path, oldPath)) {
       view.path = newPath
       view.filename = filenameOf(newPath)
+      if (view === exifData.value) panelVersion = mediaVersion(newPath)
     }
   }
 }
@@ -790,10 +771,12 @@ async function saveExif(): Promise<boolean> {
     const r = JSON.parse(response)
     if (!r?.ok) throw new Error(r?.error || '저장 실패')
     exifSearchState.invalidate(listPathOf(sent.path))
+    bumpMediaVersion(sent.path)
     if (gen !== exifViewGen) return false
     const out = resolveExifSaveResponse({ sent, currentViewGen: exifViewGen, current: largeView.value, info: r.info })
     // The sidebar always represents the last write, even if the editor has a newer draft.
     if (out.view) largeView.value = out.view
+    panelVersion = mediaVersion(sent.path)
     exifData.value = { ...(out.view || view), prompt: r.info?.prompt ?? sent.prompt, negative: r.info?.negative ?? sent.negative }
     if (out.dirty !== null) exifDirty.value = out.dirty
     toast('success', out.editedSince ? 'EXIF 저장 완료 · 추가 변경 사항이 있습니다' : 'EXIF 저장 완료')
@@ -847,49 +830,78 @@ async function closeLargeView() {
   // 응답이 끝내 안 오면(웹 모드 연결 끊김) 다음 뷰의 저장 버튼이 잠긴 채 남았다
   exifSaving.value = false
   // metadata OFF면 사이드바도 닫기
-  if (!showMetadata.value) exifData.value = null
+  if (!showMetadata.value || !isImage(exifData.value?.path || '') ||
+      !images.value.some(item => isSameImagePath(item, exifData.value?.path))) exifData.value = null
 }
 useModalLayer({ isOpen: () => !!largeView.value, close: closeLargeView })
 
 const openFolder = () => requestAction('gallery_open_folder')
+function closePanel() {
+  if (largeView.value) return
+  exifViewGen++
+  metadataLoading.value = false
+  const path = exifData.value?.path
+  const restoreFocus = panelScroller.value?.parentElement?.contains(document.activeElement)
+  exifData.value = null
+  if (restoreFocus && path) {
+    const cards = galleryContentRef.value?.querySelectorAll<HTMLElement>('.gallery-card')
+    Array.from(cards || []).find(card => card.dataset.path === path)?.focus({ preventScroll: true })
+  }
+}
+
+function openDetail() {
+  if (!exifData.value || metadataLoading.value || largeView.value) return
+  // WebUI 편집값이 저장/취소 전에는 원본이나 비교 기준에 섞이지 않도록 분리한다.
+  editorTags.value = false
+  largeView.value = { ...exifData.value }
+}
+
+function stepPanel(delta: number) {
+  const count = displaySource.value.length
+  if (panelIndex.value < 0 || count < 2) return
+  const path = displaySource.value[(panelIndex.value + delta + count) % count]
+  if (path) void viewImage(path)
+}
+
+watch(showMetadata, enabled => { if (!enabled && !largeView.value) closePanel() })
+watch(currentFolder, () => {
+  referencePath.value = ''
+  if (!largeView.value) closePanel()
+})
+watch(images, list => {
+  if (!largeView.value && exifData.value && !list.some(item => isSameImagePath(item, exifData.value?.path))) closePanel()
+}, { flush: 'post' })
+
 const viewImage = async (path: string) => {
   if (largeView.value && !await canLeaveExif()) return
   exifViewGen++
   const gen = exifViewGen
   exifDirty.value = false
   exifSaving.value = false
-  const basic: ExifData = {
-    path,
-    filename: filenameOf(path),
-    mediaType: mediaLabel(path),
-    size: '—',
-  }
+  peek.value?.hide()
+  focusedPath.value = path
+  largeView.value = null
+  metadataLoading.value = isImage(path)
+  panelVersion = mediaVersion(path)
+  exifData.value = pictureStub(path)
   if (!isImage(path)) {
-    largeView.value = { ...basic }
-    exifData.value = basic
+    openDetail()
     return
   }
-  const backend: any = await getBackend()
+  if (panelScroller.value) panelScroller.value.scrollTop = 0
+  const data = await readGalleryMetadata(path, panelVersion)
   if (gen !== exifViewGen) return
-  if (!backend.getImageExif) {
-    largeView.value = { ...basic }
-    exifData.value = basic
-    return
-  }
-  backend.getImageExif(path, (json: string) => {
-    if (gen !== exifViewGen) return
-    try {
-      const d = JSON.parse(json)
-      // 경로는 목록의 표기를 유지한다(삭제·이름 변경·검색 캐시가 같은 키를 쓴다)
-      const data = d?.error ? basic : { ...basic, ...d, path, filename: basic.filename, mediaType: basic.mediaType }
-      largeView.value = { ...data }  // 확대 뷰에서만 편집
-      exifData.value = data   // 사이드바 데이터 (showMetadata로 표시 여부 제어)
-    } catch {
-      largeView.value = { ...basic }
-      exifData.value = basic
-    }
-  })
+  metadataLoading.value = false
+  if (!isSameImagePath(exifData.value?.path, path)) return
+  exifData.value = data
+  if (!showMetadata.value) openDetail()
 }
+
+// 같은 경로의 내용이 바뀌면 패널도 다시 읽는다. 편집 중에는 초안을 건드리지 않고 닫은 뒤 반영한다.
+watch(() => largeView.value ? null : mediaVersion(exifData.value?.path), version => {
+  const path = exifData.value?.path
+  if (version !== null && path && isImage(path) && version !== panelVersion) void viewImage(path)
+})
 
 // 우클릭 메뉴 — 화면 밖 보정(composables/useContextMenu, Favorites·히스토리와 같은 규칙)
 const { menu: ctxMenu, menuEl: ctxMenuEl, style: ctxMenuStyle, open: showMenu, hide: hideMenu } =
@@ -919,7 +931,6 @@ function applyImageDeleteResult(raw: unknown) {
   if (isSameImagePath(largeView.value?.path, result.path)) largeView.value = null
   if (isSameImagePath(exifData.value?.path, result.path)) exifData.value = null
 }
-const quickAction = (name: ActionName, path: string) => requestAction(name, { path })
 const ctxQuickLook = () => { const path = ctxMenu.value.path; hideMenu(); openQuickLookFor(path) }
 const sendToCompare = (slot: string) => { requestAction('send_to_compare', { path: ctxMenu.value.path, slot }); hideMenu() }
 const ctxAdetailer = () => { requestAction('run_adetailer_single', { path: ctxMenu.value.path, settings: { ad_model: 'face_yolov8n.pt', ad_confidence: 0.3, ad_denoise: 0.4 } }); hideMenu() }
@@ -984,6 +995,7 @@ onActivated(() => {
 })
 onDeactivated(() => {
   paging.reset()
+  if (metadataLoading.value) closePanel()
   isViewActive = false
   closeQuickLook()
   compareOpen.value = false
@@ -1030,47 +1042,23 @@ onUnmounted(() => {
   color: var(--accent);
 }
 
-.exif-preview {
-  width: 100%;
-  aspect-ratio: 1;
-  overflow: hidden;
-  position: relative;
-  cursor: pointer;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-primary);
+.exif-sidebar .exif-close { z-index: 2; padding: 0; }
+.exif-sidebar .main-apply-btn, .mini-action { display: flex; align-items: center; justify-content: center; gap: 7px; }
+.exif-sidebar .main-apply-btn:disabled { opacity: .55; cursor: default; }
+.exif-meta { color: var(--text-secondary); font-size: var(--fs-label); }
+.large-exif > * { flex-shrink: 0; }
+@media (min-width: 901px) and (max-width: 1200px) {
+  .gallery-workspace .lv-btn { padding: 0 7px; gap: 4px; }
+  .gallery-workspace .large-view-header { gap: 6px; padding: 8px 12px; }
+  .gallery-workspace .large-actions { gap: 4px; }
 }
-.exif-preview img, .exif-preview video { width: 100%; height: 100%; object-fit: contain; background: var(--bg-primary); }
-.sidebar-audio-preview { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; background: var(--bg-primary); color: var(--accent); font-size: 42px; }
-.sidebar-audio-preview audio { width: 85%; }
-
-.meta-card {
-  background: color-mix(in srgb, var(--bg-card) 86%, transparent);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 4px 12px;
-}
-.meta-card .meta-row:last-child { border-bottom: none; }
-.meta-row p { font-size: var(--fs-meta); font-weight: var(--fw-bold); color: var(--text-primary); text-align: right; min-width: 0; overflow-wrap: anywhere; }
-.meta-row.path-row { align-items: flex-start; }
-.meta-row.path-row p { max-width: 240px; word-break: break-all; text-align: right; font-size: var(--fs-label); font-weight: var(--fw-medium); color: var(--text-secondary); }
-
-.meta-block {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  background: color-mix(in srgb, var(--bg-card) 82%, transparent);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-}
-.meta-block label { font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--accent); margin: 0; }
-.meta-block label.danger { color: var(--state-alert-fg); }
 .code-box {
   background: var(--bg-input);
   border: 1px solid var(--border);
   padding: 10px 12px;
   border-radius: 8px;
-  font-family: var(--font-mono);
+  font-family: inherit;
+  white-space: pre-wrap;
   font-size: var(--fs-meta);
   line-height: 1.65;
   color: var(--text-primary);
@@ -1080,40 +1068,23 @@ onUnmounted(() => {
   overflow-y: auto;
 }
 
-.params-grid {
-  background: var(--bg-input);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 8px 12px;
-}
-.param-line {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 5px 0;
-  font-size: var(--fs-label);
-  line-height: 1.45;
-  color: var(--text-primary);
-  border-bottom: 1px solid var(--rule);
-  font-family: var(--font-mono);
-}
-.param-line:last-child { border-bottom: none; }
 .sx-import-btn {
-  height: 26px;
+  min-height: 26px;
+  max-width: 100%;
+  margin-top: 6px;
   padding: 0 10px;
   font-size: var(--fs-label);
   font-weight: var(--fw-bold);
   border-radius: 6px;
   cursor: pointer;
   font-family: inherit;
-  white-space: nowrap;
+  white-space: normal;
   background: var(--bg-button);
   border: 1px dashed var(--border-strong);
   color: var(--text-secondary);
   transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 .sx-import-btn:hover { background: var(--bg-button-hover); border-color: var(--accent); color: var(--accent); }
-.pl { font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--accent); letter-spacing: 0; min-width: 48px; flex-shrink: 0; }
 
 .mini-action {
   flex: 1;
@@ -1124,7 +1095,7 @@ onUnmounted(() => {
   color: var(--text-secondary);
   font-size: var(--fs-meta);
   font-weight: var(--fw-bold);
-  white-space: nowrap;
+  white-space: normal;
   cursor: pointer;
   transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
 }

@@ -3,8 +3,8 @@
  * 두 뷰는 하는 일이 달라 컴포넌트를 합치지 않았지만, 카드 그리드·상단 스튜디오
  * 툴바·EXIF 사이드바·확대 보기·빈 상태 카드·컨텍스트 메뉴는 같은 규칙을 공유한다.
  *
- * 두 뷰의 루트가 모두 `.gallery-workspace` 이고 오버레이·메뉴도 그 안에 있어서
- * 전역이되 이 아래로만 적용된다 — `.icon-btn` `.control-group` 같은 흔한 이름이
+ * 두 뷰의 루트는 `.gallery-workspace` 이며 body에 띄우는 창은 자체 scoped 스타일을 쓴다.
+ * 전역 규칙은 아래로만 적용된다 — `.icon-btn` `.control-group` 같은 흔한 이름이
  * 다른 화면(에디터 패널 등)에 새지 않는다.
  *
  * 모든 색상은 테마 토큰(--bg-*, --text-*, --accent*, --border*, --edge, --rule,
@@ -501,10 +501,8 @@
   right: 0;
   bottom: 0;
   width: 380px;
-  max-width: 92vw;
-  background: color-mix(in srgb, var(--bg-secondary) 94%, transparent);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  max-width: calc(100% - 24px);
+  background: var(--bg-secondary);
   border-left: 1px solid var(--border-strong);
   box-shadow: -14px 0 38px color-mix(in srgb, black 28%, transparent);
   z-index: 100;
@@ -518,34 +516,12 @@
   display: flex;
   flex-direction: column;
 }
-.gallery-workspace .exif-meta {
-  padding: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+.gallery-workspace .exif-meta { padding: 0 20px 12px; }
+.gallery-workspace .gallery-card.inspecting:not(.selected) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
-.gallery-workspace .exif-meta h3 {
-  font-size: var(--fs-meta);
-  font-weight: var(--fw-bold);
-  letter-spacing: 0;
-  color: var(--text-secondary);
-  margin-bottom: 10px;
-}
-.gallery-workspace .meta-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 12px;
-  padding: 7px 0;
-  border-bottom: 1px solid var(--rule);
-}
-.gallery-workspace .meta-row span {
-  font-size: var(--fs-label);
-  font-weight: var(--fw-bold);
-  color: var(--text-muted);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
+.gallery-workspace .exif-content { overscroll-behavior: contain; overflow-x: hidden; }
 /* 하단 68px 확보 — 우하단 플로팅 대기열 필이 I2I/인페인트 버튼을 가리지 않게 */
 .gallery-workspace .exif-footer {
   margin-top: auto;
@@ -655,7 +631,8 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  flex-shrink: 0;
+  max-width: 100%;
+  justify-content: flex-end;
 }
 .gallery-workspace .lv-btn {
   height: 30px;
@@ -735,35 +712,6 @@
   flex-direction: column;
   gap: 10px;
 }
-.gallery-workspace .code-box.params {
-  color: var(--state-info-fg);
-  font-size: var(--fs-label);
-}
-
-/* 썸네일 위 암막 힌트 — 라이트 테마에서도 흰 글자로 선명하게 */
-.gallery-workspace .click-hint {
-  position: absolute;
-  bottom: 10px;
-  left: 50%;
-  transform: translateX(-50%);
-  font-size: var(--fs-label);
-  font-weight: var(--fw-bold);
-  color: white;
-  background: color-mix(in srgb, black 72%, transparent);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-  border: 1px solid color-mix(in srgb, white 18%, transparent);
-  padding: 4px 10px;
-  border-radius: 999px;
-  white-space: nowrap;
-  opacity: 0;
-  transition: opacity 160ms ease;
-  pointer-events: none;
-}
-.gallery-workspace .exif-preview:hover .click-hint {
-  opacity: 1;
-}
-
 .gallery-workspace .load-more-info {
   margin: 14px auto 0;
   width: fit-content;
@@ -880,6 +828,58 @@
   }
 }
 
+.gallery-workspace:has(.exif-sidebar) .batch-action-bar {
+  left: calc(50% - 190px);
+  max-width: calc(100% - 406px);
+  flex-wrap: wrap;
+  bottom: 18px;
+}
+.gallery-workspace .lv-btn.fav-active { color: var(--accent); border-color: var(--accent); }
+/* EXIF 저장 응답이 동시에 두 개 와도 닫기와 저장 버튼을 가리지 않는다. */
+body:has(.gallery-workspace .large-view-overlay) .toast-container { top: auto; bottom: 64px; }
+/* 작은 창에서는 내비게이션을 포함한 화면 너비 안에서만 겹쳐 뜬다. 격자의 열 수는 그대로 둔다. */
+@media (max-width: 760px) {
+  :root[data-surface] .main-workspace:has(.gallery-workspace :is(.exif-sidebar, .large-view-overlay)) { z-index: 110; }
+  .gallery-workspace .exif-sidebar { position: fixed; bottom: 28px; }
+  .gallery-workspace .large-view-overlay { position: fixed; bottom: 28px; }
+}
+@media (hover: none) {
+  .gallery-workspace .card-hover-actions { opacity: 1; }
+  .gallery-workspace .gallery-card:hover { transform: none; }
+  .gallery-workspace .gallery-card:hover img { filter: none; }
+}
+@media (hover: hover) {
+  .gallery-workspace .gallery-card:not(:hover):not(:focus-within) .card-hover-actions { pointer-events: none; }
+}
+@media (max-width: 900px) {
+  .gallery-workspace .large-view-overlay { padding: 8px; }
+  .gallery-workspace .large-view-panel { width: 100%; }
+  .gallery-workspace .large-view-header { flex-wrap: wrap; gap: 6px; padding: 8px 12px; }
+  .gallery-workspace .large-actions { margin-left: auto; }
+}
+@media (max-width: 710px) {
+  .gallery-workspace .large-view-body { flex-direction: column; }
+  .gallery-workspace .large-exif {
+    width: 100%; max-width: 100%; max-height: 49%; padding: 12px 16px 54px;
+    border-left: none; border-top: 1px solid var(--border);
+  }
+  .gallery-workspace:has(.exif-sidebar) .batch-action-bar { left: 50%; max-width: calc(100% - 16px); bottom: 64px; }
+}
+@media (max-height: 550px) {
+  .gallery-workspace .exif-footer { padding: 9px 12px 52px; }
+  .gallery-workspace .exif-sidebar .main-apply-btn { height: 33px; }
+}
+@media (max-height: 410px) {
+  .gallery-workspace .exif-footer { display: flex; gap: 5px; }
+  .gallery-workspace .exif-footer .grid-2 { margin: 0; width: 58%; }
+  .gallery-workspace .exif-sidebar .main-apply-btn { width: 42%; height: 36px; }
+  .gallery-workspace .exif-sidebar .mini-action .icon { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gallery-workspace .gallery-card:hover { transform: none; }
+  .gallery-workspace .slide-enter-active, .gallery-workspace .slide-leave-active,
+  .gallery-workspace .fade-enter-active, .gallery-workspace .fade-leave-active { transition: none; }
+}
 .gallery-workspace .batch-count-pill {
   display: inline-flex;
   align-items: center;

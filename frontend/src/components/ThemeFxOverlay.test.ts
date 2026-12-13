@@ -142,7 +142,7 @@ describe('ThemeFxOverlay 컴포넌트', () => {
     mounted = mountFake(ThemeFxOverlay, { paused: false })
     attachCanvas(mounted.root)
     await Vue.nextTick()
-    for (const cls of ['map-action', 'map-mode', 'map-title', 'csel-display']) {
+    for (const cls of ['map-action', 'map-mode', 'map-title', 'csel-display', 'favorite-tap']) {
       const target = fakeElement(['button', cls])
       for (const fn of winListeners.pointerdown || []) fn({ button: 0, target, clientX: 90, clientY: 74 })
     }
@@ -161,6 +161,16 @@ describe('ThemeFxOverlay 컴포넌트', () => {
     expect(call[1]).toBe('cosmos')
     expect([call[2], call[3]]).toEqual([200, 120])
     expect(call[6]).toBeNull()
+  })
+
+  it('즐겨찾기는 별 위치에 축소된 효과를 한 번만 표시한다', async () => {
+    mounted = mountFake(ThemeFxOverlay, { paused: false })
+    attachCanvas(mounted.root)
+    await Vue.nextTick()
+    for (const fn of winListeners[themeFxParticles.THEME_FX_EVENT] || []) fn({ detail: { kind: 'favorite', x: 60, y: 32 } })
+    expect(spawnClickSpy).toHaveBeenCalledTimes(1)
+    const call = spawnClickSpy.mock.calls[0]
+    expect([call[1], call[2], call[3], call[5]]).toEqual(['cosmos', 60, 32, 0.64])
   })
 
   it('강조색 덮어쓰기를 클릭·축하 버스트에 넘긴다', async () => {

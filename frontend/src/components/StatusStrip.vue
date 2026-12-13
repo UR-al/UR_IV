@@ -25,6 +25,7 @@
       role="button"
       :tabindex="hasVram ? 0 : -1"
       :aria-disabled="!hasVram"
+      :aria-label="'VRAM ' + vramText + ' ' + vramWarnText"
       :title="hasVram ? vramTooltip : 'VRAM 정보 없음 — 백엔드가 값을 보내면 채워진다'"
       @click="clickVram"
       @keydown.enter.prevent="clickVram"
@@ -34,7 +35,8 @@
       <span class="ss-meter">
         <span class="ss-meter-fill" :class="vramLevel" :style="{ width: meterWidth }"></span>
       </span>
-      <span class="ss-val">{{ vramText }}</span>
+      <span class="ss-val ss-memory">{{ vramText }}</span>
+      <span class="ss-val ss-percent">{{ hasVram ? vram.pct + '%' : '—' }}</span>
       <span v-if="vramWarnText" class="ss-state" :class="vramLevel === 'critical' ? 'bad' : 'warn'">{{ vramWarnText }}</span>
     </div>
 
@@ -49,6 +51,7 @@
       tabindex="0"
       aria-haspopup="menu"
       :aria-expanded="activePopover === 'model'"
+      :aria-label="'모델 ' + modelText"
       :title="`${modelTitle}\n클릭하여 모델 빠른 작업 열기`"
       @click.stop="togglePopover('model', $event)"
       @keydown.enter.prevent="togglePopover('model', $event)"
@@ -418,11 +421,17 @@ onUnmounted(() => {
 /* 높이 28px 은 `.main-workspace { padding-bottom: 28px }` 와 짝이다. */
 .status-strip {
   position: fixed; bottom: 0; left: 0; right: 0; height: 28px; z-index: var(--z-chrome, 500);
-  display: flex; align-items: center; gap: var(--sp-5); padding: 0 var(--sp-4);
+  display: flex; align-items: center; gap: clamp(8px, 3vw - 10px, var(--sp-5));
+  padding: 0 clamp(8px, 2vw, var(--sp-4));
   background: var(--bg-primary); border-top: 1px solid var(--rule);
-  font-size: var(--fs-label); line-height: 1; white-space: nowrap; overflow: hidden;
+  font-size: var(--fs-label); line-height: 1; white-space: nowrap;
+  container-type: inline-size;
+  overflow: auto hidden;
+  scrollbar-width: none;
+  scroll-padding-inline: var(--sp-4);
 }
-.ss-item { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.status-strip::-webkit-scrollbar { display: none; }
+.ss-item { display: flex; align-items: center; gap: 8px; min-width: 0; flex-shrink: 0; }
 .ss-btn {
   cursor: pointer;
   padding: 4px 6px;
@@ -444,7 +453,7 @@ onUnmounted(() => {
 }
 
 .ss-sep { width: 1px; height: 12px; background: var(--rule); flex-shrink: 0; }
-.ss-right { margin-left: auto; display: flex; align-items: center; gap: var(--sp-4); min-width: 0; overflow: hidden; }
+.ss-right { margin-left: auto; display: flex; align-items: center; gap: var(--sp-4); flex-shrink: 0; }
 
 .ss-name { color: var(--text-primary); font-weight: var(--fw-bold); }
 .ss-host { color: var(--text-muted); }
@@ -458,6 +467,7 @@ onUnmounted(() => {
 .ss-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
 
 .ss-vram { cursor: default; }
+.ss-percent { display: none; }
 .ss-vram.live { cursor: pointer; }
 .ss-vram.live:hover .ss-val { color: var(--text-primary); }
 .ss-vram.live:hover .ss-meter-fill { filter: brightness(1.2); }
@@ -472,11 +482,37 @@ onUnmounted(() => {
 
 .ss-model { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 
-.ss-status { flex: 1 1 auto; min-width: 0; color: var(--text-secondary); font-size: var(--fs-meta); }
+.ss-status { flex: 1 1 auto; min-width: 64px; color: var(--text-secondary); font-size: var(--fs-meta); }
 .ss-status-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ss-status.success { color: var(--state-ok-fg); }
 .ss-status.warning { color: var(--state-warn-fg); }
 .ss-status.error { color: var(--state-alert-fg); font-weight: var(--fw-medium); }
+
+/* 확대율까지 반영한 표시줄 안쪽 폭에 맞춰 줄인다. 수치와 버튼이 겹치면 가로로 넘길 수 있다. */
+@container (max-width: 960px) {
+  .ss-host { display: none; }
+  .ss-name, .ss-model { max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
+  .ss-right { gap: 10px; }
+  .ss-item { gap: 5px; }
+  .ss-meter { width: 36px; }
+}
+@container (max-width: 700px) {
+  .ss-meter { display: none; }
+  .ss-model, .ss-name { max-width: 64px; }
+  .ss-right { gap: 7px; }
+}
+@container (max-width: 530px) {
+  .ss-name, .ss-model { display: none; }
+  .ss-right .ss-btn .ss-key { display: none; }
+  .ss-item { gap: 4px; }
+  .ss-right { gap: 5px; }
+  .ss-btn { margin-inline: -3px; padding-inline: 3px; }
+}
+@container (max-width: 425px) {
+  .ss-memory, .ss-right .ss-sep { display: none; }
+  .ss-percent { display: inline; }
+  .ss-right { gap: 9px; }
+}
 
 /* ── 상향 프로스트 팝오버 ── */
 .ss-popover {

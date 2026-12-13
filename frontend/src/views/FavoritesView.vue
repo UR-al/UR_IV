@@ -50,6 +50,7 @@
           :data-path="img"
           role="button" tabindex="0" :aria-label="filenameOf(img)"
           @focus="focusedPath = img"
+          @pointerenter="peek?.schedule($event, img)" @pointerleave="peek?.hide()"
           @click="onCardClick($event, img)"
           @keydown.enter.self.prevent="viewImage(img)"
           @keydown.space.self.prevent="viewImage(img)"
@@ -77,6 +78,7 @@
           <span v-if="mediaKind(img) !== 'image' || isAnimated(img)" class="media-kind-badge">
             {{ mediaLabel(img) }}
           </span>
+          <ReferenceButton v-if="isImage(img)" :path="img" :reference="referencePath" @act="referenceAction" />
           <div class="card-hover-actions">
             <button class="tiny-btn fav-active" @click.stop="removeFav(img)" title="즐겨찾기 제거" aria-label="즐겨찾기 제거"><Icon name="star" /></button>
             <button v-if="isImage(img)" class="tiny-btn" @click.stop="copyImageAndNotify(img)" title="복사" aria-label="복사"><Icon name="clipboard" /></button>
@@ -106,7 +108,9 @@
       </div>
     </section>
 
+    <ImagePeek ref="peek" />
     <!-- 별도 뷰어 창 (이미지 확대 + EXIF + 전송 버튼) — 이전 Favorites 방식 복원 -->
+    <Teleport to="body" v-if="mountedViewer">
     <transition name="fade">
       <div v-if="viewerData" class="viewer-overlay" role="dialog" aria-modal="true" aria-label="즐겨찾기 확대 보기" @mousedown.self="closeViewer">
         <div class="viewer-panel">
@@ -121,35 +125,8 @@
               <img v-else :src="versionedMediaUrl(viewerData.path)" />
             </div>
             <div class="viewer-info">
-              <div class="vi-size">{{ viewerData.mediaType }} · {{ viewerData.size }}</div>
-              <div v-if="viewerData.prompt" class="vi-section">
-                <div class="vi-head"><label>프롬프트</label></div>
-                <div class="vi-pre-wrap">
-                  <button class="vi-copy-float" @click="copySection(viewerData.prompt, 'Prompt')" title="Prompt 복사"><Icon name="clipboard" /></button>
-                  <pre class="selectable">{{ viewerData.prompt }}</pre>
-                </div>
-              </div>
-              <div v-if="viewerData.negative" class="vi-section">
-                <div class="vi-head"><label class="neg">네거티브</label></div>
-                <div class="vi-pre-wrap">
-                  <button class="vi-copy-float" @click="copySection(viewerData.negative, 'Negative')" title="Negative 복사"><Icon name="clipboard" /></button>
-                  <pre class="selectable">{{ viewerData.negative }}</pre>
-                </div>
-              </div>
-              <div v-if="viewerData.raw && !viewerData.prompt" class="vi-section">
-                <div class="vi-head"><label>원본</label></div>
-                <div class="vi-pre-wrap">
-                  <button class="vi-copy-float" @click="copySection(viewerData.raw, 'Raw')" title="Raw 복사"><Icon name="clipboard" /></button>
-                  <pre class="selectable">{{ viewerData.raw }}</pre>
-                </div>
-              </div>
-              <div v-if="viewerParams" class="vi-section">
-                <div class="vi-head"><label>파라미터</label></div>
-                <div class="vi-pre-wrap">
-                  <button class="vi-copy-float" @click="copySection(viewerParams, 'Parameters')" title="Parameters 복사"><Icon name="clipboard" /></button>
-                  <pre class="selectable">{{ viewerParams }}</pre>
-                </div>
-              </div>
+              <PictureHeader :data="viewerData" :reference="referencePath" @pin="pin" @compare="compareWith" />
+              <GenerationDetails v-if="isImage(viewerData.path)" v-model:tags="showTags" :data="viewerData" :baseline="baseline" />
               <div v-if="isImage(viewerData.path)" class="vi-actions-section">
                 <label class="vi-actions-label">보내기</label>
                 <div class="vi-send-grid">
@@ -176,6 +153,7 @@
         </div>
       </div>
     </transition>
+    </Teleport>
 
     <!-- Context Menu -->
     <transition name="pop">
@@ -277,7 +255,6 @@ import { getBackend, onBackendEvent } from '../bridge.js'
 import { requestAction } from '../stores/widgetStore.js'
 import { mediaUrl, thumbnailUrl, withUrlVersion } from '../utils/media.js'
 import { bumpMediaVersion, mediaVersion } from '../utils/mediaVersions'
-import { copyTextToClipboard } from '../utils/clipboard'
 // 이미지 복사 — 데스크톱은 호스트 Qt 클립보드, 웹은 이 브라우저 클립보드(호스트 PC 클립보드 금지)
 import { copyImageAndNotify } from '../utils/clipboardImageCopy'
 import { isImeComposing } from '../utils/imeComposition'
@@ -300,19 +277,12 @@ import QuickLookModal, { type QuickLookSendTarget } from '../components/QuickLoo
 import OrganicThemeBorder from '../components/OrganicThemeBorder.vue'
 import type { ActionName, ActionPayload, BackendEvent } from '../types/bridge'
 
-interface ViewerData {
-  filename?: string
-  path: string
-  mediaType?: string
-  size?: string
-  prompt?: string
-  negative?: string
-  raw?: string
-  params_line?: string
-  can_apply?: boolean
-  [k: string]: any
-}
-
+import { readGalleryMetadata, type PictureInfo as ViewerData } from '../utils/galleryMetadata'
+import { useImageReference } from '../composables/useImageReference'
+import GenerationDetails from '../components/gallery/GenerationDetails.vue'
+import PictureHeader from '../components/gallery/PictureHeader.vue'
+import ReferenceButton from '../components/gallery/ReferenceButton.vue'
+import ImagePeek from '../components/gallery/ImagePeek.vue'
 const images = ref<string[]>([])
 const isLoading = ref(true)
 
@@ -380,8 +350,10 @@ const batchActionBusy = ref(false)
 const batchBusy = computed(() => batchActionBusy.value || trash.busy.value)
 let batchSeq = 0
 let activeBatchReqId = ''
-const compareOpen = ref(false)
-const comparePaths = ref<[string, string]>(['', ''])
+const { referencePath, baseline, comparePaths, compareOpen, pin, referenceAction, compareWith } =
+  useImageReference(() => images.value, () => viewerData.value)
+const peek = ref<InstanceType<typeof ImagePeek>>()
+const showTags = ref(false)
 const quickLookOpen = ref(false)
 const quickLookIndex = ref(0)
 let isViewActive = true
@@ -512,6 +484,7 @@ function applyGalleryBatchResult(raw: unknown) {
       const next = replaceMediaPath(images.value, oldPath, newPath)
       if (next) images.value = next
       bumpMediaVersion(newPath)
+      if (isSameImagePath(referencePath.value, oldPath)) referencePath.value = newPath
       selection.renamePath(oldPath, newPath)
       exifSearchState.rename(oldPath, newPath)
       if (viewerData.value && isSameImagePath(viewerData.value.path, oldPath)) {
@@ -603,15 +576,13 @@ function onWindowKeyDown(e: KeyboardEvent) {
 
 // 중앙 모달 뷰어 (이전 Favorites 방식)
 const viewerData = ref<ViewerData | null>(null)
+const mountedViewer = ref(true)
 let viewerGen = 0
 function closeViewer() {
   viewerGen++
   viewerData.value = null
 }
 useModalLayer({ isOpen: () => !!viewerData.value, close: closeViewer })
-// 파라미터 표시 — core 가 만든 params_line(WebUI 는 원문 꼬리 그대로, 따옴표 보존)
-const viewerParams = computed(() => viewerData.value?.params_line || '')
-
 async function loadFavorites() {
   if (images.value.length === 0) isLoading.value = true
   const backend: any = await getBackend()
@@ -631,22 +602,14 @@ async function loadFavorites() {
 
 const viewImage = async (path: string) => {
   const gen = ++viewerGen
-  const basic: ViewerData = { path, filename: filenameOf(path), mediaType: mediaLabel(path), size: '—' }
-  // 영상·오디오는 Pillow 메타 슬롯으로 보내지 않는다
-  if (!isImage(path)) { viewerData.value = basic; return }
-  const backend: any = await getBackend()
+  peek.value?.hide()
+  const data = await readGalleryMetadata(path)
   if (gen !== viewerGen) return
-  if (!backend.getImageExif) { viewerData.value = basic; return }
-  backend.getImageExif(path, (json: string) => {
-    if (gen !== viewerGen) return
-    try {
-      const d = JSON.parse(json)
-      viewerData.value = d?.error ? basic : { ...basic, ...d, path, filename: basic.filename, mediaType: basic.mediaType }
-    } catch {
-      viewerData.value = basic
-    }
-  })
+  if (images.value.some(item => isSameImagePath(item, path))) viewerData.value = data
 }
+watch([() => viewerData.value?.path, () => mediaVersion(viewerData.value?.path)], ([path], [previous]) => {
+  if (path && path === previous && isImage(path)) void viewImage(path)
+})
 
 // 우클릭 메뉴 — 화면 밖 보정(composables/useContextMenu, Gallery·히스토리와 같은 규칙)
 const { menu: ctxMenu, menuEl: ctxMenuEl, style: ctxMenuStyle, open: showMenu, hide: hideMenu } =
@@ -680,13 +643,6 @@ const sendExifToT2I = () => {
 }
 const action = <K extends ActionName>(name: K, payload?: ActionPayload<K>) => requestAction(name, payload)
 
-// Qt 데스크톱·웹 단말 공통 클립보드(실제 성공일 때만 성공 알림)
-async function copySection(text: string, label: string) {
-  if (!text) return
-  const ok = await copyTextToClipboard(text)
-  requestAction('show_toast', { type: ok ? 'success' : 'error', msg: ok ? `${label} 복사됨` : '클립보드에 복사하지 못했습니다' })
-}
-
 let _imageRestoreUnsub: (() => void) | null = null
 let _imageDeleteUnsub: (() => void) | null = null
 let _galleryBatchUnsub: (() => void) | null = null
@@ -703,6 +659,7 @@ onMounted(() => {
 // 라우터가 <keep-alive> 로 감싸므로 탭을 다시 열어도 onMounted 는 안 돈다.
 // 최초 마운트 직후 onActivated 중복 로드는 firstActivate 로 건너뛴다.
 onActivated(() => {
+  mountedViewer.value = true
   isViewActive = true
   if (firstActivate) { firstActivate = false; fillViewport(); return }
   loadFavorites()
@@ -710,12 +667,15 @@ onActivated(() => {
 })
 onDeactivated(() => {
   paging.reset()
+  mountedViewer.value = false
+  viewerGen++
   isViewActive = false
   closeQuickLook()
   compareOpen.value = false
 })
 
 onUnmounted(() => {
+  viewerGen++
   isViewActive = false
   window.removeEventListener('keydown', onWindowKeyDown)
   if (_imageDeleteUnsub) _imageDeleteUnsub()
@@ -807,70 +767,16 @@ onUnmounted(() => {
   background: var(--bg-secondary);
   border-left: 1px solid var(--border);
 }
-.vi-size {
-  align-self: flex-start;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: var(--bg-button);
-  border: 1px solid var(--border);
-  color: var(--text-secondary);
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: var(--fs-label);
-  font-weight: var(--fw-bold);
+.viewer-info > * { flex-shrink: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .fade-enter-active, .fade-leave-active { transition: opacity 165ms ease; }
+  .fade-enter-from, .fade-leave-to { opacity: 0; }
 }
-.vi-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; min-height: 18px; }
-.vi-head label { color: var(--accent); font-size: var(--fs-label); font-weight: var(--fw-bold); letter-spacing: 0; margin: 0; }
-.vi-head label.neg { color: var(--state-alert-fg); }
-.vi-pre-wrap { position: relative; }
-.vi-copy-float {
-  position: absolute;
-  top: 7px;
-  right: 7px;
-  width: 30px;
-  height: 30px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--bg-button);
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  color: var(--text-primary);
-  font-size: 14px;
-  cursor: pointer;
-  opacity: 0.78;
-  backdrop-filter: blur(4px);
-  transition: opacity 150ms ease, background 150ms ease, border-color 150ms ease, color 150ms ease;
-  z-index: 2;
-}
-.vi-pre-wrap:hover .vi-copy-float { opacity: 0.95; }
-.vi-copy-float:hover {
-  opacity: 1 !important;
-  background: var(--bg-button-hover);
-  border-color: var(--accent);
-  color: var(--accent);
-}
-.vi-section {
-  background: color-mix(in srgb, var(--bg-card) 82%, transparent);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 10px 12px;
-}
-.vi-section pre {
-  color: var(--text-primary);
-  font-family: var(--font-mono);
-  font-size: var(--fs-meta);
-  line-height: 1.65;
-  white-space: pre-wrap;
-  word-break: normal;
-  overflow-wrap: break-word;
-  background: var(--bg-input);
-  border: 1px solid var(--border);
-  padding: 12px 44px 12px 14px;
-  border-radius: 8px;
-  margin: 0;
-  max-height: 340px;
-  overflow-y: auto;
+@media (max-width: 710px) {
+  .viewer-overlay { padding: 8px; }
+  .viewer-panel { width: 100%; height: 96%; }
+  .viewer-body { flex-direction: column; }
+  .viewer-info { width: 100%; max-width: none; max-height: 49%; padding: 12px 16px; border-left: none; border-top: 1px solid var(--border); }
 }
 .vi-actions-section {
   margin-top: auto;

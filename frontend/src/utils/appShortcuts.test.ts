@@ -116,7 +116,10 @@ describe('ESC', () => {
     const { deps, stack, handle } = setup({ isParamsPanelOpen: () => true })
     stack.open({ close: closeUnder })
     stack.open({ close: closeTop })
-    handle(key('Escape'))
+    const esc = key('Escape')
+    handle(esc)
+    // 확대 창이 즉시 내려가도 window의 갤러리 패널이 같은 Esc로 닫히면 안 된다.
+    expect(esc.defaultPrevented).toBe(true)
     expect(closeTop).toHaveBeenCalledTimes(1)
     expect(closeUnder).not.toHaveBeenCalled()
     expect(deps.closeParamsPanel).not.toHaveBeenCalled()

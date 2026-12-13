@@ -33,6 +33,7 @@ let mounted: Mounted | null = null
 function compileQuickLook() {
   return compileSfc(source, 'quick-look-modal-test', {
     '../composables/useModalLayer': modalLayer,
+    '../theme/themeFxParticles': { emitFavoriteFx: vi.fn() },
     '../utils/imeComposition': imeComposition,
     '../utils/imageDeleteResult': imageDeleteResult,
     '../utils/media.js': {

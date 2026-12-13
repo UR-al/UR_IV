@@ -242,12 +242,14 @@
         <div class="hist-scroll" v-scroll-memory="'history'">
           <div v-for="(img, index) in visibleHistory" :key="img" class="hist-card"
             tabindex="0" role="button" :aria-label="`히스토리 이미지 ${histPage * histPerPage + index + 1}`" :aria-pressed="currentImage === img"
-            @click="pickHistoryImage(img)"
-            @keydown.enter.prevent="pickHistoryImage(img)" @keydown.space.prevent="openHistoryQuickLook(img)"
+            :data-path="img" @click="pickHistoryImage(img)"
+            @pointerenter="historyPeek?.schedule($event, img)" @pointerleave="historyPeek?.hide()"
+            @keydown.enter.self.prevent="pickHistoryImage(img)" @keydown.space.self.prevent="openHistoryQuickLook(img)"
             @contextmenu.prevent="showHistoryMenu($event, img)"
             :class="{ selected: currentImage === img, blink: historyBlink && currentImage === img }"
             draggable="true" @dragstart="onDragStart($event, img)"
           >
+            <ReferenceButton v-if="isImage(img)" :path="img" :reference="historyReference" @act="historyReferenceAction" />
             <img :key="historyImageSrc(img)" :src="historyImageSrc(img)" alt="" decoding="async" />
           </div>
         </div>
@@ -256,7 +258,7 @@
         <Teleport to="body">
         <transition name="pop">
           <div v-if="ctxMenu.show" class="modern-ctx-menu" role="menu" aria-label="히스토리 이미지 메뉴" :style="ctxMenuStyle">
-            <div class="ctx-item" role="menuitem" tabindex="0" @click="ctxAddFavorite" @keydown.enter.prevent="ctxAddFavorite" @keydown.space.prevent="ctxAddFavorite"><Icon name="star" /> 즐겨찾기 추가</div>
+            <div class="ctx-item favorite-tap" role="menuitem" tabindex="0" @click="ctxAddFavorite" @keydown.enter.prevent="ctxAddFavorite" @keydown.space.prevent="ctxAddFavorite"><Icon name="star" /> 즐겨찾기 추가</div>
             <div class="ctx-item" role="menuitem" tabindex="0" @click="ctxSendI2I" @keydown.enter.prevent="ctxSendI2I" @keydown.space.prevent="ctxSendI2I"><Icon name="image" /> I2I로 보내기</div>
             <div class="ctx-item" role="menuitem" tabindex="0" @click="ctxSendInpaint" @keydown.enter.prevent="ctxSendInpaint" @keydown.space.prevent="ctxSendInpaint"><Icon name="palette" /> 인페인트로 보내기</div>
             <div class="ctx-item" role="menuitem" tabindex="0" @click="ctxSendEditor" @keydown.enter.prevent="ctxSendEditor" @keydown.space.prevent="ctxSendEditor"><Icon name="pencil" /> 에디터로 보내기</div>
@@ -304,6 +306,9 @@
     <LoraManagerModal v-if="showLoraModal" @close="showLoraModal = false" @add="onLoraAdd" @add-routed="onRoutedLoraAdd" />
     <CondPromptModal v-if="showCondModal" @close="showCondModal = false" />
     <BackendDiagnosticsModal v-if="showBackendDiagnostics" @close="showBackendDiagnostics = false" />
+    <ImagePeek v-if="showLeftPanel && !rightCollapsed" ref="historyPeek" />
+    <GalleryCompareModal v-if="historyComparing" :open="historyComparing" :before-path="historyPair[0]"
+      :after-path="historyPair[1]" @close="historyComparing = false" />
     <QuickLookModal
       :open="historyQuickLookOpen"
       :items="historyImages"
@@ -456,7 +461,7 @@ const { activeFamily, recent, bindWorkspace, openHubOnStart, restoreWorkspacePre
 import AmbientBackdrop from './components/AmbientBackdrop.vue'
 import ThemeOrnamentLayer from './components/ThemeOrnamentLayer.vue'
 import ThemeFxOverlay from './components/ThemeFxOverlay.vue'
-import { emitThemeFx } from './theme/themeFxParticles'
+import { emitThemeFx, emitFavoriteFx } from './theme/themeFxParticles'
 import BackendGate from './components/BackendGate.vue'
 import { viewMode, setViewMode } from './composables/useViewMode'
 import QuickDock from './components/dock/QuickDock.vue'
@@ -467,6 +472,11 @@ import CharFeatureOverrideModal from './components/CharFeatureOverrideModal.vue'
 import LoraManagerModal from './components/LoraManagerModal.vue'
 import CondPromptModal from './components/CondPromptModal.vue'
 import BackendDiagnosticsModal from './components/BackendDiagnosticsModal.vue'
+import { isImage } from './utils/mediaKind'
+import { useImageReference } from './composables/useImageReference'
+import GalleryCompareModal from './components/GalleryCompareModal.vue'
+import ImagePeek from './components/gallery/ImagePeek.vue'
+import ReferenceButton from './components/gallery/ReferenceButton.vue'
 import QuickLookModal, { type QuickLookSendTarget } from './components/QuickLookModal.vue'
 import ToggleSwitch from './components/ToggleSwitch.vue'
 import AutomationPanel from './components/AutomationPanel.vue'
@@ -527,6 +537,22 @@ const historyImages = ref<string[]>([])
 const histPage = ref(0)
 const histPerPage = 5
 const historyPanel = ref<HTMLElement | null>(null)
+const historyPeek = ref<InstanceType<typeof ImagePeek>>()
+const { referencePath: historyReference, compareOpen: historyComparing, comparePaths: historyPair,
+  referenceAction: historyReferenceAction } = useImageReference(() => historyImages.value)
+watch(showLeftPanel, visible => { if (!visible) historyComparing.value = false })
+
+async function revealHistoryResult(path: string) {
+  await nextTick()
+  if (!showLeftPanel.value || rightCollapsed.value || document.documentElement.dataset.uiMotion !== 'on'
+    || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const card = historyPanel.value?.querySelector<HTMLElement>('.hist-card')
+  if (card?.dataset.path !== path) return
+  card.querySelector('img')?.animate?.(
+    [{ opacity: .25, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }],
+    { duration: 240, easing: 'cubic-bezier(.2,.68,.25,1)' },
+  )
+}
 // 히스토리 카드 썸네일 — 목록 전체를 백엔드 캐시로 미리 만들어 위아래 페이지 넘김에 로딩이 없게 (useHistoryThumbs)
 const {
   srcFor: historyThumbSrc, ensure: ensureHistoryThumbs, setWidth: setPreviewThumbWidth,
@@ -888,7 +914,14 @@ function showHistoryMenu(e: MouseEvent, path: string) {
   ctxMenu.value = { show: true, x: e.clientX, y: e.clientY, path }
 }
 function hideCtxMenu() { ctxMenu.value.show = false }
-const ctxAddFavorite = () => { action('add_favorite', { path: ctxMenu.value.path }); hideCtxMenu() }
+const ctxAddFavorite = (event: Event) => {
+  const path = ctxMenu.value.path
+  if (requestAction('add_favorite', { path })) {
+    if (!historyFavoriteSet.value.has(path)) emitFavoriteFx(event.currentTarget)
+    historyFavoriteSet.value.add(path)
+  }
+  hideCtxMenu()
+}
 const ctxSendI2I = () => { action('send_to_i2i', { path: ctxMenu.value.path }); hideCtxMenu() }
 const ctxSendInpaint = () => { action('send_to_inpaint', { path: ctxMenu.value.path }); hideCtxMenu() }
 const ctxSendEditor = () => { action('send_to_editor', { path: ctxMenu.value.path }); hideCtxMenu() }
@@ -926,6 +959,7 @@ const _baseHistoryTrashKeydown = createHistoryTrashKeydownHandler({
   undo: () => historyTrash.undo(),
 })
 function onHistoryTrashKeydown(e: KeyboardEvent) {
+  if ((e.target as HTMLElement | null)?.closest('button')) return
   if (
     !e.defaultPrevented && !e.repeat && !e.isComposing && e.keyCode !== 229
     && e.key === ' ' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey
@@ -1220,6 +1254,7 @@ onMounted(async () => {
         // 덮어쓴 경로는 맨 앞으로 옮긴다(같은 경로가 두 번 있으면 v-for key 가 겹친다)
         if (overwritten) historyImages.value = historyImages.value.filter(p => p !== parsed.path)
         historyImages.value.unshift(parsed.path)  // 무제한 — 갯수 캡 제거
+        void revealHistoryResult(parsed.path)
         if (wasViewingLatest) {
           histPage.value = 0
         } else {
@@ -1529,7 +1564,9 @@ onMounted(async () => {
 .hist-card:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; }
 .side-panel.right:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .hist-card.selected { border-color: var(--accent); box-shadow: 0 0 12px var(--accent-dim); }
-.hist-card.selected.blink { animation: histBlink 1s ease-in-out infinite; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-ui-motion='off']) .hist-card.selected.blink { animation: histBlink 1s ease-in-out infinite; }
+}
 @keyframes histBlink {
   0%, 100% { border-color: var(--accent); box-shadow: 0 0 6px var(--accent-dim); }
   50% { border-color: var(--text-primary); box-shadow: 0 0 20px var(--accent); }

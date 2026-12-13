@@ -36,6 +36,10 @@
           </div>
 
           <div class="gc-header-actions">
+            <button type="button" class="gc-meta-toggle" :class="{ active: sideBySide }"
+              :aria-pressed="sideBySide" @click="sideBySide = !sideBySide">
+              <Icon name="layers" :size="14" /> {{ sideBySide ? '겹쳐 보기' : '나란히 보기' }}
+            </button>
             <button
               type="button"
               class="gc-meta-toggle"
@@ -60,7 +64,11 @@
 
         <div class="gc-body">
           <div class="gc-slider-stage">
-            <CompareSlider :before-src="leftUrl" :after-src="rightUrl" />
+            <div v-if="sideBySide" class="gc-pair">
+              <img :src="leftUrl" :alt="filenameOf(leftPath)" />
+              <img :src="rightUrl" :alt="filenameOf(rightPath)" />
+            </div>
+            <CompareSlider v-else :before-src="leftUrl" :after-src="rightUrl" />
           </div>
 
           <aside v-if="showDiff" class="gc-diff-pane" aria-label="메타데이터 차이">
@@ -87,21 +95,26 @@
               </div>
             </div>
 
-            <div class="gc-prompt-diff">
+            <p v-if="metaBefore?.unavailable || metaAfter?.unavailable" role="status" class="gc-prompt-same">
+              메타데이터를 읽지 못해 태그 차이를 표시할 수 없습니다.
+            </p>
+            <template v-else-if="!loadingMeta">
+            <div v-for="promptDiff in promptDiffs" :key="promptDiff.field" class="gc-prompt-diff">
               <div class="gc-prompt-diff-head">
-                <span class="gc-prompt-label">프롬프트 차이</span>
+                <span class="gc-prompt-label">{{ promptDiff.label }} 차이</span>
                 <span class="gc-prompt-summary">{{ promptDiff.summary }}</span>
               </div>
               <div v-if="promptDiff.onlyLeft.length || promptDiff.onlyRight.length" class="gc-prompt-chips selectable">
                 <span v-for="tok in promptDiff.onlyLeft" :key="`l-${tok}`" class="gc-tok gc-tok-left">− {{ tok }}</span>
                 <span v-for="tok in promptDiff.onlyRight" :key="`r-${tok}`" class="gc-tok gc-tok-right">+ {{ tok }}</span>
               </div>
-              <p v-else class="gc-prompt-same">두 이미지의 프롬프트 태그가 동일하거나 메타데이터가 없습니다.</p>
+              <p v-else class="gc-prompt-same">두 이미지의 {{ promptDiff.label }} 태그가 같거나 기록되지 않았습니다.</p>
               <button v-if="promptDiff.hidden" type="button" class="gc-meta-toggle gc-more-tags"
-                :aria-expanded="showAllTags" @click="showAllTags = !showAllTags">
-                {{ showAllTags ? '접기' : `태그 ${promptDiff.hidden}개 더 보기` }}
+                :aria-expanded="showAllTags[promptDiff.field]" @click="showAllTags[promptDiff.field] = !showAllTags[promptDiff.field]">
+                {{ showAllTags[promptDiff.field] ? '접기' : `태그 ${promptDiff.hidden}개 더 보기` }}
               </button>
             </div>
+            </template>
           </aside>
         </div>
       </div>
@@ -112,7 +125,6 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { getBackend } from '../bridge.js'
 import { useModalLayer } from '../composables/useModalLayer'
 import { isImeComposing } from '../utils/imeComposition'
 import { mediaUrl, withUrlVersion } from '../utils/media.js'
@@ -121,19 +133,7 @@ import { compareImageTags } from '../utils/promptDiff'
 import { filenameOf } from '../utils/mediaKind'
 import CompareSlider from './CompareSlider.vue'
 
-interface CompareExif {
-  size?: string
-  prompt?: string
-  negative?: string
-  params_line?: string
-  params?: {
-    model?: string
-    core?: string
-    generation?: string
-    [k: string]: unknown
-  } | null
-}
-
+import { readGalleryMetadata, metadataFields, type PictureInfo as CompareExif } from '../utils/galleryMetadata'
 const props = withDefaults(defineProps<{
   open: boolean
   beforePath?: string
@@ -176,72 +176,32 @@ function handleClose() {
 
 useModalLayer({ isOpen: () => props.open, close: handleClose })
 
-function readParamField(meta: CompareExif | null, key: string): string {
-  const line = meta?.params_line || ''
-  if (!line) return '—'
-  const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const m = line.match(new RegExp(`(?:^|,\\s*)${escaped}:\\s*([^,]+)`, 'i'))
-  return m ? m[1].trim() : '—'
-}
-
-function modelText(meta: CompareExif | null): string {
-  const direct = meta?.params?.model
-  if (typeof direct === 'string' && direct.trim()) return direct.trim()
-  return readParamField(meta, 'Model')
-}
-
 const metaRows = computed(() => {
-  const a = leftMeta.value
-  const b = rightMeta.value
-  const defs: Array<{ label: string; left: string; right: string }> = [
-    { label: '크기', left: a?.size || '—', right: b?.size || '—' },
-    { label: '모델', left: modelText(a), right: modelText(b) },
-    { label: '스텝', left: readParamField(a, 'Steps'), right: readParamField(b, 'Steps') },
-    { label: '샘플러', left: readParamField(a, 'Sampler'), right: readParamField(b, 'Sampler') },
-    { label: 'CFG', left: readParamField(a, 'CFG scale'), right: readParamField(b, 'CFG scale') },
-    { label: '시드', left: readParamField(a, 'Seed'), right: readParamField(b, 'Seed') },
-  ]
-  return defs.map(row => ({
-    ...row,
-    changed: row.left !== row.right,
-  }))
+  const a = leftMeta.value, b = rightMeta.value
+  const x = metadataFields(a), y = metadataFields(b)
+  const labels = { model: '모델', steps: '스텝', sampler: '샘플러', scheduler: '스케줄러', cfg: 'CFG', seed: '시드', lora: 'LoRA' }
+  const rows = (Object.keys(labels) as (keyof typeof labels)[])
+    .filter(key => x[key] || y[key])
+    .map(key => ({ label: labels[key], left: x[key] || '—', right: y[key] || '—' }))
+  rows.unshift({ label: '크기', left: a?.size || '—', right: b?.size || '—' })
+  return rows.map(row => ({ ...row, changed: row.left !== row.right }))
 })
 
+const sideBySide = ref(false)
 const tagLimit = 28
-const showAllTags = ref(false)
-const promptDiff = computed(() => {
-  const { same, removed, added } = compareImageTags(leftMeta.value?.prompt, rightMeta.value?.prompt)
+const showAllTags = ref({ prompt: false, negative: false })
+const promptDiffs = computed(() => (['prompt', 'negative'] as const).map(field => {
+  const { same, removed, added } = compareImageTags(leftMeta.value?.[field], rightMeta.value?.[field])
   const summary = removed.length || added.length
     ? `공통 ${same.length} · 이전만 ${removed.length} · 이후만 ${added.length}`
     : same.length ? `동일 (${same.length}개 태그)` : '메타데이터 없음'
   return {
-    summary,
+    summary, field, label: field === 'prompt' ? '프롬프트' : '네거티브',
     hidden: Math.max(0, removed.length - tagLimit) + Math.max(0, added.length - tagLimit),
-    onlyLeft: showAllTags.value ? removed : removed.slice(0, tagLimit),
-    onlyRight: showAllTags.value ? added : added.slice(0, tagLimit),
+    onlyLeft: showAllTags.value[field] ? removed : removed.slice(0, tagLimit),
+    onlyRight: showAllTags.value[field] ? added : added.slice(0, tagLimit),
   }
-})
-
-function fetchSingleExif(backend: any, path: string): Promise<CompareExif | null> {
-  return new Promise((resolve) => {
-    if (!path || !backend?.getImageExif) {
-      resolve(null)
-      return
-    }
-    try {
-      backend.getImageExif(path, (json: string) => {
-        try {
-          const parsed = JSON.parse(json)
-          resolve(parsed && !parsed.error ? parsed : null)
-        } catch {
-          resolve(null)
-        }
-      })
-    } catch {
-      resolve(null)
-    }
-  })
-}
+}))
 
 async function loadMetadata() {
   const gen = ++compareGen
@@ -250,11 +210,8 @@ async function loadMetadata() {
   if (!props.open || !props.beforePath || !props.afterPath) return
   loadingMeta.value = true
   try {
-    const backend: any = await getBackend()
-    if (gen !== compareGen) return
     const [a, b] = await Promise.all([
-      fetchSingleExif(backend, props.beforePath),
-      fetchSingleExif(backend, props.afterPath),
+      readGalleryMetadata(props.beforePath), readGalleryMetadata(props.afterPath),
     ])
     if (gen !== compareGen) return
     metaBefore.value = a
@@ -269,14 +226,16 @@ async function loadMetadata() {
 }
 
 watch(
-  () => [props.open, props.beforePath, props.afterPath] as const,
+  () => [props.open, props.beforePath, props.afterPath, mediaVersion(props.beforePath), mediaVersion(props.afterPath)] as const,
   ([isOpen]) => {
     swapped.value = false
-    showAllTags.value = false
+    showAllTags.value = { prompt: false, negative: false }
     if (isOpen) {
       void loadMetadata()
     } else {
       compareGen++
+      metaBefore.value = metaAfter.value = null
+      loadingMeta.value = false
     }
   },
   { immediate: true },
@@ -513,6 +472,9 @@ onBeforeUnmount(() => {
   background: var(--bg-primary);
 }
 
+.gc-pair { display: grid; grid-template-columns: 1fr 1fr; height: 100%; gap: 2px; }
+.gc-pair img { object-fit: contain; min-height: 0; min-width: 0; width: 100%; height: 100%; }
+.gc-diff-pane > * { flex-shrink: 0; }
 .gc-diff-pane {
   width: 360px;
   max-width: 38vw;
@@ -594,6 +556,7 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
+.gc-diff-row:not(.gc-diff-colheads) .gc-diff-val { white-space: normal; overflow-wrap: anywhere; user-select: text; }
 .gc-diff-row.changed .gc-diff-val {
   font-weight: var(--fw-bold);
 }
@@ -669,5 +632,21 @@ onBeforeUnmount(() => {
 .gc-fade-enter-from,
 .gc-fade-leave-to {
   opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .gc-fade-enter-active, .gc-fade-leave-active { transition: none; }
+}
+@media (max-width: 950px) {
+  .gc-title, .gc-swap-btn span { display: none; }
+  .gc-header { flex-wrap: wrap; gap: 6px; padding: 8px; }
+  .gc-header-actions { margin-left: auto; }
+}
+@media (max-width: 730px) {
+  .gc-header { flex-direction: column; align-items: stretch; }
+  .gc-body { flex-direction: column; }
+  .gc-diff-pane { width: auto; max-width: none; max-height: 45%; border-top: 1px solid var(--border); }
+  .gc-panel { width: 100%; height: 100%; }
+  .gc-overlay { padding: 7px; }
+  .gc-header-actions { gap: 4px; }
 }
 </style>
