@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from typing import Literal, Optional
 
 from .studio_adherence import CROSS_ATTN_MODES
+from .studio_lora_tags import MIX_NORMS
 from .studio_state import EXT_SCHEMA
 
 Fmt = Literal["label_value", "value", "basename", "joined", "empty"]
@@ -37,8 +38,11 @@ class AxisSpec:
     group: str = ""
 
 
-def _axis(id, label, kind, field, cost=0.0, fmt="label_value", choices=None, values=()) -> AxisSpec:
-    return AxisSpec(id, label, kind, field, cost, fmt, choices, tuple(values))
+def _axis(id, label, kind, field, cost=0.0, fmt="label_value", choices=None, values=(), switches=()) -> AxisSpec:
+    return AxisSpec(id, label, kind, field, cost, fmt, choices, tuple(values), tuple(switches))
+
+
+_MIX_ON = (("lora_mix.on", True),)
 
 
 AXES: tuple[AxisSpec, ...] = (
@@ -73,6 +77,15 @@ AXES: tuple[AxisSpec, ...] = (
     _axis("lora_cross_attn", "[LoRA] 교차 어텐션 제외", "choice", "lora_cross_attn", 0.5, values=CROSS_ATTN_MODES),
     # not Forge's (pack 1.28.0): the Routed LoRA card's artists per column (xyz_routed)
     _axis("routed_artist", "[Routed] 작가", "str", "routed", 0.5, "value"),
+    _axis("routed_limit", "[Routed] 상한", "float", "routed.limit", 0.5),
+    # LoRA Mix card settings & order-free DoRA multi-LoRA merge
+    _axis("lora_mix_on", "[LoRA Mix] 켜기", "bool", "lora_mix.on", 0.5),
+    _axis("lora_mix_norm", "[LoRA Mix] 정규화 방식", "choice", "lora_mix.norm", 0.5, values=MIX_NORMS, switches=_MIX_ON),
+    _axis("lora_mix_limit", "[LoRA Mix] 상한", "float", "lora_mix.limit", 0.5, switches=_MIX_ON),
+    _axis("lora_mix_equalize", "[LoRA Mix] ||ΔW|| 크기 맞춤", "bool", "lora_mix.equalize", 0.5, switches=_MIX_ON),
+    _axis("lora_mix_emphasis", "[LoRA Mix] 프롬프트 강조 → 비중", "bool", "lora_mix.emphasis", 0.5, switches=_MIX_ON),
+    _axis("lora_mix_fit", "[LoRA Mix] 항상 상한 맞춤 (fit)", "bool", "lora_mix.fit", 0.5, switches=_MIX_ON),
+    _axis("lora_mix_dora", "[DoRA] 순서 무관 합산", "bool", "lora_mix.order_free_dora", 0.5, switches=_MIX_ON),
 )
 
 EXT_COST = 0.2  # a model patch to redo, no file to load

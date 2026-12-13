@@ -2,6 +2,7 @@
 // JSON in the node's hidden `xyz` widget. The grid itself is shown in the result column's "XYZ 격자" tab.
 // Pure ES module: nothing runs at import (ComfyUI also loads this file as an extension).
 import { guardCanvasKeys, h, keepScroll, numberBox, optionItems, pill, select } from "./studio_dom.js";
+import { LORA_MIX_NORMS } from "./lora_mix_plan.js";
 import { extAxes } from "./studio_ext.js";
 import { CROSS_ATTN_MODES } from "./studio_logic.js";
 import { BLOCK_AXES, addBlockStyles, blockField } from "./xyz_blocks.js";
@@ -42,6 +43,15 @@ const FORGE_AXES = Object.freeze([
   ["lora_cross_attn", "[LoRA] 교차 어텐션 제외", "choice", null, CROSS_ATTN_MODES],
   // not Forge's (pack 1.28.0): the Routed LoRA card's artists per column (xyz_routed.py)
   ["routed_artist", "[Routed] 작가", "str", null],
+  ["routed_limit", "[Routed] 상한", "float", null],
+  // LoRA Mix card settings & order-free DoRA multi-LoRA merge
+  ["lora_mix_on", "[LoRA Mix] 켜기", "bool", null],
+  ["lora_mix_norm", "[LoRA Mix] 정규화 방식", "choice", null, LORA_MIX_NORMS],
+  ["lora_mix_limit", "[LoRA Mix] 상한", "float", null],
+  ["lora_mix_equalize", "[LoRA Mix] ||ΔW|| 크기 맞춤", "bool", null],
+  ["lora_mix_emphasis", "[LoRA Mix] 프롬프트 강조 → 비중", "bool", null],
+  ["lora_mix_fit", "[LoRA Mix] 항상 상한 맞춤 (fit)", "bool", null],
+  ["lora_mix_dora", "[DoRA] 순서 무관 합산", "bool", null],
 ].map(([id, label, kind, choices, values = []]) => Object.freeze({ id, label, kind, choices, values: [...values], group: "" })));
 
 export const XYZ_AXES = Object.freeze([...FORGE_AXES, ...extAxes().map(Object.freeze)]);

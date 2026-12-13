@@ -6,6 +6,7 @@ import hashlib
 import itertools
 import json
 import math
+import re
 from concurrent.futures import ThreadPoolExecutor
 
 # 샘플러 클래스 목록은 선택 화면·컴파일러와 한 곳에서 공유한다.
@@ -15,7 +16,22 @@ from core.comfy_node_classes import SAMPLER_NODES
 LABELS = {"steps": "Steps", "cfg_scale": "CFG Scale", "seed": "Seed", "width": "Width",
           "height": "Height", "sampler_name": "Sampler", "scheduler": "Scheduler", "model": "Model",
           "prompt_sr": "Prompt S/R", "negative_sr": "Negative S/R", "distilled_cfg_scale": "Shift",
-          "denoising_strength": "Hires denoising", "text_encoder": "Text Encoder"}
+          "denoising_strength": "Hires denoising", "text_encoder": "Text Encoder",
+          "routed_limit": "[Routed] 상한",
+          "lora_mix_on": "[LoRA Mix] 켜기",
+          "lora_mix_norm": "[LoRA Mix] 정규화 방식",
+          "lora_mix_limit": "[LoRA Mix] 상한",
+          "lora_mix_equalize": "[LoRA Mix] ||ΔW|| 크기 맞춤",
+          "lora_mix_emphasis": "[LoRA Mix] 프롬프트 강조 → 비중",
+          "lora_mix_fit": "[LoRA Mix] 항상 상한 맞춤 (fit)",
+          "lora_mix_dora": "[DoRA] 순서 무관 합산"}
+
+BOOL_CHOICES = ("True", "False")
+LORA_MIX_AXIS_KEYS = frozenset({
+    "lora_mix_on", "lora_mix_norm", "lora_mix_limit", "lora_mix_equalize",
+    "lora_mix_emphasis", "lora_mix_fit", "lora_mix_dora",
+})
+_PROMPT_LORA_TAG_RE = re.compile(r"<lora:([^:>]+):([^>]+)>", re.IGNORECASE)
 
 # ── Text Encoder 축 (sam-extra 0.34.0 의 Forge XYZ '[Modules] Text Encoder' 축과 같은 뜻) ─────────────────────────────
 # 칸마다 보통 생성이 쓸 모듈 목록에서 TE 만 그 파일로 바꾼다. VAE·그 밖의 모듈은 그대로다. 보통 생성이 쓸 목록은
@@ -50,7 +66,9 @@ TRANSIENT_MODULES_KEY = "_forge_modules_transient"
 BOUNDS = {"steps": (1, 150, "integer"), "cfg_scale": (1, 30, "number"),
           "seed": (-1, 2**32 - 1, "integer"), "width": (64, 4096, "integer"),
           "height": (64, 4096, "integer"), "distilled_cfg_scale": (0, 100, "number"),
-          "denoising_strength": (0, 1, "number")}
+          "denoising_strength": (0, 1, "number"),
+          "routed_limit": (0.1, 2.0, "number"),
+          "lora_mix_limit": (0.05, 4.0, "number")}
 MAX_JOBS = 256
 KREA2_NOTE = "Krea2 전용 생성은 일반 XYZ 샘플링 축을 사용하지 않습니다."
 
@@ -82,8 +100,8 @@ def _axis(key, spec=None, *, choices=None, source=""):
     for candidate in (spec.get("maximum", spec.get("max")),):
         if isinstance(candidate, (int, float)):
             high = min(high, candidate)
-    return {**result, "type": kind, "min": low, "max": high,
-            "step": 8 if key in {"width", "height"} else (1 if kind == "integer" else 0.1)} if low <= high else None
+    step = 8 if key in {"width", "height"} else (0.05 if key in {"routed_limit", "lora_mix_limit"} else (1 if kind == "integer" else 0.1))
+    return {**result, "type": kind, "min": low, "max": high, "step": step} if low <= high else None
 
 
 def text_encoder_axis(text_encoders, *, source):
@@ -243,6 +261,21 @@ def comfy_capabilities(schema, *, workflow=None, hires=False, family="standard",
     if te_axis:
         axes.append(te_axis)
         notes.append(TEXT_ENCODER_NOTE)
+    if not workflow and "AIStudioLoraStack" in schema:
+        stack_fields = _fields(schema, "AIStudioLoraStack")
+        norm_def = stack_fields.get("mix_norm")
+        norm_choices = norm_def[0] if isinstance(norm_def, (list, tuple)) and norm_def and isinstance(norm_def[0], list) else ["l2", "l1", "off"]
+        limit_spec = stack_fields.get("mix_limit", [None, {}])
+        limit_meta = limit_spec[1] if isinstance(limit_spec, (list, tuple)) and len(limit_spec) > 1 and isinstance(limit_spec[1], dict) else {}
+        axes.append(_axis("routed_limit", {"min": 0.1, "max": 2.0}, source="AIStudioLoraStack routed cap"))
+        axes.append(_axis("lora_mix_on", choices=BOOL_CHOICES, source="AIStudioLoraStack mix"))
+        axes.append(_axis("lora_mix_norm", choices=norm_choices, source="AIStudioLoraStack.mix_norm"))
+        axes.append(_axis("lora_mix_limit", limit_meta, source="AIStudioLoraStack.mix_limit"))
+        axes.append(_axis("lora_mix_equalize", choices=BOOL_CHOICES, source="AIStudioLoraStack.mix_equalize"))
+        axes.append(_axis("lora_mix_emphasis", choices=BOOL_CHOICES, source="AIStudioLoraStack.mix_emphasis"))
+        axes.append(_axis("lora_mix_fit", choices=BOOL_CHOICES, source="AIStudioLoraStack.mix_fit"))
+    if not workflow and "ForgeNeoDoraInferenceMode" in schema:
+        axes.append(_axis("lora_mix_dora", choices=BOOL_CHOICES, source="ForgeNeoDoraInferenceMode.multi_lora"))
     return {"axes": axes, "unsupported": [], "notes": notes}
 
 
@@ -329,7 +362,45 @@ def fetch_capabilities(backend, kind, *, hires=False, family="standard", text_en
     return result
 
 
-def build_jobs(base_payload, model, axes, capability, *, text_encoders=(), forge_modules=None):
+def _sync_prompt_lora_mix(prompt: str, mix_cfg: dict, lora_entries=None) -> str:
+    """Keep `<lora:...>` tags in `prompt` synchronized with `mix_cfg` (attaching or stripping `:mix=<group>`)."""
+    from core.lora_mix import DEFAULT_GROUP, sanitize_mix_group
+
+    mix_on = bool(mix_cfg.get("on"))
+    apply_all = mix_cfg.get("apply_all") is not False
+    entry_groups: dict[str, str] = {}
+    for entry in lora_entries or ():
+        if isinstance(entry, dict):
+            name = str(entry.get("name") or "").strip().casefold()
+            grp = sanitize_mix_group(entry.get("mixGroup"))
+            if name and grp:
+                entry_groups[name] = grp
+
+    def rewrite(match: re.Match) -> str:
+        name, rest = match.group(1), match.group(2)
+        parts = rest.split(":")
+        if any(part.lower().startswith("rc=") for part in parts):
+            return match.group(0)
+        explicit_mix = next((part for part in parts if part.lower().startswith("mix=")), "")
+        clean_parts = [part for part in parts if not part.lower().startswith("mix=")]
+        if not mix_on:
+            return f"<lora:{name}:{':'.join(clean_parts)}>"
+        override = entry_groups.get(name.strip().casefold(), "")
+        if override == "off":
+            return f"<lora:{name}:{':'.join(clean_parts)}>"
+        if override:
+            return f"<lora:{name}:{':'.join(clean_parts + [f'mix={override}'])}>"
+        if explicit_mix:
+            return f"<lora:{name}:{':'.join(clean_parts + [explicit_mix])}>"
+        if apply_all:
+            return f"<lora:{name}:{':'.join(clean_parts + [f'mix={DEFAULT_GROUP}'])}>"
+        return f"<lora:{name}:{':'.join(clean_parts)}>"
+
+    return _PROMPT_LORA_TAG_RE.sub(rewrite, str(prompt or ""))
+
+
+def build_jobs(base_payload, model, axes, capability, *, text_encoders=(), forge_modules=None,
+               lora_entries=None, routed_state=None, lora_mix_state=None):
     """Validate a bounded Cartesian product and preserve the full generation snapshot.
 
     ``text_encoders``: 지금 앱 TE 선택(TE 칩 값 — base_payload 의 forge_additional_modules 중 TE 칸). Text Encoder 축이 그
@@ -391,6 +462,14 @@ def build_jobs(base_payload, model, axes, capability, *, text_encoders=(), forge
         elif picked and forge_modules is not None:
             forge_te_cell_modules(forge_modules, encoders_of(definition), picked[0])   # Forge 목록에 TE 가 둘 이상이면
         normalized.append({"id": key, "label": definition["label"], "search": axis.get("search"), "values": checked})
+    used_ids = {axis["id"] for axis in normalized}
+    has_mix_axis = bool(used_ids & LORA_MIX_AXIS_KEYS)
+    has_routed_limit = "routed_limit" in used_ids
+    if has_routed_limit:
+        card = routed_state if isinstance(routed_state, dict) else None
+        active_files = [f for f in (card.get("files") or ()) if isinstance(f, dict) and f.get("on")] if card else []
+        if not card or not card.get("on") or not active_files:
+            raise ValueError("[Routed] 상한: Routed LoRA 카드를 켜고 파일을 추가한 뒤 실행하세요")
     jobs = []
     text_encoder_axis_used = any(axis["id"] == TEXT_ENCODER for axis in normalized)
     encoders = encoders_of(definitions[TEXT_ENCODER]) if text_encoder_axis_used and forge_current else []
@@ -400,13 +479,37 @@ def build_jobs(base_payload, model, axes, capability, *, text_encoders=(), forge
             payload[TRANSIENT_MODULES_KEY] = True
         selected_model = model
         metadata = {}
+        cell_mix = None
+        if has_mix_axis:
+            from core.lora_mix import normalize_lora_mix
+            seed_mix = lora_mix_state if isinstance(lora_mix_state, dict) else payload.get("_lora_mix")
+            cell_mix = normalize_lora_mix(seed_mix)
+            if "lora_mix_on" not in used_ids:
+                cell_mix["on"] = True
+        cell_routed_limit = None
+        pending_sr: list[tuple[str, str, str]] = []
         for axis, value in zip(normalized, values):
             key = axis["id"]
             if key in {"prompt_sr", "negative_sr"}:
-                field = "prompt" if key == "prompt_sr" else "negative_prompt"
-                payload[field] = str(payload.get(field, "")).replace(axis["search"], value)
+                pending_sr.append((key, axis["search"], value))
             elif key == "model":
                 selected_model = value
+            elif key == "routed_limit":
+                cell_routed_limit = float(value)
+            elif key == "lora_mix_on" and cell_mix is not None:
+                cell_mix["on"] = (value == "True")
+            elif key == "lora_mix_norm" and cell_mix is not None:
+                cell_mix["norm"] = str(value)
+            elif key == "lora_mix_limit" and cell_mix is not None:
+                cell_mix["limit"] = float(value)
+            elif key == "lora_mix_equalize" and cell_mix is not None:
+                cell_mix["equalize"] = (value == "True")
+            elif key == "lora_mix_emphasis" and cell_mix is not None:
+                cell_mix["emphasis"] = (value == "True")
+            elif key == "lora_mix_fit" and cell_mix is not None:
+                cell_mix["fit"] = (value == "True")
+            elif key == "lora_mix_dora" and cell_mix is not None:
+                cell_mix["order_free_dora"] = (value == "True")
             elif key == TEXT_ENCODER and forge_current:
                 # 목록은 싣지 않는다 — 모듈 키가 없어야 Forge 의 목록을 쓰는 보통 생성과 같다. WebUI 백엔드가 칸을 보낼 때
                 # Forge 의 목록에서 TE 만 바꾼다('Use current' = 그 목록 그대로 — 앞 칸이 바꿔 둔 TE 를 되돌린다)
@@ -430,6 +533,26 @@ def build_jobs(base_payload, model, axes, capability, *, text_encoders=(), forge
             else:
                 payload[key] = value
             metadata[axis["label"]] = value
+        if cell_routed_limit is not None and isinstance(routed_state, dict):
+            from core.routed_lora import apply_routed_card_to_prompt
+            updated_card = {**copy.deepcopy(routed_state), "limit": cell_routed_limit}
+            new_prompt, _, summary = apply_routed_card_to_prompt(
+                str(payload.get("prompt", "")), [], updated_card, is_anima=True,
+            )
+            payload["prompt"] = new_prompt
+            if summary:
+                payload["_routed_summary"] = summary
+        if cell_mix is not None:
+            from core.lora_mix import normalize_lora_mix
+            cell_mix = normalize_lora_mix(cell_mix)
+            payload["prompt"] = _sync_prompt_lora_mix(str(payload.get("prompt", "")), cell_mix, lora_entries)
+            if cell_mix["on"]:
+                payload["_lora_mix"] = cell_mix
+            else:
+                payload.pop("_lora_mix", None)
+        for sr_key, sr_search, sr_value in pending_sr:
+            field = "prompt" if sr_key == "prompt_sr" else "negative_prompt"
+            payload[field] = str(payload.get(field, "")).replace(sr_search, sr_value)
         payload["_xyz_info"] = {"axes": metadata, "label": ", ".join(f"{k}={v}" for k, v in metadata.items())}
         payload["_xyz_model"] = selected_model
         jobs.append(payload)

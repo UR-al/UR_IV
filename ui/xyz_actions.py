@@ -197,7 +197,10 @@ class XYZActionsMixin:
             try:
                 jobs = build_jobs(base, self.model_combo.currentText(), payload.get("axes"), cached["data"],
                                   text_encoders=self._xyz_text_encoder_selection(),
-                                  forge_modules=cached.get("forge_modules"))
+                                  forge_modules=cached.get("forge_modules"),
+                                  lora_entries=getattr(self, "_vue_lora_entries", None),
+                                  routed_state=getattr(self, "_vue_routed_lora", None),
+                                  lora_mix_state=getattr(self, "_vue_lora_mix", None))
             except ForgeTextEncoderListError as exc:
                 if forge_reread is None:
                     # 읽어 둔 목록이 낡았을 수 있다 — 지금 목록으로 다시 본 뒤 답한다(이 클릭은 아직 답하지 않는다)

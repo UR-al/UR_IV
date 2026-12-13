@@ -313,6 +313,101 @@ class XYZCapabilityTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             fetch_capabilities(object(), "invokeai", family="krea2")
 
+    def test_lora_mix_and_routed_limit_axes_advertise_build_and_compile(self):
+        from core.comfy_workflow_compiler import ComfyWorkflowCompiler
+        from core.xyz_capabilities import build_jobs
+
+        schema = {name: {"input": {"required": {}}} for name in (
+            "KSampler", "ForgeNeoKSamplerCNS", "ForgeNeoLatentInput", "CheckpointLoaderSimple",
+            "CLIPTextEncode", "EmptyLatentImage", "VAEDecode", "SaveImage", "PreviewImage",
+            "AIStudioLoraStack", "ForgeNeoDoraInferenceMode",
+        )}
+        schema["CheckpointLoaderSimple"]["input"]["required"]["ckpt_name"] = [["anima-2.9b.safetensors"]]
+        schema["KSampler"]["input"]["required"]["steps"] = ["INT", {"min": 1, "max": 100}]
+        schema["AIStudioLoraStack"]["input"]["optional"] = {
+            "mix_norm": [["l2", "l1", "off"]],
+            "mix_limit": ["FLOAT", {"min": 0.05, "max": 4.0, "step": 0.05}],
+            "mix_equalize": ["BOOLEAN"],
+            "mix_emphasis": ["BOOLEAN"],
+            "mix_fit": ["BOOLEAN"],
+        }
+
+        cap = comfy_capabilities(schema)
+        axis_ids = {axis["id"] for axis in cap["axes"]}
+        self.assertTrue({
+            "routed_limit", "lora_mix_on", "lora_mix_norm", "lora_mix_limit",
+            "lora_mix_equalize", "lora_mix_emphasis", "lora_mix_fit", "lora_mix_dora",
+        } <= axis_ids)
+
+        # 1) LoRA Mix False vs True + limit/equalize/dora compilation
+        base = {"prompt": "1girl, <lora:artist_a:1.00>, <lora:artist_b:0.80>", "width": 512, "height": 512, "seed": 42}
+        toggle_jobs = build_jobs(
+            base, "anima-2.9b.safetensors",
+            [{"id": "lora_mix_on", "values": ["False", "True"]}],
+            cap,
+            lora_entries=[{"name": "artist_a", "mixGroup": ""}, {"name": "artist_b", "mixGroup": "char"}],
+        )
+        self.assertNotIn("_lora_mix", toggle_jobs[0])
+        self.assertEqual(toggle_jobs[0]["prompt"], "1girl, <lora:artist_a:1.00>, <lora:artist_b:0.80>")
+        self.assertTrue(toggle_jobs[1]["_lora_mix"]["on"])
+        self.assertEqual(
+            toggle_jobs[1]["prompt"],
+            "1girl, <lora:artist_a:1.00:mix=style>, <lora:artist_b:0.80:mix=char>",
+        )
+
+        # Setting axes auto-enable LoRA Mix even when base had it off, and compile into AIStudioLoraStack + DoRA
+        grid_jobs = build_jobs(
+            base, "anima-2.9b.safetensors",
+            [
+                {"id": "lora_mix_limit", "values": [1.0, 1.5]},
+                {"id": "lora_mix_equalize", "values": ["False", "True"]},
+                {"id": "lora_mix_dora", "values": ["True", "False"]},
+            ],
+            cap,
+        )
+        self.assertEqual(len(grid_jobs), 8)
+        g_with_dora = ComfyWorkflowCompiler(schema).compile("txt2img", "anima-2.9b.safetensors", grid_jobs[6])
+        stack_node = next(n["inputs"] for n in g_with_dora.values() if n["class_type"] == "AIStudioLoraStack")
+        self.assertEqual(stack_node["mix_limit"], 1.5)
+        self.assertIs(stack_node["mix_equalize"], True)
+        self.assertTrue(any(n["class_type"] == "ForgeNeoDoraInferenceMode" for n in g_with_dora.values()))
+
+        g_no_dora = ComfyWorkflowCompiler(schema).compile("txt2img", "anima-2.9b.safetensors", grid_jobs[7])
+        self.assertFalse(any(n["class_type"] == "ForgeNeoDoraInferenceMode" for n in g_no_dora.values()))
+
+        # 2) Routed cap limit axis refuses when card off, and updates rc=1 coefficients per cell when card on
+        with self.assertRaises(ValueError):
+            build_jobs(base, "anima-2.9b.safetensors", [{"id": "routed_limit", "values": [1.0, 1.5]}], cap)
+
+        routed_card = {
+            "on": True,
+            "cap": "auto",
+            "limit": 1.0,
+            "files": [{
+                "on": True,
+                "name": "multi7-000015",
+                "strength": 1.0,
+                "shared": "auto",
+                "artists": {"@enaa97": 1.0, "@oro9": 1.0},
+                "meta": {
+                    "triggers": ["@enaa97", "@taesol9743", "@oro9"],
+                    "labels": ["ena", "taesol", "oro9"],
+                    "strip_trigger": True,
+                    "run": "multi7",
+                    "parents": [],
+                },
+            }],
+        }
+        routed_jobs = build_jobs(
+            {"prompt": "1girl, <lora:multi7-000015:1:rc=1:sh=1:mf=1:e0=0.707107:e2=0.707107>", "width": 512, "height": 512, "seed": 7},
+            "anima-2.9b.safetensors",
+            [{"id": "routed_limit", "values": [1.0, 1.5]}],
+            cap,
+            routed_state=routed_card,
+        )
+        self.assertNotEqual(routed_jobs[0]["prompt"], routed_jobs[1]["prompt"])
+        self.assertIn("e0=1:e2=1", routed_jobs[1]["prompt"])
+
 
 if __name__ == "__main__":
     unittest.main()

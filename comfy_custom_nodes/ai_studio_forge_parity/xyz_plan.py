@@ -44,8 +44,9 @@ from .studio_lora_tags import parse_lora_tags, resolve_lora_name
 from .studio_camera import without_camera
 from .studio_routed import without_routed
 from .studio_choices import unet_family
-from .studio_state import (ATTENTION_MODES, EXT_SCHEMA, NEGATIVE_SWITCH, effective_negative, effective_prompt, generation_size,
-                           inpaint_by_detailer, normalize_state, single_prompt, without_pair_words)
+from .studio_state import (ATTENTION_MODES, EXT_SCHEMA, NEGATIVE_SWITCH, effective_mix_group, effective_negative,
+                           effective_prompt, generation_size, inpaint_by_detailer, normalize_state, single_prompt,
+                           without_pair_words)
 from .studio_wildcards import expand_state, uses_wildcards
 from . import xyz_lora, xyz_routed
 from .xyz_axes import AxisSpec, axis_by_id, ext_key
@@ -197,6 +198,8 @@ def _check_adherence(base: dict, axes: list[_Axis], families: dict) -> None:
         if axis.spec.id == "lora_base" and inpaint_by_detailer(base):
             raise _PlanError(f"{axis.spec.label}: 인페인트는 메인 샘플러를 안 써서 듣지 않음")
         if axis.spec.id == "lora_cross_attn" and _model_family(family) != "anima":
+            raise _PlanError(f"{axis.spec.label}: 이 모델 계열에서는 못 씀")
+        if axis.spec.id == "routed_limit" and _model_family(family) != "anima":
             raise _PlanError(f"{axis.spec.label}: 이 모델 계열에서는 못 씀")
         if key == "emphasis" and family == "3.8b":
             raise _PlanError(f"{axis.spec.label}: 3.8B 에서는 듣지 않음")
@@ -429,6 +432,37 @@ def _refusal(errors, axes) -> list:
     return [*errors, xyz_lora.NOT_MADE] if lora_axis else list(errors)
 
 
+_CELL_LORA_TAG = re.compile(r"<lora:([^:>]+):([^>]+)>")
+_LORA_MIX_AXIS_IDS = frozenset({
+    "lora_mix_on", "lora_mix_norm", "lora_mix_limit", "lora_mix_equalize",
+    "lora_mix_emphasis", "lora_mix_fit", "lora_mix_dora",
+})
+
+
+def _sync_cell_lora_mix(cell: dict) -> None:
+    """Keep baked `<lora:...>` tags in `cell['prompt']` aligned with `cell['lora_mix']` across XYZ columns."""
+    mix = cell.get("lora_mix") or {}
+    mix_on = bool(mix.get("on"))
+
+    def rewrite(match: re.Match) -> str:
+        name, rest = match.group(1), match.group(2)
+        parts = rest.split(":")
+        if any(part.lower().startswith("rc=") for part in parts):
+            return match.group(0)
+        explicit_mix = next((part for part in parts if part.lower().startswith("mix=")), "")
+        clean_parts = [part for part in parts if not part.lower().startswith("mix=")]
+        if not mix_on:
+            return f"<lora:{name}:{':'.join(clean_parts)}>"
+        override = (mix.get("groups") or {}).get(name.strip(), "")
+        if explicit_mix and not override:
+            return f"<lora:{name}:{':'.join(clean_parts + [explicit_mix])}>"
+        group = effective_mix_group(name, mix)
+        suffix = [f"mix={group}"] if group else []
+        return f"<lora:{name}:{':'.join(clean_parts + suffix)}>"
+
+    cell["prompt"] = _CELL_LORA_TAG.sub(rewrite, cell.get("prompt") or "")
+
+
 def _expand_wildcards(cells: list, wildcards, rng: random.Random) -> list:
     missing: list = []
     for cell in cells:
@@ -453,14 +487,22 @@ def plan_xyz(state: dict, axes: list, options: dict, *, rng: random.Random, fami
     try:
         parsed = _read_axes(axes)
         routed_axis = sum(axis.spec.id == xyz_routed.AXIS_ID for axis in parsed)
+        routed_limit_axis = any(axis.spec.id == "routed_limit" for axis in parsed)
+        keep_routed = bool(routed_axis or routed_limit_axis)
+        has_mix_axis = any(axis.spec.id in _LORA_MIX_AXIS_IDS for axis in parsed)
         if routed_axis > 1:
             raise _PlanError("[Routed] 작가: 한 축에만 쓸 수 있어요")
         base = normalize_state(state)
-        # "[Routed] 작가": the cells keep the card on and add its tags themselves, so the other axes see the prompt
-        # without them (the card runs' rows and typed tags still leave)
-        prompt = effective_prompt(base, card_additions=not routed_axis)
-        if routed_axis:
+        # "[Routed] 작가" / "[Routed] 상한": the cells keep the card on and add its tags themselves, so the other axes
+        # see the prompt without them (the card runs' rows and typed tags still leave)
+        prompt = effective_prompt(base, card_additions=not keep_routed)
+        if keep_routed:
             xyz_routed.check_other_axes(base, [xyz_lora.base_lora(axis.block) for axis in parsed if axis.spec.id == "lora"])
+        if routed_limit_axis:
+            card = base.get("routed") or {}
+            live_files = [f for f in card.get("files") or [] if f.get("on") and f.get("meta", {}).get("triggers")]
+            if not card.get("on") or not live_files:
+                raise _PlanError("[Routed] 상한: Routed LoRA 카드를 켜고 routed 파일을 넣어 주세요")
         base.update(negative=effective_negative(base), **{NEGATIVE_SWITCH: True})
         _expand_lora_axes(parsed, prompt, base["negative"], loras, lora_epoch)
         counts = {letter: len(axis.values) for letter, axis in zip(LETTERS, parsed)}
@@ -482,7 +524,7 @@ def plan_xyz(state: dict, axes: list, options: dict, *, rng: random.Random, fami
         if routed_axis:  # the cells keep the card on, each with its column's artists (xyz_routed)
             xyz_routed.check_columns(base, next(values for axis, values in zip(parsed, resolved)
                                                 if axis.spec.id == xyz_routed.AXIS_ID))
-        else:
+        elif not keep_routed:
             base = without_routed(base)  # and the Routed card's tags and packed triggers (pack 1.28.0)
         searches = [values[0] if axis.spec.id == "prompt_sr" else None for axis, values in zip(parsed, resolved)]
         find_file = xyz_lora.file_finder(_lora_file_list(loras)()) if any(axis.spec.id == "lora" for axis in parsed) else None
@@ -496,6 +538,8 @@ def plan_xyz(state: dict, axes: list, options: dict, *, rng: random.Random, fami
                             _set_path(cell, path, switch)
                     for axis, values, search, i in zip(parsed, resolved, searches, (ix, iy, iz)):
                         _apply(cell, axis, values[i], search)
+                    if has_mix_axis:
+                        _sync_cell_lora_mix(cell)
                     if find_file:
                         picked = [values[i] for axis, values, i in zip(parsed, resolved, (ix, iy, iz)) if axis.spec.id == "lora"]
                         xyz_lora.check_cell(cell, picked, find_file)

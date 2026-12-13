@@ -152,6 +152,58 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(plan.errors, [])
         self.assertEqual(plan.cells[0].state["routed"]["files"][1]["artists"], {})
 
+    def test_routed_limit_axis_keeps_card_live_and_varies_cap_per_cell(self):
+        state = _state(files=[_file(artists={"@enaa97": 1.0, "@oro9": 1.0})])
+        plan = _plan(state, ("routed_limit", "1.0, 1.5"))
+        self.assertEqual(plan.errors, [])
+        self.assertEqual([c.state["routed"]["limit"] for c in plan.cells], [1.0, 1.5])
+        first_prompt = effective_prompt(plan.cells[0].state)
+        second_prompt = effective_prompt(plan.cells[1].state)
+        self.assertNotEqual(first_prompt, second_prompt)
+        self.assertIn("e0=1:e2=1", second_prompt)  # L2(1, 1) = 1.414 <= 1.5 -> uncapped
+
+    def test_lora_mix_axes_auto_enable_and_sync_mix_tags_across_columns(self):
+        base = {
+            "prompt": "1girl",
+            "unet": ANIMA,
+            "seed": 5,
+            "loras": [
+                {"on": True, "name": "artist_a", "strength": 1.0},
+                {"on": True, "name": "artist_b", "strength": 0.8},
+            ],
+            "lora_mix": {"on": False, "norm": "l2", "limit": 1.0, "groups": {}},
+        }
+        # 1) [LoRA Mix] 켜기: False vs True
+        toggle_plan = _plan(base, ("lora_mix_on", "False, True"))
+        self.assertEqual(toggle_plan.errors, [])
+        self.assertFalse(toggle_plan.cells[0].state["lora_mix"]["on"])
+        self.assertEqual(toggle_plan.cells[0].state["prompt"], "1girl <lora:artist_a:1> <lora:artist_b:0.8>")
+        self.assertTrue(toggle_plan.cells[1].state["lora_mix"]["on"])
+        self.assertEqual(
+            toggle_plan.cells[1].state["prompt"],
+            "1girl <lora:artist_a:1:mix=style> <lora:artist_b:0.8:mix=style>",
+        )
+
+        # 2) [LoRA Mix] 상한 + [LoRA Mix] ||ΔW|| 크기 맞춤 (starting from lora_mix.on=False!)
+        grid = _plan(base, ("lora_mix_limit", "1.0, 1.5"), ("lora_mix_equalize", "False, True"))
+        self.assertEqual(grid.errors, [])
+        self.assertEqual(len(grid.cells), 4)
+        for cell in grid.cells:
+            self.assertTrue(cell.state["lora_mix"]["on"])
+            self.assertIn("<lora:artist_a:1:mix=style>", cell.state["prompt"])
+        self.assertEqual(
+            [(c.state["lora_mix"]["limit"], c.state["lora_mix"]["equalize"]) for c in grid.cells],
+            [(1.0, False), (1.5, False), (1.0, True), (1.5, True)],
+        )
+
+        # 3) [LoRA Mix] 정규화 방식 + [DoRA] 순서 무관 합산
+        norm_dora = _plan(base, ("lora_mix_norm", "l2, l1, off"), ("lora_mix_dora", "True, False"))
+        self.assertEqual(norm_dora.errors, [])
+        self.assertEqual(
+            [(c.state["lora_mix"]["norm"], c.state["lora_mix"]["order_free_dora"]) for c in norm_dora.cells],
+            [("l2", True), ("l1", True), ("off", True), ("l2", False), ("l1", False), ("off", False)],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
