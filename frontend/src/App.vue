@@ -123,6 +123,7 @@
             <!-- NegPiP 상시 적용 / 조건부 프롬프트는 STUDIO TOOLS '조건부' 모달로 이동 -->
 
             <LoraStackCard :lora="lora" />
+            <LoraMixCard :mix-api="loraMix" :lora-stack="lora.loraStack" />
             <RoutedLoraCard :routed-api="routedLora" :is-anima="isAnimaContext" :has-stack-entries="lora.loraStack.length > 0" />
             <!-- DoRA 추론 방식 — 카드가 위젯 스토어(_dora_*)를 직접 읽는다(destructure 없음) -->
             <DoraModeCard />
@@ -365,6 +366,7 @@ import { initialiseAppUpdates } from './stores/appUpdateStore'
 import { mediaUrl } from './utils/media.js'
 import { bumpMediaVersion, recordListedMediaVersions } from './utils/mediaVersions'
 import { useLoraStack } from './composables/useLoraStack'
+import { useLoraMix } from './composables/useLoraMix'
 import { useRoutedLora } from './composables/useRoutedLora'
 import { useHighRes } from './composables/useHighRes'
 import { useRatingFilter } from './composables/useRatingFilter'
@@ -476,6 +478,7 @@ import PromptFilterCard from './components/params/PromptFilterCard.vue'
 import AdetailerCard from './components/params/AdetailerCard.vue'
 import Sam3MaskCard from './components/params/Sam3MaskCard.vue'
 import LoraStackCard from './components/params/LoraStackCard.vue'
+import LoraMixCard from './components/params/LoraMixCard.vue'
 import RoutedLoraCard from './components/params/RoutedLoraCard.vue'
 import DoraModeCard from './components/params/DoraModeCard.vue'
 import Anima38Card from './components/params/Anima38Card.vue'
@@ -672,6 +675,8 @@ function applyAutomationSettingsFromServer(patch: Partial<AutomationSettings>) {
 //    App 은 생성 직전 전송·LoRA 매니저 모달·부팅 복원에 쓰는 이름만 꺼낸다.
 const lora = useLoraStack({ storeWidgets, addToast, saveUiPrefs })
 const { syncLoraStack, showLoraModal, onLoraAdd, restoreFromPrefs: restoreLoraFromPrefs } = lora
+const loraMix = useLoraMix({ saveUiPrefs })
+const { syncLoraMix, restoreFromPrefs: restoreLoraMixFromPrefs } = loraMix
 const routedLora = useRoutedLora({ addToast, saveUiPrefs, loraStack: lora.loraStack })
 const { syncRoutedLora, restoreFromPrefs: restoreRoutedFromPrefs } = routedLora
 const isAnimaContext = computed(() => {
@@ -864,6 +869,7 @@ function _doGenerateNow() {
   // LoRA Stack + Routed LoRA — 생성 직전에 전체 상태를 다시 보낸다(빈 스택·꺼짐도 반드시 전송).
   // Python 은 이 _vue_lora_entries / _vue_routed_lora 에서 LoRA 텍스트를 파생한다.
   syncLoraStack()
+  syncLoraMix()
   syncRoutedLora()
   syncAutomationSettings()
   recordCurrentSnapshot(storeWidgets)
@@ -1353,6 +1359,7 @@ onMounted(async () => {
       restoreRatingFromPrefs(prefs)   // rating 필터 단일 소스(ui_prefs) 복원 (useRatingFilter)
       restoreHighResFromPrefs(prefs)   // 고해상도: 단일 소스(ui_prefs)가 localStorage override (useHighRes)
       restoreLoraFromPrefs(prefs)   // 단일 소스(ui_prefs.loraStack) 복원 (useLoraStack)
+      restoreLoraMixFromPrefs(prefs) // 단일 소스(ui_prefs.loraMix) 복원 (useLoraMix)
       restoreRoutedFromPrefs(prefs) // 단일 소스(ui_prefs.routedLora) 복원 (useRoutedLora)
       restoreUiFlagsFromPrefs(prefs)   // 블록 모드·갤러리 메타 — PromptPanel·Gallery 가 같은 ref 를 본다
       // tabOrder 복원 (Settings 탭 미방문 시에도 적용) — 항상 마운트돼 있는 NavRail은 같은 창

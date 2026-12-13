@@ -318,7 +318,9 @@ class GenerationMixin:
         # 같은 run(및 부모 run)의 일반 LoRA 스택 항목·수동 태그를 중복 제거한다.
         # 프롬프트에 같은 <lora:NAME...>이 이미 있으면(큐 항목의 EXIF 로라 등) 그 LoRA는 제외.
         routed_summary = ""
+        active_lora_mix = None
         if not self._is_krea2_generation():
+            from core.lora_mix import apply_mix_groups_to_entries, normalize_lora_mix
             from core.lora_stack import UNIT_MULTIPLIER, append_lora_stack_to_prompt
             lora_entries = getattr(self, '_vue_lora_entries', None) or []
             routed_state = getattr(self, '_vue_routed_lora', None)
@@ -335,8 +337,14 @@ class GenerationMixin:
                 final_prompt, lora_entries, routed_summary = apply_routed_card_to_prompt(
                     final_prompt, lora_entries, routed_state, is_anima=is_anima_target,
                 )
+            lora_mix_state = getattr(self, '_vue_lora_mix', None)
+            if isinstance(lora_mix_state, dict) and lora_mix_state.get('on') is True:
+                active_lora_mix = normalize_lora_mix(lora_mix_state)
+                lora_entries = apply_mix_groups_to_entries(lora_entries, active_lora_mix)
             final_prompt = append_lora_stack_to_prompt(
-                final_prompt, lora_entries, unit=UNIT_MULTIPLIER)
+                final_prompt, lora_entries, unit=UNIT_MULTIPLIER,
+                include_mix=bool(active_lora_mix and active_lora_mix.get('on')),
+            )
 
         # Payload 생성
         payload = {
@@ -357,6 +365,8 @@ class GenerationMixin:
         }
         if routed_summary:
             payload["_routed_summary"] = routed_summary
+        if active_lora_mix:
+            payload["_lora_mix"] = active_lora_mix
 
         # 메인 VAE / TE → Forge Neo의 forge_additional_modules로 통합 전달
         # (override_settings.sd_vae와 병행 시 Forge processing._vae_override 충돌)

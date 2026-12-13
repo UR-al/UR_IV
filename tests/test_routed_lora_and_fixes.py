@@ -263,6 +263,79 @@ class RoutedLoraCoreTests(unittest.TestCase):
             self.assertEqual(len(f2), 1)
             self.assertEqual(s2, "")
 
+            # Adjustable routed limit=1.5 keeps 1.0 + 1.0 uncapped (sqrt(2) <= 1.5)
+            state15 = normalize_routed({**state, "limit": 1.5})
+            self.assertEqual(state15["limit"], 1.5)
+            plans15 = routed_plan(state15, "Anima-2.9B.safetensors")
+            self.assertAlmostEqual(plans15[0].coefs[0][1], 1.0, places=5)
+            self.assertAlmostEqual(plans15[0].coefs[1][1], 1.0, places=5)
+
+
+class LoraMixTests(unittest.TestCase):
+    def test_lora_mix_decorates_tags_and_wires_anima_and_compiler(self):
+        from core.lora_mix import apply_mix_groups_to_entries, lora_mix_infotext, normalize_lora_mix
+        from core.lora_stack import UNIT_MULTIPLIER, append_lora_stack_to_prompt
+
+        mix = normalize_lora_mix({
+            "on": True,
+            "norm": "l2",
+            "limit": 1.5,
+            "equalize": True,
+            "emphasis": True,
+            "fit": True,
+            "order_free_dora": True,
+            "apply_all": True,
+        })
+        self.assertEqual(mix["limit"], 1.5)
+        self.assertIn("l2<=1.5", lora_mix_infotext(mix))
+        self.assertIn("equalize", lora_mix_infotext(mix))
+
+        entries = apply_mix_groups_to_entries([
+            {"name": "style_a.safetensors", "weight": 1.0, "enabled": True},
+            {"name": "style_b.safetensors", "weight": 0.8, "enabled": True},
+            {"name": "detail_c.safetensors", "weight": 0.5, "enabled": True, "mixGroup": "off"},
+        ], mix)
+        prompt = append_lora_stack_to_prompt("1girl", entries, unit=UNIT_MULTIPLIER, include_mix=True)
+        self.assertIn("<lora:style_a.safetensors:1.00:mix=style>", prompt)
+        self.assertIn("<lora:style_b.safetensors:0.80:mix=style>", prompt)
+        self.assertIn("<lora:detail_c.safetensors:0.50>", prompt)
+        self.assertNotIn("detail_c.safetensors:0.50:mix=", prompt)
+
+        # ANIMA workspace passes mix_* kwargs to AIStudioLoraStack and chains order-free DoRA
+        built = build_family_workflow(
+            "anima", "t2i",
+            {"prompt": prompt, "lora_mix": mix},
+            object_info={
+                "AIStudioLoraStack": {}, "ForgeNeoDoraInferenceMode": {},
+                "UNETLoader": {}, "CLIPLoader": {}, "VAELoader": {},
+            },
+        )
+        graph = built.workflow
+        stacks = [n["inputs"] for n in graph.values() if n["class_type"] == "AIStudioLoraStack"]
+        self.assertEqual(len(stacks), 1)
+        self.assertEqual(stacks[0]["mix_norm"], "l2")
+        self.assertEqual(stacks[0]["mix_limit"], 1.5)
+        self.assertTrue(stacks[0]["mix_equalize"])
+        self.assertTrue(stacks[0]["mix_emphasis"])
+        self.assertTrue(stacks[0]["mix_fit"])
+        doras = [n["inputs"] for n in graph.values() if n["class_type"] == "ForgeNeoDoraInferenceMode"]
+        self.assertEqual(len(doras), 1)
+        self.assertEqual(doras[0]["multi_lora"], "order-free (each from W0)")
+
+        # Classic compiler also routes mix= tags through AIStudioLoraStack + order-free DoRA
+        compiler = ComfyWorkflowCompiler(object_info=None)
+        cgraph = compiler.compile("txt2img", "anima.safetensors", {
+            "prompt": prompt, "negative_prompt": "", "steps": 20, "cfg_scale": 4.5,
+            "width": 832, "height": 1216, "sampler_name": "Euler", "scheduler": "Normal",
+            "seed": 7, "_lora_mix": mix,
+        })
+        cstacks = [n["inputs"] for n in cgraph.values() if n["class_type"] == "AIStudioLoraStack"]
+        self.assertEqual(len(cstacks), 1)
+        self.assertEqual(cstacks[0]["mix_limit"], 1.5)
+        self.assertTrue(cstacks[0]["mix_equalize"])
+        cdoras = [n["inputs"] for n in cgraph.values() if n["class_type"] == "ForgeNeoDoraInferenceMode"]
+        self.assertEqual(len(cdoras), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

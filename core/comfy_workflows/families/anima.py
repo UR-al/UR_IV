@@ -16,34 +16,53 @@ from ._image import (
 )
 
 _LORA_TAG_RE = re.compile(r"<lora:([^>]+)>", re.IGNORECASE)
-_ROUTED_OPT_RE = re.compile(r":(?:rc|era|shared|e\d+)=", re.IGNORECASE)
+_ROUTED_OPT_RE = re.compile(r":(?:rc|era|shared|e\d+|mix)=", re.IGNORECASE)
 
 
-def _apply_anima_loras(graph, model, clip, positive_text, negative_text, object_info):
-    """Apply ``<lora:...>`` tags (regular Anima LoRAs and routed-LoKr files) before conditioning.
+def _apply_anima_loras(graph, model, clip, positive_text, negative_text, object_info, lora_mix=None):
+    """Apply ``<lora:...>`` tags (regular Anima LoRAs, LoRA Mix groups, and routed-LoKr files) before conditioning.
 
     When no ``<lora:...>`` tags appear in either prompt, the graph is left untouched.
-    Prefer the bundled ``AIStudioLoraStack`` node (which handles both routed-LoKr and standard
-    Anima block-remapped LoRAs, plus trigger stripping); fall back to ``ForgeNeoAnimaLoraLoader``
-    or ``LoraLoader`` only for non-routed tags when ``AIStudioLoraStack`` is unavailable.
+    Prefer the bundled ``AIStudioLoraStack`` node (which handles both routed-LoKr, ``mix=`` groups,
+    and standard Anima block-remapped LoRAs, plus trigger stripping); fall back to
+    ``ForgeNeoAnimaLoraLoader`` or ``LoraLoader`` only for plain tags when ``AIStudioLoraStack`` is unavailable.
     """
     if not (_LORA_TAG_RE.search(positive_text) or _LORA_TAG_RE.search(negative_text)):
         return model, clip, positive_text, negative_text
 
+    from core.lora_mix import lora_mix_stack_inputs, normalize_lora_mix
+
+    mix_cfg = normalize_lora_mix(lora_mix) if isinstance(lora_mix, dict) else None
+    mix_inputs = lora_mix_stack_inputs(mix_cfg) if mix_cfg else {}
+
     has_stack = object_info is None or "AIStudioLoraStack" in object_info
     if has_stack:
-        stack_id = graph.add_node(
-            "AIStudioLoraStack",
-            model=model,
-            clip=clip,
-            positive=positive_text,
-            negative=negative_text,
+        stack_kwargs = {
+            "model": model,
+            "clip": clip,
+            "positive": positive_text,
+            "negative": negative_text,
+            **mix_inputs,
+        }
+        stack_id = graph.add_node("AIStudioLoraStack", **stack_kwargs)
+        model, clip, positive_text, negative_text = (
+            [stack_id, 0], [stack_id, 1], [stack_id, 2], [stack_id, 3],
         )
-        return [stack_id, 0], [stack_id, 1], [stack_id, 2], [stack_id, 3]
+        if mix_cfg and mix_cfg["on"] and mix_cfg["order_free_dora"]:
+            if object_info is None or "ForgeNeoDoraInferenceMode" in object_info:
+                dora_id = graph.add_node(
+                    "ForgeNeoDoraInferenceMode",
+                    model=model,
+                    enabled=True,
+                    mode="LyCORIS fp32 (as trained)",
+                    multi_lora="order-free (each from W0)",
+                )
+                model = [dora_id, 0]
+        return model, clip, positive_text, negative_text
 
-    if _ROUTED_OPT_RE.search(positive_text) or _ROUTED_OPT_RE.search(negative_text):
+    if _ROUTED_OPT_RE.search(positive_text) or _ROUTED_OPT_RE.search(negative_text) or (mix_cfg and mix_cfg["on"]):
         raise CreatorWorkflowError(
-            "Routed LoRA를 사용하려면 ComfyUI에 AI Studio 노드 팩(AIStudioLoraStack)이 필요합니다."
+            "Routed LoRA / LoRA Mix를 사용하려면 ComfyUI에 AI Studio 노드 팩(AIStudioLoraStack)이 필요합니다."
         )
 
     from core.comfy_workflow_compiler import parse_lora_tags
@@ -206,6 +225,7 @@ def build(mode, params, object_info=None):
     raw_negative = _text(params.get("negative_prompt", ""), "negative_prompt", required=False)
     model, clip, raw_positive, raw_negative = _apply_anima_loras(
         graph, model, clip, raw_positive, raw_negative, object_info,
+        lora_mix=params.get("lora_mix"),
     )
 
     def conditioning(text):
@@ -251,7 +271,7 @@ def build(mode, params, object_info=None):
         output_ids.append(add_image_output(graph, heatmap, prefix + "_attention", params))
     metadata = dict(controls, **dimension_metadata(params, dims, source, mask),
                     anima_variant=variant, uses_reference_image=bool(filenames))
-    custom = ("AIStudioLoraStack", "ForgeNeoAnimaLoraLoader",
+    custom = ("AIStudioLoraStack", "ForgeNeoAnimaLoraLoader", "ForgeNeoDoraInferenceMode",
               "ForgeNeoAnima38V2Loader", "ForgeNeoAnimaQwen35Loader", "ForgeNeoAnima38V2Prompt",
               "GemmaAnimaIPAdapterLoader", "GemmaAnimaIPAdapterApply", "GemmaAnimaIPAdapterVisualize",
               "SnapRef", "SnapRefMixSockets", "SpectrumKSampler", "AnimaPromptFormatter",

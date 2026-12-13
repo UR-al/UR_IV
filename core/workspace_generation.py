@@ -140,7 +140,7 @@ def restore_protected_pixels(source, generated, boxes):
 
 def _embed_workspace_infotext(image_data: bytes, *, prompt: str, negative_prompt: str,
                               settings: Mapping, info: Mapping, models: Mapping | None = None,
-                              routed_summary: str = "") -> bytes:
+                              routed_summary: str = "", lora_mix_summary: str = "") -> bytes:
     """Losslessly add A1111/Forge ``parameters`` PNG chunk without re-encoding pixels."""
     from core.infotext import format_infotext, format_parameters_line
     from core.png_chunks import PNG_SIGNATURE, replace_text_chunk
@@ -177,6 +177,7 @@ def _embed_workspace_infotext(image_data: bytes, *, prompt: str, negative_prompt
             else None
         ),
         "Routed": routed_summary or None,
+        "LoRA mix": lora_mix_summary or None,
     }
     params_line = format_parameters_line(param_dict)
     infotext = format_infotext(prompt, negative_prompt, params_line)
@@ -229,6 +230,8 @@ def run_workspace_generation(backend, operation, payload, progress_callback=None
     settings.update(prompt=payload.get("prompt", ""), negative_prompt=payload.get("negative_prompt", ""),
                     steps=payload["steps"], cfg=payload["cfg_scale"], width=payload["width"], height=payload["height"],
                     seed=seed, reference_images=refs)
+    if isinstance(payload.get("_lora_mix"), Mapping) and payload["_lora_mix"].get("on") is True:
+        settings["lora_mix"] = dict(payload["_lora_mix"])
     if payload.get("sampler_name"):
         from core.comfy_workflow_compiler import ComfyWorkflowCompiler
         from core.krea2_generation import normalise_sampler
@@ -311,6 +314,7 @@ def run_workspace_generation(backend, operation, payload, progress_callback=None
     info.update(generation_family=family, seed=seed, prompt=settings["prompt"],
                 negative_prompt=settings["negative_prompt"], steps=settings["steps"], cfg_scale=settings["cfg"])
     if isinstance(current, (bytes, bytearray)):
+        from core.lora_mix import lora_mix_infotext
         current = _embed_workspace_infotext(
             current,
             prompt=str(settings.get("prompt") or ""),
@@ -319,5 +323,6 @@ def run_workspace_generation(backend, operation, payload, progress_callback=None
             info=info,
             models=last_models,
             routed_summary=str(payload.get("_routed_summary") or ""),
+            lora_mix_summary=lora_mix_infotext(payload.get("_lora_mix")),
         )
     return GenerationResult(success=True, image_data=current, info=info)

@@ -7,6 +7,9 @@
  */
 
 export const MAX_ROUTED_FILES = 8
+export const ROUTED_LIMIT_MIN = 0.1
+export const ROUTED_LIMIT_MAX = 2.0
+export const ROUTED_LIMIT_PRESETS = [0.8, 1.0, 1.2, 1.5, 2.0] as const
 export const SIBLING_NOTE = '공통이 두 번 걸리지 않게 공통 0 (근사)'
 const MAX_WEIGHT = 2.0
 const RUN_SUFFIX_RE = /-\d{6}$/
@@ -36,6 +39,7 @@ export interface RoutedLoraFile {
 export interface RoutedLoraState {
   on: boolean
   cap: 'auto' | 'off'
+  limit: number
   files: RoutedLoraFile[]
 }
 
@@ -61,7 +65,7 @@ export interface RoutedSummaryLine {
   note: string
 }
 
-export const ROUTED_DEFAULT: RoutedLoraState = { on: false, cap: 'auto', files: [] }
+export const ROUTED_DEFAULT: RoutedLoraState = { on: false, cap: 'auto', limit: 1.0, files: [] }
 
 export function runOf(name: string): string {
   return String(name || '').replace(RUN_SUFFIX_RE, '')
@@ -150,7 +154,7 @@ export function normalizeRoutedFile(raw: unknown): RoutedLoraFile | null {
 }
 
 export function normalizeRouted(raw: unknown): RoutedLoraState {
-  if (!raw || typeof raw !== 'object') return { on: false, cap: 'auto', files: [] }
+  if (!raw || typeof raw !== 'object') return { on: false, cap: 'auto', limit: 1.0, files: [] }
   const obj = raw as Record<string, unknown>
   const files: RoutedLoraFile[] = []
   if (Array.isArray(obj.files)) {
@@ -159,9 +163,11 @@ export function normalizeRouted(raw: unknown): RoutedLoraState {
       if (norm) files.push(norm)
     }
   }
+  const lim = finiteNum(obj.limit)
   return {
     on: obj.on === true,
     cap: obj.cap === 'off' ? 'off' : 'auto',
+    limit: lim === null ? 1.0 : clamp(lim, ROUTED_LIMIT_MIN, ROUTED_LIMIT_MAX),
     files: files.slice(0, MAX_ROUTED_FILES),
   }
 }
@@ -218,6 +224,7 @@ export function routedPlan(routed: RoutedLoraState, isAnima = true): RoutedFileP
   const card = normalizeRouted(routed)
   if (!card.on || !isAnima) return []
   const auto = card.cap === 'auto'
+  const limit = card.limit
   const activeFiles = card.files.filter(f => f.on && f.meta.triggers.length > 0)
 
   const resolvedFiles: Array<{ file: RoutedLoraFile; resolved: ResolvedWeights }> = []
@@ -231,7 +238,7 @@ export function routedPlan(routed: RoutedLoraState, isAnima = true): RoutedFileP
     const resolved = resolveWeights(weights, {
       matched: weights.length > 0,
       norm_mode: auto ? 'l2' : 'off',
-      norm_limit: 1.0,
+      norm_limit: limit,
       shared_mode: manual ? 'manual' : 'auto',
       shared_strength: manual ? Number(file.shared) : 1.0,
     })
@@ -266,7 +273,7 @@ export function routedPlan(routed: RoutedLoraState, isAnima = true): RoutedFileP
   if (auto && entries.length > 0) {
     const scaled = entries.map(({ file, shared }) => file.strength * shared)
     const norm = Math.sqrt(sumLoop(scaled.map(s => s * s)))
-    if (norm > 1.0) scale = 1.0 / norm
+    if (norm > limit) scale = limit / norm
   }
 
   return entries.map(({ file, resolved, shared, note }) => ({

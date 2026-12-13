@@ -1384,6 +1384,11 @@ class GeneratorMainUI(
                 raw_routed = payload.get('routed') if isinstance(payload.get('routed'), dict) else payload
                 self._vue_routed_lora = normalize_routed(raw_routed)
 
+            elif action == 'set_lora_mix':
+                from core.lora_mix import normalize_lora_mix
+                raw_mix = payload.get('loraMix') if isinstance(payload.get('loraMix'), dict) else payload
+                self._vue_lora_mix = normalize_lora_mix(raw_mix)
+
             elif action == 'get_routed_lora_meta':
                 req_id = str(payload.get('requestId') or '')
                 lora_name = str(payload.get('name') or '').strip()
@@ -1916,6 +1921,13 @@ class GeneratorMainUI(
             if isinstance(routed, dict):
                 from core.routed_lora import normalize_routed
                 self._vue_routed_lora = normalize_routed(routed)
+        except Exception:
+            pass
+        try:
+            lora_mix = prefs.get('loraMix')
+            if isinstance(lora_mix, dict):
+                from core.lora_mix import normalize_lora_mix
+                self._vue_lora_mix = normalize_lora_mix(lora_mix)
         except Exception:
             pass
         try:

@@ -124,13 +124,45 @@
     </div>
 
     <details v-if="routed.files.length > 0" class="routed-adv global">
-      <summary>전역 고급 · 정규화(L2 cap)</summary>
+      <summary>전역 고급 · 정규화(L2 cap{{ routed.cap === 'auto' ? ` ≤ ${formatG(routed.limit, 3)}` : ' 끔' }})</summary>
       <div class="routed-adv-row">
         <span class="routed-adv-label">자동 정규화</span>
         <select v-model="routed.cap" class="routed-sel">
-          <option value="auto">자동 (L2 ≤ 1.0 권장)</option>
+          <option value="auto">자동 (넘치면 상한까지 줄임)</option>
           <option value="off">끄기 (원본 가중치 그대로)</option>
         </select>
+      </div>
+      <div v-if="routed.cap === 'auto'" class="routed-limit-wrap">
+        <div class="routed-adv-row">
+          <span class="routed-adv-label">상한</span>
+          <input
+            type="range"
+            :min="ROUTED_LIMIT_MIN"
+            :max="ROUTED_LIMIT_MAX"
+            step="0.05"
+            v-model.number="routed.limit"
+            class="routed-slider routed-limit-slider"
+          />
+          <input
+            type="number"
+            :min="ROUTED_LIMIT_MIN"
+            :max="ROUTED_LIMIT_MAX"
+            step="0.05"
+            v-model.number="routed.limit"
+            class="routed-num"
+            @change="clampLimit"
+          />
+        </div>
+        <div class="routed-limit-presets">
+          <button
+            v-for="preset in ROUTED_LIMIT_PRESETS"
+            :key="preset"
+            type="button"
+            class="routed-preset-chip"
+            :class="{ active: Math.abs(routed.limit - preset) < 0.001 }"
+            @click="routed.limit = preset"
+          >{{ preset.toFixed(1) }}</button>
+        </div>
       </div>
     </details>
 
@@ -208,6 +240,9 @@ import ToggleSwitch from '../ToggleSwitch.vue'
 import type { useRoutedLora, RoutedLoraListItem } from '../../composables/useRoutedLora'
 import {
   MAX_ROUTED_FILES,
+  ROUTED_LIMIT_MAX,
+  ROUTED_LIMIT_MIN,
+  ROUTED_LIMIT_PRESETS,
   formatG,
   routedPlan,
   routedSummary,
@@ -286,6 +321,15 @@ function onSharedModeChange(fi: number, mode: string) {
   file.shared = mode === 'manual' ? 1.0 : 'auto'
 }
 
+function clampLimit() {
+  const n = Number(routed.limit)
+  if (!Number.isFinite(n)) {
+    routed.limit = 1.0
+    return
+  }
+  routed.limit = Math.round(Math.max(ROUTED_LIMIT_MIN, Math.min(ROUTED_LIMIT_MAX, n)) * 100) / 100
+}
+
 function togglePicker() {
   pickerOpen.value = !pickerOpen.value
   if (pickerOpen.value && availableRouted.value.length === 0 && !loadingList.value) {
@@ -360,6 +404,16 @@ function pickFile(item: RoutedLoraListItem) {
   flex: 1; min-width: 0; background: var(--bg-input); border: 1px solid var(--border);
   border-radius: 4px; padding: 3px 5px; color: var(--text-primary); font-size: 10px;
 }
+.routed-limit-wrap { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.routed-limit-slider { flex: 1; min-width: 0; }
+.routed-limit-presets { display: flex; gap: 4px; padding-left: 34px; }
+.routed-preset-chip {
+  flex: 1; padding: 2px 4px; font-size: 10px; font-family: monospace;
+  background: var(--bg-button); border: 1px solid var(--border); border-radius: 4px;
+  color: var(--text-muted); cursor: pointer;
+}
+.routed-preset-chip:hover { color: var(--accent); border-color: var(--accent); }
+.routed-preset-chip.active { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); font-weight: var(--fw-bold); }
 
 .routed-summary {
   margin: 6px 0; padding: 6px 8px; border-radius: 6px;

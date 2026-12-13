@@ -35,7 +35,7 @@ function nextReqId(prefix: string): string {
 }
 
 export function useRoutedLora({ addToast, saveUiPrefs, loraStack }: RoutedLoraDeps) {
-  const routed = reactive<RoutedLoraState>({ on: false, cap: 'auto', files: [] })
+  const routed = reactive<RoutedLoraState>({ on: false, cap: 'auto', limit: 1.0, files: [] })
 
   // Fast localStorage fallback before uiPrefsLoaded arrives
   try {
@@ -44,6 +44,7 @@ export function useRoutedLora({ addToast, saveUiPrefs, loraStack }: RoutedLoraDe
       const norm = normalizeRouted(raw)
       routed.on = norm.on
       routed.cap = norm.cap
+      routed.limit = norm.limit
       routed.files.splice(0, routed.files.length, ...norm.files)
     }
   } catch {}
@@ -55,6 +56,7 @@ export function useRoutedLora({ addToast, saveUiPrefs, loraStack }: RoutedLoraDe
     return normalizeRouted({
       on: routed.on,
       cap: routed.cap,
+      limit: routed.limit,
       files: routed.files.map(f => ({
         on: f.on,
         name: f.name,
@@ -171,6 +173,7 @@ export function useRoutedLora({ addToast, saveUiPrefs, loraStack }: RoutedLoraDe
   function _applyState(next: RoutedLoraState) {
     routed.on = next.on
     routed.cap = next.cap
+    routed.limit = next.limit
     routed.files.splice(0, routed.files.length, ...next.files)
   }
 

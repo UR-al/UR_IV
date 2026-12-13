@@ -90,4 +90,25 @@ describe('routedLoraPlan', () => {
     expect(routedPlan(state, false)).toEqual([])
     expect(runKey('ANIMA\\LoKr\\Multi7-000012.safetensors')).toBe('multi7')
   })
+
+  it('honors adjustable routed.limit (e.g. 1.5) matching studio_routed.py', () => {
+    const state = normalizeRouted({
+      on: true,
+      cap: 'auto',
+      limit: 1.5,
+      files: [{
+        on: true,
+        name: 'ANIMA\\multi7-000010.safetensors',
+        strength: 1.0,
+        shared: 'auto',
+        artists: { '@alpha': 1.0, '@beta': 1.0 },
+        meta: MULTI_META,
+      }],
+    })
+    expect(state.limit).toBe(1.5)
+    const plans = routedPlan(state, true)
+    // sqrt(1^2 + 1^2) = 1.4142 <= 1.5 -> artist weights stay 1.0 each!
+    expect(plans[0].coefs[0][1]).toBeCloseTo(1.0, 6)
+    expect(plans[0].coefs[1][1]).toBeCloseTo(1.0, 6)
+  })
 })

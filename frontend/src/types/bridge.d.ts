@@ -16,7 +16,7 @@
 export type ActionName =
   | 'generate' | 'cancel_generation' | 'random_prompt' | 'swap_resolution'
   | 'set_high_res_factor' | 'set_random_resolutions' | 'set_rating_filter' | 'update_prompt_deck'
-  | 'set_lora_stack' | 'set_routed_lora' | 'get_routed_lora_meta' | 'list_routed_loras' | 'set_artist_locked'
+  | 'set_lora_stack' | 'set_lora_mix' | 'set_routed_lora' | 'get_routed_lora_meta' | 'list_routed_loras' | 'set_artist_locked'
   | 'save_settings' | 'save_preset_by_name'
   | 'load_preset_by_name' | 'delete_preset'
   | 'settings_export' | 'settings_import' | 'restart_app'
@@ -384,6 +384,7 @@ export interface LoraEntry {
   weight: number
   enabled: boolean
   triggerWords: string[]
+  mixGroup?: string
 }
 
 /** set_lora_stack 페이로드 */
@@ -650,6 +651,7 @@ export interface ActionPayloads {
   set_rating_filter: SetRatingFilterPayload
   set_high_res_factor: SetHighResPayload
   set_lora_stack: SetLoraStackPayload
+  set_lora_mix: { loraMix: object }
   set_routed_lora: { routed: object }
   get_routed_lora_meta: { requestId?: string; name: string }
   list_routed_loras: { requestId?: string }

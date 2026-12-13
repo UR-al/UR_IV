@@ -513,6 +513,8 @@ def _lora_spec(args: str) -> Optional[LoraSpec]:
         "rc" in named
         or "era" in named
         or "shared" in named
+        or "mix" in named
+        or "trigger" in named
         or any(key.startswith("e") and key[1:].isdigit() for key in named)
     )
     return LoraSpec(
@@ -1488,7 +1490,10 @@ class ComfyWorkflowCompiler:
         or a SAM3 pass with its own LoRA list can rebuild the rest from the
         same pre-LoRA point (``_add_pass_lora_branch``).
         """
-        model, clip = self._add_loras(graph, model, clip, loras, anima_plan)
+        model, clip = self._add_loras(
+            graph, model, clip, loras, anima_plan,
+            lora_mix=payload.get("_lora_mix") if isinstance(payload, Mapping) else None,
+        )
         return self._add_negpip(graph, model, clip, payload)
 
     def _add_torch_compile(
@@ -2021,24 +2026,31 @@ class ComfyWorkflowCompiler:
         clip: list,
         loras: Sequence[LoraSpec],
         anima_plan: Optional[_Anima38Plan] = None,
+        lora_mix: Optional[Mapping[str, Any]] = None,
     ):
+        from core.lora_mix import lora_mix_stack_inputs, normalize_lora_mix
+
+        mix_cfg = normalize_lora_mix(lora_mix) if isinstance(lora_mix, Mapping) else None
+        mix_on = bool(mix_cfg and mix_cfg["on"])
         routed_specs = [spec for spec in loras if spec.is_routed_tag]
         normal_specs = [spec for spec in loras if not spec.is_routed_tag]
         if routed_specs:
             if self.object_info is not None and "AIStudioLoraStack" not in self.object_info:
                 raise WorkflowCompileError(
-                    "Routed LoRA를 사용하려면 ComfyUI에 AI Studio 노드 팩(AIStudioLoraStack)이 필요합니다."
+                    "Routed LoRA / LoRA Mix를 사용하려면 ComfyUI에 AI Studio 노드 팩(AIStudioLoraStack)이 필요합니다."
                 )
             routed_tags = ", ".join(
                 spec.raw_tag or f"<lora:{spec.name}:{spec.strength_model:g}>"
                 for spec in routed_specs
             )
-            stack_node = graph.add("AIStudioLoraStack", {
+            stack_inputs = {
                 "model": model,
                 "clip": clip,
                 "positive": routed_tags,
                 "negative": "",
-            }, "Routed LoRA Stack")
+                **(lora_mix_stack_inputs(mix_cfg) if mix_on else {}),
+            }
+            stack_node = graph.add("AIStudioLoraStack", stack_inputs, "LoRA Mix / Routed Stack")
             model, clip = [stack_node, 0], [stack_node, 1]
         loader_type = self._lora_loader_type(anima_plan)
         for spec in normal_specs:
@@ -2048,6 +2060,15 @@ class ComfyWorkflowCompiler:
                 "strength_model": spec.strength_model, "strength_clip": spec.strength_clip,
             }, f"LoRA: {name}")
             model, clip = [node, 0], [node, 1]
+        if mix_on and mix_cfg and mix_cfg["order_free_dora"] and loras:
+            if self.object_info is None or "ForgeNeoDoraInferenceMode" in self.object_info:
+                dora_node = graph.add("ForgeNeoDoraInferenceMode", {
+                    "model": model,
+                    "enabled": True,
+                    "mode": "LyCORIS fp32 (as trained)",
+                    "multi_lora": "order-free (each from W0)",
+                }, "Order-free DoRA Merge")
+                model = [dora_node, 0]
         return model, clip
 
     def _add_conditioning(
