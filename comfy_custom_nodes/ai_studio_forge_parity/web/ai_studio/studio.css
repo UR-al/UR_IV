@@ -918,16 +918,24 @@ button.ais-lb-node:hover { background: #242424; }
   border: 1px solid #353535;
   border-radius: 6px;
 }
-.ais-mix-lora-row {
+.ais-mix-lora-cols, .ais-mix-lora-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 40px 104px;
+  grid-template-columns: minmax(0, 1fr) 38px 56px 104px;
   gap: 6px;
   align-items: center;
-  font-size: 12px;
 }
+.ais-mix-lora-cols {
+  font-size: 10.5px;
+  color: #8f8f8f;
+  padding-bottom: 2px;
+  border-bottom: 1px solid #2d2d2d;
+}
+.ais-mix-col-r { text-align: right; }
+.ais-mix-lora-row { font-size: 12px; }
+.ais-mix-lora-row.off .ais-mix-lora-name, .ais-mix-lora-row.off .ais-mix-lora-w { opacity: 0.6; }
 .ais-mix-lora-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #e0e0e0; }
 .ais-mix-lora-name.missing { color: #fca5a5; }
-.ais-mix-lora-w { text-align: right; color: #a8a8a8; font-variant-numeric: tabular-nums; font-size: 11.5px; }
+.ais-mix-lora-w { text-align: right; color: #9a9a9a; font-variant-numeric: tabular-nums; font-size: 11px; }
 .ais-mix-preview {
   background: #1d1d1d;
   border: 1px solid #3c4f44;

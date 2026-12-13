@@ -44,9 +44,9 @@ from .studio_lora_tags import parse_lora_tags, resolve_lora_name
 from .studio_camera import without_camera
 from .studio_routed import without_routed
 from .studio_choices import unet_family
-from .studio_state import (ATTENTION_MODES, EXT_SCHEMA, NEGATIVE_SWITCH, effective_mix_group, effective_negative,
-                           effective_prompt, generation_size, inpaint_by_detailer, normalize_state, single_prompt,
-                           without_pair_words)
+from .studio_state import (ATTENTION_MODES, EXT_SCHEMA, NEGATIVE_SWITCH, effective_mix_group, effective_mix_weight,
+                           effective_negative, effective_prompt, generation_size, inpaint_by_detailer, normalize_state,
+                           single_prompt, without_pair_words)
 from .studio_wildcards import expand_state, uses_wildcards
 from . import xyz_lora, xyz_routed
 from .xyz_axes import AxisSpec, axis_by_id, ext_key
@@ -439,10 +439,11 @@ _LORA_MIX_AXIS_IDS = frozenset({
 })
 
 
-def _sync_cell_lora_mix(cell: dict) -> None:
+def _sync_cell_lora_mix(cell: dict, base_strengths: dict[str, float] | None = None) -> None:
     """Keep baked `<lora:...>` tags in `cell['prompt']` aligned with `cell['lora_mix']` across XYZ columns."""
     mix = cell.get("lora_mix") or {}
     mix_on = bool(mix.get("on"))
+    strengths = base_strengths or {}
 
     def rewrite(match: re.Match) -> str:
         name, rest = match.group(1), match.group(2)
@@ -451,12 +452,19 @@ def _sync_cell_lora_mix(cell: dict) -> None:
             return match.group(0)
         explicit_mix = next((part for part in parts if part.lower().startswith("mix=")), "")
         clean_parts = [part for part in parts if not part.lower().startswith("mix=")]
+        key = name.strip()
+        has_base = key in strengths and len(clean_parts) == 1
         if not mix_on:
+            if has_base:
+                clean_parts = [f"{strengths[key]:g}"]
             return f"<lora:{name}:{':'.join(clean_parts)}>"
-        override = (mix.get("groups") or {}).get(name.strip(), "")
+        override = (mix.get("groups") or {}).get(key, "")
         if explicit_mix and not override:
             return f"<lora:{name}:{':'.join(clean_parts + [explicit_mix])}>"
         group = effective_mix_group(name, mix)
+        if has_base:
+            w = effective_mix_weight(strengths[key], name, mix) if group else strengths[key]
+            clean_parts = [f"{w:g}"]
         suffix = [f"mix={group}"] if group else []
         return f"<lora:{name}:{':'.join(clean_parts + suffix)}>"
 
@@ -493,6 +501,11 @@ def plan_xyz(state: dict, axes: list, options: dict, *, rng: random.Random, fami
         if routed_axis > 1:
             raise _PlanError("[Routed] 작가: 한 축에만 쓸 수 있어요")
         base = normalize_state(state)
+        base_lora_strengths = {
+            item["name"].strip(): item["strength"]
+            for item in base.get("loras") or []
+            if item.get("on") and item.get("name")
+        }
         # "[Routed] 작가" / "[Routed] 상한": the cells keep the card on and add its tags themselves, so the other axes
         # see the prompt without them (the card runs' rows and typed tags still leave)
         prompt = effective_prompt(base, card_additions=not keep_routed)
@@ -539,7 +552,7 @@ def plan_xyz(state: dict, axes: list, options: dict, *, rng: random.Random, fami
                     for axis, values, search, i in zip(parsed, resolved, searches, (ix, iy, iz)):
                         _apply(cell, axis, values[i], search)
                     if has_mix_axis:
-                        _sync_cell_lora_mix(cell)
+                        _sync_cell_lora_mix(cell, base_lora_strengths)
                     if find_file:
                         picked = [values[i] for axis, values, i in zip(parsed, resolved, (ix, iy, iz)) if axis.spec.id == "lora"]
                         xyz_lora.check_cell(cell, picked, find_file)

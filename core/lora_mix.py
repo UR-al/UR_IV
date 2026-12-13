@@ -13,6 +13,8 @@ from typing import Any, Iterable, Mapping
 MIX_NORMS = ("l2", "l1", "off")
 LIMIT_MIN = 0.05
 LIMIT_MAX = 4.0
+SHARE_MIN = 0.0
+SHARE_MAX = 5.0
 DEFAULT_GROUP = "style"
 
 DEFAULT_LORA_MIX: dict[str, Any] = {
@@ -48,6 +50,12 @@ def sanitize_mix_group(value: Any) -> str:
         return "off"
     cleaned = _GROUP_SAFE_RE.sub("", text)
     return cleaned[:24]
+
+
+def sanitize_mix_share(value: Any) -> float:
+    """Return a clamped per-LoRA mix share multiplier in ``0.0 .. 5.0`` (default ``1.0``)."""
+    num = _finite_float(value, 1.0)
+    return round(max(SHARE_MIN, min(SHARE_MAX, num)), 4)
 
 
 def normalize_lora_mix(raw: Any) -> dict[str, Any]:
@@ -92,6 +100,10 @@ def apply_mix_groups_to_entries(
                 item["mixGroup"] = DEFAULT_GROUP
             else:
                 item["mixGroup"] = ""
+            if item["mixGroup"]:
+                share = sanitize_mix_share(item.get("mixShare"))
+                base_weight = _finite_float(item.get("weight"), 1.0)
+                item["weight"] = round(base_weight * share, 4)
         else:
             item.pop("mixGroup", None)
         out.append(item)

@@ -66,7 +66,7 @@ function panelView(initial = {}) {
 // ---------------------------------------------------------------------------------------------- pure plan logic
 
 test("normalizeLoraMix drops unknown keys, clamps limit to 0.05..4.0, and sanitizes group names", () => {
-  assert.deepEqual(normalizeLoraMix(null), { ...LORA_MIX_DEFAULT, groups: {} });
+  assert.deepEqual(normalizeLoraMix(null), { ...LORA_MIX_DEFAULT, groups: {}, shares: {} });
   const clean = normalizeLoraMix({
     on: true,
     norm: "L1",
@@ -77,6 +77,7 @@ test("normalizeLoraMix drops unknown keys, clamps limit to 0.05..4.0, and saniti
     order_free_dora: false,
     apply_all: false,
     groups: { " artist_a ": "Style!!", char_x: "CHAR_1", bad: "!!!", "": "style" },
+    shares: { " artist_a ": 1.5, char_x: "0.4", over: 99, bad: true },
     extra: 123,
   });
   assert.deepEqual(clean, {
@@ -89,6 +90,7 @@ test("normalizeLoraMix drops unknown keys, clamps limit to 0.05..4.0, and saniti
     order_free_dora: false,
     apply_all: false,
     groups: { artist_a: "style", char_x: "char_1" },
+    shares: { artist_a: 1.5, char_x: 0.4, over: 5.0 },
   });
   assert.equal(normalizeLoraMix({ limit: 0.001 }).limit, 0.05);
   assert.equal(normalizeLoraMix({ norm: "bogus" }).norm, "l2");
@@ -235,12 +237,23 @@ test("toggling LoRA Mix on opens it, presets change limit to 1.5 without redraw,
   card.querySelector('[data-mix-opt="order_free_dora"]').fire("click");
   assert.equal(s.lora_mix.order_free_dora, false);
 
+  // Editable per-LoRA share input keeps stack strength untouched while changing mix weight & preview
+  const shareBoxA = card.querySelector('[data-mix-share="artist_a"]');
+  shareBoxA.value = "1.5";
+  shareBoxA.fire("change", { target: shareBoxA });
+  assert.equal(s.lora_mix.shares.artist_a, 1.5);
+  assert.equal(s.loras[0].strength, 1.0); // stack strength untouched!
+  assert.equal(effectivePrompt(s), "1girl <lora:artist_a:1.5:mix=style> <lora:artist_b:1:mix=style>");
+
+  // Turning LoRA Mix off ignores shares and uses untouched stack strength
+  assert.equal(effectivePrompt({ ...s, lora_mix: { ...s.lora_mix, on: false } }), "1girl <lora:artist_a:1> <lora:artist_b:1>");
+
   // Per-LoRA group exclusion updates effectivePrompt
   const groupSelect = card.querySelector('[data-mix-lora="artist_b"]').byTag("select")[0];
   groupSelect.value = "off";
   groupSelect.fire("change", { target: groupSelect });
   assert.equal(s.lora_mix.groups.artist_b, "off");
-  assert.equal(effectivePrompt(s), "1girl <lora:artist_a:1:mix=style> <lora:artist_b:1>");
+  assert.equal(effectivePrompt(s), "1girl <lora:artist_a:1.5:mix=style> <lora:artist_b:1>");
 });
 
 test("editing a LoRA row strength in PanelView refreshes the open LoRA Mix preview in place", async () => {

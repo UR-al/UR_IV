@@ -291,13 +291,13 @@ class LoraMixTests(unittest.TestCase):
         self.assertIn("equalize", lora_mix_infotext(mix))
 
         entries = apply_mix_groups_to_entries([
-            {"name": "style_a.safetensors", "weight": 1.0, "enabled": True},
-            {"name": "style_b.safetensors", "weight": 0.8, "enabled": True},
-            {"name": "detail_c.safetensors", "weight": 0.5, "enabled": True, "mixGroup": "off"},
+            {"name": "style_a.safetensors", "weight": 1.0, "enabled": True, "mixShare": 1.5},
+            {"name": "style_b.safetensors", "weight": 0.8, "enabled": True, "mixShare": 0.5},
+            {"name": "detail_c.safetensors", "weight": 0.5, "enabled": True, "mixGroup": "off", "mixShare": 2.0},
         ], mix)
         prompt = append_lora_stack_to_prompt("1girl", entries, unit=UNIT_MULTIPLIER, include_mix=True)
-        self.assertIn("<lora:style_a.safetensors:1.00:mix=style>", prompt)
-        self.assertIn("<lora:style_b.safetensors:0.80:mix=style>", prompt)
+        self.assertIn("<lora:style_a.safetensors:1.50:mix=style>", prompt)
+        self.assertIn("<lora:style_b.safetensors:0.40:mix=style>", prompt)
         self.assertIn("<lora:detail_c.safetensors:0.50>", prompt)
         self.assertNotIn("detail_c.safetensors:0.50:mix=", prompt)
 

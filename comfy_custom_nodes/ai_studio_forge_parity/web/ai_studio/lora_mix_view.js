@@ -7,6 +7,8 @@ import {
   LORA_MIX_LIMIT_MAX,
   LORA_MIX_LIMIT_MIN,
   LORA_MIX_LIMIT_PRESETS,
+  LORA_MIX_SHARE_MAX,
+  LORA_MIX_SHARE_MIN,
   loraMixPreview,
   normalizeLoraMix,
 } from "./lora_mix_plan.js";
@@ -34,6 +36,8 @@ const DORA_TITLE =
   "여러 DoRA LoRA를 같은 원본 가중치 W0에서 각자 합산(order-free)해 로딩 순서 영향과 덮어쓰기를 방지. 끄면 기존 순차 합산(sequential)";
 const APPLY_ALL_TITLE =
   "켜면 LoRA 카드의 활성 LoRA에 자동으로 :mix=style을 붙임 (개별 LoRA에서 그룹 변경·제외 가능). 끄면 그룹을 지정한 LoRA만 믹스";
+const SHARE_TITLE =
+  "믹스 비중 배율 (0~5, 기본 1.0). 위 LoRA 카드의 기본 세기는 건드리지 않고, LoRA Mix가 켜졌을 때만 (기본 세기 × 비중) 비율로 섞음";
 const MASTER_TITLE =
   "켜면 LoRA 카드의 LoRA들을 mix 그룹으로 묶어 L2/L1 상한·||ΔW|| 크기 맞춤·DoRA 순서 무관 합산을 적용";
 
@@ -47,6 +51,7 @@ const fmtLimit = (value) => {
   return Number.isInteger(n) ? n.toFixed(1) : String(n);
 };
 const clampLimit = (value) => Math.max(LORA_MIX_LIMIT_MIN, Math.min(LORA_MIX_LIMIT_MAX, round2(Number(value))));
+const clampShare = (value) => Math.max(LORA_MIX_SHARE_MIN, Math.min(LORA_MIX_SHARE_MAX, round2(Number(value))));
 
 function badgeText(mix) {
   if (!mix.on) return "끔";
@@ -161,6 +166,7 @@ export function renderLoraMix(state, view) {
   let sliderEl = null;
   let numEl = null;
   let presetEls = [];
+  const baseStrengthEls = new Map();
   const previewEl = h("div", { class: "ais-mix-preview", "data-mix-preview": "" });
   const notesEl = h("div", { class: "ais-mix-notes" });
 
@@ -174,6 +180,10 @@ export function renderLoraMix(state, view) {
     if (numEl) numEl.value = String(liveMix.limit);
     for (const [val, btn] of presetEls) {
       btn.className = `ais-mix-preset${Math.abs(liveMix.limit - val) < 1e-6 ? " on" : ""}`;
+    }
+    for (const item of state.loras || []) {
+      const el = item?.name ? baseStrengthEls.get(item.name) : null;
+      if (el) el.textContent = fmt2(item.strength);
     }
     const { summary, notes } = previewLines(state, view.loras);
     previewEl.textContent = summary;
@@ -253,19 +263,47 @@ export function renderLoraMix(state, view) {
 
   const enabledLoras = (state.loras || []).filter((item) => item && item.on && item.name);
   const perLora = enabledLoras.length
-    ? h("div", { class: "ais-mix-loras" }, enabledLoras.map((item) => {
-        const face = rowFace(item.name, view.loras);
-        const current = mix.groups[item.name] || "";
-        const items = groupOptions(mix.apply_all);
-        if (current && !items.some((opt) => opt.value === current)) items.push({ value: current, label: current });
-        return h("div", { class: "ais-mix-lora-row", "data-mix-lora": item.name },
-          h("span", { class: `ais-mix-lora-name${face.missing ? " missing" : ""}`, title: face.title }, face.text),
-          h("span", { class: "ais-mix-lora-w" }, fmt2(item.strength)),
-          select(items, current, (value) => write((m) => {
-            if (value) m.groups[item.name] = value;
-            else delete m.groups[item.name];
-          }, true), { "aria-label": `${face.text} 믹스 그룹`, title: "이 LoRA가 속할 mix 그룹 (제외 = 상한·크기 맞춤 미적용)" }));
-      }))
+    ? h("div", { class: "ais-mix-loras" },
+        h("div", { class: "ais-mix-lora-cols" },
+          h("span", {}, "LoRA"),
+          h("span", { class: "ais-mix-col-r", title: "위 LoRA 카드에 설정된 기본 세기 (Mix를 꺼도 그대로 유지됨)" }, "기본"),
+          h("span", { class: "ais-mix-col-r", title: SHARE_TITLE }, "비중"),
+          h("span", {}, "그룹")),
+        enabledLoras.map((item) => {
+          const face = rowFace(item.name, view.loras);
+          const current = mix.groups[item.name] || "";
+          const excluded = current === "off" || (!mix.apply_all && !current);
+          const shareVal = Object.hasOwn(mix.shares, item.name) ? mix.shares[item.name] : 1.0;
+          const items = groupOptions(mix.apply_all);
+          if (current && !items.some((opt) => opt.value === current)) items.push({ value: current, label: current });
+          const baseEl = h("span", { class: "ais-mix-lora-w", title: "위 LoRA 스택의 기본 세기" }, fmt2(item.strength));
+          baseStrengthEls.set(item.name, baseEl);
+          const shareBox = numberBox(shareVal, (number) => {
+            const next = clampShare(number);
+            shareBox.value = String(next);
+            write((m) => {
+              if (Math.abs(next - 1.0) < 1e-6) delete m.shares[item.name];
+              else m.shares[item.name] = next;
+            });
+          }, {
+            min: LORA_MIX_SHARE_MIN,
+            max: LORA_MIX_SHARE_MAX,
+            step: 0.05,
+            width: 54,
+            title: SHARE_TITLE,
+            disabled: excluded,
+          });
+          shareBox.setAttribute("data-mix-share", item.name);
+          shareBox.setAttribute("aria-label", `${face.text} 믹스 비중`);
+          return h("div", { class: `ais-mix-lora-row${excluded ? " off" : ""}`, "data-mix-lora": item.name },
+            h("span", { class: `ais-mix-lora-name${face.missing ? " missing" : ""}`, title: face.title }, face.text),
+            baseEl,
+            shareBox,
+            select(items, current, (value) => write((m) => {
+              if (value) m.groups[item.name] = value;
+              else delete m.groups[item.name];
+            }, true), { "aria-label": `${face.text} 믹스 그룹`, title: "이 LoRA가 속할 mix 그룹 (제외 = 기본 세기 그대로 적용)" }));
+        }))
     : null;
 
   const body = h("div", { class: `ais-nb ais-mix-body${mix.on ? "" : " idle"}` },

@@ -44,7 +44,8 @@
       "fit": false,
       "order_free_dora": true,
       "apply_all": true,
-      "groups": {}
+      "groups": {},
+      "shares": {}
     },
     "negpip": true,
     "moss_negpip": false,
@@ -3265,6 +3266,41 @@
         }
       },
       "expected": "1girl <lora:artist_a:1>"
+    },
+    {
+      "state": {
+        "prompt": "1girl",
+        "loras": [
+          {
+            "on": true,
+            "name": "artist_a",
+            "strength": 1.0
+          },
+          {
+            "on": true,
+            "name": "artist_b",
+            "strength": 1.0
+          },
+          {
+            "on": true,
+            "name": "raw_c",
+            "strength": 0.8
+          }
+        ],
+        "lora_mix": {
+          "on": true,
+          "apply_all": true,
+          "groups": {
+            "raw_c": "off"
+          },
+          "shares": {
+            "artist_a": 1.5,
+            "artist_b": 0.5,
+            "raw_c": 2.0
+          }
+        }
+      },
+      "expected": "1girl <lora:artist_a:1.5:mix=style> <lora:artist_b:0.5:mix=style> <lora:raw_c:0.8>"
     }
   ],
   "effective_negative": [

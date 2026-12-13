@@ -104,14 +104,32 @@
         </label>
       </div>
 
-      <details v-if="enabledStack.length > 0" class="mix-members">
-        <summary>묶음 대상 ({{ includedCount }} / {{ enabledStack.length }}개)</summary>
+      <details v-if="enabledStack.length > 0" class="mix-members" :open="loraMix.on">
+        <summary>묶음 대상 · 비중 조절 ({{ includedCount }} / {{ enabledStack.length }}개)</summary>
         <label class="mix-check mix-apply-all">
           <input type="checkbox" v-model="loraMix.apply_all" />
           <span>활성 LoRA 전체 자동 묶기 (style)</span>
         </label>
-        <div v-for="entry in enabledStack" :key="entry.name" class="mix-member-row">
+        <div class="mix-member-cols">
+          <span>LoRA</span>
+          <span class="mix-col-r" title="위 LoRA 스택의 원래 강도 (Mix를 꺼도 그대로 유지됨)">기본</span>
+          <span class="mix-col-r" title="믹스 비중 배율 (0~5, 기본 1.0). 기본 강도는 건드리지 않고 (기본 × 비중)으로 섞음">비중</span>
+          <span>그룹</span>
+        </div>
+        <div v-for="entry in enabledStack" :key="entry.name" class="mix-member-row" :class="{ excluded: isEntryExcluded(entry) }">
           <span class="mix-member-name" :title="entry.name">{{ shortFileName(entry.name) }}</span>
+          <span class="mix-member-base" title="위 LoRA 스택의 원래 강도">{{ ((Number(entry.weight) || 0) / 100).toFixed(2) }}</span>
+          <input
+            type="number"
+            class="mix-share-num"
+            :min="MIX_SHARE_MIN"
+            :max="MIX_SHARE_MAX"
+            step="0.05"
+            :disabled="isEntryExcluded(entry)"
+            :value="entryShareValue(entry)"
+            title="믹스 비중 배율 (0~5, 기본 1.0). 위 스택의 기본 강도는 건드리지 않고 LoRA Mix에서만 적용"
+            @change="onEntryShareChange(entry, ($event.target as HTMLInputElement).value)"
+          />
           <select
             class="mix-group-sel"
             :value="entryGroupSelectValue(entry)"
@@ -165,8 +183,11 @@ import {
   MIX_LIMIT_MAX,
   MIX_LIMIT_MIN,
   MIX_LIMIT_PRESETS,
+  MIX_SHARE_MAX,
+  MIX_SHARE_MIN,
   computeLoraMixPreview,
   effectiveMixGroup,
+  sanitizeMixShare,
 } from '../../utils/loraMixPlan'
 import { shortFileName } from '../../utils/routedLoraPlan'
 
@@ -198,6 +219,21 @@ function clampLimit() {
 
 function entryGroupSelectValue(entry: LoraEntry): string {
   return entry.mixGroup ? String(entry.mixGroup) : ''
+}
+
+function isEntryExcluded(entry: LoraEntry): boolean {
+  const g = entryGroupSelectValue(entry)
+  return g === 'off' || (!loraMix.apply_all && !g)
+}
+
+function entryShareValue(entry: LoraEntry): number {
+  return typeof entry.mixShare === 'number' && Number.isFinite(entry.mixShare) ? entry.mixShare : 1
+}
+
+function onEntryShareChange(entry: LoraEntry, raw: string) {
+  const next = sanitizeMixShare(raw)
+  if (Math.abs(next - 1) < 1e-6) delete entry.mixShare
+  else entry.mixShare = next
 }
 
 function onEntryGroupChange(entry: LoraEntry, value: string) {
@@ -253,10 +289,27 @@ function onEntryGroupChange(entry: LoraEntry, value: string) {
 .mix-members { font-size: 10px; color: var(--text-muted); border-top: 1px solid var(--border); padding-top: 5px; }
 .mix-members summary { cursor: pointer; user-select: none; color: var(--text-secondary); font-weight: var(--fw-bold); }
 .mix-apply-all { margin: 5px 0 4px; font-size: 10px; }
-.mix-member-row { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
-.mix-member-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); font-size: 10px; }
+.mix-member-cols, .mix-member-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 34px 48px 80px;
+  align-items: center;
+  gap: 5px;
+}
+.mix-member-cols {
+  font-size: 9.5px; color: var(--text-muted); padding-bottom: 2px; border-bottom: 1px solid var(--border); margin-bottom: 2px;
+}
+.mix-col-r { text-align: right; }
+.mix-member-row { padding: 2px 0; }
+.mix-member-row.excluded .mix-member-name, .mix-member-row.excluded .mix-member-base { opacity: 0.55; }
+.mix-member-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); font-size: 10px; }
+.mix-member-base { text-align: right; font-family: monospace; font-size: 10px; color: var(--text-muted); }
+.mix-share-num {
+  width: 100%; background: var(--bg-input); border: 1px solid var(--border);
+  border-radius: 4px; padding: 2px 3px; color: var(--accent); font-size: 10px; text-align: right; font-family: monospace;
+}
+.mix-share-num:disabled { opacity: 0.45; }
 .mix-group-sel {
-  width: 84px; flex-shrink: 0; background: var(--bg-input); border: 1px solid var(--border);
+  width: 100%; background: var(--bg-input); border: 1px solid var(--border);
   border-radius: 4px; padding: 2px 4px; color: var(--text-primary); font-size: 10px;
 }
 

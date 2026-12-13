@@ -55,6 +55,8 @@ ATTENTION_MODES = ("launch", "pytorch", "sage", "flash", "comfy_kitchen_int8")
 INPAINT_FILLS = ("original", "fill", "latent noise", "latent nothing")  # ForgeNeoSAM3Detailer's fill_mode
 LORA_MIX_LIMIT_MIN = 0.05
 LORA_MIX_LIMIT_MAX = 4.0
+LORA_MIX_SHARE_MIN = 0.0
+LORA_MIX_SHARE_MAX = 5.0
 LORA_MIX_DEFAULT: dict = {
     "on": False,
     "norm": "l2",
@@ -65,6 +67,7 @@ LORA_MIX_DEFAULT: dict = {
     "order_free_dora": True,
     "apply_all": True,
     "groups": {},
+    "shares": {},
 }
 
 DEFAULT_STATE: dict = {
@@ -92,7 +95,7 @@ DEFAULT_STATE: dict = {
     "lora_base": 0,
     "lora_cross_attn": CROSS_ATTN_MODES[0],
     # LoRA Mix card: L2/L1 cap, ||dW|| equalization, trigger emphasis, fit, order-free DoRA; off by default
-    "lora_mix": {**LORA_MIX_DEFAULT, "groups": {}},
+    "lora_mix": {**LORA_MIX_DEFAULT, "groups": {}, "shares": {}},
     "negpip": True,
     # MOSS has its own switch: on, its tokenizer reads the parentheses of a plain sentence as weights, so it starts off
     # and a panel saved before MOSS had NegPiP stays as it was.
@@ -176,7 +179,7 @@ def sanitize_mix_group(value) -> str:
 def normalize_lora_mix(raw) -> dict:
     """Clean LoRA Mix card state; twin of `web/ai_studio/lora_mix_plan.js` `normalizeLoraMix`."""
     if not isinstance(raw, dict):
-        return {**LORA_MIX_DEFAULT, "groups": {}}
+        return {**LORA_MIX_DEFAULT, "groups": {}, "shares": {}}
     norm_raw = raw.get("norm").strip().lower() if isinstance(raw.get("norm"), str) else ""
     norm = norm_raw if norm_raw in MIX_NORMS else LORA_MIX_DEFAULT["norm"]
     groups: dict[str, str] = {}
@@ -189,6 +192,21 @@ def normalize_lora_mix(raw) -> dict:
             group = sanitize_mix_group(value)
             if name and group:
                 groups[name] = group
+    shares: dict[str, float] = {}
+    raw_shares = raw.get("shares")
+    if isinstance(raw_shares, dict):
+        for key, value in raw_shares.items():
+            if not isinstance(key, str) or isinstance(value, bool):
+                continue
+            name = key.strip()
+            if not name:
+                continue
+            try:
+                num = float(value)
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if math.isfinite(num):
+                shares[name] = max(LORA_MIX_SHARE_MIN, min(LORA_MIX_SHARE_MAX, num))
     return {
         "on": raw.get("on") is True,
         "norm": norm,
@@ -199,6 +217,7 @@ def normalize_lora_mix(raw) -> dict:
         "order_free_dora": _bool(raw.get("order_free_dora"), LORA_MIX_DEFAULT["order_free_dora"]),
         "apply_all": _bool(raw.get("apply_all"), LORA_MIX_DEFAULT["apply_all"]),
         "groups": groups,
+        "shares": shares,
     }
 
 
@@ -216,6 +235,20 @@ def effective_mix_group(name: str, mix) -> str:
     if override:
         return override
     return "style" if m["apply_all"] else ""
+
+
+def effective_mix_share(name: str, mix) -> float:
+    """Per-LoRA share multiplier (default 1.0; 1.0 when not in a mix group)."""
+    m = normalize_lora_mix(mix)
+    if not effective_mix_group(name, m):
+        return 1.0
+    key = name.strip() if isinstance(name, str) else ""
+    return m["shares"].get(key, 1.0)
+
+
+def effective_mix_weight(strength: float, name: str, mix) -> float:
+    """`strength * share` rounded to 6 decimals so Python and JS emit identical numbers."""
+    return round(float(strength) * effective_mix_share(name, mix), 6)
 
 
 def _int(value, default, lo, hi, step=1):
@@ -598,8 +631,9 @@ def effective_prompt(state: dict, *, card_additions: bool = True) -> str:
     tags = []
     for item in items:
         group = effective_mix_group(item["name"], mix)
+        weight = effective_mix_weight(item["strength"], item["name"], mix) if group else item["strength"]
         suffix = f":mix={group}" if group else ""
-        tags.append(f"<lora:{item['name']}:{item['strength']:g}{suffix}>")
+        tags.append(f"<lora:{item['name']}:{weight:g}{suffix}>")
     camera_tag = camera_lora_tag(state.get("camera"), unet, tagged | {item["name"] for item in items})
     card_tags = [routed_lora_tag(plan) for plan in plans] if card_additions else []
     return " ".join(([prompt] if prompt else []) + tags + ([camera_tag] if camera_tag else []) + card_tags)

@@ -385,6 +385,7 @@ export interface LoraEntry {
   enabled: boolean
   triggerWords: string[]
   mixGroup?: string
+  mixShare?: number
 }
 
 /** set_lora_stack 페이로드 */

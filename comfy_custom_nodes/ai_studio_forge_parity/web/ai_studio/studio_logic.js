@@ -7,7 +7,7 @@ import { postDefaults, postInputs } from "./studio_post.js";
 import { DEFAULT_PAIR, REFERENCE_CHARACTERS, STYLE_SLOTS, isLegacySnapref, normalizePair, snaprefPlan, supportsStyle, withPair } from "./reference_plan.js";
 import { ROLES } from "./studio_roles.js";
 import { CAMERA_DEFAULT, cameraLora, normalizeCamera, withCamera } from "./camera_plan.js";
-import { LORA_MIX_DEFAULT, effectiveMixGroup, loraMixDoraInputs, loraMixNodeInputs, normalizeLoraMix } from "./lora_mix_plan.js";
+import { LORA_MIX_DEFAULT, effectiveMixGroup, effectiveMixWeight, loraMixDoraInputs, loraMixNodeInputs, normalizeLoraMix } from "./lora_mix_plan.js";
 import { ROUTED_DEFAULT, cardRunsFor, normalizeRouted, packedTriggers, routedLoraTag, routedPlan, runOf, withPackedTriggers, withoutCardRunTags } from "./routed_plan.js";
 
 export const DORA_MODES = Object.freeze([
@@ -276,7 +276,8 @@ export function effectivePrompt(state) {
   const items = (state.loras || []).filter((item) => item.on && item.name && !tagged.has(item.name) && !runs.has(runOf(item.name)));
   const tags = items.map((item) => {
     const group = effectiveMixGroup(item.name, state.lora_mix);
-    return `<lora:${item.name}:${formatG(item.strength)}${group ? `:mix=${group}` : ""}>`;
+    const weight = group ? effectiveMixWeight(item.strength, item.name, state.lora_mix) : item.strength;
+    return `<lora:${item.name}:${formatG(weight)}${group ? `:mix=${group}` : ""}>`;
   });
   const camera = cameraLora(state.camera, state.unet, new Set([...tagged, ...items.map((item) => item.name)]));
   if (camera) tags.push(`<lora:${camera.name}:${formatG(camera.strength)}>`);

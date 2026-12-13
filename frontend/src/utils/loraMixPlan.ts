@@ -10,6 +10,8 @@ export type MixNormMode = 'l2' | 'l1' | 'off'
 export const MIX_LIMIT_MIN = 0.05
 export const MIX_LIMIT_MAX = 4.0
 export const MIX_LIMIT_PRESETS = [0.8, 1.0, 1.2, 1.5, 2.0] as const
+export const MIX_SHARE_MIN = 0.0
+export const MIX_SHARE_MAX = 5.0
 export const DEFAULT_MIX_GROUP = 'style'
 
 export interface LoraMixState {
@@ -37,6 +39,8 @@ export const DEFAULT_LORA_MIX: LoraMixState = {
 export interface LoraMixPreviewMember {
   name: string
   shortName: string
+  base: number
+  share: number
   written: number
   final: number
 }
@@ -88,6 +92,17 @@ export function effectiveMixGroup(entry: Partial<LoraEntry>, state: LoraMixState
   return state.apply_all ? DEFAULT_MIX_GROUP : ''
 }
 
+export function sanitizeMixShare(value: unknown): number {
+  const n = finite(value)
+  if (n === null) return 1.0
+  return Math.round(Math.max(MIX_SHARE_MIN, Math.min(MIX_SHARE_MAX, n)) * 100) / 100
+}
+
+export function effectiveMixShare(entry: Partial<LoraEntry>, state: LoraMixState): number {
+  if (!effectiveMixGroup(entry, state)) return 1.0
+  return sanitizeMixShare(entry.mixShare)
+}
+
 /**
  * Compute live per-group cap scaling matching `studio_lora_tags.cap_mix_groups`.
  * Expects `loraStack` weights in Vue integer percent (`100` -> `1.0`).
@@ -99,14 +114,16 @@ export function computeLoraMixPreview(
   const state = normalizeLoraMix(rawState)
   if (!state.on) return []
 
-  const groups = new Map<string, Array<{ name: string; weight: number }>>()
+  const groups = new Map<string, Array<{ name: string; base: number; share: number; weight: number }>>()
   for (const item of loraStack) {
     if (!item || item.enabled === false || !item.name?.trim()) continue
     const group = effectiveMixGroup(item, state)
     if (!group) continue
-    const w = (finite(item.weight) ?? 100) / 100
+    const base = (finite(item.weight) ?? 100) / 100
+    const share = effectiveMixShare(item, state)
+    const w = Math.round(base * share * 10000) / 10000
     const list = groups.get(group) ?? []
-    list.push({ name: item.name, weight: w })
+    list.push({ name: item.name, base, share, weight: w })
     groups.set(group, list)
   }
 
@@ -137,6 +154,8 @@ export function computeLoraMixPreview(
       members: items.map(it => ({
         name: it.name,
         shortName: shortFileName(it.name),
+        base: it.base,
+        share: it.share,
         written: it.weight,
         final: it.weight * factor,
       })),

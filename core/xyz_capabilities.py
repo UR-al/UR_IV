@@ -364,17 +364,23 @@ def fetch_capabilities(backend, kind, *, hires=False, family="standard", text_en
 
 def _sync_prompt_lora_mix(prompt: str, mix_cfg: dict, lora_entries=None) -> str:
     """Keep `<lora:...>` tags in `prompt` synchronized with `mix_cfg` (attaching or stripping `:mix=<group>`)."""
-    from core.lora_mix import DEFAULT_GROUP, sanitize_mix_group
+    from core.lora_mix import DEFAULT_GROUP, sanitize_mix_group, sanitize_mix_share
 
     mix_on = bool(mix_cfg.get("on"))
     apply_all = mix_cfg.get("apply_all") is not False
     entry_groups: dict[str, str] = {}
+    entry_weights: dict[str, tuple[float, float]] = {}
     for entry in lora_entries or ():
         if isinstance(entry, dict):
             name = str(entry.get("name") or "").strip().casefold()
+            if not name:
+                continue
             grp = sanitize_mix_group(entry.get("mixGroup"))
-            if name and grp:
+            if grp:
                 entry_groups[name] = grp
+            raw_w = entry.get("weight")
+            if isinstance(raw_w, (int, float)) and not isinstance(raw_w, bool) and math.isfinite(raw_w):
+                entry_weights[name] = (float(raw_w), sanitize_mix_share(entry.get("mixShare")))
 
     def rewrite(match: re.Match) -> str:
         name, rest = match.group(1), match.group(2)
@@ -383,18 +389,27 @@ def _sync_prompt_lora_mix(prompt: str, mix_cfg: dict, lora_entries=None) -> str:
             return match.group(0)
         explicit_mix = next((part for part in parts if part.lower().startswith("mix=")), "")
         clean_parts = [part for part in parts if not part.lower().startswith("mix=")]
+        key = name.strip().casefold()
+        has_entry_w = key in entry_weights and len(clean_parts) == 1
         if not mix_on:
+            if has_entry_w:
+                clean_parts = [f"{entry_weights[key][0]:.2f}"]
             return f"<lora:{name}:{':'.join(clean_parts)}>"
-        override = entry_groups.get(name.strip().casefold(), "")
+        override = entry_groups.get(key, "")
         if override == "off":
+            if has_entry_w:
+                clean_parts = [f"{entry_weights[key][0]:.2f}"]
             return f"<lora:{name}:{':'.join(clean_parts)}>"
-        if override:
-            return f"<lora:{name}:{':'.join(clean_parts + [f'mix={override}'])}>"
-        if explicit_mix:
-            return f"<lora:{name}:{':'.join(clean_parts + [explicit_mix])}>"
-        if apply_all:
-            return f"<lora:{name}:{':'.join(clean_parts + [f'mix={DEFAULT_GROUP}'])}>"
-        return f"<lora:{name}:{':'.join(clean_parts)}>"
+        group = override or (explicit_mix.split("=", 1)[1] if "=" in explicit_mix else (DEFAULT_GROUP if apply_all else ""))
+        if not group:
+            if has_entry_w:
+                clean_parts = [f"{entry_weights[key][0]:.2f}"]
+            return f"<lora:{name}:{':'.join(clean_parts)}>"
+        if has_entry_w:
+            base_w, share = entry_weights[key]
+            clean_parts = [f"{base_w * share:.2f}"]
+        suffix = [explicit_mix] if (explicit_mix and not override) else [f"mix={group}"]
+        return f"<lora:{name}:{':'.join(clean_parts + suffix)}>"
 
     return _PROMPT_LORA_TAG_RE.sub(rewrite, str(prompt or ""))
 
