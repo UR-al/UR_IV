@@ -142,6 +142,7 @@
       </div>
 
       <div class="sidebar-footer">
+        <GenerationLoader v-if="inpaintBusy" :steps="widgetState.properties.inpaint_job?.steps" />
         <button v-if="lastResult" class="act-btn" @click="requestAction('send_to_editor', { path: lastResult })">최근 인페인트 결과를 Editor로 보내기</button>
         <div class="mask-actions">
           <button class="act-btn danger" @click="clearMask">비우기</button>
@@ -195,6 +196,7 @@ import { regionFromDrag, regionPayload, changeBox, type InpaintRegion, type Pixe
 import { getBackend, onBackendEvent } from '../bridge.js'
 import { mediaUrl } from '../utils/media.js'
 import CustomSelect from '../components/CustomSelect.vue'
+import GenerationLoader from '../components/GenerationLoader.vue'
 import HandReconstructionPanel from '../components/HandReconstructionPanel.vue'
 // 마스크 픽셀 연산·undo 정책·엣지맵은 에디터(EditorCanvas)와 같은 코드를 쓴다 — 예전엔 복사본이라
 // undo 시점·엣지맵 캐시 같은 개선이 에디터에만 들어갔다.
@@ -998,6 +1000,7 @@ onUnmounted(() => {
 .sidebar-scroll input[type="number"],
 .sidebar-scroll textarea { padding: 6px 9px; font-size: var(--fs-meta); }
 .sidebar-footer { padding: 10px; background: var(--bg-card); border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
+.sidebar-footer .generation-loader { border-radius: var(--radius-card); }
 /* 아이콘만 있는 툴바를 보완하는 이름표 — 지금 무슨 도구인지 글자로도 알려준다 */
 .tool-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: 4px 4px 0; }
 .tool-name { color: var(--text-primary); font-size: var(--fs-body); font-weight: var(--fw-medium); }

@@ -133,9 +133,11 @@ def _start_vue_inpaint(mw, payload, worker_factory, request_id):
     if worker_factory is None:
         from workers.generation_worker import Img2ImgFlowWorker
         worker_factory = Img2ImgFlowWorker
+    from ui.image_job_progress import connect_image_steps
     worker = worker_factory(model_name, backend_payload)
     setattr(mw, WORKER_ATTR, worker)
     worker.finished.connect(lambda result, info, w=worker: _on_finished(mw, w, result, info))
+    connect_image_steps(mw, worker, 'inpaint')
     _publish_busy(mw, True, request_id)
     worker.start()
     _notify(mw, 'info', f'인페인트 생성 중… ({request.width}×{request.height})')

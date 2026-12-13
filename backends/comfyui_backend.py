@@ -342,6 +342,9 @@ class ComfyUIBackend(AbstractBackend):
                 return True
         return False
 
+    def step_previews_enabled(self, payload: Dict) -> bool:
+        return not self._payload_disables_preview(payload)
+
     def _configured_workflow_path(self, mode: str) -> str:
         if mode == 'img2img':
             if self._img2img_workflow_path_override is not None:

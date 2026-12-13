@@ -15,6 +15,7 @@ import {
   type ThemeRootLike,
 } from './applyTheme'
 import { ARTWORK_BY_SURFACE, ARTWORK_SURFACE_IDS, getArtworkUrl } from './artworkAssets'
+import { normalizeLoaders } from './generation/loaders'
 
 function createMockRoot(): {
   root: ThemeRootLike
@@ -259,6 +260,7 @@ describe('분리된 서피스·모션 설정과 DOM 속성 계약', () => {
       themeUiMotionEnabled: false,
       themeMenuEnabled: false,
       themeMenuOptions: { motion: true, speed: 100, names: {}, summitFlag: true },
+      themeGenerationLoaders: normalizeLoaders(),
       themeCelebrationEnabled: true,
     })
     expect(storage.store.get('theme.preset')).toBe('ember')

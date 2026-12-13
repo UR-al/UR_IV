@@ -473,7 +473,7 @@ class _StartHost(ChainHost):
         super().__init__(**kwargs)
         self.gen_worker = None
         self.btn_generate = mock.Mock()
-        self.vue_bridge.send_start = lambda: None
+        self.vue_bridge.send_start = mock.Mock()
 
     def setWindowTitle(self, _title):
         pass
@@ -579,6 +579,7 @@ class FrozenSendSiteTests(unittest.TestCase):
         with mock.patch("ui.generator_generation.GenerationFlowWorker") as worker, \
                 self.assertLogs("ui.sam_extra_notices_ui", "WARNING"):
             self.assertTrue(host.start_generation(payload_override=built))
+        host.vue_bridge.send_start.assert_called_once_with(True)
         worker.return_value.start.assert_called_once()
         sent = worker.call_args.args[1]
         self.assertFalse({PAG, SKIM} & set(sent["alwayson_scripts"]))

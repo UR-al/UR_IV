@@ -162,10 +162,6 @@ class GenerationMixin:
         # 상태바 업데이트
         self.show_status("🎨 이미지 생성 중...")
 
-        # 뷰어(Vue)에 로딩 표시
-        if hasattr(self, 'vue_bridge'):
-            self.vue_bridge.send_start()
-
         _logger.info("Sending Payload to WebUI API")
         _logger.debug(f"프롬프트: {payload['prompt'][:100]}...")
 
@@ -190,6 +186,13 @@ class GenerationMixin:
         self._gen_request_meta = request_meta_from_payload(selected_model, payload)
         self.gen_worker.finished.connect(self.on_generation_finished)
         self.gen_worker.progress.connect(self._on_generation_progress)
+
+        # Use the same frozen backend/payload as the worker. Don't wait for a first preview frame.
+        if hasattr(self, 'vue_bridge'):
+            from backends import get_backend
+            backend = backend_override if backend_override is not None else get_backend()
+            preview_policy = getattr(backend, 'step_previews_enabled', None)
+            self.vue_bridge.send_start(bool(preview_policy(payload)) if callable(preview_policy) else True)
 
         self.gen_worker.start()
         return True

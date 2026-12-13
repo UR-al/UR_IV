@@ -1042,6 +1042,15 @@
             <MenuControls v-if="themeMenuEnabled && isCurrentArtworkTheme" />
           </div>
 
+          <div class="glass-card mt-16 generation-settings">
+            <h3 data-keywords="테마 생성 중 진행률 로딩바 A/B 전체 화면 작은 로딩바 스텝 미리보기">이미지 생성 로딩바</h3>
+            <p class="theme-note">
+                T2I에서 화면이 비어 있으면 전체 연출을 보여줍니다. 기존 이미지가 있거나 스텝 미리보기가 켜져 있으면
+                처음부터 이미지 아래에 작은 로딩바가 표시됩니다. I2I와 인페인트에서는 생성 버튼 위에 표시됩니다.
+            </p>
+            <GenerationLoaderSettings :active="currentTab === 'theme'" />
+          </div>
+
           <div class="glass-card mt-16 icon-animation-card">
             <div class="theme-card-head">
               <label>아이콘 애니메이션</label>
@@ -1455,6 +1464,7 @@ import ComfyCompatibilitySettings from '../components/ComfyCompatibilitySettings
 import ComfyWorkflowControls from '../components/ComfyWorkflowControls.vue'
 import AiAssistInstructionsSettings from '../components/AiAssistInstructionsSettings.vue'
 import MenuControls from '../components/workspace/menu/MenuControls.vue'
+import GenerationLoaderSettings from '../components/GenerationLoaderSettings.vue'
 import { DEFAULT_PRESET, EDITABLE_KEYS, PRESETS, PRESET_IDS, type EditableKey } from '../theme/presets'
 import {
   getThemeState,

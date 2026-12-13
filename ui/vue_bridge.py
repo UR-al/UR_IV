@@ -77,7 +77,7 @@ class VueBridge(QObject):
 
     # ── Python → Vue 시그널 ──
     imageGenerated = pyqtSignal(str)
-    generationStarted = pyqtSignal()
+    generationStarted = pyqtSignal(bool)  # 스텝 미리보기 사용 여부 (작업 시작 시점)
     generationError = pyqtSignal(str)
 
     editorImageLoaded = pyqtSignal(str)   # file path
@@ -326,8 +326,8 @@ class VueBridge(QObject):
         })
         self.imageGenerated.emit(data)
 
-    def send_start(self):
-        self.generationStarted.emit()
+    def send_start(self, previews: bool = True):
+        self.generationStarted.emit(previews)
 
     # ── Vue → Python 슬롯 ──
 

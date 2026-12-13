@@ -372,6 +372,16 @@ class WebUIBackend(AbstractBackend):
         self._inflight_interrupts: Dict[str, threading.Event] = {}
         # /internal/progress 가 없는 서버(--nowebui)면 False — 매 폴링마다 404 를 다시 치지 않는다.
         self._task_progress_supported: Optional[bool] = None
+        self._step_previews = True
+
+    def step_previews_enabled(self, payload: Dict) -> bool:
+        return self._step_previews
+
+    def _remember_preview_options(self, options):
+        # Forge's -1 only produces an image at the end of the batch, not during sampling.
+        if isinstance(options, dict):
+            self._step_previews = (options.get('live_previews_enable') is not False
+                                   and options.get('show_progress_every_n_steps') != -1)
 
     @staticmethod
     def _setting_number(settings: Dict, key: str, default, cast):
@@ -828,6 +838,7 @@ class WebUIBackend(AbstractBackend):
                         info.vae = ["Use same VAE"] + [v.get('model_name', '') for v in r]
                     elif name == 'options':
                         info.options = r
+                        self._remember_preview_options(r)
                 except Exception as e:
                     logger.warning("get_info endpoint '%s' failed: %s", name, e)
 
@@ -984,6 +995,7 @@ class WebUIBackend(AbstractBackend):
         )
         current_response.raise_for_status()
         current_options = current_response.json()
+        self._remember_preview_options(current_options)
         has_modules = 'forge_additional_modules' in current_options
         current_names = self._module_names(current_options.get('forge_additional_modules')) if has_modules else None
 

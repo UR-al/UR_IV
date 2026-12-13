@@ -1,15 +1,16 @@
 <template>
   <div class="viewer" :class="{ generating }">
     <!-- 이미지 표시 영역 -->
-    <div class="image-area">
+    <GenerationLoader v-if="themed && loaderKind === 'full'" kind="full" :steps="steps" :eta="eta" />
+    <div v-else class="image-area">
       <!-- 생성 중 + 중간 그림이 오면 그걸 보여 준다 — 보던 옛 그림이 아니라 지금 만들어지는 것 -->
       <template v-if="generating && previewUrl">
         <img :src="previewUrl" alt="생성 중 미리보기" class="generated-image preview" />
       </template>
       <template v-else-if="imageUrl">
-        <img :key="imageSrc" :src="imageSrc" alt="Generated" class="generated-image" :class="{ dimmed: generating }" />
+        <img :key="imageSrc" :src="imageSrc" alt="Generated" class="generated-image" :class="{ dimmed: generating && !themed }" />
       </template>
-      <template v-else>
+      <template v-else-if="!themed">
         <div class="placeholder">
           <OrganicThemeBorder variant="card" :seed="29" />
           <div v-if="generating" class="generating-block">
@@ -29,7 +30,7 @@
 
       <!-- 진행 카드 — 그림이 떠 있어도 항상 위에. 예전엔 그림이 있으면 창 맨 위 3px 선뿐이라
            생성 중인지 알 수 없었다. -->
-      <div v-if="generating && (imageUrl || previewUrl)" class="gen-overlay" role="status" aria-live="polite">
+      <div v-if="generating && !themed && (imageUrl || previewUrl)" class="gen-overlay" role="status" aria-live="polite">
         <div class="spinner small" />
         <div class="gen-overlay-text">
           <span class="gen-overlay-title">{{ previewUrl ? '생성 중 · 미리보기' : '생성 중' }}</span>
@@ -38,6 +39,8 @@
         <div class="gen-overlay-bar"><div class="progress-fill" :style="{ width: progressPct + '%' }" /></div>
       </div>
     </div>
+
+    <GenerationLoader v-if="themed && loaderKind === 'compact'" :steps="steps" :eta="eta" />
 
     <!-- 하단 정보 바 -->
     <div class="info-bar" v-if="imageUrl">
@@ -62,6 +65,10 @@ import { mediaUrl, withUrlVersion } from '../utils/media.js'
 import { mediaVersion } from '../utils/mediaVersions'
 import { displayInfo } from '../utils/imageInfo'
 import OrganicThemeBorder from './OrganicThemeBorder.vue'
+import GenerationLoader from './GenerationLoader.vue'
+import { useGenerationTheme } from '../composables/useGenerationTheme'
+import type { LoaderKind } from '../theme/generation/loaders'
+import type { GenerationSteps } from '../utils/generationProgress'
 
 const props = withDefaults(defineProps<{
   imageUrl?: string
@@ -74,8 +81,10 @@ const props = withDefaults(defineProps<{
   progress?: number
   /** "ETA 12s" 같은 문자열 (없으면 빈 값) */
   eta?: string
-  /** 생성 중 중간 그림 (data URL). 없으면 옛 그림을 흐리게 두고 카드만 띄운다. */
+  /** 생성 중 중간 그림 (data URL) */
   previewUrl?: string
+  steps?: GenerationSteps | null
+  loaderKind?: LoaderKind
 }>(), {
   imageUrl: '',
   resolution: '',
@@ -85,7 +94,11 @@ const props = withDefaults(defineProps<{
   progress: 0,
   eta: '',
   previewUrl: '',
+  loaderKind: 'compact',
 })
+
+const { skin } = useGenerationTheme()
+const themed = computed(() => props.generating && !!skin.value)
 
 function exploreSeed() {
   requestAction('explore_seed', { seed: props.seed })

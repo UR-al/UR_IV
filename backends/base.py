@@ -81,6 +81,10 @@ class AbstractBackend(ABC):
     def __init__(self, api_url: str):
         self.api_url = api_url
 
+    def step_previews_enabled(self, payload: Dict) -> bool:
+        """Whether to reserve the image area at job start. Never do I/O on this UI call."""
+        return True
+
     @abstractmethod
     def test_connection(self) -> bool:
         """연결 상태 확인"""

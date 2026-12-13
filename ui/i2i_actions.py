@@ -26,6 +26,7 @@ from core.i2i_payload import FAMILY_KREA2, build_i2i_request
 from core.output_files import write_new_file
 from core.result_image import result_image_size
 from ui.batch_jobs import notify, worker_running
+from ui.image_job_progress import connect_image_steps
 from utils.app_logger import get_logger
 
 logger = get_logger('i2i')
@@ -194,6 +195,7 @@ def start_vue_i2i(mw, payload: dict, *, worker_factory=None) -> bool:
                             prepare=request.prepare_payload if request.needs_prepare else None)
     setattr(mw, WORKER_ATTR, worker)
     worker.finished.connect(lambda result, info, w=worker: _on_finished(mw, w, result, info))
+    connect_image_steps(mw, worker, 'i2i')
     worker.start()
     emit_job_state(mw, True)
     kind = 'Krea2 아이덴티티 편집' if request.family == FAMILY_KREA2 else 'I2I 생성'

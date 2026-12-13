@@ -116,6 +116,8 @@
       </div>
 
       <div class="sidebar-footer">
+        <GenerationLoader v-if="jobState.running" :steps="getProperty('i2i_job', 'steps') || null"
+          :cancelling="jobState.cancelling" />
         <p v-if="referenceError" class="reference-error" role="alert">{{ referenceError }}</p>
         <!-- 실행 중 재요청은 Python 이 거절한다 — 그동안은 막고, 멈춘 생성을 끊을 취소 버튼을 둔다(i2iJobState). -->
         <div class="generate-row">
@@ -159,6 +161,7 @@ import { requestAction, getProperty, getValue } from '../stores/widgetStore.js'
 import { onBackendEvent } from '../bridge.js'
 import { mediaUrl } from '../utils/media.js'
 import CustomSelect from '../components/CustomSelect.vue'
+import GenerationLoader from '../components/GenerationLoader.vue'
 import RefinePanel from '../components/RefinePanel.vue'
 import RelightPanel from '../components/RelightPanel.vue'
 import TileRepairPanel from '../components/TileRepairPanel.vue'
@@ -353,6 +356,7 @@ function generate() {
 .sidebar-scroll input[type="number"],
 .sidebar-scroll textarea { padding: 7px 10px; font-size: var(--fs-body); }
 .sidebar-footer { padding: 12px 14px; background: var(--bg-card); border-top: 1px solid var(--border); }
+.sidebar-footer .generation-loader { margin-bottom: 10px; border-radius: var(--radius-card); }
 .reference-error { margin: 0 0 8px; color: var(--state-alert-fg); font-size: var(--fs-label); line-height: 1.45; }
 
 .krea-card { border-color: color-mix(in srgb, var(--state-info-fg) 38%, transparent); background: color-mix(in srgb, var(--state-info-fg) 8%, var(--bg-card)); }

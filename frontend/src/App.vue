@@ -195,7 +195,8 @@
             <keep-alive>
               <component :is="Component"
                 :key="route.name"
-                v-bind="route.name === 't2i' ? { imageUrl: currentImage, resolution, seed, status, generating: isGenerating, progress: progressVal, eta: genEta, previewUrl: livePreview } : {}"
+                v-bind="route.name === 't2i' ? { imageUrl: currentImage, resolution, seed, status, generating: isGenerating,
+                  progress: progressVal, eta: genEta, previewUrl: livePreview, steps: genSteps, loaderKind } : {}"
               />
             </keep-alive>
             </transition>
@@ -274,7 +275,7 @@
       </aside>
     </main>
 
-    <div class="global-progress" v-if="isGenerating">
+    <div class="global-progress" v-if="isGenerating && (activeTabName !== 't2i' || !generationSkin)">
       <div class="progress-fill" :style="{ width: progressVal + '%' }"></div>
     </div>
 
@@ -384,7 +385,8 @@ import { appModalStack } from './utils/modalStack'
 import { createAppKeydownHandler } from './utils/appShortcuts'
 import { formatResolution, formatSeed } from './utils/imageInfo'
 import { vramLevel, vramTooltipText, type VramInfo } from './utils/vramStatus'
-import { formatEta, previewDataUrl, progressPercent } from './utils/generationProgress'
+import { useGenerationProgress } from './composables/useGenerationProgress'
+import { useGenerationTheme } from './composables/useGenerationTheme'
 import { exifFromPayload, exifTabContent, type ExifData } from './utils/exifPayload'
 import { edgeHistoryIndex, historyPageOf, historyPageSlice, stepHistoryIndex } from './utils/historyNav'
 import { normalizeUiScale } from './utils/uiScale'
@@ -450,7 +452,7 @@ import PromptPanel from './components/PromptPanel.vue'
 import CustomSelect from './components/CustomSelect.vue'
 import NavRail from './components/NavRail.vue'
 const props = defineProps<{ launchWorkspace?: boolean }>()
-const { activeFamily, recent, bindWorkspace, openHubOnStart, restoreWorkspacePrefs, workspaceParams } = useWorkspaceFamily()
+const { activeFamily, recent, bindWorkspace, openHubOnStart, restoreWorkspacePrefs, workspaceParams, acceleration, backendKind } = useWorkspaceFamily()
 import AmbientBackdrop from './components/AmbientBackdrop.vue'
 import ThemeOrnamentLayer from './components/ThemeOrnamentLayer.vue'
 import ThemeFxOverlay from './components/ThemeFxOverlay.vue'
@@ -504,12 +506,10 @@ const historyBlink = ref(window.localStorage.getItem('historyBlinkSelected') !==
 const resolution = ref('')
 const seed = ref('')
 const status = ref('')
-const isGenerating = ref(false)
-const progressVal = ref(0)
-// 생성 중 중간 그림(data URL) — Forge live preview. 그림을 보고 있어도 생성 중임이 보이게 뷰어가 이걸 띄운다.
-const livePreview = ref('')
-const genStartTime = ref(0)
-const genEta = ref('')
+const generation = useGenerationProgress()
+const { skin: generationSkin } = useGenerationTheme()
+const { running: isGenerating, percent: progressVal, frame: livePreview, eta: genEta,
+  steps: genSteps, kind: loaderKind } = generation
 const showLeftPanel = ref(true)
 
 // 스크롤 위치 기억(v-scroll-memory) — directives/vScrollMemory.ts
@@ -873,16 +873,14 @@ function _doGenerateNow() {
   syncRoutedLora()
   syncAutomationSettings()
   recordCurrentSnapshot(storeWidgets)
-  genStartTime.value = Date.now()
-  genEta.value = ''
   action('generate', recent.value ? { workspace: workspaceParams() } : {})
 }
 
 function cancelGeneration() {
   action('cancel_generation')
   // 취소는 backend가 imageGenerated/error를 안 쏠 수 있으므로 즉시 상태 복구
-  isGenerating.value = false
-  genEta.value = ''
+  generation.finish()
+  status.value = ''
 }
 
 function showHistoryMenu(e: MouseEvent, path: string) {
@@ -965,6 +963,8 @@ async function selectHistoryImage(path: string) {
   // (선택 시엔 이미지 내용이 안 바뀌므로 cache-bust 하지 않음 — 매 선택마다 썸네일이
   //  재로드되어 점멸하던 버그 수정. 재생성 시 cache-bust는 imageGenerated 핸들러가 처리.)
   currentImage.value = path
+  // Explicitly opening history while waiting must keep the selected picture visible.
+  if (isGenerating.value && path) loaderKind.value = 'compact'
   // 해상도는 원본 픽셀 기준이어야 한다. 스트립은 썸네일을 쓰므로(historyImageSrc)
   // 거기서 재면 '175 × 256' 같은 썸네일 크기가 뜬다 — 메타데이터의 실제 크기를 쓴다.
   const measureOriginal = () => {
@@ -1199,6 +1199,8 @@ onMounted(async () => {
   }))
 
   _trackUnsub(onBackendEvent('imageGenerated', async (data: string) => {
+    generation.finish()
+    status.value = ''
     try {
       const parsed = JSON.parse(data)
       // 이미 목록에 있는 경로 = 같은 파일에 덮어쓴 결과 — 그 카드의 옛 썸네일·원본 캐시만 버린다.
@@ -1209,11 +1211,7 @@ onMounted(async () => {
         invalidateHistoryThumb(parsed.path)
         bumpMediaVersion(parsed.path)   // 갤러리·즐겨찾기·ImageViewer 카드도 새로 읽게
       }
-      isGenerating.value = false
-      livePreview.value = ''
-      genEta.value = ''
       emitThemeFx('celebrate')
-      status.value = ''
       // History에서 옛 이미지를 보던 중(브라우징)이면 뷰를 뺏지 않음 — '최신'(또는
       // 미선택)을 보고 있을 때만 새 이미지로 따라간다. 새 이미지는 History 맨 앞에
       // 추가되어 t2i 결과 목록에 표시됨. (선택 중이던 이미지/위치는 그대로 유지)
@@ -1249,12 +1247,15 @@ onMounted(async () => {
       console.error('[App] imageGenerated handler failed:', e)
     }
   }))
-  _trackUnsub(onBackendEvent('generationStarted', () => { isGenerating.value = true; autoWaiting.value = false; progressVal.value = 0; genStartTime.value = Date.now(); genEta.value = ''; livePreview.value = '' }))
-  _trackUnsub(onBackendEvent('generationPreview', (b64: string) => {
-    if (!isGenerating.value) return
-    const url = previewDataUrl(b64)   // JPEG/WebP/PNG 를 머리 바이트로 고른다(utils/generationProgress)
-    if (url) livePreview.value = url
+  _trackUnsub(onBackendEvent('generationStarted', (previews?: boolean) => {
+    // Older bridges have no argument. Prefer the frozen job's setting whenever available.
+    const enabled = typeof previews === 'boolean' ? previews
+      : backendKind.value !== 'comfyui' || !acceleration.value.disable_live_preview
+    generation.begin(!!currentImage.value, enabled)
+    autoWaiting.value = false
+    status.value = ''
   }))
+  _trackUnsub(onBackendEvent('generationPreview', generation.preview))
   _trackUnsub(onBackendEvent('automationStatus', (json: string) => {
     try {
       // 필드 이름은 bridge.d.ts AutomationStatusEvent 계약 — Partial 인 이유: 옛 백엔드가 일부를 빠뜨린다.
@@ -1273,7 +1274,7 @@ onMounted(async () => {
       deckAllowDup.value = d.allow_duplicates || false
       waitRemainingMs.value = d.wait_remaining_ms || 0
       waitTotalMs.value = d.wait_total_ms || 0
-      if (wasAutomating && !d.running) { isGenerating.value = false }
+      if (wasAutomating && !d.running) { generation.finish(); status.value = '' }
     } catch {}
   }))
   // 워크플로우 프로필 목록 수신(workflowProfilesList → useWorkflowProfiles)
@@ -1289,17 +1290,13 @@ onMounted(async () => {
     if (Object.keys(patch).length) applyAutomationSettingsFromServer(patch)
   }))
   _trackUnsub(onBackendEvent('generationProgress', (step: number, total: number) => {
-    progressVal.value = progressPercent(step, total)
-    status.value = `Generating... ${step}/${total}`
-    // 간단 ETA: 시작 시각 기준(utils/generationProgress.formatEta)
-    if (step > 0 && genStartTime.value) {
-      const eta = formatEta((Date.now() - genStartTime.value) / 1000, step, total)
-      if (eta !== null) genEta.value = eta
-    }
+    generation.update(step, total)
+    if (genSteps.value) status.value = `Generating... ${genSteps.value.step}/${genSteps.value.total}`
   }))
   // 생성 실패 — 진행 상태를 되돌리고 같은 메시지를 토스트로도 알린다(예전엔 두 번 구독했다).
   _trackUnsub(onBackendEvent('generationError', (msg: string) => {
-    isGenerating.value = false; livePreview.value = ''; genEta.value = ''; status.value = `Error: ${msg}`
+    generation.finish()
+    status.value = `Error: ${msg}`
     addToast('error', msg)
   }))
 

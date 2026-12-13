@@ -15,6 +15,7 @@
 import { PRESETS, DEFAULT_PRESET, EDITABLE_KEYS, type ThemeColors } from './presets'
 import { getArtworkUrl } from './artworkAssets'
 import { normalizeMenuOptions, type MenuOptions } from './menuOptions'
+import { normalizeLoaders, type LoaderOptions } from './generation/loaders'
 
 const STORAGE_PRESET = 'theme.preset'
 const STORAGE_OVERRIDES = 'theme.overrides'
@@ -23,6 +24,7 @@ const STORAGE_BG_ANIM = 'theme.bgAnimationEnabled'
 const STORAGE_UI_MOTION = 'theme.uiMotionEnabled'
 const STORAGE_MENU = 'theme.menuEnabled'
 const STORAGE_MENU_OPTIONS = 'theme.menuOptions'
+const STORAGE_LOADERS = 'theme.generationLoaders'
 const STORAGE_CELEBRATION = 'theme.celebrationEnabled'
 
 /** 테마 상태가 바뀔 때 window 로 발행되는 이벤트 이름. */
@@ -41,6 +43,7 @@ export interface ThemeSurfacePrefs {
 
 export interface ThemeState extends ThemeSurfacePrefs {
   menuOptions: MenuOptions
+  loaders: LoaderOptions
   preset: string
   overrides: Record<string, string>
 }
@@ -53,6 +56,7 @@ export interface ThemePersistPayload {
   themeUiMotionEnabled: boolean
   themeMenuEnabled: boolean
   themeMenuOptions: MenuOptions
+  themeGenerationLoaders: LoaderOptions
   themeCelebrationEnabled: boolean
 }
 
@@ -351,6 +355,7 @@ function readStored(): ThemeState {
   let preset = DEFAULT_PRESET
   let overrides: Record<string, string> = {}
   let menuOptions = normalizeMenuOptions()
+  let loaders = normalizeLoaders()
   try {
     const saved = window.localStorage.getItem(STORAGE_PRESET)
     if (saved && PRESETS[saved]) preset = saved
@@ -359,6 +364,7 @@ function readStored(): ThemeState {
       overrides = sanitizeOverrides(JSON.parse(raw))
     }
     menuOptions = normalizeMenuOptions(JSON.parse(window.localStorage.getItem(STORAGE_MENU_OPTIONS) || '{}'))
+    loaders = normalizeLoaders(JSON.parse(window.localStorage.getItem(STORAGE_LOADERS) || '{}'))
   } catch {
     /* 사생활 모드 등 — 기본값으로 간다 */
   }
@@ -370,6 +376,7 @@ function readStored(): ThemeState {
     uiMotionEnabled: readBoolPref(STORAGE_UI_MOTION, true),
     menuEnabled: readBoolPref(STORAGE_MENU, true),
     menuOptions,
+    loaders,
     celebrationEnabled: readBoolPref(STORAGE_CELEBRATION, true),
   }
 }
@@ -383,6 +390,7 @@ function writeStored(state: ThemeState): void {
     window.localStorage.setItem(STORAGE_UI_MOTION, String(state.uiMotionEnabled))
     window.localStorage.setItem(STORAGE_MENU, String(state.menuEnabled))
     window.localStorage.setItem(STORAGE_MENU_OPTIONS, JSON.stringify(state.menuOptions))
+    window.localStorage.setItem(STORAGE_LOADERS, JSON.stringify(state.loaders))
     window.localStorage.setItem(STORAGE_CELEBRATION, String(state.celebrationEnabled))
   } catch {
     /* 무시 — 화면은 이미 바뀌었고, 다음 실행에 기본값으로 뜰 뿐이다 */
@@ -398,6 +406,7 @@ let current: ThemeState = {
   uiMotionEnabled: true,
   menuEnabled: true,
   menuOptions: normalizeMenuOptions(),
+  loaders: normalizeLoaders(),
   celebrationEnabled: true,
 }
 
@@ -412,6 +421,7 @@ export function getThemeState(): ThemeState {
     uiMotionEnabled: current.uiMotionEnabled,
     menuEnabled: current.menuEnabled,
     menuOptions: normalizeMenuOptions(current.menuOptions),
+    loaders: normalizeLoaders(current.loaders),
     celebrationEnabled: current.celebrationEnabled,
   }
 }
@@ -474,6 +484,7 @@ function toPersistPayload(state: ThemeState): ThemePersistPayload {
     themeUiMotionEnabled: state.uiMotionEnabled,
     themeMenuEnabled: state.menuEnabled,
     themeMenuOptions: normalizeMenuOptions(state.menuOptions),
+    themeGenerationLoaders: normalizeLoaders(state.loaders),
     themeCelebrationEnabled: state.celebrationEnabled,
   }
 }
@@ -496,6 +507,7 @@ export function setTheme(
   if (typeof next.uiMotionEnabled === 'boolean') current.uiMotionEnabled = next.uiMotionEnabled
   if (typeof next.menuEnabled === 'boolean') current.menuEnabled = next.menuEnabled
   if (next.menuOptions) current.menuOptions = normalizeMenuOptions(next.menuOptions)
+  if (next.loaders) current.loaders = normalizeLoaders(next.loaders)
   if (typeof next.celebrationEnabled === 'boolean') current.celebrationEnabled = next.celebrationEnabled
 
   writeStored(current)
@@ -519,6 +531,7 @@ export function reconcileTheme(prefs: {
   themeUiMotionEnabled?: unknown
   themeMenuEnabled?: unknown
   themeMenuOptions?: unknown
+  themeGenerationLoaders?: unknown
   themeCelebrationEnabled?: unknown
 }): ThemeColors | null {
   const preset = typeof prefs.theme === 'string' && PRESETS[prefs.theme] ? prefs.theme : null
@@ -532,6 +545,8 @@ export function reconcileTheme(prefs: {
   const menuEnabled = typeof prefs.themeMenuEnabled === 'boolean' ? prefs.themeMenuEnabled : null
   const menuOptions = prefs.themeMenuOptions && typeof prefs.themeMenuOptions === 'object'
     ? normalizeMenuOptions(prefs.themeMenuOptions) : null
+  const loaders = prefs.themeGenerationLoaders && typeof prefs.themeGenerationLoaders === 'object'
+    ? normalizeLoaders(prefs.themeGenerationLoaders) : null
   const celebrationEnabled = typeof prefs.themeCelebrationEnabled === 'boolean' ? prefs.themeCelebrationEnabled : null
 
   if (
@@ -542,6 +557,7 @@ export function reconcileTheme(prefs: {
     uiMotionEnabled === null &&
     menuEnabled === null &&
     menuOptions === null &&
+    loaders === null &&
     celebrationEnabled === null
   ) {
     return null
@@ -554,6 +570,7 @@ export function reconcileTheme(prefs: {
   const nextUiMotion = uiMotionEnabled ?? current.uiMotionEnabled
   const nextMenu = menuEnabled ?? current.menuEnabled
   const nextMenuOptions = menuOptions ?? current.menuOptions
+  const nextLoaders = loaders ?? current.loaders
   const nextCelebration = celebrationEnabled ?? current.celebrationEnabled
 
   const same =
@@ -564,6 +581,7 @@ export function reconcileTheme(prefs: {
     nextUiMotion === current.uiMotionEnabled &&
     nextMenu === current.menuEnabled &&
     JSON.stringify(nextMenuOptions) === JSON.stringify(current.menuOptions) &&
+    JSON.stringify(nextLoaders) === JSON.stringify(current.loaders) &&
     nextCelebration === current.celebrationEnabled
   if (same) return null
 
@@ -575,6 +593,7 @@ export function reconcileTheme(prefs: {
     uiMotionEnabled: nextUiMotion,
     menuEnabled: nextMenu,
     menuOptions: nextMenuOptions,
+    loaders: nextLoaders,
     celebrationEnabled: nextCelebration,
   }
   writeStored(current)
