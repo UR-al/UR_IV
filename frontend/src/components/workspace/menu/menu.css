@@ -27,8 +27,11 @@
   :root[data-ui-motion=on] .nav-rail.from-hub :is(.arc-header, .arc-foot, .map-title) {
     animation: map-row-in .21s ease-out backwards;
   }
-  :root[data-ui-motion=on] .nav-rail.from-hub + .main-workspace > .side-panel.left:not(.ws-panel-collapsed) > :is(.ws-left-bar, .panel-scroll) {
+  :root[data-ui-motion=on] .nav-rail.from-hub:not(.linked-hub) + .main-workspace > .side-panel.left:not(.ws-panel-collapsed) > :is(.ws-left-bar, .panel-scroll) {
     animation: map-row-in .31s .06s ease-out backwards;
+  }
+  :root[data-ui-motion=on] .nav-rail.linked-hub + .main-workspace > :is(.viewport-area, .side-panel) {
+    animation: map-row-in .32s .055s ease-out backwards;
   }
 }
 @keyframes map-row-in {

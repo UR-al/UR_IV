@@ -9,7 +9,7 @@
     <div v-if="skin && (open || !compact)" :id="id" class="menu-options" role="group" aria-label="작업 메뉴 설정">
       <strong v-if="compact">{{ headline[skin] }}</strong>
       <div class="menu-line">
-        <span data-setting-label data-keywords="테마 자동 공전 유성 해파리 숲길 등불 매화 설릉">메뉴 움직임</span>
+        <span data-setting-label data-keywords="테마 자동 공전 유성 해파리 숲길 등불 매화 설릉 허브 카드 작업실 진입 전환 효과">메뉴 움직임</span>
         <ToggleSwitch aria-label="메뉴 움직임" :model-value="options.motion" :disabled="blocked"
           @update:model-value="save({ motion: $event })" />
       </div>
@@ -32,6 +32,7 @@
       <small v-if="reduced">시스템의 동작 줄이기가 적용 중입니다.</small>
       <small v-else-if="!theme.uiMotionEnabled">UI 마이크로 애니메이션이 꺼져 있습니다.</small>
       <small v-else-if="paused">이미지를 생성하는 동안 잠시 멈춥니다.</small>
+      <small v-else-if="!compact">모델 허브에서 작업실로 이어지는 전환 효과도 함께 제어합니다.</small>
     </div>
   </div>
 </template>

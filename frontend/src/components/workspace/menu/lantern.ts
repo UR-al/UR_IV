@@ -56,6 +56,13 @@ export function lantern(scene: Scene) {
       scene.entrance.icon(t, frames, delay, 295, ease)
     }
     const glow = dot(p, 0, 0, 38, scene.halo, .6)
+    if (scene.entrance?.delay) {
+      // The first spark catches on the selected shade, then warms the other lamps.
+      const start = t.button.getAttribute('aria-pressed') === 'true' ? 143 : 191 + i * 37
+      scene.entrance.play(glow, [{ opacity: 0 }, { opacity: 1, offset: .32 }, {}], start, 196)
+      const flame = scene.entrance.temporary(dot(p, 0, 0, 27, scene.halo, 0))
+      scene.entrance.play(flame, [{ opacity: 0 }, { opacity: .71, offset: .42 }, { opacity: 0 }], start, 254)
+    }
     const phase = i * 2.39
     const frequency = 2.12 * Math.sqrt(44 / -knot) + .09 * sin(phase)
     const reach = Math.min(6.4, 275 / -knot)

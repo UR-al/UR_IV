@@ -4,9 +4,11 @@ import source from './LaunchHubView.vue?raw'
 import { FAMILY_INFO, type FamilyAvailability, type WorkspaceFamily } from '../composables/useWorkspaceFamily'
 import { compileSfc, stubComponentModule } from '../testing/compileSfc'
 import { byClass, byTag, mountFake } from '../testing/fakeDomRenderer'
+import * as departure from '../components/workspace/menu/hubDeparture'
+import * as artwork from '../theme/artworkAssets'
 
 it('enters all five workspaces and keeps live node availability distinct from the last selection', async () => {
-  const push = vi.fn()
+  const push = vi.fn().mockResolvedValue(undefined)
   const action = vi.fn()
   const recent = ref<WorkspaceFamily>('moss')
   const availability = ref<Record<string, Partial<FamilyAvailability>>>({
@@ -18,6 +20,8 @@ it('enters all five workspaces and keeps live node availability distinct from th
   const component = compileSfc(source, 'launch-hub', {
     'vue-router': { useRouter: () => ({ push }) },
     '../components/OrganicThemeBorder.vue': stubComponentModule('organic-border'),
+    '../components/workspace/menu/hubDeparture': departure,
+    '../theme/artworkAssets': artwork,
     '../composables/useWorkspaceFamily': { FAMILY_INFO, useWorkspaceFamily: () => ({ recent, selectFamily, availability }) },
     '../theme/applyTheme': {
       getThemeState: () => ({ preset: 'botanical', overrides: {}, artworkEnabled: true, bgAnimationEnabled: true, uiMotionEnabled: true, celebrationEnabled: true }),

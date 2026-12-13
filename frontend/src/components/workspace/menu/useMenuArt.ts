@@ -1,7 +1,9 @@
 import { onBeforeUnmount, onMounted, onUpdated, ref, useId, watch } from 'vue'
-import type { Skin } from './layout'
+import { placement, type Point, type Skin } from './layout'
 import { drawMenu } from './scene'
 import { MenuEntrance } from './entrance'
+import type { HubDeparture } from './hubDeparture'
+import { entranceDelay, landingPoint, playHubFlight } from './hubFlight'
 
 interface AnimationProps {
   skin: Skin
@@ -9,6 +11,7 @@ interface AnimationProps {
   speed: number
   paused?: boolean
   entering?: boolean
+  departure?: HubDeparture
 }
 
 // One transient accent per selection. Position, ambient sway, press and the
@@ -41,6 +44,32 @@ export function useMenuArt(props: AnimationProps, toolsHeld: () => boolean, name
     if (!view?.scene.entrance) return
     view.scene.entrance.finish()
     view.scene.entrance = undefined
+  }
+
+  // Called after the active row has scrolled into view. Read viewport coordinates
+  // once here, never while the animation is playing or on a menu hover.
+  function connectCard() {
+    const entrance = view?.scene.entrance
+    const source = props.departure, el = track.value
+    if (!source || !entrance || !el || !canMove() || !el.animate) return
+    const list = el.parentElement
+    const plot = el.querySelector<HTMLElement>('[data-menu="t2i"] .map-plot')
+    if (!list || !plot) return
+    const rail = list.getBoundingClientRect(), top = plot.getBoundingClientRect()
+    const layout = placement(props.skin, 't2i')
+    const scale = top.height / layout.height
+    if (!scale || !rail.height) return
+    const center = (selector: string): Point | undefined => {
+      const box = el.querySelector(selector)?.getBoundingClientRect()
+      if (box && box.width > 0) return [box.left + box.width / 2, box.top + box.height / 2]
+    }
+    const end = landingPoint(props.skin, source.target, {
+      rail, scale, plot: [top.left, top.top - layout.top * scale],
+      lamp: center('[data-menu="t2i"] .map-action[aria-pressed="true"]'),
+      selected: center('[data-pin="' + source.target + '"]'),
+      stemX: view?.stemX,
+    })
+    entrance.onFinish(playHubFlight(document.body, prefix, source, end, scale))
   }
   function pick(event: MouseEvent) {
     if (!view || !canMove()) return
@@ -110,7 +139,13 @@ export function useMenuArt(props: AnimationProps, toolsHeld: () => boolean, name
   onMounted(() => {
     if (!track.value || !art.value || typeof document === 'undefined') return
     media = window.matchMedia('(prefers-reduced-motion: reduce)')
-    const entrance = props.entering && canMove() ? new MenuEntrance() : undefined
+    const list = track.value.parentElement
+    // At high zoom the bottom of the tree can be entirely below the scrollport.
+    // Only start the reverse brushstroke as low as the incoming ink can reach.
+    const bottom = props.skin === 'washi' && props.departure && list?.clientHeight && track.value.offsetHeight
+      ? Math.min(1, (list.scrollTop + list.clientHeight) / track.value.offsetHeight) : 1
+    const entrance = props.entering && canMove()
+      ? new MenuEntrance(props.departure ? entranceDelay(props.skin) : 0, bottom) : undefined
     view = drawMenu(track.value, art.value, props.skin, prefix, entrance)
     view.layout()
     view.select(names())
@@ -139,5 +174,5 @@ export function useMenuArt(props: AnimationProps, toolsHeld: () => boolean, name
       view = undefined
     }
   })
-  return { track, art, pick, finishEntrance }
+  return { track, art, pick, finishEntrance, connectCard }
 }

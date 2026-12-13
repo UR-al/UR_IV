@@ -28,8 +28,8 @@ function blossom(scene: Scene) {
 
 // The stem reaches the bottom rows first, even after Settings reorders the
 // groups. Measure only at entrance, while the SVG is still detached.
-function branchTimes(track: HTMLElement) {
-  const height = track.offsetHeight
+function branchTimes(track: HTMLElement, bottom: number) {
+  const height = track.offsetHeight * bottom
   const rows = track.querySelectorAll<HTMLElement>('.map-group')
   const delay = { t2i: 344, tools: 213, batch: 65 }
   rows.forEach((row, index) => {
@@ -50,7 +50,7 @@ export function plum(scene: Scene, track: HTMLElement) {
   const entry = scene.entrance
   const ink = gradient(scene.defs, scene.id + '-ink', [[0, '#463534', .96], [.37, '#825147', .92], [.8, '#543632', .69], [1, '#9f7763', .78]])
   const flower = blossom(scene)
-  const start = entry ? branchTimes(track) : [0, 0, 0, 0, 0]
+  const start = entry ? branchTimes(track, entry.visibleBottom) : [0, 0, 0, 0, 0]
   const spread = 322
   const arriveAt = (x: number, y: number) => {
     const branch = y < 161 ? 0 : y < 375 ? 1 : y <= 444 ? 2 : y <= 527 ? 3 : 4

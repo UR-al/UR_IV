@@ -59,6 +59,7 @@ import { computed, ref, shallowRef, watch, onBeforeUnmount, onMounted } from 'vu
 import { sectionsFor, type NavSection } from '../../../utils/navSections'
 import { viewMode } from '../../../composables/useViewMode'
 import { useMenuArt } from './useMenuArt'
+import type { HubDeparture } from './hubDeparture'
 import {
   isCluster, placement, modeAction, toolAction,
   type Skin, type MenuEntry, type MenuTab, type Point, type Cluster, type Shortcut,
@@ -76,6 +77,7 @@ const props = defineProps<{
   speed: number
   paused?: boolean
   entering?: boolean
+  departure?: HubDeparture
 }>()
 const emit = defineEmits<{ select: [tab: string, section?: NavSection] }>()
 const rail = ref<HTMLElement>()
@@ -141,7 +143,9 @@ const hovered = shallowRef<Shortcut | null>(null)
 const focused = shallowRef<Shortcut | null>(null)
 const touched = shallowRef<Shortcut | null>(null)
 const pressed = shallowRef<Shortcut | null>(null)
-const { track, art, pick, finishEntrance } = useMenuArt(props, () => !!peek('tools'), () => hasNames('tools'))
+// Resolve the visible part of the trunk before the artwork reads its start point.
+onMounted(reveal)
+const { track, art, pick, finishEntrance, connectCard } = useMenuArt(props, () => !!peek('tools'), () => hasNames('tools'))
 let timeout: ReturnType<typeof setTimeout> | undefined
 function peek(key: Cluster) {
   return [pressed.value, hovered.value, focused.value, touched.value]
@@ -215,7 +219,7 @@ onMounted(() => {
     resize = new ResizeObserver(reveal)
     resize.observe(rail.value)
   }
-  reveal()
+  connectCard()
 })
 onBeforeUnmount(() => {
   clearPointer()

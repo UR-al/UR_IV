@@ -78,7 +78,9 @@ export function grove(scene: Scene) {
       // is already fully drawn, including between the staggered leaves.
       const sprig = scene.entrance ? group(shoot) : shoot
       if (scene.entrance) {
-        const delay = (j ? (j <= 2 ? 24 : j <= 4 ? 96 : 145) + 255 * v : 235 * v) + (i * 17 + j * 31) % 65
+        // The incoming vine touches the right tip of the two upper branches.
+        const growth = scene.entrance.delay && (j === 1 || j === 2) ? 1 - v : v
+        const delay = (j ? (j <= 2 ? 24 : j <= 4 ? 96 : 145) + 255 * growth : 235 * v) + (i * 17 + j * 31) % 65
         sprig.style.transformOrigin = num(x) + 'px ' + num(y) + 'px'
         scene.entrance.play(sprig, [
           { transform: 'rotate(' + -dir * 22 + 'deg) scale(.04)', opacity: 0 },
@@ -103,7 +105,8 @@ export function grove(scene: Scene) {
   for (const t of scene.nodes) {
     const layer = group(scene.layers[t.key], { transform: translate(t.x, t.y) })
     if (scene.entrance) {
-      const delay = Math.round(30 + t.x * 1.23 + t.y * .29)
+      const x = scene.entrance.delay && t.key === 't2i' ? 244 - t.x : t.x
+      const delay = Math.round(30 + x * 1.23 + t.y * .29)
       const frames = [
         { opacity: 0, transform: 'rotate(' + (t.index % 2 ? 14 : -14) + 'deg) scale(.28)' },
         { opacity: 1, offset: .45 },

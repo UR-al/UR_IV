@@ -13,6 +13,7 @@ import * as artworkAssets from '../theme/artworkAssets'
 import menuSource from './workspace/menu/WorkspaceMenu.vue?raw'
 import * as layout from './workspace/menu/layout'
 import * as menuArt from './workspace/menu/useMenuArt'
+import * as departure from './workspace/menu/hubDeparture'
 import { ICONS } from '../icons'
 import { byClass, mountFake, type Mounted } from '../testing/fakeDomRenderer'
 
@@ -27,14 +28,16 @@ const VueWithInlineTeleport = {
 
 const route = reactive({ name: 't2i' as string })
 const push = vi.fn()
+const router = { push }
 let menuEnabled = false
 let surface = 'cosmos'
 
 const NavRail = compileSfc(source, 'nav-rail-test', {
-  'vue-router': { useRouter: () => ({ push }), useRoute: () => route },
+  'vue-router': { useRouter: () => router, useRoute: () => route },
   '../composables/useWorkspaceFamily': { FAMILY_INFO, useWorkspaceFamily: () => ({ activeFamily: ref('anima') }) },
   '../router.js': { routes: ROUTES },
   '../theme/menuOptions': menuOptions,
+  './workspace/menu/hubDeparture': departure,
   '../theme/artworkAssets': artworkAssets,
   './workspace/menu/MenuControls.vue': stubComponentModule('menu-controls'),
   './workspace/menu/WorkspaceMenu.vue': { __esModule: true, default: compileSfc(menuSource, 'workspace-menu', {
@@ -74,6 +77,7 @@ beforeEach(() => {
   route.name = 't2i'
   const storage = new Map<string, string>([['navRailCollapsed', '0']])
   vi.stubGlobal('window', Object.assign(new EventTarget(), {
+    innerWidth: 1300, innerHeight: 690,
     localStorage: {
       getItem: (k: string) => storage.get(k) ?? null,
       setItem: (k: string, v: string) => { storage.set(k, v) },
@@ -96,6 +100,28 @@ function railClass(): string[] {
 }
 
 describe('Themed workspace navigation', () => {
+  it('drops the hub transition on input and never reuses it for another visit', async () => {
+    menuEnabled = true
+    route.name = 'hub'
+    view = mountFake(NavRail)
+    const card = { left: 610, top: 300, width: 300, height: 210 }
+    departure.offerDeparture(router, { target: 't2i', skin: 'cosmos', card, clip: card,
+      viewport: [1300, 690], cover: '', origin: [803, 510] })
+    route.name = 't2i'
+    await nextTick()
+    expect(railClass()).toContain('linked-hub')
+    window.dispatchEvent(new Event('pointerdown'))
+    await nextTick()
+    expect(railClass()).not.toContain('linked-hub')
+    expect(railClass()).not.toContain('from-hub')
+    route.name = 'hub'
+    await nextTick()
+    route.name = 't2i'
+    await nextTick()
+    expect(railClass()).toContain('from-hub')
+    expect(railClass()).not.toContain('linked-hub')
+  })
+
   it('reveals the illustrated rail only on entering from the hub, without replaying it between tools', async () => {
     menuEnabled = true
     route.name = 'hub'

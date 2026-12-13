@@ -83,7 +83,7 @@ export function drawMenu(track: HTMLElement, art: SVGSVGElement, skin: Skin, id:
     if (skin === 'washi') entrance?.fade(link, (1 - index / Math.max(1, sections.length - 1)) * 305)
     const line = stroke(link, '', 'var(--map-key)', .93, .52)
     const point = dot(link, 0, 0, 2.15, 'var(--map-sub)', .8, { stroke: 'var(--map-deep)', 'stroke-width': .8 })
-    const selected = group(link, { class: 'map-glow' })
+    const selected = group(link, { class: 'map-glow', 'data-pin': key })
     dot(selected, 0, 0, 23, scene.halo, .96)
     dot(selected, 0, 0, 7, 'var(--map-deep)', .85, { stroke: 'var(--map-key)', 'stroke-width': 1.3 })
     dot(selected, 0, 0, 3.1, 'var(--map-key)')
@@ -131,5 +131,6 @@ export function drawMenu(track: HTMLElement, art: SVGSVGElement, skin: Skin, id:
       opacity(t.tassel, !names && t.key !== 't2i' ? '.86' : '0')
     }
   }
-  return { layout, select, scene, dispose: () => base.remove() }
+  const stemX = skin === 'washi' && entrance ? xAt(entrance.visibleBottom * 648) : undefined
+  return { layout, select, scene, stemX, dispose: () => base.remove() }
 }

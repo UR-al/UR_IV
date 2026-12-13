@@ -122,6 +122,22 @@ afterEach(() => {
 })
 
 describe('ThemeFxOverlay 컴포넌트', () => {
+  it('허브에서 작업 메뉴로 이어지는 카드만 클릭 입자를 생략한다', async () => {
+    mounted = mountFake(ThemeFxOverlay, { paused: false })
+    attachCanvas(mounted.root)
+    await Vue.nextTick()
+    const target = fakeElement(['button', 'family-card'])
+    const press = () => {
+      for (const fn of winListeners.pointerdown || []) fn({ button: 0, target, clientX: 280, clientY: 260 })
+    }
+    const querySelector = vi.fn().mockReturnValueOnce({}).mockReturnValue(null)
+    Object.assign(document, { querySelector })
+    press()
+    expect(spawnClickSpy).not.toHaveBeenCalled()
+    press()
+    expect(spawnClickSpy).toHaveBeenCalledOnce()
+  })
+
   it('작업 메뉴의 자체 효과나 드롭다운 텍스트에 전체 화면 버스트를 겹치지 않는다', async () => {
     mounted = mountFake(ThemeFxOverlay, { paused: false })
     attachCanvas(mounted.root)

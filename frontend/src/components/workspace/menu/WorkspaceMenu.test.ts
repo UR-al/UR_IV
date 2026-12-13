@@ -6,6 +6,9 @@ import * as navSections from '../../../utils/navSections'
 import * as modes from '../../../composables/useViewMode'
 import * as layout from './layout'
 import * as art from './useMenuArt'
+import { entranceDelay } from './hubFlight'
+import { MenuEntrance } from './entrance'
+import type { HubDeparture } from './hubDeparture'
 import source from './WorkspaceMenu.vue?raw'
 
 const menu = compileSfc(source, 'workspace-menu', {
@@ -71,9 +74,9 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function show(skin: string, motionEnabled = true, entering = false, order = ['t2i', 'tools', 'batch']) {
+function show(skin: string, motionEnabled = true, entering = false, order = ['t2i', 'tools', 'batch'], departure?: HubDeparture) {
   const props = reactive({
-    entering,
+    entering, departure,
     skin, motionEnabled, speed: 100, paused: false, showNames: false, current: 't2i', summitFlag: true,
     entries: order.map(key => ({ key, code: key.toUpperCase(), subtitle: key, active: key === 't2i' })),
     tools: ['event', 'search', 'xyz'].map(name => ({ name, title: name.toUpperCase(), icon: name })),
@@ -107,6 +110,33 @@ function recordAnimations() {
 }
 
 describe('Illustrated workspace menu', () => {
+  it('starts the Washi trunk at the visible bottom of a scrolled rail, keeping branches intact', () => {
+    const played = recordAnimations()
+    const entry = new MenuEntrance(401, .45)
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+    entry.draw(path, 0, 448, true)
+    entry.draw(path, 34, 113)
+    const [stem, branch] = played.map(a => parseFloat(String(a.frames[0].strokeDashoffset)))
+    expect(stem).toBeCloseTo(-branch * .45)
+    expect(played.map(a => a.delay)).toEqual([401, 435])
+  })
+
+  it.each(Object.keys(layout.layouts) as layout.Skin[])('lands on the %s entrance without delaying or moving the buttons', async skin => {
+    const played = recordAnimations()
+    const card = { left: 420, top: 33, width: 317, height: 156 }
+    const props = show(skin, true, true, undefined, { skin, target: 't2i', card, clip: card, cover: '',
+      origin: [550, 181], viewport: [1140, 643] })
+    const glyphs = byClass(mounted!.root, 'map-glyph')
+    const starts = glyphs.map(el => played.find(a => a.target === el)!.delay)
+    expect(starts).toHaveLength(10)
+    expect(Math.min(...starts)).toBeGreaterThanOrEqual(entranceDelay(skin))
+    if (skin === 'botanical') expect(starts[1]).toBeLessThan(starts[0])
+    expect(played.every(a => a.delay + a.duration < 1380 && !items().includes(a.target))).toBe(true)
+    props.entering = false
+    await nextTick()
+    expect(played.every(a => a.cancel.mock.calls.length === 1)).toBe(true)
+  })
+
   it('grows Washi from the bottom before spreading the branches and revealing each flower', () => {
     const played = recordAnimations()
     show('washi', true, true)

@@ -2,7 +2,7 @@
   <nav
     class="nav-rail"
     :class="{ collapsed, 'workspace-arc': isWorkspaceArc && !collapsed, 'is-collapse-animating': collapseAnimating,
-      'has-work-map': isWorkspaceArc && !!menuSkin && !collapsed, 'from-hub': entering }"
+      'has-work-map': isWorkspaceArc && !!menuSkin && !collapsed, 'from-hub': entering, 'linked-hub': !!departure }"
     :data-rail-mode="isWorkspaceArc ? 'workspace' : 'global'"
     aria-label="탭 내비게이션"
   >
@@ -50,7 +50,7 @@
         :current="currentTab" :entries="arcEntries" :tools="toolTabs" :badge="badgeText"
         :motion-enabled="themeState.uiMotionEnabled && themeState.menuOptions.motion"
         :speed="themeState.menuOptions.speed" :show-names="menuNames(themeState.menuOptions, menuSkin)"
-        :summit-flag="themeState.menuOptions.summitFlag" :entering="entering"
+        :summit-flag="themeState.menuOptions.summitFlag" :entering="entering" :departure="departure"
         :paused="paused" @select="selectWorkspace" />
       <div v-else ref="arcListRef" class="arc-list" role="list" aria-label="모델 작업 선택지"
         :style="{ '--arc-x-max': `${arcPeakPx}px` }" @scroll.passive="scheduleArcMeasure">
@@ -259,7 +259,8 @@
  * 2) 작업공간(`t2i` · `i2i` · `inpaint` · `editor` · `batch` · `creator` · `event` · `search` · `xyz`):
  *    좌측 상하를 꽉 채워 관통하는 대곡선 아크 레일로 변신하며, `← 허브 · 갤러리`로 언제든 바깥 메뉴로 복귀한다.
  */
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, shallowRef, computed, watch, onMounted, onUnmounted } from 'vue'
+import { takeDeparture, type HubDeparture } from './workspace/menu/hubDeparture'
 import WorkspaceMenu from './workspace/menu/WorkspaceMenu.vue'
 import MenuControls from './workspace/menu/MenuControls.vue'
 import { menuNames } from '../theme/menuOptions'
@@ -753,14 +754,32 @@ const collapsed = ref(readCollapsed())
 // The same navigation can be announced by the router and by the desktop
 // bridge. Animate the committed hub → workspace change once, never a remount.
 const entering = ref(false)
+const departure = shallowRef<HubDeparture>()
 watch([currentTab, menuSkin, collapsed, () => props.paused,
   () => themeState.value.uiMotionEnabled && themeState.value.menuOptions.motion, userOrder],
   ([tab, skin, closed, busy, motion], [previous], onCleanup) => {
-    if (previous !== 'hub' || !WORKSPACE_TAB_NAMES.has(tab) || !skin || closed || busy || !motion
-      || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || globalThis.document?.hidden) return
+    if (previous !== 'hub' || !WORKSPACE_TAB_NAMES.has(tab) || !skin || closed || busy || !motion) return
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+    if (reduced?.matches || globalThis.document?.hidden) return
+    departure.value = takeDeparture(router, skin, tab)
     entering.value = true
-    const timer = setTimeout(() => { entering.value = false }, 950)
-    onCleanup(() => { clearTimeout(timer); entering.value = false })
+    const events = departure.value ? new AbortController() : undefined
+    const finish = () => {
+      clearTimeout(timer)
+      events?.abort()
+      entering.value = false
+      departure.value = undefined
+    }
+    const timer = setTimeout(finish, departure.value ? 1380 : 950)
+    if (events) {
+      // Give the workspace back on the first interaction, including its panels.
+      const options = { signal: events.signal, capture: true, passive: true }
+      for (const name of ['pointerdown', 'keydown', 'wheel', 'resize']) window.addEventListener(name, finish, options)
+      window.addEventListener('blur', finish, { signal: events.signal })
+      reduced?.addEventListener('change', finish, options)
+      globalThis.document?.addEventListener('visibilitychange', finish, options)
+    }
+    onCleanup(finish)
   })
 function readCollapsed(): boolean {
   try { return window.localStorage.getItem(COLLAPSE_KEY) === '1' } catch { return false }

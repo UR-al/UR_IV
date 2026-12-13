@@ -4,7 +4,7 @@
       <header>
         <div class="hub-heading">
           <h1 id="hub-title">모델 허브</h1>
-          <span class="hub-sub">작업할 모델 구역을 선택하면 좌측이 작업 전용 곡선 아크 레일로 전환됩니다</span>
+          <span class="hub-sub">모델을 선택하면 작업실이 열리고 왼쪽에 작업 메뉴가 나타납니다.</span>
         </div>
         <button type="button" class="refresh-nodes" @click="refresh"><Icon name="refresh" size="15" /> 노드 확인</button>
       </header>
@@ -16,7 +16,7 @@
           class="family-card"
           :class="{ 'is-recent': recent === id, 'has-organic': hasOrganicFrame }"
           :data-family="id"
-          @click="enterFamily(id)"
+          @click="enterFamily(id, $event)"
         >
           <OrganicThemeBorder variant="card" :seed="13 + idx * 19" />
           <span class="card-clip" aria-hidden="true">
@@ -47,7 +47,7 @@
         </button>
       </div>
       <div class="secondary">
-        <button type="button" :class="{ 'has-organic': hasOrganicFrame }" data-sec="sdxl" @click="enterFamily('sdxl')">
+        <button type="button" :class="{ 'has-organic': hasOrganicFrame }" data-sec="sdxl" @click="enterFamily('sdxl', $event)">
           <OrganicThemeBorder variant="compact" :seed="97" />
           <span class="sec-clip" aria-hidden="true">
             <span class="sec-bg" :class="{ 'is-mood': isMoodFallback('sdxl') }" :style="{ backgroundImage: `url(${hubArtwork('sdxl')})` }"></span>
@@ -58,7 +58,7 @@
           <small v-if="recent === 'sdxl'" class="recent">최근</small>
           <Icon class="sec-chevron" name="chevron-right" size="14" />
         </button>
-        <button type="button" :class="{ 'has-organic': hasOrganicFrame }" data-sec="creator" @click="navigate('creator')">
+        <button type="button" :class="{ 'has-organic': hasOrganicFrame }" data-sec="creator" @click="navigate('creator', $event)">
           <OrganicThemeBorder variant="compact" :seed="113" />
           <span class="sec-clip" aria-hidden="true">
             <span class="sec-bg" :class="{ 'is-mood': isMoodFallback('creator') }" :style="{ backgroundImage: `url(${hubArtwork('creator')})` }"></span>
@@ -87,6 +87,8 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import OrganicThemeBorder from '../components/OrganicThemeBorder.vue'
+import { captureCard, offerDeparture } from '../components/workspace/menu/hubDeparture'
+import { isArtworkSurface } from '../theme/artworkAssets'
 import { FAMILY_INFO, useWorkspaceFamily, type WorkspaceFamily } from '../composables/useWorkspaceFamily'
 import { getSurfaceForPreset, getThemeState, subscribeTheme, type ThemeState } from '../theme/applyTheme'
 import { getHubCardArtworkUrl, isBespokeHubWorldCover, type HubCardArtworkId } from '../theme/hubArtworks'
@@ -116,14 +118,22 @@ function status(id: WorkspaceFamily) {
   return info.available ? '노드 사용 가능' : '노드 · 모델 점검 필요'
 }
 
-function navigate(tab: 't2i' | 'creator' | 'chat') {
-  void router.push({ name: tab })
+function navigate(tab: 't2i' | 'creator' | 'chat', event?: MouseEvent) {
+  const skin = activeSurface.value
+  const { uiMotionEnabled, menuEnabled, menuOptions } = themeState.value
+  const button = event?.currentTarget as HTMLElement | undefined
+  const source = tab !== 'chat' && button && isArtworkSurface(skin) && uiMotionEnabled && menuEnabled
+    && menuOptions.motion && !document.hidden && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ? captureCard(button, skin, tab) : undefined
+  const release = offerDeparture(router, source)
+  // Routing is immediate. The rail consumes the geometry on the committed visit.
+  void router.push({ name: tab }).finally(release)
   requestAction('vue_tab_switch', { tab })
 }
 
-function enterFamily(id: WorkspaceFamily) {
+function enterFamily(id: WorkspaceFamily, event: MouseEvent) {
   selectFamily(id)
-  navigate('t2i')
+  navigate('t2i', event)
 }
 
 function refresh() { requestAction('workspace_capabilities', { refresh: true }) }
