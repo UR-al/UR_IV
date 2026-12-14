@@ -114,6 +114,7 @@
           <span>LoRA</span>
           <span class="mix-col-r" title="위 LoRA 스택의 원래 강도 (Mix를 꺼도 그대로 유지됨)">기본</span>
           <span class="mix-col-r" title="믹스 비중 배율 (0~5, 기본 1.0). 기본 강도는 건드리지 않고 (기본 × 비중)으로 섞음">비중</span>
+          <span title="ANIMA DiT 40블록 층별 역할 분리 (얼굴·구조 vs 옷·피부 표면 광택 vs 5구간 탐색)">블록 역할</span>
           <span>그룹</span>
         </div>
         <div v-for="entry in enabledStack" :key="entry.name" class="mix-member-row" :class="{ excluded: isEntryExcluded(entry) }">
@@ -130,6 +131,17 @@
             title="믹스 비중 배율 (0~5, 기본 1.0). 위 스택의 기본 강도는 건드리지 않고 LoRA Mix에서만 적용"
             @change="onEntryShareChange(entry, ($event.target as HTMLInputElement).value)"
           />
+          <select
+            class="mix-group-sel"
+            :disabled="isEntryExcluded(entry)"
+            :value="entryBlockSelectValue(entry)"
+            title="ANIMA 블록 층 분리: 얼굴·구조(5~19번 블록만 ON) ↔ 표면·광택(얼굴 블록 0 보호 + 표면·옷 광택만 ON)"
+            @change="onEntryBlockChange(entry, ($event.target as HTMLSelectElement).value)"
+          >
+            <option v-for="role in LORA_MIX_BLOCK_ROLES" :key="role || 'all'" :value="role">
+              {{ LORA_MIX_BLOCK_LABELS[role] || role }}
+            </option>
+          </select>
           <select
             class="mix-group-sel"
             :value="entryGroupSelectValue(entry)"
@@ -161,7 +173,7 @@
           </div>
           <div class="mix-preview-items">
             <span v-for="m in grp.members" :key="m.name" class="mix-preview-chip">
-              {{ m.shortName }} {{ m.written.toFixed(2) }}<template v-if="Math.abs(m.final - m.written) > 0.004">→{{ m.final.toFixed(2) }}</template>
+              {{ m.shortName }}<template v-if="m.block">[{{ LORA_MIX_BLOCK_LABELS[m.block] || m.block }}]</template> {{ m.written.toFixed(2) }}<template v-if="Math.abs(m.final - m.written) > 0.004">→{{ m.final.toFixed(2) }}</template>
             </span>
           </div>
         </div>
@@ -180,6 +192,8 @@ import ToggleSwitch from '../ToggleSwitch.vue'
 import type { LoraEntry } from '../../types/bridge'
 import type { useLoraMix } from '../../composables/useLoraMix'
 import {
+  LORA_MIX_BLOCK_LABELS,
+  LORA_MIX_BLOCK_ROLES,
   MIX_LIMIT_MAX,
   MIX_LIMIT_MIN,
   MIX_LIMIT_PRESETS,
@@ -187,6 +201,7 @@ import {
   MIX_SHARE_MIN,
   computeLoraMixPreview,
   effectiveMixGroup,
+  sanitizeMixBlock,
   sanitizeMixShare,
 } from '../../utils/loraMixPlan'
 import { shortFileName } from '../../utils/routedLoraPlan'
@@ -240,6 +255,16 @@ function onEntryGroupChange(entry: LoraEntry, value: string) {
   if (!value) delete entry.mixGroup
   else entry.mixGroup = value
 }
+
+function entryBlockSelectValue(entry: LoraEntry): string {
+  return sanitizeMixBlock(entry.mixBlock)
+}
+
+function onEntryBlockChange(entry: LoraEntry, value: string) {
+  const clean = sanitizeMixBlock(value)
+  if (!clean) delete entry.mixBlock
+  else entry.mixBlock = clean
+}
 </script>
 
 <style scoped>
@@ -291,9 +316,9 @@ function onEntryGroupChange(entry: LoraEntry, value: string) {
 .mix-apply-all { margin: 5px 0 4px; font-size: 10px; }
 .mix-member-cols, .mix-member-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 34px 48px 80px;
+  grid-template-columns: minmax(0, 1fr) 32px 44px 78px 68px;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
 }
 .mix-member-cols {
   font-size: 9.5px; color: var(--text-muted); padding-bottom: 2px; border-bottom: 1px solid var(--border); margin-bottom: 2px;

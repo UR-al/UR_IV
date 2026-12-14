@@ -4,6 +4,7 @@
 import { flip } from "./ext_view.js";
 import { rowFace } from "./lora_rows.js";
 import {
+  LORA_MIX_BLOCK_LABELS,
   LORA_MIX_LIMIT_MAX,
   LORA_MIX_LIMIT_MIN,
   LORA_MIX_LIMIT_PRESETS,
@@ -86,7 +87,12 @@ function previewLines(state, lorasList) {
   const shortOf = (name) => rowFace(name, lorasList).text;
   const parts = preview.groups.map((g) => {
     const members = g.members
-      .map((m) => (g.capped ? `${shortOf(m.name)} ${fmt2(m.written)}→${fmt2(m.applied)}` : `${shortOf(m.name)} ${fmt2(m.written)}`))
+      .map((m) => {
+        const blkTag = m.block ? `[${LORA_MIX_BLOCK_LABELS[m.block] || m.block}]` : "";
+        return g.capped
+          ? `${shortOf(m.name)}${blkTag} ${fmt2(m.written)}→${fmt2(m.applied)}`
+          : `${shortOf(m.name)}${blkTag} ${fmt2(m.written)}`;
+      })
       .join(", ");
     if (g.norm === "off") return `${g.group}(상한 없음): ${members}`;
     const head = g.capped
@@ -109,6 +115,20 @@ function groupOptions(applyAll) {
     { value: "char", label: "char" },
     { value: "detail", label: "detail" },
     { value: "off", label: "제외" },
+  ];
+}
+
+function blockRoleOptions() {
+  return [
+    { value: "", label: "전체 블록" },
+    { value: "face", label: "얼굴·구조 (중반)" },
+    { value: "surface", label: "표면·광택 (옷·피부)" },
+    { value: "micro", label: "미세 해칭 (최후반)" },
+    { value: "b1", label: "탐색1: 초입 (0~4)" },
+    { value: "b2", label: "탐색2: 구도 (5~12)" },
+    { value: "b3", label: "탐색3: 얼굴 (13~22)" },
+    { value: "b4", label: "탐색4: 채색 (23~30)" },
+    { value: "b5", label: "탐색5: 광택 (31~39)" },
   ];
 }
 
@@ -268,14 +288,17 @@ export function renderLoraMix(state, view) {
           h("span", {}, "LoRA"),
           h("span", { class: "ais-mix-col-r", title: "위 LoRA 카드에 설정된 기본 세기 (Mix를 꺼도 그대로 유지됨)" }, "기본"),
           h("span", { class: "ais-mix-col-r", title: SHARE_TITLE }, "비중"),
+          h("span", { title: "ANIMA DiT 40블록 층별 역할 분리 (얼굴·구조 vs 옷·피부 표면 광택 vs 5구간 탐색)" }, "블록 역할"),
           h("span", {}, "그룹")),
         enabledLoras.map((item) => {
           const face = rowFace(item.name, view.loras);
           const current = mix.groups[item.name] || "";
+          const currentBlock = mix.blocks[item.name] || "";
           const excluded = current === "off" || (!mix.apply_all && !current);
           const shareVal = Object.hasOwn(mix.shares, item.name) ? mix.shares[item.name] : 1.0;
           const items = groupOptions(mix.apply_all);
           if (current && !items.some((opt) => opt.value === current)) items.push({ value: current, label: current });
+          const blkItems = blockRoleOptions();
           const baseEl = h("span", { class: "ais-mix-lora-w", title: "위 LoRA 스택의 기본 세기" }, fmt2(item.strength));
           baseStrengthEls.set(item.name, baseEl);
           const shareBox = numberBox(shareVal, (number) => {
@@ -289,20 +312,30 @@ export function renderLoraMix(state, view) {
             min: LORA_MIX_SHARE_MIN,
             max: LORA_MIX_SHARE_MAX,
             step: 0.05,
-            width: 54,
+            width: 52,
             title: SHARE_TITLE,
             disabled: excluded,
           });
           shareBox.setAttribute("data-mix-share", item.name);
           shareBox.setAttribute("aria-label", `${face.text} 믹스 비중`);
+          const blkSelect = select(blkItems, currentBlock, (value) => write((m) => {
+            if (value) m.blocks[item.name] = value;
+            else delete m.blocks[item.name];
+          }), {
+            "aria-label": `${face.text} 블록 역할`,
+            "data-mix-block": item.name,
+            title: "ANIMA 블록 층 분리: 얼굴·구조(5~19번 블록만 ON) ↔ 표면·광택(얼굴 블록 0 보호 + 표면·옷 광택만 ON)",
+            disabled: excluded || undefined,
+          });
           return h("div", { class: `ais-mix-lora-row${excluded ? " off" : ""}`, "data-mix-lora": item.name },
             h("span", { class: `ais-mix-lora-name${face.missing ? " missing" : ""}`, title: face.title }, face.text),
             baseEl,
             shareBox,
+            blkSelect,
             select(items, current, (value) => write((m) => {
               if (value) m.groups[item.name] = value;
               else delete m.groups[item.name];
-            }, true), { "aria-label": `${face.text} 믹스 그룹`, title: "이 LoRA가 속할 mix 그룹 (제외 = 기본 세기 그대로 적용)" }));
+            }, true), { "aria-label": `${face.text} 믹스 그룹`, "data-mix-group": item.name, title: "이 LoRA가 속할 mix 그룹 (제외 = 기본 세기 그대로 적용)" }));
         }))
     : null;
 

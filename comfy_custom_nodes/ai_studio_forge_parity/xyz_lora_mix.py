@@ -17,17 +17,21 @@ import math
 import re
 from typing import Iterable
 
+from .lora_block_roles import is_valid_block_role_token, sanitize_block_role
 from .lora_index import parse_lora_path
 from .studio_lora_tags import resolve_lora_name
 from .studio_state import (
     LORA_MIX_SHARE_MAX,
     LORA_MIX_SHARE_MIN,
+    effective_mix_block,
     effective_mix_group,
     effective_mix_share,
     normalize_lora_mix,
 )
 
 AXIS_ID = "lora_mix_shares"
+BLOCKS_AXIS_ID = "lora_mix_blocks"
+_BLOCKS_PREFIX = "[LoRA Mix] 블록 역할·구간 탐색"
 NONE_WORDS = frozenset({"없음", "none", "-"})
 _PREFIX = "[LoRA Mix] 비중"
 _POS_SPLIT_RE = re.compile(r"[:/]")
@@ -107,6 +111,7 @@ def mixed_members(state: dict, loras=None) -> list[dict]:
             "strength": float(item.get("strength", 1.0)),
             "group": group,
             "default_share": effective_mix_share(name, mix),
+            "default_block": effective_mix_block(name, mix),
         }, full_entry=resolved or ""))
     return members
 
@@ -229,5 +234,76 @@ def apply_column(cell: dict, members: list[dict], value: str) -> None:
     for name, share in shares_map.items():
         new_shares[name] = share
     mix["shares"] = new_shares
+    mix["on"] = True
+    cell["lora_mix"] = mix
+
+
+def _parse_role_token(token: str, raw_col: str) -> str:
+    clean = token.strip()
+    if not is_valid_block_role_token(clean):
+        raise LoraMixAxisError(
+            f'{_BLOCKS_PREFIX}: "{raw_col}" 의 블록 역할 "{clean}" 이(가) 올바르지 않아요 '
+            '(all, face, surface, micro, b1, b2, b3, b4, b5 중 선택)'
+        )
+    return sanitize_block_role(clean)
+
+
+def parse_block_column(text: str, members: list[dict]) -> dict[str, str]:
+    """Parse one `[LoRA Mix] 블록 역할·구간 탐색` column into ``{member_name: canonical_role}``."""
+    if not members:
+        raise LoraMixAxisError(f"{_BLOCKS_PREFIX}: LoRA 카드에서 믹스할 LoRA를 최소 1개 이상 켜 주세요")
+    raw = str(text or "").strip()
+    if not raw:
+        raise LoraMixAxisError(f"{_BLOCKS_PREFIX}: 빈 값이에요 (예: all, b1, b2, b3, b4, b5 또는 illus=surface+묵밥=face)")
+
+    # Mode 1: single global role (`all`, `face`, `surface`, `micro`, `b1`..`b5`) -> applies to every mixed member
+    if "+" not in raw and "=" not in raw and ":" not in raw and is_valid_block_role_token(raw):
+        role = _parse_role_token(raw, raw)
+        return {m["name"]: role for m in members}
+
+    # Mode 2: positional roles (`face:surface:all` matching members top-to-bottom)
+    if "+" not in raw and "=" not in raw and ":" in raw:
+        parts = [p.strip() for p in raw.split(":")]
+        if len(parts) == len(members) and all(is_valid_block_role_token(p) for p in parts):
+            return {m["name"]: _parse_role_token(p, raw) for m, p in zip(members, parts)}
+
+    # Mode 3: named assignments joined by `+` (`illus=surface+묵밥=face`, `#1=b1`, `taesol:micro`)
+    tokens = [tok.strip() for tok in raw.split("+")]
+    if any(not tok for tok in tokens):
+        raise LoraMixAxisError(f'{_BLOCKS_PREFIX}: "{raw}" 에 빈 항목이 있어요')
+    out = {m["name"]: str(m.get("default_block") or "") for m in members}
+    for tok in tokens:
+        if "=" in tok:
+            lhs, _, rhs = tok.rpartition("=")
+        elif ":" in tok:
+            lhs, _, rhs = tok.rpartition(":")
+        else:
+            raise LoraMixAxisError(
+                f'{_BLOCKS_PREFIX}: "{raw}" 은(는) "이름=역할" 형식이어야 해요 (예: illus=surface+묵밥=face, #1=b3, 또는 단독 b1~b5)'
+            )
+        member = _match_member(lhs, members, raw)
+        out[member["name"]] = _parse_role_token(rhs, raw)
+    return out
+
+
+def check_block_columns(state: dict, values: Iterable[str], loras=None) -> list[dict]:
+    members = mixed_members(state, loras=loras)
+    if not members:
+        raise LoraMixAxisError(f"{_BLOCKS_PREFIX}: LoRA 카드에서 믹스할 LoRA를 최소 1개 이상 켜 주세요")
+    for value in values:
+        parse_block_column(value, members)
+    return members
+
+
+def apply_block_column(cell: dict, members: list[dict], value: str) -> None:
+    blocks_map = parse_block_column(value, members)
+    mix = dict(cell.get("lora_mix") or {})
+    new_blocks = dict(mix.get("blocks") or {})
+    for name, role in blocks_map.items():
+        if role:
+            new_blocks[name] = role
+        else:
+            new_blocks.pop(name, None)
+    mix["blocks"] = new_blocks
     mix["on"] = True
     cell["lora_mix"] = mix

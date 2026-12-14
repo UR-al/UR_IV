@@ -450,6 +450,7 @@ class StudioStateTests(unittest.TestCase):
                 "order_free_dora": False,
                 "apply_all": False,
                 "groups": {" a ": "Style!!", "b": "off", "bad": "!!!"},
+                "blocks": {" a ": "FACE", "b": "surface", "c": "all", "bad": "bogus"},
                 "extra": 1,
             }
         })["lora_mix"]
@@ -464,6 +465,7 @@ class StudioStateTests(unittest.TestCase):
             "apply_all": False,
             "groups": {"a": "style", "b": "off"},
             "shares": {},
+            "blocks": {"a": "face", "b": "surface"},
         })
         state = ss.normalize_state({
             "prompt": "1girl",
@@ -477,9 +479,13 @@ class StudioStateTests(unittest.TestCase):
                 "apply_all": True,
                 "groups": {"b": "char", "c": "off"},
                 "shares": {"a": 1.5, "b": 0.5, "c": 2.0},
+                "blocks": {"a": "surface", "b": "face", "c": "micro"},
             },
         })
-        self.assertEqual(ss.effective_prompt(state), "1girl <lora:a:1.5:mix=style> <lora:b:0.4:mix=char> <lora:c:0.7>")
+        self.assertEqual(
+            ss.effective_prompt(state),
+            "1girl <lora:a:1.5:mix=style:blk=surface> <lora:b:0.4:mix=char:blk=face> <lora:c:0.7>",
+        )
 
 
 if __name__ == "__main__":

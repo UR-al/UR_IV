@@ -14,6 +14,69 @@ export const MIX_SHARE_MIN = 0.0
 export const MIX_SHARE_MAX = 5.0
 export const DEFAULT_MIX_GROUP = 'style'
 
+export const LORA_MIX_BLOCK_ROLES = ['', 'face', 'surface', 'micro', 'b1', 'b2', 'b3', 'b4', 'b5'] as const
+export type MixBlockRole = (typeof LORA_MIX_BLOCK_ROLES)[number]
+
+export const LORA_MIX_BLOCK_LABELS: Record<string, string> = {
+  '': '전체 블록',
+  face: '얼굴·구조',
+  surface: '표면·광택',
+  micro: '미세 해칭',
+  b1: '탐색1(0~4)',
+  b2: '탐색2(5~12)',
+  b3: '탐색3(13~22)',
+  b4: '탐색4(23~30)',
+  b5: '탐색5(31~39)',
+}
+
+const BLOCK_ROLE_ALIASES: Record<string, MixBlockRole> = {
+  '': '',
+  all: '',
+  full: '',
+  전체: '',
+  face: 'face',
+  얼굴: 'face',
+  '얼굴·구조': 'face',
+  surface: 'surface',
+  gloss: 'surface',
+  광택: 'surface',
+  표면: 'surface',
+  '표면·광택': 'surface',
+  micro: 'micro',
+  hatch: 'micro',
+  해칭: 'micro',
+  미세해칭: 'micro',
+  b1: 'b1',
+  b2: 'b2',
+  b3: 'b3',
+  b4: 'b4',
+  b5: 'b5',
+}
+
+const BLOCK_ROLE_RMS: Record<string, number> = {
+  '': 1.0,
+  face: 0.642894,
+  surface: 0.712259,
+  micro: 0.593454,
+  b1: 0.353553,
+  b2: 0.447214,
+  b3: 0.5,
+  b4: 0.447214,
+  b5: 0.474342,
+}
+
+const BLOCK_ROLE_MEAN: Record<string, number> = {
+  '': 1.0,
+  face: 0.43625,
+  surface: 0.54125,
+  micro: 0.36625,
+  b1: 0.125,
+  b2: 0.2,
+  b3: 0.25,
+  b4: 0.2,
+  b5: 0.225,
+}
+
 export interface LoraMixState {
   on: boolean
   norm: MixNormMode
@@ -41,6 +104,7 @@ export interface LoraMixPreviewMember {
   shortName: string
   base: number
   share: number
+  block: string
   written: number
   final: number
 }
@@ -103,6 +167,26 @@ export function effectiveMixShare(entry: Partial<LoraEntry>, state: LoraMixState
   return sanitizeMixShare(entry.mixShare)
 }
 
+export function sanitizeMixBlock(value: unknown): MixBlockRole {
+  const raw = String(value || '').trim().toLowerCase()
+  return Object.prototype.hasOwnProperty.call(BLOCK_ROLE_ALIASES, raw) ? BLOCK_ROLE_ALIASES[raw] : ''
+}
+
+export function blockRoleRms(role: unknown): number {
+  const clean = sanitizeMixBlock(role)
+  return BLOCK_ROLE_RMS[clean] ?? 1.0
+}
+
+export function blockRoleMean(role: unknown): number {
+  const clean = sanitizeMixBlock(role)
+  return BLOCK_ROLE_MEAN[clean] ?? 1.0
+}
+
+export function effectiveMixBlock(entry: Partial<LoraEntry>, state: LoraMixState): MixBlockRole {
+  if (!effectiveMixGroup(entry, state)) return ''
+  return sanitizeMixBlock(entry.mixBlock)
+}
+
 /**
  * Compute live per-group cap scaling matching `studio_lora_tags.cap_mix_groups`.
  * Expects `loraStack` weights in Vue integer percent (`100` -> `1.0`).
@@ -114,16 +198,17 @@ export function computeLoraMixPreview(
   const state = normalizeLoraMix(rawState)
   if (!state.on) return []
 
-  const groups = new Map<string, Array<{ name: string; base: number; share: number; weight: number }>>()
+  const groups = new Map<string, Array<{ name: string; base: number; share: number; block: string; weight: number }>>()
   for (const item of loraStack) {
     if (!item || item.enabled === false || !item.name?.trim()) continue
     const group = effectiveMixGroup(item, state)
     if (!group) continue
     const base = (finite(item.weight) ?? 100) / 100
     const share = effectiveMixShare(item, state)
+    const block = effectiveMixBlock(item, state)
     const w = Math.round(base * share * 10000) / 10000
     const list = groups.get(group) ?? []
-    list.push({ name: item.name, base, share, weight: w })
+    list.push({ name: item.name, base, share, block, weight: w })
     groups.set(group, list)
   }
 
@@ -132,10 +217,13 @@ export function computeLoraMixPreview(
     let normSize = 0
     if (state.norm === 'l2') {
       let sq = 0
-      for (const it of items) sq += it.weight * it.weight
+      for (const it of items) {
+        const eff = it.weight * blockRoleRms(it.block)
+        sq += eff * eff
+      }
       normSize = Math.sqrt(sq)
     } else if (state.norm === 'l1') {
-      for (const it of items) normSize += Math.abs(it.weight)
+      for (const it of items) normSize += Math.abs(it.weight) * blockRoleMean(it.block)
     } else {
       for (const it of items) normSize = Math.max(normSize, Math.abs(it.weight))
     }
@@ -156,6 +244,7 @@ export function computeLoraMixPreview(
         shortName: shortFileName(it.name),
         base: it.base,
         share: it.share,
+        block: it.block,
         written: it.weight,
         final: it.weight * factor,
       })),

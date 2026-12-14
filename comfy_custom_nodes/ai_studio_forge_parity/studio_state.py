@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 
 from .studio_adherence import CROSS_ATTN_MODES, CROSS_ATTN_OFF, LORA_BASE_MAX, base_steps
+from .lora_block_roles import sanitize_block_role
 from .studio_camera import CAMERA_DEFAULT, camera_lora_tag, normalize_camera, with_camera
 from .studio_lora_tags import MIX_NORMS
 from .studio_routed import (ROUTED_DEFAULT, card_runs_for, normalize_routed, packed_triggers, routed_lora_tag, routed_plan,
@@ -68,6 +69,7 @@ LORA_MIX_DEFAULT: dict = {
     "apply_all": True,
     "groups": {},
     "shares": {},
+    "blocks": {},
 }
 
 DEFAULT_STATE: dict = {
@@ -94,8 +96,8 @@ DEFAULT_STATE: dict = {
     # LoRA card (pack 1.17.0): the main sampler's first N % of steps without the LoRAs; what the LoRAs leave alone
     "lora_base": 0,
     "lora_cross_attn": CROSS_ATTN_MODES[0],
-    # LoRA Mix card: L2/L1 cap, ||dW|| equalization, trigger emphasis, fit, order-free DoRA; off by default
-    "lora_mix": {**LORA_MIX_DEFAULT, "groups": {}, "shares": {}},
+    # LoRA Mix card: L2/L1 cap, ||dW|| equalization, trigger emphasis, fit, order-free DoRA, block roles; off by default
+    "lora_mix": {**LORA_MIX_DEFAULT, "groups": {}, "shares": {}, "blocks": {}},
     "negpip": True,
     # MOSS has its own switch: on, its tokenizer reads the parentheses of a plain sentence as weights, so it starts off
     # and a panel saved before MOSS had NegPiP stays as it was.
@@ -179,7 +181,7 @@ def sanitize_mix_group(value) -> str:
 def normalize_lora_mix(raw) -> dict:
     """Clean LoRA Mix card state; twin of `web/ai_studio/lora_mix_plan.js` `normalizeLoraMix`."""
     if not isinstance(raw, dict):
-        return {**LORA_MIX_DEFAULT, "groups": {}, "shares": {}}
+        return {**LORA_MIX_DEFAULT, "groups": {}, "shares": {}, "blocks": {}}
     norm_raw = raw.get("norm").strip().lower() if isinstance(raw.get("norm"), str) else ""
     norm = norm_raw if norm_raw in MIX_NORMS else LORA_MIX_DEFAULT["norm"]
     groups: dict[str, str] = {}
@@ -207,6 +209,16 @@ def normalize_lora_mix(raw) -> dict:
                 continue
             if math.isfinite(num):
                 shares[name] = max(LORA_MIX_SHARE_MIN, min(LORA_MIX_SHARE_MAX, num))
+    blocks: dict[str, str] = {}
+    raw_blocks = raw.get("blocks")
+    if isinstance(raw_blocks, dict):
+        for key, value in raw_blocks.items():
+            if not isinstance(key, str) or not isinstance(value, str):
+                continue
+            name = key.strip()
+            role = sanitize_block_role(value)
+            if name and role:
+                blocks[name] = role
     return {
         "on": raw.get("on") is True,
         "norm": norm,
@@ -218,6 +230,7 @@ def normalize_lora_mix(raw) -> dict:
         "apply_all": _bool(raw.get("apply_all"), LORA_MIX_DEFAULT["apply_all"]),
         "groups": groups,
         "shares": shares,
+        "blocks": blocks,
     }
 
 
@@ -244,6 +257,15 @@ def effective_mix_share(name: str, mix) -> float:
         return 1.0
     key = name.strip() if isinstance(name, str) else ""
     return m["shares"].get(key, 1.0)
+
+
+def effective_mix_block(name: str, mix) -> str:
+    """Per-LoRA ANIMA block role (`''` for all blocks, `'face'`, `'surface'`, `'micro'`, `'b1'`..`'b5'`)."""
+    m = normalize_lora_mix(mix)
+    if not effective_mix_group(name, m):
+        return ""
+    key = name.strip() if isinstance(name, str) else ""
+    return m["blocks"].get(key, "")
 
 
 def effective_mix_weight(strength: float, name: str, mix) -> float:
@@ -632,7 +654,8 @@ def effective_prompt(state: dict, *, card_additions: bool = True) -> str:
     for item in items:
         group = effective_mix_group(item["name"], mix)
         weight = effective_mix_weight(item["strength"], item["name"], mix) if group else item["strength"]
-        suffix = f":mix={group}" if group else ""
+        blk = effective_mix_block(item["name"], mix) if group else ""
+        suffix = (f":mix={group}" if group else "") + (f":blk={blk}" if blk else "")
         tags.append(f"<lora:{item['name']}:{weight:g}{suffix}>")
     camera_tag = camera_lora_tag(state.get("camera"), unet, tagged | {item["name"] for item in items})
     card_tags = [routed_lora_tag(plan) for plan in plans] if card_additions else []

@@ -103,6 +103,9 @@ def _format(entries: list[dict], exclude: set[str] | None = None, *, include_mix
             group = str(entry.get("mixGroup") or "").strip()
             if group and group.lower() not in ("off", "none"):
                 extra += f":mix={group}"
+                blk = str(entry.get("mixBlock") or "").strip().lower()
+                if blk and blk not in ("all", "full", "off", "none") and ":" not in blk and ">" not in blk:
+                    extra += f":blk={blk}"
                 trig = str(entry.get("mixTrigger") or "").strip()
                 if trig and ":" not in trig and ">" not in trig:
                     extra += f":trigger={trig}"

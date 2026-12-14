@@ -44,9 +44,9 @@ from .studio_lora_tags import parse_lora_tags, resolve_lora_name
 from .studio_camera import without_camera
 from .studio_routed import without_routed
 from .studio_choices import unet_family
-from .studio_state import (ATTENTION_MODES, EXT_SCHEMA, NEGATIVE_SWITCH, effective_mix_group, effective_mix_weight,
-                           effective_negative, effective_prompt, generation_size, inpaint_by_detailer, normalize_state,
-                           single_prompt, without_pair_words)
+from .studio_state import (ATTENTION_MODES, EXT_SCHEMA, NEGATIVE_SWITCH, effective_mix_block, effective_mix_group,
+                           effective_mix_weight, effective_negative, effective_prompt, generation_size,
+                           inpaint_by_detailer, normalize_state, single_prompt, without_pair_words)
 from .studio_wildcards import expand_state, uses_wildcards
 from . import xyz_lora, xyz_lora_mix, xyz_routed
 from .xyz_axes import AxisSpec, axis_by_id, ext_key
@@ -344,6 +344,11 @@ def _apply(state: dict, axis: _Axis, value, search) -> None:
         if members is None:
             members = xyz_lora_mix.mixed_members(axis.block.get("_base") or state)
         xyz_lora_mix.apply_column(state, members, value)
+    elif spec.id == xyz_lora_mix.BLOCKS_AXIS_ID:
+        members = axis.block.get("_members")
+        if members is None:
+            members = xyz_lora_mix.mixed_members(axis.block.get("_base") or state)
+        xyz_lora_mix.apply_block_column(state, members, value)
     elif spec.id == "denoising":
         _set_path(state, "hires.denoise" if state["tab"] == "t2i" else "i2i.denoise", value)
     elif spec.id == "dora_mode":
@@ -439,7 +444,7 @@ def _refusal(errors, axes) -> list:
 
 _CELL_LORA_TAG = re.compile(r"<lora:([^:>]+):([^>]+)>")
 _LORA_MIX_AXIS_IDS = frozenset({
-    "lora_mix_on", "lora_mix_shares", "lora_mix_norm", "lora_mix_limit", "lora_mix_equalize",
+    "lora_mix_on", "lora_mix_shares", "lora_mix_blocks", "lora_mix_norm", "lora_mix_limit", "lora_mix_equalize",
     "lora_mix_emphasis", "lora_mix_fit", "lora_mix_dora",
 })
 
@@ -456,7 +461,8 @@ def _sync_cell_lora_mix(cell: dict, base_strengths: dict[str, float] | None = No
         if any(part.lower().startswith("rc=") for part in parts):
             return match.group(0)
         explicit_mix = next((part for part in parts if part.lower().startswith("mix=")), "")
-        clean_parts = [part for part in parts if not part.lower().startswith("mix=")]
+        explicit_blk = next((part for part in parts if part.lower().startswith("blk=")), "")
+        clean_parts = [part for part in parts if not part.lower().startswith(("mix=", "blk="))]
         key = name.strip()
         has_base = key in strengths and len(clean_parts) == 1
         if not mix_on:
@@ -465,14 +471,16 @@ def _sync_cell_lora_mix(cell: dict, base_strengths: dict[str, float] | None = No
             return f"<lora:{name}:{':'.join(clean_parts)}>"
         override = (mix.get("groups") or {}).get(key, "")
         if explicit_mix and not override and not has_base:
-            return f"<lora:{name}:{':'.join(clean_parts + [explicit_mix])}>"
+            extra = [explicit_mix] + ([explicit_blk] if explicit_blk else [])
+            return f"<lora:{name}:{':'.join(clean_parts + extra)}>"
         group = effective_mix_group(name, mix)
+        blk = effective_mix_block(name, mix) if group else ""
         if has_base:
             w = effective_mix_weight(strengths[key], name, mix) if group else strengths[key]
             if group and w == 0.0:
                 return ""
             clean_parts = [f"{w:g}"]
-        suffix = [f"mix={group}"] if group else []
+        suffix = ([f"mix={group}"] if group else []) + ([f"blk={blk}"] if blk else [])
         return f"<lora:{name}:{':'.join(clean_parts + suffix)}>"
 
     updated = _CELL_LORA_TAG.sub(rewrite, cell.get("prompt") or "")
@@ -504,6 +512,7 @@ def plan_xyz(state: dict, axes: list, options: dict, *, rng: random.Random, fami
         parsed = _read_axes(axes)
         routed_axis = sum(axis.spec.id == xyz_routed.AXIS_ID for axis in parsed)
         mix_shares_axis = sum(axis.spec.id == xyz_lora_mix.AXIS_ID for axis in parsed)
+        mix_blocks_axis = sum(axis.spec.id == xyz_lora_mix.BLOCKS_AXIS_ID for axis in parsed)
         routed_limit_axis = any(axis.spec.id == "routed_limit" for axis in parsed)
         keep_routed = bool(routed_axis or routed_limit_axis)
         has_mix_axis = any(axis.spec.id in _LORA_MIX_AXIS_IDS for axis in parsed)
@@ -511,6 +520,8 @@ def plan_xyz(state: dict, axes: list, options: dict, *, rng: random.Random, fami
             raise _PlanError("[Routed] 작가: 한 축에만 쓸 수 있어요")
         if mix_shares_axis > 1:
             raise _PlanError("[LoRA Mix] 비중: 한 축에만 쓸 수 있어요")
+        if mix_blocks_axis > 1:
+            raise _PlanError("[LoRA Mix] 블록 역할·구간 탐색: 한 축에만 쓸 수 있어요")
         base = normalize_state(state)
         base_lora_strengths = {
             item["name"].strip(): item["strength"]
@@ -542,11 +553,14 @@ def plan_xyz(state: dict, axes: list, options: dict, *, rng: random.Random, fami
         if base["seed"] == -1 and not keep_minus1:
             base["seed"] = rng.randrange(SEED_RANGE)
         fixed = _fix_seed_axes(parsed, resolved, rng, keep_minus1)
-        if mix_shares_axis:
+        if mix_shares_axis or mix_blocks_axis:
             base_snapshot = copy.deepcopy(base)
             for axis, values in zip(parsed, resolved):
                 if axis.spec.id == xyz_lora_mix.AXIS_ID:
                     members = xyz_lora_mix.check_columns(base_snapshot, values, loras=loras)
+                    axis.block = {**axis.block, "_base": base_snapshot, "_members": members}
+                elif axis.spec.id == xyz_lora_mix.BLOCKS_AXIS_ID:
+                    members = xyz_lora_mix.check_block_columns(base_snapshot, values, loras=loras)
                     axis.block = {**axis.block, "_base": base_snapshot, "_members": members}
         base.update(single_prompt(prompt), loras=[])
         base = without_pair_words(base)  # the 2인 words are in the baked prompt: the cells add none again

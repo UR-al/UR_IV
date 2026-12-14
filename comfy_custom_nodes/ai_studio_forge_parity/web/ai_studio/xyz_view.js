@@ -48,6 +48,7 @@ const FORGE_AXES = Object.freeze([
   // LoRA Mix card settings & order-free DoRA multi-LoRA merge
   ["lora_mix_on", "[LoRA Mix] 켜기", "bool", null],
   ["lora_mix_shares", "[LoRA Mix] 비중", "str", null],
+  ["lora_mix_blocks", "[LoRA Mix] 블록 역할·구간 탐색", "str", null],
   ["lora_mix_norm", "[LoRA Mix] 정규화 방식", "choice", null, LORA_MIX_NORMS],
   ["lora_mix_limit", "[LoRA Mix] 상한", "float", null],
   ["lora_mix_equalize", "[LoRA Mix] ||ΔW|| 크기 맞춤", "bool", null],
@@ -78,6 +79,7 @@ const TYPED_PLACEHOLDERS = {
   prompt_order: 'a, b, c\n쉼표가 든 조각은 "a, b"',
   routed_artist: "ena, oro9, ena+oro9, 없음\n세기: ena:0.5 (적지 않은 작가·그 칸에 작가가 없는 파일은 끔)",
   lora_mix_shares: "순서대로 비율: 1:0, 1:0.5, 1:1, 0.5:1, 0:1\n이름으로 지정: 작가A:1.5+작가B:0.5, 없음",
+  lora_mix_blocks: "5구간 빠른 탐색: all, b1, b2, b3, b4, b5\n역할 조합: #1=surface+#2=face 또는 illus=surface+묵밥=face",
 };
 const TYPED_TITLE = "블록 대신 글자로 고치기 (한 줄에 하나, 쉼표로도 나눔)";
 const ESTIMATE_DELAY_MS = 400;
@@ -397,9 +399,10 @@ export class XyzView {
         typedPill),
       spec.kind === "lora" ? this.loraBody(index)
         : spec.id === "lora_mix_shares" ? this.mixSharesBody(index, spec)
-          : listed && !typed ? this.chipBody(index, spec)
-            : blocks && !typed ? this.blockBody(index, spec, blocks)
-              : this.textBody(index, spec));
+          : spec.id === "lora_mix_blocks" ? this.mixBlocksBody(index, spec)
+            : listed && !typed ? this.chipBody(index, spec)
+              : blocks && !typed ? this.blockBody(index, spec, blocks)
+                : this.textBody(index, spec));
   }
 
   /** Helper bar + value box for `[LoRA Mix] 비중`: shows active mixed LoRA order and 1-click ratio presets. */
@@ -442,6 +445,40 @@ export class XyzView {
             },
           }, label)))
       : null;
+    return h("div", { class: "ais-xyz-mix-wrap" },
+      h("div", { class: "ais-note ais-xyz-mix-order" }, orderText),
+      presetRow,
+      box);
+  }
+
+  /** Helper bar + 1-click 5-band discovery presets for `[LoRA Mix] 블록 역할·구간 탐색`. */
+  mixBlocksBody(index, spec) {
+    const state = this.ctx.getState?.() || {};
+    const mix = normalizeLoraMix({ ...(state.lora_mix || {}), on: true });
+    const members = (state.loras || []).filter((item) => item?.on && item?.name && effectiveMixGroup(item.name, mix));
+    const n = members.length;
+    const orderText = n
+      ? `대상: ${members.map((m, i) => `#${i + 1} ${rowFace(m.name, this.choices.loras).text}`).join("  ·  ")}`
+      : "LoRA 카드에서 탐색할 LoRA를 먼저 켜 주세요";
+    const presets = [
+      ["🔍 전체 5구간 탐색 (all·b1~b5)", "all, b1, b2, b3, b4, b5"],
+      ["🎭 역할 비교 (전체·얼굴·광택·해칭)", "all, face, surface, micro"],
+    ];
+    if (n >= 2) {
+      presets.push(["#1 5구간 단독 탐색", "all, #1=b1, #1=b2, #1=b3, #1=b4, #1=b5"]);
+      presets.push(["#1↔#2 얼굴/광택 교차", "all, #1=face+#2=surface, #1=surface+#2=face"]);
+    }
+    const box = this.textBody(index, spec);
+    const presetRow = h("div", { class: "ais-xyz-mix-presets" }, presets.map(([label, val]) =>
+      h("button", {
+        type: "button",
+        class: "ais-mini",
+        title: val,
+        onClick: () => {
+          box.value = val;
+          this.set((s) => { s.axes[index].text = val; });
+        },
+      }, label)));
     return h("div", { class: "ais-xyz-mix-wrap" },
       h("div", { class: "ais-note ais-xyz-mix-order" }, orderText),
       presetRow,

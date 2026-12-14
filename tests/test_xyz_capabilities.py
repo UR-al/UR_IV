@@ -335,7 +335,7 @@ class XYZCapabilityTests(unittest.TestCase):
         cap = comfy_capabilities(schema)
         axis_ids = {axis["id"] for axis in cap["axes"]}
         self.assertTrue({
-            "routed_limit", "lora_mix_on", "lora_mix_shares", "lora_mix_norm", "lora_mix_limit",
+            "routed_limit", "lora_mix_on", "lora_mix_shares", "lora_mix_blocks", "lora_mix_norm", "lora_mix_limit",
             "lora_mix_equalize", "lora_mix_emphasis", "lora_mix_fit", "lora_mix_dora",
         } <= axis_ids)
 
@@ -374,6 +374,27 @@ class XYZCapabilityTests(unittest.TestCase):
             "1girl, <lora:@enaa97_v1:1.00:mix=style>, <lora:@uyouu19_v1:0.80:mix=style>, <lora:@taesol9743_v1:1.50:mix=style>",
             "1girl, <lora:@enaa97_v1:1.00:mix=style>, <lora:@uyouu19_v1:0.25:mix=style>, <lora:@taesol9743_v1:1.00:mix=style>",
             "1girl, <lora:@enaa97_v1:1.00:mix=style>, <lora:@uyouu19_v1:0.80:mix=style>, <lora:@taesol9743_v1:2.00:mix=style>",
+        ])
+
+        # 0c) [LoRA Mix] 블록 역할·구간 탐색 sweeps 5-band discovery & named complementary roles
+        block_jobs = build_jobs(
+            {
+                "prompt": "1girl, <lora:@enaa97_v1:1.00>, <lora:@uyouu19_v1:1.00>, <lora:@bjunbae_v1:1.00>",
+                "width": 512, "height": 512, "seed": 42,
+            },
+            "anima-2.9b.safetensors",
+            [{"id": "lora_mix_blocks", "values": ["all", "b3", "illus:surface+묵밥:face"]}],
+            cap,
+            lora_entries=[
+                {"name": "ANIMA/LoKr/ena (@enaa97)/@enaa97_v1.safetensors", "weight": 1.0},
+                {"name": "ANIMA/LoKr/illus (@uyouu19)/@uyouu19_v1.safetensors", "weight": 1.0, "mixShare": 1.45},
+                {"name": "ANIMA/LoKr/묵밥 (@Bjunbae)/@bjunbae_v1.safetensors", "weight": 1.0, "mixShare": 0.92},
+            ],
+        )
+        self.assertEqual([j["prompt"] for j in block_jobs], [
+            "1girl, <lora:@enaa97_v1:1.00:mix=style>, <lora:@uyouu19_v1:1.45:mix=style>, <lora:@bjunbae_v1:0.92:mix=style>",
+            "1girl, <lora:@enaa97_v1:1.00:mix=style:blk=b3>, <lora:@uyouu19_v1:1.45:mix=style:blk=b3>, <lora:@bjunbae_v1:0.92:mix=style:blk=b3>",
+            "1girl, <lora:@enaa97_v1:1.00:mix=style>, <lora:@uyouu19_v1:1.45:mix=style:blk=surface>, <lora:@bjunbae_v1:0.92:mix=style:blk=face>",
         ])
 
         # 1) LoRA Mix False vs True + limit/equalize/dora compilation

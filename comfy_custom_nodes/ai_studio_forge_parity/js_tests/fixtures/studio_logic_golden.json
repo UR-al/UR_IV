@@ -45,7 +45,8 @@
       "order_free_dora": true,
       "apply_all": true,
       "groups": {},
-      "shares": {}
+      "shares": {},
+      "blocks": {}
     },
     "negpip": true,
     "moss_negpip": false,

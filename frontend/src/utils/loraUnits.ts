@@ -38,6 +38,9 @@ export function toBridgeLoraEntries(stack: ReadonlyArray<Partial<LoraEntry>> | n
     if (typeof l?.mixShare === 'number' && Number.isFinite(l.mixShare)) {
       entry.mixShare = Math.max(0, Math.min(5, l.mixShare))
     }
+    if (typeof l?.mixBlock === 'string' && l.mixBlock.trim()) {
+      entry.mixBlock = l.mixBlock.trim()
+    }
     return entry
   })
 }
@@ -60,6 +63,9 @@ export function fromBridgeLoraEntries(entries: unknown): LoraEntry[] | null {
       }
       if (typeof e.mixShare === 'number' && Number.isFinite(e.mixShare)) {
         entry.mixShare = Math.max(0, Math.min(5, e.mixShare))
+      }
+      if (typeof e.mixBlock === 'string' && e.mixBlock.trim()) {
+        entry.mixBlock = e.mixBlock.trim()
       }
       return entry
     })

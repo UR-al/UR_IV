@@ -219,6 +219,21 @@ class PlanTests(unittest.TestCase):
         bad_count = _plan(base, ("lora_mix_shares", "1:0:1"))
         self.assertTrue(any("[LoRA Mix] 비중" in err for err in bad_count.errors), bad_count.errors)
 
+        # 5) [LoRA Mix] 블록 역할·구간 탐색: 5-band discovery & named complementary roles
+        block_plan = _plan(
+            base,
+            ("lora_mix_blocks", "all, b3, artist_a:surface+artist_b:face, #2:micro"),
+        )
+        self.assertEqual(block_plan.errors, [], block_plan.errors)
+        b_prompts = [c.state["prompt"] for c in block_plan.cells]
+        self.assertEqual(b_prompts[0], "1girl <lora:artist_a:1:mix=style> <lora:artist_b:0.8:mix=style>")
+        self.assertEqual(b_prompts[1], "1girl <lora:artist_a:1:mix=style:blk=b3> <lora:artist_b:0.8:mix=style:blk=b3>")
+        self.assertEqual(
+            b_prompts[2],
+            "1girl <lora:artist_a:1:mix=style:blk=surface> <lora:artist_b:0.8:mix=style:blk=face>",
+        )
+        self.assertEqual(b_prompts[3], "1girl <lora:artist_a:1:mix=style> <lora:artist_b:0.8:mix=style:blk=micro>")
+
     def test_lora_mix_shares_matches_partial_stem_folder_alias_and_index_leaving_unlisted_at_default(self):
         lora_files = [
             r"ANIMA\LoKr\ena (@enaa97)\@enaa97_f4_const_v1212-000018.safetensors",

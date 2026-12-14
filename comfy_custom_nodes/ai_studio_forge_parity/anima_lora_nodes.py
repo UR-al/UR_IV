@@ -573,6 +573,43 @@ class ForgeNeoAnimaLoraLoader:
             cache=self._cache,
         )
 
+    def load_lora_role(
+        self,
+        model,
+        clip,
+        lora_name,
+        strength_model,
+        strength_clip,
+        role,
+    ):
+        from .lora_block_roles import block_vector_for_role, sanitize_block_role
+
+        clean_role = sanitize_block_role(role)
+        if not clean_role:
+            return self.load_lora(model, clip, lora_name, strength_model, strength_clip)
+        if float(strength_model) == 0.0 and float(strength_clip) == 0.0:
+            return model, clip
+        prepared, metadata = prepare_selected_lora(model, lora_name, cache=self._cache)
+        if prepared.report.model_is_anima and prepared.report.target_blocks:
+            vec = block_vector_for_role(clean_role, prepared.report.target_blocks)
+            out_model, out_clip, _ = _load_anima_lora_block_weight(
+                model,
+                clip,
+                prepared,
+                metadata,
+                strength_model,
+                strength_clip,
+                False,
+                0,
+                4.0,
+                1.0,
+                vec,
+            )
+            _attach_lora_metadata(out_model, out_clip, metadata)
+            return out_model, out_clip
+        LOGGER.info("LoRA blk=%s ignored on non-ANIMA model for %s (loaded on all blocks)", clean_role, lora_name)
+        return self.load_lora(model, clip, lora_name, strength_model, strength_clip)
+
 
 class ForgeNeoAnimaLoraLoaderModelOnly:
     def __init__(self) -> None:

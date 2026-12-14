@@ -11,6 +11,64 @@ export const LORA_MIX_LIMIT_PRESETS = Object.freeze([0.8, 1.0, 1.2, 1.5, 2.0]);
 export const LORA_MIX_SHARE_MIN = 0.0;
 export const LORA_MIX_SHARE_MAX = 5.0;
 export const LORA_MIX_GROUP_CHOICES = Object.freeze(["", "style", "char", "detail", "off"]);
+export const LORA_MIX_BLOCK_ROLES = Object.freeze(["", "face", "surface", "micro", "b1", "b2", "b3", "b4", "b5"]);
+export const LORA_MIX_BLOCK_LABELS = Object.freeze({
+  "": "전체 블록",
+  face: "얼굴·구조",
+  surface: "표면·광택",
+  micro: "미세 해칭",
+  b1: "탐색1(0~4)",
+  b2: "탐색2(5~12)",
+  b3: "탐색3(13~22)",
+  b4: "탐색4(23~30)",
+  b5: "탐색5(31~39)",
+});
+const BLOCK_ROLE_ALIASES = Object.freeze({
+  "": "",
+  all: "",
+  full: "",
+  전체: "",
+  face: "face",
+  얼굴: "face",
+  "얼굴·구조": "face",
+  surface: "surface",
+  gloss: "surface",
+  광택: "surface",
+  표면: "surface",
+  "표면·광택": "surface",
+  micro: "micro",
+  hatch: "micro",
+  해칭: "micro",
+  미세해칭: "micro",
+  b1: "b1",
+  b2: "b2",
+  b3: "b3",
+  b4: "b4",
+  b5: "b5",
+});
+// Exact RMS & mean block coverage matching lora_block_roles.py (_RMS_CACHE / _MEAN_CACHE)
+const BLOCK_ROLE_RMS = Object.freeze({
+  "": 1.0,
+  face: 0.642894,
+  surface: 0.712259,
+  micro: 0.593454,
+  b1: 0.353553,
+  b2: 0.447214,
+  b3: 0.5,
+  b4: 0.447214,
+  b5: 0.474342,
+});
+const BLOCK_ROLE_MEAN = Object.freeze({
+  "": 1.0,
+  face: 0.43625,
+  surface: 0.54125,
+  micro: 0.36625,
+  b1: 0.125,
+  b2: 0.2,
+  b3: 0.25,
+  b4: 0.2,
+  b5: 0.225,
+});
 export const DORA_MULTI_ORDER_FREE = "order-free (each from W0)";
 export const DORA_MULTI_SEQUENTIAL = "sequential (Forge/Comfy)";
 
@@ -25,6 +83,7 @@ export const LORA_MIX_DEFAULT = Object.freeze({
   apply_all: true,
   groups: Object.freeze({}),
   shares: Object.freeze({}),
+  blocks: Object.freeze({}),
 });
 
 const NUMBER_TEXT = /^\s*[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?\s*$/i;
@@ -46,9 +105,26 @@ export function sanitizeMixGroup(value) {
   return value.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "").slice(0, 32);
 }
 
+/** lora_block_roles.sanitize_block_role: canonical block role (`""`, `"face"`, `"surface"`, `"micro"`, `"b1"`..`"b5"`). */
+export function sanitizeBlockRole(value) {
+  if (typeof value !== "string") return "";
+  const key = value.trim().toLowerCase();
+  return Object.hasOwn(BLOCK_ROLE_ALIASES, key) ? BLOCK_ROLE_ALIASES[key] : "";
+}
+
+export function blockRoleRms(role) {
+  const clean = sanitizeBlockRole(role);
+  return BLOCK_ROLE_RMS[clean] ?? 1.0;
+}
+
+export function blockRoleMean(role) {
+  const clean = sanitizeBlockRole(role);
+  return BLOCK_ROLE_MEAN[clean] ?? 1.0;
+}
+
 /** studio_state.normalize_lora_mix: clean card state with unknown keys and bad values dropped. */
 export function normalizeLoraMix(raw) {
-  if (!isObject(raw)) return { ...LORA_MIX_DEFAULT, groups: {}, shares: {} };
+  if (!isObject(raw)) return { ...LORA_MIX_DEFAULT, groups: {}, shares: {}, blocks: {} };
   const normText = typeof raw.norm === "string" ? raw.norm.trim().toLowerCase() : "";
   const norm = LORA_MIX_NORMS.includes(normText) ? normText : LORA_MIX_DEFAULT.norm;
   const groups = {};
@@ -71,6 +147,15 @@ export function normalizeLoraMix(raw) {
       }
     }
   }
+  const blocks = {};
+  if (isObject(raw.blocks)) {
+    for (const [key, value] of Object.entries(raw.blocks)) {
+      if (typeof key !== "string" || typeof value !== "string") continue;
+      const name = key.trim();
+      const role = sanitizeBlockRole(value);
+      if (name && role) blocks[name] = role;
+    }
+  }
   return {
     on: raw.on === true,
     norm,
@@ -82,6 +167,7 @@ export function normalizeLoraMix(raw) {
     apply_all: typeof raw.apply_all === "boolean" ? raw.apply_all : LORA_MIX_DEFAULT.apply_all,
     groups,
     shares,
+    blocks,
   };
 }
 
@@ -106,6 +192,14 @@ export function effectiveMixShare(name, mix) {
   if (!effectiveMixGroup(name, m)) return 1.0;
   const key = typeof name === "string" ? name.trim() : "";
   return Object.hasOwn(m.shares, key) ? m.shares[key] : 1.0;
+}
+
+/** studio_state.effective_mix_block: per-LoRA ANIMA block role (`""`, `"face"`, `"surface"`, `"micro"`, `"b1"`..`"b5"`). */
+export function effectiveMixBlock(name, mix) {
+  const m = normalizeLoraMix(mix);
+  if (!effectiveMixGroup(name, m)) return "";
+  const key = typeof name === "string" ? name.trim() : "";
+  return m.blocks[key] || "";
 }
 
 /** studio_state.effective_mix_weight: stack strength * mix share (rounded to 6 decimals so Python & JS match). */
@@ -155,26 +249,30 @@ export function loraMixPreview(loras, mix, { skipNames = null } = {}) {
       continue;
     }
     const share = effectiveMixShare(item.name, m);
+    const block = effectiveMixBlock(item.name, m);
     const written = Math.round(base * share * 1e6) / 1e6;
     if (!grouped.has(group)) grouped.set(group, []);
-    grouped.get(group).push({ name: item.name, base, share, written });
+    grouped.get(group).push({ name: item.name, base, share, block, written });
   }
   const groups = [];
   for (const [group, rawMembers] of grouped.entries()) {
-    const weights = rawMembers.map((member) => member.written);
     let size = 0;
     let factor = 1.0;
     if (m.norm === "l2") {
-      size = Math.sqrt(weights.reduce((acc, w) => acc + w * w, 0));
+      size = Math.sqrt(rawMembers.reduce((acc, member) => {
+        const eff = member.written * blockRoleRms(member.block);
+        return acc + eff * eff;
+      }, 0));
       if (size > m.limit || (m.fit && size > 0)) factor = m.limit / size;
     } else if (m.norm === "l1") {
-      size = weights.reduce((acc, w) => acc + Math.abs(w), 0);
+      size = rawMembers.reduce((acc, member) => acc + Math.abs(member.written) * blockRoleMean(member.block), 0);
       if (size > m.limit || (m.fit && size > 0)) factor = m.limit / size;
     }
     const members = rawMembers.map((member) => ({
       name: member.name,
       base: member.base,
       share: member.share,
+      block: member.block,
       written: member.written,
       applied: member.written * factor,
     }));

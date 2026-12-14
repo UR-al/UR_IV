@@ -10,10 +10,15 @@ from comfy_custom_nodes.ai_studio_forge_parity import studio_nodes
 class _FakeLoader:
     def __init__(self):
         self.calls = []
+        self.role_calls = []
 
     def load_lora(self, model, clip, lora_name, strength_model, strength_clip):
         self.calls.append((lora_name, strength_model, strength_clip))
         return (f"{model}+{lora_name}", f"{clip}+{lora_name}")
+
+    def load_lora_role(self, model, clip, lora_name, strength_model, strength_clip, block_role):
+        self.role_calls.append((lora_name, strength_model, strength_clip, block_role))
+        return (f"{model}+{lora_name}[{block_role}]", f"{clip}+{lora_name}[{block_role}]")
 
 
 def _folder_paths(files):
@@ -87,6 +92,35 @@ class LoraStackTests(unittest.TestCase):
         with mock.patch.dict(sys.modules, {"folder_paths": _folder_paths(files)}):
             node.apply("M", "C", "<lora:a:1:mix=style> <lora:b:1:mix=style>", "", mix_norm="off")
         self.assertEqual(node._loader.calls, [("a.safetensors", 1.0, 1.0), ("b.safetensors", 1.0, 1.0)])
+
+    def test_block_role_routes_through_load_lora_role_with_rms_coverage_cap(self):
+        from comfy_custom_nodes.ai_studio_forge_parity.lora_block_roles import block_role_rms
+
+        files = ("illus.safetensors", "mukbap.safetensors", "ena.safetensors")
+        node = studio_nodes.AIStudioLoraStack()
+        node._loader = _FakeLoader()
+        prompt = (
+            "<lora:illus:1.45:mix=style:blk=surface> "
+            "<lora:mukbap:0.92:mix=style:blk=face> "
+            "<lora:ena:0.72:mix=style> 1girl"
+        )
+        with mock.patch.dict(sys.modules, {"folder_paths": _folder_paths(files)}):
+            result = node.apply("M", "C", prompt, "", mix_norm="l2", mix_limit=1.5)
+        rms_size = (
+            (1.45 * block_role_rms("surface")) ** 2
+            + (0.92 * block_role_rms("face")) ** 2
+            + 0.72 ** 2
+        ) ** 0.5
+        self.assertLess(rms_size, 1.5)  # uncapped because complementary block split lowers effective L2!
+        self.assertEqual(
+            node._loader.role_calls,
+            [
+                ("illus.safetensors", 1.45, 1.45, "surface"),
+                ("mukbap.safetensors", 0.92, 0.92, "face"),
+            ],
+        )
+        self.assertEqual(node._loader.calls, [("ena.safetensors", 0.72, 0.72)])
+        self.assertEqual(result[2], "1girl")
 
     def test_mix_emphasis_moves_shares_and_leaves_a_line_for_the_save_node(self):
         import tempfile

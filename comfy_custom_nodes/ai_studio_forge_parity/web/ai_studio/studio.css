@@ -1016,8 +1016,8 @@ button.ais-lb-node:hover { background: #242424; }
 }
 .ais-mix-lora-cols, .ais-mix-lora-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 38px 56px 104px;
-  gap: 6px;
+  grid-template-columns: minmax(0, 1fr) 34px 52px 116px 86px;
+  gap: 5px;
   align-items: center;
 }
 .ais-mix-lora-cols {

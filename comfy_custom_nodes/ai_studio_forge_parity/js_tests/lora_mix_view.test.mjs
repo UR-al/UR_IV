@@ -66,7 +66,7 @@ function panelView(initial = {}) {
 // ---------------------------------------------------------------------------------------------- pure plan logic
 
 test("normalizeLoraMix drops unknown keys, clamps limit to 0.05..4.0, and sanitizes group names", () => {
-  assert.deepEqual(normalizeLoraMix(null), { ...LORA_MIX_DEFAULT, groups: {}, shares: {} });
+  assert.deepEqual(normalizeLoraMix(null), { ...LORA_MIX_DEFAULT, groups: {}, shares: {}, blocks: {} });
   const clean = normalizeLoraMix({
     on: true,
     norm: "L1",
@@ -78,6 +78,7 @@ test("normalizeLoraMix drops unknown keys, clamps limit to 0.05..4.0, and saniti
     apply_all: false,
     groups: { " artist_a ": "Style!!", char_x: "CHAR_1", bad: "!!!", "": "style" },
     shares: { " artist_a ": 1.5, char_x: "0.4", over: 99, bad: true },
+    blocks: { " artist_a ": "FACE", char_x: "surface", all_one: "all", bad: "bogus" },
     extra: 123,
   });
   assert.deepEqual(clean, {
@@ -91,6 +92,7 @@ test("normalizeLoraMix drops unknown keys, clamps limit to 0.05..4.0, and saniti
     apply_all: false,
     groups: { artist_a: "style", char_x: "char_1" },
     shares: { artist_a: 1.5, char_x: 0.4, over: 5.0 },
+    blocks: { artist_a: "face", char_x: "surface" },
   });
   assert.equal(normalizeLoraMix({ limit: 0.001 }).limit, 0.05);
   assert.equal(normalizeLoraMix({ norm: "bogus" }).norm, "l2");
@@ -248,12 +250,20 @@ test("toggling LoRA Mix on opens it, presets change limit to 1.5 without redraw,
   // Turning LoRA Mix off ignores shares and uses untouched stack strength
   assert.equal(effectivePrompt({ ...s, lora_mix: { ...s.lora_mix, on: false } }), "1girl <lora:artist_a:1> <lora:artist_b:1>");
 
+  // Per-LoRA block role dropdown attaches :blk=<role> and weights L2 preview by block RMS
+  const blockSelectA = card.querySelector('[data-mix-block="artist_a"]');
+  blockSelectA.value = "surface";
+  blockSelectA.fire("change", { target: blockSelectA });
+  assert.equal(s.lora_mix.blocks.artist_a, "surface");
+  assert.equal(effectivePrompt(s), "1girl <lora:artist_a:1.5:mix=style:blk=surface> <lora:artist_b:1:mix=style>");
+  assert.match(card.querySelector("[data-mix-preview]").textContent, /\[표면·광택\]/);
+
   // Per-LoRA group exclusion updates effectivePrompt
-  const groupSelect = card.querySelector('[data-mix-lora="artist_b"]').byTag("select")[0];
+  const groupSelect = card.querySelector('[data-mix-group="artist_b"]');
   groupSelect.value = "off";
   groupSelect.fire("change", { target: groupSelect });
   assert.equal(s.lora_mix.groups.artist_b, "off");
-  assert.equal(effectivePrompt(s), "1girl <lora:artist_a:1.5:mix=style> <lora:artist_b:1>");
+  assert.equal(effectivePrompt(s), "1girl <lora:artist_a:1.5:mix=style:blk=surface> <lora:artist_b:1>");
 });
 
 test("editing a LoRA row strength in PanelView refreshes the open LoRA Mix preview in place", async () => {

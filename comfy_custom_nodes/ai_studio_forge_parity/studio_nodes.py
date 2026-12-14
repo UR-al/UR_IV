@@ -241,9 +241,15 @@ class AIStudioLoraStack:
             for tag, file_name, routed_path in resolved:
                 if routed_path is not None:
                     continue
-                model, clip = self._get_loader().load_lora(
-                    model, clip, file_name, tag.strength_model, tag.strength_clip
-                )
+                blk_role = tag.option("blk")
+                if blk_role:
+                    model, clip = self._get_loader().load_lora_role(
+                        model, clip, file_name, tag.strength_model, tag.strength_clip, blk_role
+                    )
+                else:
+                    model, clip = self._get_loader().load_lora(
+                        model, clip, file_name, tag.strength_model, tag.strength_clip
+                    )
         remember(key, info)                        # for AIStudioSaveForge's infotext (this node may be cached)
         return (model, clip, positive_text, negative_text)
 

@@ -102,8 +102,15 @@ def collapse_duplicates(tags: Iterable[LoraTag]) -> list[LoraTag]:
     return list(merged.values())
 
 
+from .lora_block_roles import BLOCK_OPTION, block_role_mean, block_role_rms, sanitize_block_role
+
 MIX_OPTION = "mix"
 MIX_NORMS = ("l2", "l1", "off")
+
+
+def mix_block_role(tag: LoraTag) -> str:
+    """The canonical ``blk=<role>`` of a tag (`''` when unset/all)."""
+    return sanitize_block_role(tag.option(BLOCK_OPTION))
 
 
 def mix_group(tag: LoraTag) -> Optional[str]:
@@ -140,8 +147,10 @@ def cap_mix_groups(tags: Iterable[LoraTag], norm: str = "l2", limit: float = 1.0
             groups.setdefault(group, []).append(index)
     notes = []
     for group, members in groups.items():
-        weights = [out[i].strength_model for i in members]
-        size = math.sqrt(sum(w * w for w in weights)) if mode == "l2" else sum(abs(w) for w in weights)
+        if mode == "l2":
+            size = math.sqrt(sum((out[i].strength_model * block_role_rms(mix_block_role(out[i]))) ** 2 for i in members))
+        else:
+            size = sum(abs(out[i].strength_model) * block_role_mean(mix_block_role(out[i])) for i in members)
         factor = cap / size if (size > cap or (fit and size > 0.0)) else 1.0
         if factor != 1.0:
             for i in members:
