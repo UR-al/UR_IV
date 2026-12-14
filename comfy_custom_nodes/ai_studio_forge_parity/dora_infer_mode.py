@@ -51,11 +51,12 @@ Several LoRAs on one weight (pack 1.24.0+): ComfyUI hands each patch the weight 
 DoRA patch normalises ``W_prev + dW`` and at strength 1 replaces the magnitude of the LoRAs before it - the result
 depends on the load order. In the fp32 modes the node's default (``multi_lora`` "order-free (each from W0)")
 replaces every run of two or more LoRA patches on one weight that holds a DoRA patch with one group patch
-(``group_class``, ``merge_group``): directional deltas ``sum s_f * a*dW_f`` are summed order-free first, and the DoRA
-magnitude is normalised once to the share-weighted target ``sum |s_f| m_f / sum |s_f|`` (blended linearly with ``W0``
-when ``sum |s_f| < 1``), preventing correlated multi-LoRA row-norm explosion; "sequential (Forge/Comfy)" keeps
-ComfyUI's order. Patches with an offset, a function or a strength_model, GLoRA and other patch kinds are not grouped
-and split the runs.
+(``group_class``, ``merge_group``): directional deltas ``sum s_f * a*dW_f`` are summed order-free first, per-row/column
+constructive pile-up when ``sum |s_f| > 1`` is clamped to the orthogonal ``L2`` envelope ``max(d_ref, sqrt(sum (s_f ||dW_f||)^2))``,
+and the DoRA magnitude is normalised once to the share-weighted target ``sum |s_f| m_f / sum |s_f|`` (blended linearly
+with ``W0`` when ``sum |s_f| < 1``), preventing both row-norm explosion and correlated gate overdrive while keeping full
+orthogonal style strength; "sequential (Forge/Comfy)" keeps ComfyUI's order. Patches with an offset, a function or a
+strength_model, GLoRA and other patch kinds are not grouped and split the runs.
 
 Console: the node logs one line when it runs (ComfyUI then caches its output). Its clone also carries an
 ``OUTER_SAMPLE`` wrapper (``WRAPPER_KEY``) that starts a fresh account for each sampling run of that MODEL (sam-extra
@@ -608,21 +609,32 @@ def remove_spans(patches: Mapping[str, Any], spans: Mapping[str, tuple[int, int]
 class _AxisAcc:
     """Streaming constant-memory accumulator for one DoRA axis (output or input).
 
-    Holds at most ONE layer-sized fp32 delta tensor regardless of how many LoRAs are stacked, and leaves a single
-    active DoRA member untouched so ``(plain, s_p) + (dora, s_d)`` matches single-patch ``decompose`` bit for bit.
+    Holds at most ONE layer-sized fp32 delta tensor regardless of how many LoRAs are stacked, leaves a single
+    active DoRA member untouched so ``(plain, s_p) + (dora, s_d)`` matches single-patch ``decompose`` bit for bit,
+    and tracks 1D per-row/column norms so constructive pile-up across correlated gates (e.g. AdaLN modulation when
+    ``sum |s_f| > 1`` under L2-capped multi-LoRA mixes) is clamped to the orthogonal L2 envelope without reducing
+    orthogonal style channels.
     """
 
-    __slots__ = ("count", "abs_sum", "first_s", "scale", "delta", "lycoris")
+    __slots__ = ("count", "abs_sum", "first_s", "scale", "delta", "orth_sq", "ref_norm", "output_axis", "lycoris")
 
-    def __init__(self) -> None:
+    def __init__(self, *, output_axis: bool) -> None:
         self.count = 0
         self.abs_sum = 0.0
         self.first_s = 0.0
         self.scale: Any = None
         self.delta: Any = None
+        self.orth_sq: Any = None
+        self.ref_norm: Any = None
+        self.output_axis = output_axis
         self.lycoris = True
 
+    def _dims(self, tensor: Any) -> tuple[int, ...]:
+        return tuple(range(1, tensor.dim())) if self.output_axis else (0, *range(2, tensor.dim()))
+
     def add(self, share: float, d_scale: Any, raw_delta: Any, is_lyco: bool) -> None:
+        import torch
+
         if self.count == 0:
             self.count = 1
             self.abs_sum = abs(share)
@@ -631,16 +643,27 @@ class _AxisAcc:
             self.delta = raw_delta
             self.lycoris = is_lyco
             return
+        dims = self._dims(raw_delta)
         if self.count == 1:
-            self.scale = self.scale * abs(self.first_s)
+            s1_abs = abs(self.first_s)
+            w1 = torch.linalg.vector_norm(self.delta, dim=dims, keepdim=True) * s1_abs
+            self.ref_norm = w1
+            self.orth_sq = w1 * w1
+            self.scale = self.scale * s1_abs
             self.delta.mul_(self.first_s)
+        si_abs = abs(share)
+        wi = torch.linalg.vector_norm(raw_delta, dim=dims, keepdim=True) * si_abs
+        self.ref_norm.add_(wi)
+        self.orth_sq.add_(wi * wi)
         self.count += 1
-        self.abs_sum += abs(share)
-        self.scale.add_(d_scale * abs(share))
+        self.abs_sum += si_abs
+        self.scale.add_(d_scale * si_abs)
         raw_delta.mul_(share)
         self.delta.add_(raw_delta)
 
     def merge(self, weight: Any, w0: Any, *, force_full: bool = False) -> Any:
+        import torch
+
         if self.count == 1:
             s = self.first_s
             scale_t, raw_delta = self.scale, self.delta
@@ -659,7 +682,15 @@ class _AxisAcc:
                              lycoris=self.lycoris, inplace=False, w0=w0)
 
         scale_t, delta_t, s_sum = self.scale, self.delta, self.abs_sum
-        self.scale = self.delta = None
+        orth_sq, ref_norm = self.orth_sq, self.ref_norm
+        self.scale = self.delta = self.orth_sq = self.ref_norm = None
+        if s_sum > 1.0 and orth_sq is not None and ref_norm is not None:
+            dims = self._dims(delta_t)
+            allowed = torch.maximum(ref_norm / s_sum, torch.sqrt(orth_sq))
+            act_norm = torch.linalg.vector_norm(delta_t, dim=dims, keepdim=True)
+            gamma = torch.clamp(allowed / (act_norm + torch.finfo(torch.float32).eps), max=1.0)
+            delta_t.mul_(gamma)
+        del orth_sq, ref_norm
         scale_t.div_(s_sum)
         if s_sum < 1.0:
             delta_t.div_(s_sum)
@@ -668,7 +699,7 @@ class _AxisAcc:
                          lycoris=self.lycoris, inplace=False, w0=w0)
 
     def clear(self) -> None:
-        self.scale = self.delta = None
+        self.scale = self.delta = self.orth_sq = self.ref_norm = None
 
 
 def merge_group(group, weight, key, strength, strength_model, offset, function,
@@ -688,8 +719,8 @@ def merge_group(group, weight, key, strength, strength_model, offset, function,
     mode = modes[0] if modes else MODE_LYCORIS
     failure: tuple[str, str] | None = None
     out = w0 = plain_total = part = None
-    out_acc = _AxisAcc()
-    in_acc = _AxisAcc()
+    out_acc = _AxisAcc(output_axis=True)
+    in_acc = _AxisAcc(output_axis=False)
     merged = []
     try:
         w0 = weight.to(f32)  # read only: the same tensor when the weight is fp32

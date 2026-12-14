@@ -1068,14 +1068,23 @@ class OrderFreeTests(unittest.TestCase):
             return dim.apply_dora_mode(model, mode, specs=_specs(), **kwargs)
 
     def _decomposed_order_free(self, pairs, *, lycoris=True):
-        """Reference formula for decomposed order-free DoRA: sum directional deltas order-free, normalise once to the
-        convex share-weighted target magnitude ``sum |s_i| m_i / sum |s_i|`` (blended by ``S = sum |s_i|`` when ``S < 1``)."""
+        """Reference formula for decomposed order-free DoRA: sum directional deltas order-free, clamp per-row
+        constructive pile-up when ``S = sum |s_i| > 1`` to the orthogonal L2 envelope ``max(d_ref, sqrt(sum (s_i ||dW_i||)^2))``,
+        and normalise once to the convex share-weighted target magnitude ``sum |s_i| m_i / S`` (blended by ``S`` when ``S < 1``)."""
         fn = lycoris_merge if lycoris else comfy_formula_fp32
         s_sum = sum(abs(s) for _, _, s in pairs)
         if s_sum == 0.0:
             return self.w0.clone()
         m_avg = sum(abs(s) * m for _, m, s in pairs) / s_sum
         dw_sum = sum(s * d for d, _, s in pairs)
+        if len(pairs) >= 2 and s_sum > 1.0:
+            dims = _norm_dims(self.w0.dim(), True)
+            ref_n = sum(abs(s) * torch.linalg.vector_norm(d, dim=dims, keepdim=True) for d, _, s in pairs) / s_sum
+            orth_n = torch.sqrt(sum((abs(s) * torch.linalg.vector_norm(d, dim=dims, keepdim=True)) ** 2
+                                    for d, _, s in pairs))
+            allowed = torch.maximum(ref_n, orth_n)
+            act_n = torch.linalg.vector_norm(dw_sum, dim=dims, keepdim=True)
+            dw_sum = dw_sum * torch.clamp(allowed / (act_n + torch.finfo(torch.float32).eps), max=1.0)
         if s_sum < 1.0:
             return fn(self.w0, dw_sum / s_sum, m_avg, True, s_sum)
         return fn(self.w0, dw_sum, m_avg, True, 1.0)
@@ -1136,6 +1145,47 @@ class OrderFreeTests(unittest.TestCase):
         hi = torch.max(torch.stack(scales), dim=0).values
         self.assertTrue(torch.all(got_norm >= lo - 1e-6).item())
         self.assertTrue(torch.all(got_norm <= hi + 1e-6).item())
+
+    def test_correlated_rows_are_clamped_to_orthogonal_envelope_while_orthogonal_and_split_rows_stay_intact(self):
+        """When 5 LoRAs share correlated AdaLN gate rows at L2=1.30 (L1=2.64), correlated rows do not overdrive 2.64x
+        past W0 (clamped to the 1.30x orthogonal L2 envelope), orthogonal style rows keep 100 % of their L2 step, and
+        splitting one DoRA (0.5 + 0.5 or 0.3 + 0.3) matches a single DoRA merge."""
+        # 1) Splitting one DoRA into (0.5 + 0.5) or (0.3 + 0.3) matches single merge
+        for s_half in (0.5, 0.3):
+            split_out = comfy_loop(self._model((self.lora_a, s_half), (self.lora_a, s_half)).patches["k"], self.w0.clone())
+            single_out = lycoris_merge(self.w0, self.delta_a, self.scale_a, True, 2.0 * s_half)
+            torch.testing.assert_close(split_out, single_out, rtol=1e-6, atol=1e-7)
+
+        # 2) Mixed tensor: rows 0..11 identical direction across 5 LoRAs (correlated gate), rows 12..23 orthogonal basis
+        shares = [0.73, 0.69, 0.70, 0.43, 0.09]  # L2 ~= 1.30, L1 = 2.64
+        l2_expected = sum(s * s for s in shares) ** 0.5
+        common_row = torch.zeros(1, 16)
+        common_row[0, 0] = 0.04  # orthogonal to w0[:, 1:], pure correlated push along col 0
+        stack = []
+        deltas = []
+        for idx, s in enumerate(shares):
+            # Build rank-2 LoRA delta: rows 0..11 = common_row, rows 12..23 = 0.04 along distinct basis column idx+1
+            up = torch.zeros(24, 2)
+            down = torch.zeros(2, 16)
+            up[:12, 0] = 1.0
+            down[0] = common_row[0]
+            up[12:, 1] = 1.0
+            down[1, idx + 1] = 0.04
+            adapter = FakeLoRA({f"c{idx}"}, (up, down, 2.0, None, self.scale_a, None))
+            deltas.append(torch.mm(up, down))
+            stack.append((adapter, s))
+
+        merged = comfy_loop(self._model(*stack).patches["k"], self.w0.clone())
+        # Without orthogonal-envelope clamp, rows 0..11 would get sum(shares)=2.64x common_row; with clamp, l2_expected (~1.30x)!
+        expected_eff_delta = torch.zeros_like(self.w0)
+        expected_eff_delta[:12] = common_row * l2_expected
+        for s, d in zip(shares, deltas):
+            expected_eff_delta[12:] += s * d[12:]
+        expected = lycoris_merge(self.w0, expected_eff_delta, self.scale_a, True, 1.0)
+        torch.testing.assert_close(merged, expected, rtol=1e-5, atol=1e-7)
+        naive_unclamped = lycoris_merge(self.w0, sum(s * d for s, d in zip(shares, deltas)), self.scale_a, True, 1.0)
+        self.assertGreater((merged[:12] - naive_unclamped[:12]).abs().max().item(), 1e-3)
+        torch.testing.assert_close(merged[12:], naive_unclamped[12:], rtol=1e-6, atol=1e-7)
 
     def test_a_plain_lora_in_the_stack_adds_its_delta(self):
         model = self._model((self.plain, 0.5), (self.lora_a, 0.8))
