@@ -360,8 +360,10 @@ class DoraModeOnRealComfyTests(unittest.TestCase):
         self.assertEqual(len(free.patches["a.weight"]), 1)
         group = free.patches["a.weight"][0][1]
         self.assertIsInstance(group, self.wa.WeightAdapterBase)
-        expected = w0 + ((oracle.lycoris_merge(torch, w0, d1, m1, True) - w0) * 0.8
-                         + (oracle.lycoris_merge(torch, w0, d2, m2, False) - w0) * 0.6 + d3 * 0.7)
+        # S_tot = 0.8 + 0.6 = 1.4 >= 1.0: each axis normalises at full strength and blends convexly (0.8/1.4, 0.6/1.4)
+        w_out = oracle.lycoris_merge(torch, w0, d1, m1, True, 1.0)
+        w_in = oracle.lycoris_merge(torch, w0, d2, m2, False, 1.0)
+        expected = w0 + (w_out - w0) * (0.8 / 1.4) + (w_in - w0) * (0.6 / 1.4) + d3 * 0.7
         merged = self._merged(free, "a.weight")
         torch.testing.assert_close(merged, expected, rtol=1e-6, atol=1e-8)
         torch.testing.assert_close(self._merged(reverse, "a.weight"), merged, rtol=1e-6, atol=1e-8)

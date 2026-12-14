@@ -1067,8 +1067,18 @@ class OrderFreeTests(unittest.TestCase):
         with self.assertLogs("ai_studio_forge_parity", level="INFO"):
             return dim.apply_dora_mode(model, mode, specs=_specs(), **kwargs)
 
-    def _part(self, delta, scale, strength):
-        return (lycoris_merge(self.w0, delta, scale, True) - self.w0) * strength
+    def _decomposed_order_free(self, pairs, *, lycoris=True):
+        """Reference formula for decomposed order-free DoRA: sum directional deltas order-free, normalise once to the
+        convex share-weighted target magnitude ``sum |s_i| m_i / sum |s_i|`` (blended by ``S = sum |s_i|`` when ``S < 1``)."""
+        fn = lycoris_merge if lycoris else comfy_formula_fp32
+        s_sum = sum(abs(s) for _, _, s in pairs)
+        if s_sum == 0.0:
+            return self.w0.clone()
+        m_avg = sum(abs(s) * m for _, m, s in pairs) / s_sum
+        dw_sum = sum(s * d for d, _, s in pairs)
+        if s_sum < 1.0:
+            return fn(self.w0, dw_sum / s_sum, m_avg, True, s_sum)
+        return fn(self.w0, dw_sum, m_avg, True, 1.0)
 
     def test_two_dora_loras_merge_from_w0_in_either_order(self):
         ab = self._model((self.lora_a, 0.7), (self.lora_b, 0.6))
@@ -1080,7 +1090,7 @@ class OrderFreeTests(unittest.TestCase):
         out_ab = comfy_loop(ab.patches["k"], self.w0.clone())
         out_ba = comfy_loop(ba.patches["k"], self.w0.clone())
         self.assertTrue(torch.equal(out_ab, out_ba))
-        expected = self.w0 + (self._part(self.delta_a, self.scale_a, 0.7) + self._part(self.delta_b, self.scale_b, 0.6))
+        expected = self._decomposed_order_free([(self.delta_a, self.scale_a, 0.7), (self.delta_b, self.scale_b, 0.6)])
         torch.testing.assert_close(out_ab, expected, rtol=1e-6, atol=1e-8)
         # ComfyUI's order gives something else: the second DoRA normalises the first one's result
         seq = self._model((self.lora_a, 0.7), (self.lora_b, 0.6), multi=dim.MULTI_SEQUENTIAL)
@@ -1091,20 +1101,47 @@ class OrderFreeTests(unittest.TestCase):
         self.assertFalse(torch.allclose(out_seq, out_ab, rtol=1e-4, atol=1e-6))
 
     def test_at_strength_one_each_dora_keeps_its_own_magnitude_share(self):
-        """Sequential 1 + 1: the row norms are the last LoRA's magnitude; order-free keeps both changes."""
+        """Sequential 1 + 1: the row norms are 100 % the last LoRA's magnitude; decomposed order-free normalises once
+        to the convex 50/50 share-weighted average ``(scale_a + scale_b) / 2`` without magnitude overshoot."""
         seq = comfy_loop(self._model((self.lora_a, 1.0), (self.lora_b, 1.0), multi=dim.MULTI_SEQUENTIAL)
                          .patches["k"], self.w0.clone())
         torch.testing.assert_close(torch.linalg.vector_norm(seq, dim=1, keepdim=True), self.scale_b,
                                    rtol=1e-5, atol=1e-7)
         free = comfy_loop(self._model((self.lora_a, 1.0), (self.lora_b, 1.0)).patches["k"], self.w0.clone())
-        expected = self.w0 + self._part(self.delta_a, self.scale_a, 1.0) + self._part(self.delta_b, self.scale_b, 1.0)
+        expected = self._decomposed_order_free([(self.delta_a, self.scale_a, 1.0), (self.delta_b, self.scale_b, 1.0)])
         torch.testing.assert_close(free, expected, rtol=1e-6, atol=1e-8)
+        torch.testing.assert_close(
+            torch.linalg.vector_norm(free, dim=1, keepdim=True),
+            0.5 * (self.scale_a + self.scale_b),
+            rtol=1e-5, atol=1e-7,
+        )
+
+    def test_five_correlated_doras_keep_row_norms_within_trained_scales(self):
+        """Regression for 5 correlated DoRA-LoKr mixes (e.g. AdaLN modulation gates at L2=1.5): row norms stay strictly
+        bounded between min(m_i) and max(m_i) instead of compounding 4x past trained magnitudes."""
+        g = _gen(99)
+        base_norm = torch.linalg.vector_norm(self.w0, dim=1, keepdim=True)
+        # All 5 adapters shift row magnitudes +8 %..+12 % in the same direction (like AdaLN modulation layers)
+        shares = [0.85, 0.78, 0.82, 0.48, 0.10]  # L2 ~= 1.50, L1 = 3.03
+        stack = []
+        scales = []
+        for idx, s in enumerate(shares):
+            sc = base_norm * (1.08 + 0.01 * idx)
+            scales.append(sc)
+            adapter, _ = _lora(g, sc)
+            stack.append((adapter, s))
+        merged = comfy_loop(self._model(*stack).patches["k"], self.w0.clone())
+        got_norm = torch.linalg.vector_norm(merged, dim=1, keepdim=True)
+        lo = torch.min(torch.stack(scales), dim=0).values
+        hi = torch.max(torch.stack(scales), dim=0).values
+        self.assertTrue(torch.all(got_norm >= lo - 1e-6).item())
+        self.assertTrue(torch.all(got_norm <= hi + 1e-6).item())
 
     def test_a_plain_lora_in_the_stack_adds_its_delta(self):
         model = self._model((self.plain, 0.5), (self.lora_a, 0.8))
         self.assertEqual(len(model.patches["k"]), 1)
         out = comfy_loop(model.patches["k"], self.w0.clone())
-        expected = self.w0 + (self.delta_p * 0.5 + self._part(self.delta_a, self.scale_a, 0.8))
+        expected = self.w0 + (self.delta_p * 0.5 + (lycoris_merge(self.w0, self.delta_a, self.scale_a, True) - self.w0) * 0.8)
         torch.testing.assert_close(out, expected, rtol=1e-6, atol=1e-8)
         # the plain LoRA's own (stock) class is a member, only DoRA members are re-classed
         members = model.patches["k"][0][1].weights
@@ -1114,8 +1151,10 @@ class OrderFreeTests(unittest.TestCase):
     def test_forge_fp32_mode_groups_too(self):
         model = self._model((self.lora_a, 0.7), (self.lora_b, 0.6), mode=dim.MODE_FORGE_FP32)
         out = comfy_loop(model.patches["k"], self.w0.clone())
-        expected = self.w0 + ((comfy_formula_fp32(self.w0, self.delta_a, self.scale_a, True) - self.w0) * 0.7
-                              + (comfy_formula_fp32(self.w0, self.delta_b, self.scale_b, True) - self.w0) * 0.6)
+        expected = self._decomposed_order_free(
+            [(self.delta_a, self.scale_a, 0.7), (self.delta_b, self.scale_b, 0.6)],
+            lycoris=False,
+        )
         torch.testing.assert_close(out, expected, rtol=1e-6, atol=1e-8)
 
     def test_the_group_survives_comfys_rebuild(self):
@@ -1232,7 +1271,7 @@ class OrderFreeTests(unittest.TestCase):
 
     def test_an_oom_in_a_group_empties_the_cache_before_the_members_merge_one_by_one(self):
         model = self._model((self.lora_a, 0.7), (self.lora_b, 0.6))
-        real = dim.decompose
+        real = dim.fp32_delta
         calls = []
 
         def flaky(*args, **kwargs):
@@ -1242,7 +1281,7 @@ class OrderFreeTests(unittest.TestCase):
             return real(*args, **kwargs)
 
         order = []
-        with mock.patch.object(dim, "decompose", side_effect=flaky), \
+        with mock.patch.object(dim, "fp32_delta", side_effect=flaky), \
                 mock.patch.object(dim, "_soft_empty_cache", side_effect=lambda: order.append(len(calls))), \
                 self.assertLogs("ai_studio_forge_parity", level="ERROR") as logs:
             out = comfy_loop(model.patches["k"], self.w0.clone())

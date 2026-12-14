@@ -47,13 +47,15 @@ return value ComfyUI drops) and LowVramPatch (the result goes straight into the 
 weight's dtype. A failure merges that patch the stock way; an OOM empties the cache first, and so does a ``dW`` that
 ComfyUI's adapter never produced (the adapters log and swallow their own errors, OOM included).
 
-Several LoRAs on one weight (pack 1.24.0): ComfyUI hands each patch the weight the previous one returned, so a
+Several LoRAs on one weight (pack 1.24.0+): ComfyUI hands each patch the weight the previous one returned, so a
 DoRA patch normalises ``W_prev + dW`` and at strength 1 replaces the magnitude of the LoRAs before it - the result
 depends on the load order. In the fp32 modes the node's default (``multi_lora`` "order-free (each from W0)")
 replaces every run of two or more LoRA patches on one weight that holds a DoRA patch with one group patch
-(``group_class``, ``merge_group``): ``W0 + sum s_f (W_f - W0)``, each ``W_f`` from the same ``W0``; "sequential
-(Forge/Comfy)" keeps ComfyUI's order. Patches with an offset, a function or a strength_model, GLoRA and other patch
-kinds are not grouped and split the runs.
+(``group_class``, ``merge_group``): directional deltas ``sum s_f * a*dW_f`` are summed order-free first, and the DoRA
+magnitude is normalised once to the share-weighted target ``sum |s_f| m_f / sum |s_f|`` (blended linearly with ``W0``
+when ``sum |s_f| < 1``), preventing correlated multi-LoRA row-norm explosion; "sequential (Forge/Comfy)" keeps
+ComfyUI's order. Patches with an offset, a function or a strength_model, GLoRA and other patch kinds are not grouped
+and split the runs.
 
 Console: the node logs one line when it runs (ComfyUI then caches its output). Its clone also carries an
 ``OUTER_SAMPLE`` wrapper (``WRAPPER_KEY``) that starts a fresh account for each sampling run of that MODEL (sam-extra
@@ -603,13 +605,79 @@ def remove_spans(patches: Mapping[str, Any], spans: Mapping[str, tuple[int, int]
     return out
 
 
+class _AxisAcc:
+    """Streaming constant-memory accumulator for one DoRA axis (output or input).
+
+    Holds at most ONE layer-sized fp32 delta tensor regardless of how many LoRAs are stacked, and leaves a single
+    active DoRA member untouched so ``(plain, s_p) + (dora, s_d)`` matches single-patch ``decompose`` bit for bit.
+    """
+
+    __slots__ = ("count", "abs_sum", "first_s", "scale", "delta", "lycoris")
+
+    def __init__(self) -> None:
+        self.count = 0
+        self.abs_sum = 0.0
+        self.first_s = 0.0
+        self.scale: Any = None
+        self.delta: Any = None
+        self.lycoris = True
+
+    def add(self, share: float, d_scale: Any, raw_delta: Any, is_lyco: bool) -> None:
+        if self.count == 0:
+            self.count = 1
+            self.abs_sum = abs(share)
+            self.first_s = share
+            self.scale = d_scale
+            self.delta = raw_delta
+            self.lycoris = is_lyco
+            return
+        if self.count == 1:
+            self.scale = self.scale * abs(self.first_s)
+            self.delta.mul_(self.first_s)
+        self.count += 1
+        self.abs_sum += abs(share)
+        self.scale.add_(d_scale * abs(share))
+        raw_delta.mul_(share)
+        self.delta.add_(raw_delta)
+
+    def merge(self, weight: Any, w0: Any, *, force_full: bool = False) -> Any:
+        if self.count == 1:
+            s = self.first_s
+            scale_t, raw_delta = self.scale, self.delta
+            self.scale = self.delta = None
+            if not force_full and abs(s) < 1.0:
+                if s < 0.0:
+                    raw_delta.neg_()
+                return decompose(scale_t, weight, raw_delta, abs(s), _identity,
+                                 lycoris=self.lycoris, inplace=False, w0=w0)
+            if force_full and abs(s) < 1.0:
+                if s < 0.0:
+                    raw_delta.neg_()
+            else:
+                raw_delta.mul_(s)
+            return decompose(scale_t, weight, raw_delta, 1.0, _identity,
+                             lycoris=self.lycoris, inplace=False, w0=w0)
+
+        scale_t, delta_t, s_sum = self.scale, self.delta, self.abs_sum
+        self.scale = self.delta = None
+        scale_t.div_(s_sum)
+        if s_sum < 1.0:
+            delta_t.div_(s_sum)
+        strength = 1.0 if (force_full or s_sum >= 1.0) else s_sum
+        return decompose(scale_t, weight, delta_t, strength, _identity,
+                         lycoris=self.lycoris, inplace=False, w0=w0)
+
+    def clear(self) -> None:
+        self.scale = self.delta = None
+
+
 def merge_group(group, weight, key, strength, strength_model, offset, function,
                 intermediate_dtype=None, original_weight=None):
-    """``calculate_weight`` of an order-free group: ``W0 + sum s_f (W_f - W0)`` in fp32, every member's merge from
-    the ``W0`` ComfyUI hands the group (DoRA members: ``decompose`` at strength 1, ``(W_dora - W0) * s``; plain
-    members: ``s * a*dW``), then the single patch's return rule. At most four fp32 copies of the layer at a time
-    (``W0``, the sum, one member's ``dW``/merge and ComfyUI's intermediate for it). A failure merges the members one
-    after another the way they would without the group (each DoRA member in its mode, with its own fallback)."""
+    """``calculate_weight`` of an order-free group: sums directional deltas ``sum s_f * a*dW_f`` order-free in
+    constant memory (at most four fp32 layer copies regardless of stack depth) and normalises magnitude once to
+    the convex share-weighted ``dora_scale`` (per DoRA axis), keeping row/column norms strictly inside the trained
+    magnitudes even when ``sum |s_f| > 1`` (e.g. L2-capped multi-LoRA mixes). Plain (non-DoRA) members add
+    ``s * a*dW`` order-free. A failure merges the members one after another the way they would without the group."""
     import torch
 
     f32 = torch.float32
@@ -619,7 +687,9 @@ def merge_group(group, weight, key, strength, strength_model, offset, function,
     modes = [type(m[1]).__dict__[MODE_ATTR] for m in members if type(m[1]).__dict__.get(STOCK_ATTR) is not None]
     mode = modes[0] if modes else MODE_LYCORIS
     failure: tuple[str, str] | None = None
-    out = w0 = total = part = None
+    out = w0 = plain_total = part = None
+    out_acc = _AxisAcc()
+    in_acc = _AxisAcc()
     merged = []
     try:
         w0 = weight.to(f32)  # read only: the same tensor when the weight is fp32
@@ -628,22 +698,51 @@ def merge_group(group, weight, key, strength, strength_model, offset, function,
             cls = type(adapter)
             if cls.__dict__.get(STOCK_ATTR) is not None:
                 spec = cls.__dict__[SPEC_ATTR]
-                part = decompose(adapter.weights[spec.dora_index], weight,
-                                 fp32_delta(without_dora(adapter), weight, key, original_weight), 1.0, _identity,
-                                 lycoris=(cls.__dict__[MODE_ATTR] == MODE_LYCORIS), inplace=False, w0=w0)
-                part.sub_(w0)
+                part = fp32_delta(without_dora(adapter), weight, key, original_weight)
                 merged.append((cls.__dict__[MODE_ATTR], adapter))
+                if share == 0.0:
+                    del part
+                    part = None
+                    continue
+                d_scale = adapter.weights[spec.dora_index].to(device=w0.device, dtype=f32)
+                is_lyco = cls.__dict__[MODE_ATTR] == MODE_LYCORIS
+                target_acc = out_acc if d_scale.shape[0] == w0.shape[0] else in_acc
+                target_acc.add(share, d_scale, part, is_lyco)
+                part = None
             else:
                 part = fp32_delta(adapter, weight, key, original_weight)
-            part.mul_(share)
-            total = part if total is None else total.add_(part)
-            del part
-        out = total.add_(w0)
+                if share != 0.0:
+                    part.mul_(share)
+                    plain_total = part if plain_total is None else plain_total.add_(part)
+                part = None
+
+        if out_acc.count and not in_acc.count:
+            out = out_acc.merge(weight, w0)
+        elif in_acc.count and not out_acc.count:
+            out = in_acc.merge(weight, w0)
+        elif out_acc.count and in_acc.count:
+            s_out, s_in = out_acc.abs_sum, in_acc.abs_sum
+            s_tot = s_out + s_in
+            if s_tot >= 1.0:
+                w_out = out_acc.merge(weight, w0, force_full=True)
+                w_in = in_acc.merge(weight, w0, force_full=True)
+                out = w_out.sub_(w0).mul_(s_out / s_tot).add_(w_in.sub_(w0).mul_(s_in / s_tot)).add_(w0)
+            else:
+                w_out = out_acc.merge(weight, w0)
+                w_in = in_acc.merge(weight, w0)
+                out = w_out.sub_(w0).add_(w_in.sub_(w0)).add_(w0)
+        else:
+            out = w0.clone()
+
+        if plain_total is not None:
+            out.add_(plain_total)
     except MissingDelta as exc:
         failure = ("possible OOM", str(exc))
     except Exception as exc:
         failure = ("OOM" if _is_oom(exc) else type(exc).__name__, f"{type(exc).__name__}: {exc}")
-    w0 = total = part = None   # the partial sum and member merge go before the cache flush and the fallback
+    out_acc.clear()
+    in_acc.clear()
+    w0 = plain_total = part = None   # temporaries go before the cache flush and the fallback
     if failure is None:
         for member_mode, adapter in merged:
             RUN.merged(member_mode, key, adapter)
