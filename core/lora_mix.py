@@ -24,6 +24,7 @@ BLOCK_ROLE_ALIASES: dict[str, str] = {
     "face": "face",
     "얼굴": "face",
     "얼굴·구조": "face",
+    "얼굴·구도": "face",
     "surface": "surface",
     "gloss": "surface",
     "광택": "surface",

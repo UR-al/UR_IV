@@ -31,6 +31,7 @@ const BLOCK_ROLE_ALIASES = Object.freeze({
   face: "face",
   얼굴: "face",
   "얼굴·구조": "face",
+  "얼굴·구도": "face",
   surface: "surface",
   gloss: "surface",
   광택: "surface",
@@ -49,8 +50,8 @@ const BLOCK_ROLE_ALIASES = Object.freeze({
 // Exact RMS & mean block coverage matching lora_block_roles.py (_RMS_CACHE / _MEAN_CACHE)
 const BLOCK_ROLE_RMS = Object.freeze({
   "": 1.0,
-  face: 0.642894,
-  surface: 0.712259,
+  face: 0.719939,
+  surface: 0.675139,
   micro: 0.593454,
   b1: 0.353553,
   b2: 0.447214,
@@ -60,8 +61,8 @@ const BLOCK_ROLE_RMS = Object.freeze({
 });
 const BLOCK_ROLE_MEAN = Object.freeze({
   "": 1.0,
-  face: 0.43625,
-  surface: 0.54125,
+  face: 0.53125,
+  surface: 0.46875,
   micro: 0.36625,
   b1: 0.125,
   b2: 0.2,

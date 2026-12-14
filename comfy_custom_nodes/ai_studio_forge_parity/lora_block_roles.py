@@ -5,9 +5,9 @@ the canonical 40-block curves linearly when ``block_count != 40``.
 
 Roles:
 - ``""`` / ``"all"``: all blocks = 1.0 (default; uses standard fast LoRA loader)
-- ``"face"``: middle semantic identity/facial-structure blocks (5..19 = 1.0, ramps at 3..4 & 20..22, 0 on surface 23..39)
-- ``"surface"``: outer patch + late surface/gloss/cloth blocks (0..3 & 23..39 = 1.0, 0 on middle face blocks 5..19)
-- ``"micro"``: deep late micro-hatching & edge cleanup blocks only (27..39 = 1.0, ramp 24..26, 0 on 0..23)
+- ``"face"``: early+middle composition, anatomy & facial-identity blocks (base=1, 0..19 = 1.0, ramp 20..22, 0 on surface 23..39)
+- ``"surface"``: pure late surface/gloss/cloth rendering blocks (base=0, 0..19 = 0.0 so zero composition/anatomy takeover, ramp 20..22, 23..39 = 1.0)
+- ``"micro"``: deep late micro-hatching & edge cleanup blocks only (base=0, 27..39 = 1.0, ramp 24..26, 0 on 0..23)
 - ``"b1"`` .. ``"b5"``: 5 non-overlapping discovery bands covering 0..39 for rapid XYZ block identification:
   * ``b1`` (0..4): early patch / base color tone
   * ``b2`` (5..12): pose / silhouette / body proportions
@@ -23,18 +23,17 @@ from typing import Iterable, Optional
 BLOCK_OPTION = "blk"
 CANONICAL_BLOCKS = 40
 
-# Canonical 40-block profiles (Anima 2.9B native depth)
+# Canonical 40-block profiles (Anima 2.9B native depth).
+# Note: face + surface == 1.0 on every block 0..39 (exact partition of unity).
 _PROFILES_40: dict[str, tuple[float, ...]] = {
     "face": (
-        0.0, 0.0, 0.0, 0.4, 0.8,
-        *((1.0,) * 15),
+        *((1.0,) * 20),
         0.75, 0.4, 0.1,
         *((0.0,) * 17),
     ),
     "surface": (
-        0.85, 0.75, 0.6, 0.35, 0.1,
-        *((0.0,) * 15),
-        0.35, 0.7, 0.95,
+        *((0.0,) * 20),
+        0.25, 0.6, 0.9,
         *((1.0,) * 17),
     ),
     "micro": (
@@ -56,8 +55,8 @@ BLOCK_ROLE_CHOICES: tuple[str, ...] = ("", "face", "surface", "micro", "b1", "b2
 
 BLOCK_ROLE_LABELS: dict[str, str] = {
     "": "전체 블록",
-    "face": "얼굴·구조 (중반)",
-    "surface": "표면·광택 (옷·피부)",
+    "face": "얼굴·구도 (초중반)",
+    "surface": "표면·광택 (후반)",
     "micro": "미세 해칭 (최후반)",
     "b1": "탐색1: 초입·색조 (0~4)",
     "b2": "탐색2: 구도·체형 (5~12)",
@@ -74,6 +73,7 @@ _ALIASES: dict[str, str] = {
     "face": "face",
     "얼굴": "face",
     "얼굴·구조": "face",
+    "얼굴·구도": "face",
     "surface": "surface",
     "gloss": "surface",
     "광택": "surface",
@@ -156,9 +156,13 @@ def resample_profile(role: str, block_count: int = CANONICAL_BLOCKS) -> tuple[fl
 
 
 def block_vector_for_role(role: str, block_count: int = CANONICAL_BLOCKS) -> str:
-    """Format `(block_count + 1)` comma-separated weights (leading non-block base + per-block weights)."""
+    """Format `(block_count + 1)` comma-separated weights (leading non-block base + per-block weights).
+
+    `base` follows `blocks[0]` so late-only roles (`surface`, `micro`, `b2..b5`) keep `x_embedder` / `t_embedder`
+    at 0.0 and never hijack early global composition.
+    """
     blocks = resample_profile(role, block_count)
-    base = round(max(blocks[0], blocks[-1]), 4)
+    base = round(blocks[0], 4)
     fmt = lambda v: str(int(v)) if float(v).is_integer() else f"{v:g}"
     return ",".join(fmt(v) for v in (base, *blocks))
 
