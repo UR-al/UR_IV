@@ -29,6 +29,24 @@ beforeEach(() => {
 })
 afterEach(() => { vi.unstubAllGlobals() })
 
+it('mirrors only display settings and does not send a save on file or cross-tab restore', async () => {
+  const m = await load()
+  const value = { ...m.studioPreview.value, zoom: 185, size: 114, model: true, path: 'local.png', text: 'private' }
+  m.setStudioPreview(value)
+  const saved = JSON.parse(storage.get('studioPreview')!)
+  expect(saved).toMatchObject({ zoom: 185, size: 114, model: true })
+  expect(saved).not.toHaveProperty('path')
+  expect(saved).not.toHaveProperty('text')
+  expect(mocks.actionSpy).toHaveBeenCalledExactlyOnceWith('save_ui_prefs', { studioPreview: saved })
+  const reload = await load()
+  expect(reload.studioPreview.value).toEqual(saved)
+  reload.restoreUiFlagsFromPrefs({ studioPreview: { ...saved, zoom: 115 } })
+  expect(reload.studioPreview.value.zoom).toBe(115)
+  storageListener!({ key: 'studioPreview', newValue: JSON.stringify({ ...saved, inset: 18 }) })
+  expect(reload.studioPreview.value.inset).toBe(18)
+  expect(mocks.actionSpy).toHaveBeenCalledTimes(1)
+})
+
 it('starts from the localStorage cache (first render only)', async () => {
   const m = await load()
   expect(m.tagBlockMode.value).toBe(true)

@@ -20,7 +20,7 @@
           <span>주변 폭 px</span>
           <span class="ed-slider-val">{{ ringPx }}</span>
         </div>
-        <input type="range" :min="RING_PX_MIN" :max="RING_PX_MAX" v-model.number="ringPx" class="modern-slider" />
+        <input type="range" v-motif-range :min="RING_PX_MIN" :max="RING_PX_MAX" v-model.number="ringPx" class="modern-slider" />
       </div>
       <p class="hint-text">칠한 영역의 색을 바로 바깥 테두리에 맞춥니다 (인페인트 경계 보정)</p>
     </template>
@@ -31,7 +31,7 @@
         <span>강도 %</span>
         <span class="ed-slider-val">{{ strength }}%</span>
       </div>
-      <input type="range" :min="STRENGTH_MIN" :max="STRENGTH_MAX" v-model.number="strength" class="modern-slider" />
+      <input type="range" v-motif-range :min="STRENGTH_MIN" :max="STRENGTH_MAX" v-model.number="strength" class="modern-slider" />
     </div>
 
     <div class="btn-row">
@@ -42,6 +42,7 @@
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../../theme/controls/motifRange'
 /**
  * 보정 탭 '참조 색 맞추기' — 참조 이미지의 색감(Lab 평균·표준편차)을 옮기거나, 칠한 영역을 바로 바깥
  * 테두리 색에 맞춘다(인페인트·손 보정 경계). 계산은 백엔드(core/editor_color_match), 무엇을 보낼지는

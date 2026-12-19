@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 import * as Vue from 'vue'
+import * as motifRange from '../theme/controls/motifRange'
 import { createRenderer, h, nextTick, type App } from 'vue'
 import { parse, compileScript } from '@vue/compiler-sfc'
 import ts from 'typescript'
@@ -66,6 +67,7 @@ const ChatExtractionCard = compileClient(extractionSource, { vue: Vue, '../utils
 // 바꿔 끼울 수 있는 사본 — 마크다운 캐시 테스트가 렌더 횟수를 세려고 createMarkdownMemo 만 교체한다
 const markdownModule: Record<string, any> = { ...chatMarkdown }
 const ChatView = compileClient(chatSource, {
+  '../theme/controls/motifRange': motifRange,
   vue: Vue, '../bridge.js': chatBridge, '../stores/widgetStore.js': widgetStore,
   '../utils/media.js': media, '../utils/chatMarkdown': markdownModule, '../utils/clipboard': clipboard,
   '../utils/ollamaPrefs': ollamaPrefs, '../utils/hostDialogs': hostDialogs,

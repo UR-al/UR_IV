@@ -23,7 +23,7 @@
             @click="insertTriggerWord(tw)" :title="'클릭하여 프롬프트에 삽입'">{{ tw }}</button>
         </div>
       </div>
-      <input type="range" min="-100" max="200" v-model.number="lora.weight" class="lora-slider" />
+      <input type="range" v-motif-range min="-100" max="200" v-model.number="lora.weight" class="lora-slider" />
       <input type="number" class="lora-weight-input" :value="(lora.weight / 100).toFixed(2)" step="0.05" min="-1" max="3"
         title="가중치 직접 입력" @change="lora.weight = Math.round((parseFloat(($event.target as HTMLInputElement).value) || 0) * 100)" @mousedown.stop />
       <button class="lora-remove" @click="loraStack.splice(i, 1)" title="LoRA 제거" aria-label="LoRA 제거"><Icon name="close" /></button>
@@ -46,6 +46,7 @@
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../../theme/controls/motifRange'
 /**
  * 파라미터 열 — LoRA 스택 카드(`#sec-lora`). App.vue 에서 추출(App.vue 분할 ④).
  * 스택 상태의 주인은 App(생성 직전 syncLoraStack · uiPrefsLoaded 복원 · LoRA 매니저 모달)이라

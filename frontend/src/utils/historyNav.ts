@@ -30,3 +30,17 @@ export function historyPageSlice<T>(list: readonly T[], page: number, perPage: n
   const start = page * perPage
   return list.slice(start, start + perPage)
 }
+
+// The observer reports the content box, without padding or scrollbars.
+export function historyGrid(width: number, height: number, size: number, gap = 8) {
+  const columns = Math.max(1, Math.floor((width + gap) / (size + gap)))
+  const rows = Math.max(1, Math.floor((height + gap) / (size + gap)))
+  return { columns, perPage: columns * rows }
+}
+
+/** When the user is browsing a different page, keep that page's first item in view. */
+export function resizeHistoryPage(page: number, oldSize: number, newSize: number, length: number, selected: number) {
+  const first = page * oldSize
+  const anchor = selected >= first && selected < first + oldSize ? selected : first
+  return historyPageOf(Math.max(0, Math.min(length - 1, anchor)), newSize)
+}

@@ -67,7 +67,7 @@
         <p v-if="upscalerDegridWarning" class="upscaler-warn" role="alert">{{ upscalerDegridWarning }}</p>
         <label class="s-label">배율</label>
         <div class="slider-row">
-          <input type="range" min="1" max="4" step="0.5" v-model.number="scaleFactor" />
+          <input type="range" v-motif-range min="1" max="4" step="0.5" v-model.number="scaleFactor" />
           <span>{{ scaleFactor }}x</span>
         </div>
         <div class="op-hint">결과는 출력 폴더의 upscale 폴더에 새 파일로 저장됩니다.</div>
@@ -466,6 +466,7 @@
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../theme/controls/motifRange'
 import { ref, reactive, computed, onMounted, onActivated, onUnmounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { getBackend, onBackendEvent } from '../bridge.js'

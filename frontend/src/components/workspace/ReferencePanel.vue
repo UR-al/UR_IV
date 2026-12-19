@@ -42,7 +42,7 @@
       <div v-if="usesSnapref" class="snapref-sliders">
         <label v-for="field in snaprefSliders" :key="field.key">
           <span>{{ field.label }}</span>
-          <input type="range" :min="field.min" :max="field.max" step="0.05" :value="snapref[field.key]"
+          <input type="range" v-motif-range :min="field.min" :max="field.max" step="0.05" :value="snapref[field.key]"
             @input="setSnapref({ [field.key]: ($event.target as HTMLInputElement).valueAsNumber })" />
           <output>{{ snapref[field.key].toFixed(2) }}</output>
         </label>
@@ -64,6 +64,7 @@
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../../theme/controls/motifRange'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { onBackendEvent } from '../../bridge.js'

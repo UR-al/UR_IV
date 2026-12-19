@@ -10,7 +10,7 @@
         <legend>재구성 설정</legend>
         <label v-for="control in CONTROLS" :key="control.key" :for="`${id}-${control.key}`">
           <span>{{ control.label }} <output :for="`${id}-${control.key}`">{{ settings[control.key] }}{{ control.unit || '' }}</output></span>
-          <input :id="`${id}-${control.key}`" type="range" :min="control.min" :max="control.max" :step="control.step" :value="settings[control.key]" @input="setSetting(control.key, $event)" />
+          <input :id="`${id}-${control.key}`" type="range" v-motif-range :min="control.min" :max="control.max" :step="control.step" :value="settings[control.key]" @input="setSetting(control.key, $event)" />
         </label>
         <label :for="`${id}-prompt`">손 동작 추가 지침</label>
         <textarea :id="`${id}-prompt`" :value="prompt" rows="3" maxlength="4000" placeholder="예: relaxed open hand, palm facing camera" @input="setPrompt" />
@@ -58,6 +58,7 @@
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../theme/controls/motifRange'
 import { computed, nextTick, onDeactivated, onMounted, onUnmounted, reactive, ref, useId, watch } from 'vue'
 import { onBackendEvent } from '../bridge.js'
 import { requestAction } from '../stores/widgetStore.js'

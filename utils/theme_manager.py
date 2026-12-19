@@ -104,6 +104,12 @@ def _build_colors(preset_name: str, overrides: dict | None = None) -> dict:
 
     colors = {legacy: tokens[token] for legacy, token in _TOKEN_ALIASES.items()}
     colors.update(_LAYOUT)
+    colors['control_mark'] = tokens['accent']
+    if tokens['surface'] != 'flat':
+        colors['control_mark'] = tokens['motif-symbol']
+        colors['scrollbar_handle'] = tokens['edge']
+        colors['radius_base'] = {'washi': '4px', 'abyssal': '9px', 'glacier': '5px'}.get(
+            tokens['surface'], '6px')
 
     # 아래 셋은 프리셋에 토큰이 없다(웹에서는 CSS filter/opacity 로 푸는 것들).
     # QSS 는 그런 게 없어 명도만 밀어 만든다.
@@ -245,7 +251,7 @@ _QSS_TEMPLATE = """
         border-radius: 2px;
     }}
     QScrollBar::handle:vertical:hover {{
-        background: {accent};
+        background: {control_mark};
     }}
     QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical,
     QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{
@@ -309,7 +315,7 @@ _QSS_TEMPLATE = """
     QSlider::handle:horizontal {{
         width: 16px; height: 16px;
         margin: -6px 0;
-        background: {accent};
+        background: {control_mark};
         border-radius: 8px;
     }}
 
@@ -377,6 +383,21 @@ _QSS_TEMPLATE = """
         background-color: {disabled_bg};
         color: {disabled_text};
         border: 1px solid {border};
+    }}
+"""
+
+
+_ARTWORK_CONTROLS = """
+    QToolTip {{
+        background-color: {bg_tertiary};
+        color: {text_primary};
+        border: 1px solid {border_strong};
+        border-radius: {radius_base};
+        padding: 5px 8px;
+    }}
+    QSlider::sub-page:horizontal {{
+        background: {control_mark};
+        border-radius: 2px;
     }}
 """
 
@@ -485,7 +506,10 @@ class ThemeManager:
             'font_family': self._font_family,
             'font_size': self._font_size,
         }
-        return _QSS_TEMPLATE.format(**fmt_vars)
+        template = _QSS_TEMPLATE
+        if PRESETS[self._preset]['surface'] != 'flat':
+            template += _ARTWORK_CONTROLS
+        return template.format(**fmt_vars)
 
 
 # 싱글톤

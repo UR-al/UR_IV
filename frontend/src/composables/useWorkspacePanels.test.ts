@@ -42,6 +42,43 @@ function createFakeWindow() {
 }
 
 describe('useWorkspacePanels', () => {
+  it('fits the actual space between the artwork rail and canvas without overwriting the wider layout', () => {
+    const storage = createMemoryStorage()
+    const panels = createWorkspacePanels({ storage })
+    panels.setPanelBudget(460)
+    expect(panels.needsPages.value).toBe(false)
+    expect(parseInt(String(panels.leftPanelStyle.value.width)) + parseInt(String(panels.rightPanelStyle.value.width))).toBe(460)
+    panels.setPanelBudget(420)
+    expect(panels.needsPages.value).toBe(true)
+    panels.setPanelBudget(810)
+    expect(panels.leftPanelStyle.value.width).toBe('340px')
+    expect(panels.rightPanelStyle.value.width).toBe('208px')
+    expect(storage.map.size).toBe(0)
+    panels.toggleRight()
+    panels.setPanelBudget(270)
+    expect(panels.needsPages.value).toBe(false)
+    expect(panels.leftPanelStyle.value.width).toBe('270px')
+    panels.toggleRight()
+    panels.setPanelBudget(860)
+    expect(panels.leftPanelStyle.value.width).toBe('340px')
+  })
+
+  it('drags from the displayed width in scaled UI coordinates', () => {
+    const win = createFakeWindow()
+    const panels = createWorkspacePanels({ storage: null, targetWindow: win })
+    panels.setPanelBudget(600, 1.5)
+    panels.startDragLeft({ clientX: 230, button: 0 })
+    win.emit('pointermove', { clientX: 260 })
+    win.emit('pointerup')
+    expect(panels.leftWidth.value).toBe(360)
+    panels.setPanelBudget(480, 1.5)
+    const actual = parseInt(String(panels.leftPanelStyle.value.width))
+    panels.startDragLeft({ clientX: 230, button: 0 })
+    win.emit('pointermove', { clientX: 221 })
+    win.emit('pointerup')
+    expect(panels.leftWidth.value).toBe(Math.max(LEFT_WIDTH_MIN, actual - 6))
+  })
+
   it('initializes with default widths and expanded panels', () => {
     const storage = createMemoryStorage()
     const panels = createWorkspacePanels({ storage, targetWindow: createFakeWindow(), onBodyResizing: () => {} })

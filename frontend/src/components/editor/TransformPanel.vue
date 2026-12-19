@@ -14,7 +14,7 @@
           <span>수평 미세 회전</span>
           <span class="ed-slider-val" title="더블클릭 0° 초기화" @dblclick="resetAngle">{{ angleVal.toFixed(1) }}°</span>
         </div>
-        <input type="range" min="-45" max="45" step="0.5" v-model.number="angleVal" class="modern-slider" />
+        <input type="range" v-motif-range min="-45" max="45" step="0.5" v-model.number="angleVal" class="modern-slider" />
       </div>
       <label class="resize-lock">
         <input type="checkbox" v-model="angleAutoCrop" /> 회전 후 모서리 자동 크롭
@@ -176,6 +176,7 @@
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../../theme/controls/motifRange'
 import { computed, ref, watch } from 'vue'
 import PanelSection from './PanelSection.vue'
 import { CROP_ASPECT_OPTIONS } from '../../utils/cropBox'

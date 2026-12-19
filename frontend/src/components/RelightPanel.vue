@@ -18,7 +18,7 @@
         <legend>광원 · 반영 강도</legend>
         <label v-for="control in CONTROLS" :key="control.key" :for="`${id}-${control.key}`">
           <span>{{ control.label }} <output :for="`${id}-${control.key}`">{{ settings[control.key] }}</output></span>
-          <input :id="`${id}-${control.key}`" type="range" :min="control.min" :max="control.max" :step="control.step"
+          <input :id="`${id}-${control.key}`" type="range" v-motif-range :min="control.min" :max="control.max" :step="control.step"
             :value="settings[control.key]" :disabled="control.shadow && !maps.depth" @input="setSetting(control.key, $event)" />
         </label>
       </fieldset>
@@ -49,6 +49,7 @@
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../theme/controls/motifRange'
 import { computed, onMounted, onUnmounted, reactive, ref, useId, watch } from 'vue'
 import { onBackendEvent } from '../bridge.js'
 import { requestAction } from '../stores/widgetStore.js'

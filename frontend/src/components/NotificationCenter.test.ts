@@ -4,7 +4,8 @@ import source from './NotificationCenter.vue?raw'
 import * as modalLayer from '../composables/useModalLayer'
 import { createToasts } from '../composables/useToasts'
 import * as relativeTime from '../utils/relativeTime'
-import { compileSfc } from '../testing/compileSfc'
+import { compileSfc, stubComponentModule } from '../testing/compileSfc'
+import * as generationTheme from '../composables/useGenerationTheme'
 import { byClass, mountFake, type FakeNode, type Mounted } from '../testing/fakeDomRenderer'
 import { appModalStack } from '../utils/modalStack'
 
@@ -17,6 +18,8 @@ it('binds the panel and bell to focus management for open, clear, Escape and bac
   toasts.addToast('info', '새 알림')
   const trap = vi.fn<(panel: Vue.Ref<FakeNode>, open: Vue.Ref<boolean>, options: { returnFocusTo: Vue.Ref<FakeNode> }) => void>()
   const center = compileSfc(source, 'notification-center', {
+    '../composables/useGenerationTheme': generationTheme,
+    '../theme/controls/MotifIcon.vue': stubComponentModule('motif-icon'),
     '../composables/useFocusTrap': { useFocusTrap: trap },
     '../composables/useToasts': { useToasts: () => toasts },
     '../composables/useModalLayer': modalLayer,

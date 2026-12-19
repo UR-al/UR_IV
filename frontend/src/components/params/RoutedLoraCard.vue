@@ -25,7 +25,7 @@
         <label class="routed-check"><input type="checkbox" v-model="file.on" /></label>
         <div class="routed-file-name" :title="file.name">{{ shortFileName(file.name) }}</div>
         <input
-          type="range" min="0" max="2" step="0.05"
+          type="range" v-motif-range min="0" max="2" step="0.05"
           v-model.number="file.strength"
           class="routed-slider file-slider"
           title="파일 전체 강도 (0~2)"
@@ -71,7 +71,7 @@
             <span v-if="file.meta.labels[ti] && file.meta.labels[ti] !== trigger" class="routed-artist-trig">{{ trigger }}</span>
           </label>
           <input
-            type="range" min="0" max="2" step="0.05"
+            type="range" v-motif-range min="0" max="2" step="0.05"
             :value="file.artists[trigger] || 0"
             @input="setArtistWeight(fi, trigger, parseFloat(($event.target as HTMLInputElement).value))"
             class="routed-slider artist-slider"
@@ -106,7 +106,7 @@
             </select>
             <template v-if="file.shared !== 'auto'">
               <input
-                type="range" min="0" max="2" step="0.05"
+                type="range" v-motif-range min="0" max="2" step="0.05"
                 :value="file.shared"
                 @input="file.shared = parseFloat(($event.target as HTMLInputElement).value)"
                 class="routed-slider artist-slider"
@@ -136,7 +136,7 @@
         <div class="routed-adv-row">
           <span class="routed-adv-label">상한</span>
           <input
-            type="range"
+            type="range" v-motif-range
             :min="ROUTED_LIMIT_MIN"
             :max="ROUTED_LIMIT_MAX"
             step="0.05"
@@ -235,6 +235,7 @@
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../../theme/controls/motifRange'
 import { computed, reactive, ref, type PropType } from 'vue'
 import ToggleSwitch from '../ToggleSwitch.vue'
 import type { useRoutedLora, RoutedLoraListItem } from '../../composables/useRoutedLora'

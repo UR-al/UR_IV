@@ -15,7 +15,9 @@ function harness(paths = [a, b, c], selected = b, perPage = 2, timeoutMs?: numbe
   const onSelection = vi.fn(), onChanged = vi.fn(), onTimeout = vi.fn()
   const sendDelete = vi.fn((request: HistoryDeleteRequest) => { deletes.push(request) })
   const sendRestore = vi.fn((request: HistoryRestoreRequest) => { restores.push(request) })
-  const api = useHistoryTrash({ history, current, page, perPage, sendDelete, sendRestore, onSelection, onChanged, onTimeout, timeoutMs })
+  const size = ref(perPage)
+  const api = useHistoryTrash({ history, current, page, get perPage() { return size.value },
+    sendDelete, sendRestore, onSelection, onChanged, onTimeout, timeoutMs })
   disposers.push(api.dispose)
   function deleted(overrides: Record<string, unknown> = {}, request = deletes[deletes.length - 1]) {
     api.onDeleteResult(JSON.stringify({ ...request, ok: true, removed: true, undo_token: `undo-${request.path}`,
@@ -25,10 +27,25 @@ function harness(paths = [a, b, c], selected = b, perPage = 2, timeoutMs?: numbe
     api.onRestoreResult({ ...request, path: request.undo_token.replace('undo-', ''), ok: true, restored: true,
       level: 'info', message: '복구됨', ...overrides })
   }
-  return { api, history, current, page, deletes, restores, sendDelete, sendRestore, onSelection, onChanged, onTimeout, deleted, restored }
+  return { api, history, current, page, size, deletes, restores, sendDelete, sendRestore, onSelection, onChanged, onTimeout, deleted, restored }
 }
 
 describe('useHistoryTrash', () => {
+  it('uses the current thumbnail capacity even if the strip is resized while disk operations are pending', () => {
+    const h = harness([a, b, c], b, 3)
+    h.api.deleteImage(b)
+    h.size.value = 1
+    h.deleted()
+    expect(h.current.value).toBe(c)
+    expect(h.page.value).toBe(1)
+    h.api.undo()
+    h.size.value = 2
+    h.restored()
+    expect(h.current.value).toBe(b)
+    expect(h.page.value).toBe(0)
+    expect(h.history.value).toEqual([a, b, c])
+  })
+
   it('forgets a history copy evicted by another tab without removing a failed file', () => {
     const h = harness()
     h.api.deleteImage(b)

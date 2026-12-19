@@ -135,20 +135,40 @@ export function createWorkspacePanels(options: WorkspacePanelsOptions = {}) {
 
   const isZen = computed(() => leftCollapsed.value && rightCollapsed.value)
 
-  function availableWorkspaceWidth(): number {
-    return Math.max(0, getViewportWidth() - railWidth)
+  // The shell measures the usable space after subtracting the real menu,
+  // gutters and canvas. Fit both panels without persisting a window resize.
+  const panelBudget = ref<number | null>(null)
+  let scale = 1
+  function setPanelBudget(width: number, zoom = 1) {
+    panelBudget.value = Math.max(0, Math.floor(width))
+    scale = zoom > 0 ? zoom : 1
+  }
+  const minimum = computed(() => (leftCollapsed.value ? 0 : LEFT_WIDTH_MIN) +
+    (rightCollapsed.value ? 0 : RIGHT_WIDTH_MIN))
+  const needsPages = computed(() => panelBudget.value !== null && panelBudget.value < minimum.value)
+  const fit = computed(() => {
+    const left = leftCollapsed.value ? 0 : leftWidth.value
+    const right = rightCollapsed.value ? 0 : rightWidth.value
+    const room = panelBudget.value
+    if (room === null || needsPages.value || left + right <= room) return { left, right }
+    const minLeft = leftCollapsed.value ? 0 : LEFT_WIDTH_MIN
+    const ratio = (room - minimum.value) / (left + right - minimum.value)
+    const fittedLeft = minLeft + Math.round((left - minLeft) * ratio)
+    return { left: fittedLeft, right: room - fittedLeft }
+  })
+
+  function availablePanelWidth(): number {
+    return panelBudget.value ?? Math.max(0, getViewportWidth() - railWidth - minCenterWidth)
   }
 
   function clampLeftWidth(candidate: number): number {
-    const otherWidth = rightCollapsed.value ? 0 : rightWidth.value
-    const maxByViewport = availableWorkspaceWidth() - minCenterWidth - otherWidth
+    const maxByViewport = availablePanelWidth() - fit.value.right
     const upper = Math.max(LEFT_WIDTH_MIN, Math.min(LEFT_WIDTH_MAX, Math.floor(maxByViewport)))
     return clampRange(candidate, LEFT_WIDTH_MIN, upper)
   }
 
   function clampRightWidth(candidate: number): number {
-    const otherWidth = leftCollapsed.value ? 0 : leftWidth.value
-    const maxByViewport = availableWorkspaceWidth() - minCenterWidth - otherWidth
+    const maxByViewport = availablePanelWidth() - fit.value.left
     const upper = Math.max(RIGHT_WIDTH_MIN, Math.min(RIGHT_WIDTH_MAX, Math.floor(maxByViewport)))
     return clampRange(candidate, RIGHT_WIDTH_MIN, upper)
   }
@@ -169,6 +189,7 @@ export function createWorkspacePanels(options: WorkspacePanelsOptions = {}) {
   }
 
   function clampToViewport(): void {
+    if (panelBudget.value !== null) return
     let changed = false
     if (!leftCollapsed.value) {
       const nextLeft = clampLeftWidth(leftWidth.value)
@@ -252,7 +273,8 @@ export function createWorkspacePanels(options: WorkspacePanelsOptions = {}) {
     e.preventDefault?.()
 
     const startX = e.clientX
-    const startWidth = side === 'left' ? leftWidth.value : rightWidth.value
+    const startWidth = fit.value[side]
+    const other = side === 'left' ? fit.value.right : fit.value.left
     dragging.value = side
     onBodyResizing(true)
 
@@ -272,7 +294,12 @@ export function createWorkspacePanels(options: WorkspacePanelsOptions = {}) {
     const onMove = (ev: Event) => {
       const clientX = (ev as MouseEvent).clientX
       if (typeof clientX !== 'number' || !Number.isFinite(clientX)) return
-      const delta = clientX - startX
+      const delta = (clientX - startX) / scale
+      // Commit the other panel's fitted width only on an intentional drag.
+      if (delta && panelBudget.value !== null) {
+        if (side === 'left' && other) rightWidth.value = other
+        if (side === 'right' && other) leftWidth.value = other
+      }
       if (side === 'left') {
         leftWidth.value = clampLeftWidth(startWidth + delta)
       } else {
@@ -314,11 +341,11 @@ export function createWorkspacePanels(options: WorkspacePanelsOptions = {}) {
   }
 
   const leftPanelStyle = computed<CSSProperties>(() => (
-    leftCollapsed.value ? {} : { width: `${leftWidth.value}px`, flexBasis: `${leftWidth.value}px` }
+    leftCollapsed.value ? {} : { width: `${fit.value.left}px`, flexBasis: `${fit.value.left}px` }
   ))
 
   const rightPanelStyle = computed<CSSProperties>(() => (
-    rightCollapsed.value ? {} : { width: `${rightWidth.value}px`, flexBasis: `${rightWidth.value}px` }
+    rightCollapsed.value ? {} : { width: `${fit.value.right}px`, flexBasis: `${fit.value.right}px` }
   ))
 
   return {
@@ -328,6 +355,8 @@ export function createWorkspacePanels(options: WorkspacePanelsOptions = {}) {
     rightCollapsed,
     dragging,
     isZen,
+    setPanelBudget,
+    needsPages,
     leftPanelStyle,
     rightPanelStyle,
     toggleLeft,

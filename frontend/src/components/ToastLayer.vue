@@ -5,11 +5,18 @@
         모두 닫기 ({{ toasts.length }})
       </button>
       <transition-group name="toast" tag="div" class="toast-stack">
-        <div v-for="t in toasts" :key="t.id" class="toast" :class="t.type" :role="t.type === 'error' ? 'alert' : 'status'">
-          <span class="toast-icon"><Icon :name="t.type === 'error' ? 'alert' : t.type === 'success' ? 'check' : 'info'" /></span>
+        <div v-for="t in toasts" :key="t.id" class="toast" :class="t.type" :role="t.type === 'error' ? 'alert' : 'status'"
+          @pointerenter="hold(t.id, $event)" @pointerleave="hold(t.id, $event)"
+          @focusin="hold(t.id, $event)" @focusout="hold(t.id, $event)">
+          <span class="toast-icon">
+            <MotifIcon v-if="skin && t.type === 'success'" :skin="skin" />
+            <Icon v-else :name="t.type === 'error' || t.type === 'warning' ? 'alert' : t.type === 'success' ? 'check' : 'info'" />
+          </span>
           <span class="toast-msg">{{ t.msg }}</span>
           <span v-if="t.count > 1" class="toast-count">×{{ t.count }}</span>
           <button class="toast-close" @click.stop="removeToast(t.id)" title="닫기" aria-label="알림 닫기"><Icon name="close" /></button>
+          <span :key="t.count" class="toast-life" aria-hidden="true"
+            :style="{ '--toast-duration': TOAST_TTL_MS + 'ms', animationPlayState: t.paused ? 'paused' : 'running' }" />
         </div>
       </transition-group>
     </div>
@@ -18,12 +25,32 @@
 
 <script setup lang="ts">
 /** 전역 토스트 스택 — 목록은 composables/useToasts.ts(모듈 싱글턴). App.vue 가 한 번 놓는다. */
-import { watch } from 'vue'
-import { useToasts } from '../composables/useToasts'
+import { onBeforeUnmount, onMounted, watch } from 'vue'
+import { TOAST_TTL_MS, useToasts } from '../composables/useToasts'
+import { useGenerationTheme } from '../composables/useGenerationTheme'
+import MotifIcon from '../theme/controls/MotifIcon.vue'
 import { emitThemeFx } from '../theme/themeFxParticles'
 
-const { toasts, removeToast, clearAllToasts } = useToasts()
-let lastToastId = 0
+const { toasts, removeToast, clearAllToasts, holdToast, setToastsHidden } = useToasts()
+const { skin } = useGenerationTheme()
+function hold(id: number, event: Event) {
+  const toast = event.currentTarget as HTMLElement
+  const check = () => holdToast(id, toast.matches(':focus-within')
+    || (matchMedia('(hover:hover) and (pointer:fine)').matches && toast.matches(':hover')))
+  if (event.type === 'focusout') queueMicrotask(check)
+  else check()
+}
+function visibility() { setToastsHidden(document.hidden) }
+onMounted(() => {
+  visibility()
+  document.addEventListener('visibilitychange', visibility)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', visibility)
+  setToastsHidden(false)
+  for (const t of toasts.value) holdToast(t.id, false)
+})
+let lastToastId = -1
 watch(
   () => toasts.value[toasts.value.length - 1],
   (latest) => {
@@ -36,15 +63,14 @@ watch(
 
 <style scoped>
 /* Toast Notifications */
-/* 토스트의 #fff/#000 은 토큰으로 못 바꾼다 — 면이 rgba 고정색(초록·빨강·파랑·노랑)
-   이라 테마와 무관하다. --text-primary 를 쓰면 라이트에서 검은 글자가 빨간
-   토스트에 얹혀 읽히지 않는다. .toast-clear-all 도 면이 rgba(0,0,0,.6) 고정이다. */
+/* 기본 프리셋. 아트워크의 면·글자·남은 시간은 motifControls.css 에서 함께 정한다. */
 .toast-container {
   position: fixed; top: 70px; right: 20px; z-index: var(--z-toast);
   display: flex; flex-direction: column; gap: 6px; pointer-events: none;
   max-width: 400px;
 }
 .toast-stack { display: flex; flex-direction: column; gap: 6px; pointer-events: auto; }
+.toast-life { position: absolute; pointer-events: none; }
 .toast-clear-all {
   align-self: flex-end; padding: 3px 10px; font-size: var(--fs-label); font-weight: var(--fw-bold);
   background: rgba(0,0,0,0.6); color: #fff; border: 1px solid rgba(255,255,255,0.2);

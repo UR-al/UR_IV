@@ -1,5 +1,6 @@
 <template>
-  <div class="app-container" :data-compact-page="showLeftPanel ? compactPage : undefined">
+  <div class="app-container" ref="appShell" :class="{ 'single-column': singleColumn }"
+    :data-compact-page="compactWorkspace ? compactPage : undefined">
     <!-- 아트워크 테마 6종의 배경 일러스트 + 초경량 2D 캔버스 환경 입자 (생성 중 자동 일시정지) -->
     <AmbientBackdrop :paused="isGenerating" />
     <!-- 테마별 고유 화면 코너 장식 · 질감 오버레이 (중앙 캔버스 방해 없음) -->
@@ -27,10 +28,10 @@
       @open-diagnostics="showBackendDiagnostics = true"
     />
 
-    <NavRail :paused="isGenerating" @tab-changed="onTabChanged" />
+    <NavRail :paused="isGenerating" @tab-changed="onTabChanged" @workspace-page="compactPage = $event" />
 
-    <main class="main-workspace" :data-tab="activeTabName">
-      <div v-if="showLeftPanel" class="compact-pages" role="group" aria-label="작업실 화면">
+    <main class="main-workspace" ref="workspace" :data-tab="activeTabName">
+      <div v-if="compactWorkspace" class="compact-pages" role="group" aria-label="작업실 화면">
         <button v-for="item of compactPages" :key="item.id" type="button"
           :aria-label="item.text" :aria-pressed="compactPage===item.id"
           @click="openCompactPage(item.id)">
@@ -213,7 +214,8 @@
               <component :is="Component"
                 :key="route.name"
                 v-bind="route.name === 't2i' ? { imageUrl: currentImage, resolution, seed, status, generating: isGenerating,
-                  progress: progressVal, eta: genEta, previewUrl: livePreview, steps: genSteps, loaderKind } : {}"
+                  progress: progressVal, eta: genEta, previewUrl: livePreview, steps: genSteps, loaderKind,
+                  favorite: isHistoryFavorite(currentImage), onToggleFavorite: toggleHistoryFavorite } : {}"
               />
             </keep-alive>
             </transition>
@@ -257,9 +259,12 @@
           </button>
         </div>
         <button class="hist-nav-btn" @click="histPage = Math.max(0, histPage - 1)" :disabled="histPage <= 0" title="이전 히스토리 페이지" aria-label="이전 히스토리 페이지"><Icon name="chevron-up" /></button>
-        <div class="hist-scroll" v-scroll-memory="'history'">
+        <div class="hist-scroll" ref="historyStrip" v-scroll-memory="'history'"
+          :class="{ 'hist-squares': generationSkin }"
+          :style="generationSkin ? { '--hist-side': studioPreview.size + 'px', '--hist-cols': historyLayout.columns } : undefined">
           <div v-for="(img, index) in visibleHistory" :key="img" class="hist-card"
-            tabindex="0" role="button" :aria-label="`히스토리 이미지 ${histPage * histPerPage + index + 1}`" :aria-pressed="currentImage === img"
+            tabindex="0" role="button" :aria-label="`히스토리 이미지 ${histPage * histPerPage + index + 1}`"
+            :aria-description="markedHistory.has(img) ? '즐겨찾기' : undefined" :aria-pressed="currentImage === img"
             :data-path="img" @click="pickHistoryImage(img)"
             @pointerenter="historyPeek?.schedule($event, img)" @pointerleave="historyPeek?.hide()"
             @keydown.enter.self.prevent="pickHistoryImage(img)" @keydown.space.self.prevent="openHistoryQuickLook(img)"
@@ -269,6 +274,7 @@
           >
             <ReferenceButton v-if="isImage(img)" :path="img" :reference="historyReference" @act="historyReferenceAction" />
             <img :key="historyImageSrc(img)" :src="historyImageSrc(img)" alt="" decoding="async" />
+            <span v-if="markedHistory.has(img)" class="preview-marked" aria-hidden="true"><Icon name="star" :size="12" /></span>
           </div>
         </div>
         <button class="hist-nav-btn" @click="histPage++" :disabled="(histPage + 1) * histPerPage >= historyImages.length" title="다음 히스토리 페이지" aria-label="다음 히스토리 페이지"><Icon name="chevron-down" /></button>
@@ -324,7 +330,7 @@
     <LoraManagerModal v-if="showLoraModal" @close="showLoraModal = false" @add="onLoraAdd" @add-routed="onRoutedLoraAdd" />
     <CondPromptModal v-if="showCondModal" @close="showCondModal = false" />
     <BackendDiagnosticsModal v-if="showBackendDiagnostics" @close="showBackendDiagnostics = false" />
-    <ImagePeek v-if="showLeftPanel && !rightCollapsed" ref="historyPeek" />
+    <ImagePeek v-if="showLeftPanel && (compactWorkspace ? compactPage === 'history' : !rightCollapsed)" ref="historyPeek" />
     <GalleryCompareModal v-if="historyComparing" :open="historyComparing" :before-path="historyPair[0]"
       :after-path="historyPair[1]" @close="historyComparing = false" />
     <QuickLookModal
@@ -334,7 +340,7 @@
       :favorite-set="historyFavoriteSet"
       @close="historyQuickLookOpen = false"
       @update:current-index="onHistoryQuickLookIndex"
-      @toggle-favorite="onHistoryQuickLookToggleFavorite"
+      @toggle-favorite="toggleHistoryFavorite"
       @delete-item="onHistoryQuickLookDelete"
       @send-to="onHistoryQuickLookSendTo"
     />
@@ -411,7 +417,7 @@ import { vramLevel, vramTooltipText, type VramInfo } from './utils/vramStatus'
 import { useGenerationProgress } from './composables/useGenerationProgress'
 import { useGenerationTheme } from './composables/useGenerationTheme'
 import { exifFromPayload, exifTabContent, type ExifData } from './utils/exifPayload'
-import { edgeHistoryIndex, historyPageOf, historyPageSlice, stepHistoryIndex } from './utils/historyNav'
+import { edgeHistoryIndex, historyGrid, historyPageOf, historyPageSlice, resizeHistoryPage, stepHistoryIndex } from './utils/historyNav'
 import { normalizeUiScale } from './utils/uiScale'
 import { useHistoryThumbs, normalizePreviewThumbWidth } from './composables/useHistoryThumbs'
 import { useBackendGate } from './composables/useBackendGate'
@@ -424,12 +430,12 @@ import {
 } from './utils/automationSettings'
 import { mirrorPrefsToStorage } from './utils/uiPrefMirror'
 import { endsInLineComment } from './utils/promptComments'
-import { persistUiPrefs, restoreUiFlagsFromPrefs } from './composables/uiPrefs'
+import { persistUiPrefs, restoreUiFlagsFromPrefs, studioPreview } from './composables/uiPrefs'
 import { useSessionRestore } from './composables/useSessionRestore'
 import { createPendingRequest } from './utils/pendingRequest'
 import { useHistoryTrash } from './composables/useHistoryTrash'
 import { createHistoryTrashKeydownHandler } from './utils/historyTrashShortcuts'
-import { useWorkspacePanels } from './composables/useWorkspacePanels'
+import { MIN_CENTER_WIDTH, useWorkspacePanels } from './composables/useWorkspacePanels'
 import { recordCurrentSnapshot } from './composables/usePromptHistory'
 import type { ActionName, ActionPayload, AutomationSettings, AutomationStatusEvent } from './types/bridge'
 
@@ -494,6 +500,7 @@ import LoraManagerModal from './components/LoraManagerModal.vue'
 import CondPromptModal from './components/CondPromptModal.vue'
 import BackendDiagnosticsModal from './components/BackendDiagnosticsModal.vue'
 import { isImage } from './utils/mediaKind'
+import { imagePathKey } from './utils/imageDeleteResult'
 import { useImageReference } from './composables/useImageReference'
 import GalleryCompareModal from './components/GalleryCompareModal.vue'
 import ImagePeek from './components/gallery/ImagePeek.vue'
@@ -538,7 +545,7 @@ const resolution = ref('')
 const seed = ref('')
 const status = ref('')
 const generation = useGenerationProgress()
-const { skin: generationSkin } = useGenerationTheme()
+const { skin: generationSkin, theme: generationTheme } = useGenerationTheme()
 const { running: isGenerating, percent: progressVal, frame: livePreview, eta: genEta,
   steps: genSteps, kind: loaderKind } = generation
 const showLeftPanel = ref(true)
@@ -550,25 +557,37 @@ const showLeftPanel = ref(true)
  * 기존 호출부가 `showExtendPanel.value = …` 그대로 산다.
  */
 const panelMode = viewMode('panel')
-const compactPages = [
+const workspacePages = [
   {id:'menu',icon:'grid',text:'메뉴'}, {id:'prompt',icon:'prompt-input',text:'프롬프트'},
   {id:'params',icon:'sliders',text:'파라미터'}, {id:'image',icon:'image',text:'이미지'},
   {id:'history',icon:'history',text:'히스토리'},
 ] as const
-type CompactPage = typeof compactPages[number]['id']
+type CompactPage = typeof workspacePages[number]['id']
 const compactPage = ref<CompactPage>(panelMode.value==='params' ? 'params':'prompt')
 function openCompactPage(page:CompactPage) {
   compactPage.value=page
   if (page==='prompt' || page==='params') setViewMode('panel',page)
 }
-watch(panelMode,mode => { compactPage.value=mode==='params' ? 'params':'prompt' })
+watch(panelMode, mode => { compactPage.value = mode === 'params' ? 'params' : 'prompt' }, { flush: 'sync' })
 const showExtendPanel = computed({
   get: () => panelMode.value === 'params',
   set: (open: boolean) => setViewMode('panel', open ? 'params' : 'prompt'),
 })
 const historyImages = ref<string[]>([])
 const histPage = ref(0)
-const histPerPage = 5
+const historyStrip = ref<HTMLElement>()
+const stripBox = ref({ width: 0, height: 0 })
+const historyLayout = computed(() => {
+  const { width, height } = stripBox.value
+  return generationSkin.value && width && height
+    ? historyGrid(width, height, studioPreview.value.size)
+    : { columns: 1, perPage: 5 }
+})
+const histPerPage = computed(() => historyLayout.value.perPage)
+watch(histPerPage, (count, old) => {
+  histPage.value = resizeHistoryPage(histPage.value, old, count, historyImages.value.length,
+    historyImages.value.indexOf(currentImage.value))
+})
 const historyPanel = ref<HTMLElement | null>(null)
 const historyPeek = ref<InstanceType<typeof ImagePeek>>()
 const { referencePath: historyReference, compareOpen: historyComparing, comparePaths: historyPair,
@@ -784,22 +803,36 @@ const {
   leftPanelStyle, rightPanelStyle,
   toggleLeft, toggleRight, toggleZen,
   startDragLeft, startDragRight, resetLeft, resetRight,
-  clampToViewport, stopDrag,
+  setPanelBudget, needsPages, stopDrag,
 } = useWorkspacePanels()
+const appShell = ref<HTMLElement>()
+const workspace = ref<HTMLElement>()
+const singleColumn = ref(false)
+const compactWorkspace = computed(() => showLeftPanel.value && (singleColumn.value || needsPages.value))
+const compactPages = computed(() => singleColumn.value ? workspacePages : workspacePages.slice(1))
+watch(singleColumn, narrow => {
+  if (!narrow && compactPage.value === 'menu') compactPage.value = panelMode.value === 'params' ? 'params' : 'prompt'
+})
 
 // 우측 히스토리 빠른 보기 모달 (Spacebar QuickLook)
 const historyQuickLookOpen = ref(false)
 const historyQuickLookIndex = ref(0)
 const historyFavoriteSet = ref<Set<string>>(new Set())
+let favoriteRevision = 0
+function isHistoryFavorite(path: string) {
+  return !!path && historyFavoriteSet.value.has(imagePathKey(path))
+}
 
 function syncHistoryFavorites() {
+  const revision = ++favoriteRevision
   void getBackend().then((bk) => {
     if (!bk?.getFavorites) return
     bk.getFavorites((json: string) => {
+      if (revision !== favoriteRevision) return
       try {
         const list = JSON.parse(json)
         if (Array.isArray(list)) {
-          historyFavoriteSet.value = new Set(list.filter((p): p is string => typeof p === 'string' && !!p))
+          historyFavoriteSet.value = new Set(list.filter((p): p is string => typeof p === 'string' && !!p).map(imagePathKey))
         }
       } catch {}
     })
@@ -822,13 +855,17 @@ function onHistoryQuickLookIndex(index: number) {
   if (historyImages.value[index]) goToHistoryIndex(index)
 }
 
-function onHistoryQuickLookToggleFavorite(path: string) {
-  const has = historyFavoriteSet.value.has(path)
-  action(has ? 'remove_favorite' : 'add_favorite', { path })
-  const next = new Set(historyFavoriteSet.value)
-  if (has) next.delete(path)
-  else next.add(path)
-  historyFavoriteSet.value = next
+function toggleHistoryFavorite(path: string, target?: EventTarget | null) {
+  if (!path) return
+  const has = isHistoryFavorite(path)
+  if (!requestAction(has ? 'remove_favorite' : 'add_favorite', { path })) return
+  ++favoriteRevision
+  const key = imagePathKey(path)
+  if (has) historyFavoriteSet.value.delete(key)
+  else {
+    historyFavoriteSet.value.add(key)
+    if (target) emitFavoriteFx(target)
+  }
 }
 
 function onHistoryQuickLookDelete(path: string) {
@@ -843,7 +880,8 @@ function onHistoryQuickLookSendTo({ target, path }: { target: QuickLookSendTarge
 }
 
 // History pagination
-const visibleHistory = computed(() => historyPageSlice(historyImages.value, histPage.value, histPerPage))
+const visibleHistory = computed(() => historyPageSlice(historyImages.value, histPage.value, histPerPage.value))
+const markedHistory = computed(() => new Set(generationSkin.value ? visibleHistory.value.filter(isHistoryFavorite) : []))
 
 // Context menu (화면 밖 방지)
 const ctxMenu = ref({ show: false, x: 0, y: 0, path: '' })
@@ -950,8 +988,9 @@ function hideCtxMenu() { ctxMenu.value.show = false }
 const ctxAddFavorite = (event: Event) => {
   const path = ctxMenu.value.path
   if (requestAction('add_favorite', { path })) {
-    if (!historyFavoriteSet.value.has(path)) emitFavoriteFx(event.currentTarget)
-    historyFavoriteSet.value.add(path)
+    ++favoriteRevision
+    if (!isHistoryFavorite(path)) emitFavoriteFx(event.currentTarget)
+    historyFavoriteSet.value.add(imagePathKey(path))
   }
   hideCtxMenu()
 }
@@ -972,7 +1011,7 @@ const ctxDelete = () => {
 }
 // 단축키는 히스토리 영역 안에서만 처리한다 — 프롬프트/대화/에디터의 Delete·Undo를 가로채지 않는다.
 const historyTrash = useHistoryTrash({
-  history: historyImages, current: currentImage, page: histPage, perPage: histPerPage,
+  history: historyImages, current: currentImage, page: histPage, get perPage() { return histPerPage.value },
   sendDelete: (payload) => action('delete_image', payload),
   sendRestore: (payload) => action('restore_image', payload),
   onSelection: (path) => {
@@ -1067,7 +1106,7 @@ function historyImageSrc(path: string) {
 // 선택이 없으면 첫 이미지부터. 페이지 경계를 넘으면 histPage도 따라 이동.
 function goToHistoryIndex(idx: number | null) {
   if (idx === null) return
-  histPage.value = historyPageOf(idx, histPerPage)
+  histPage.value = historyPageOf(idx, histPerPage.value)
   selectHistoryImage(historyImages.value[idx])
 }
 function navigateHistory(dir: number) {
@@ -1088,13 +1127,31 @@ function onDragStart(e: DragEvent, path: string) {
 /** 지금 탭 — `.main-workspace[data-tab]` 로 노출돼 화면·테스트가 '어느 탭인가'를 읽는다. */
 const activeTabName = ref('t2i')
 
+// The main flex item excludes the real rail, even during a collapse. Use the
+// border box: compact tabs change its padding, never the measured width.
+function fitWorkspace() {
+  if (!workspace.value || !appShell.value || !showLeftPanel.value) return
+  const width = workspace.value.offsetWidth
+  if (!width) return
+  singleColumn.value = appShell.value.clientWidth <= 780
+  // themeSurfaces.css adds 22px of padding and two 10px gaps per splitter.
+  const gutters = generationSkin.value && generationTheme.value.artworkEnabled
+    ? 22 + (leftCollapsed.value ? 0 : 20) + (rightCollapsed.value ? 0 : 20) : 0
+  const center = activeTabName.value === 't2i' ? MIN_CENTER_WIDTH : 510
+  setPanelBudget(width - gutters - center, Number(document.documentElement.style.zoom) || 1)
+}
+watch([activeTabName, generationSkin, () => generationTheme.value.artworkEnabled, leftCollapsed, rightCollapsed],
+  fitWorkspace, { flush: 'post' })
+
 function onTabChanged(tabName: string) {
   // NavRail, the router and the desktop bridge can all announce the same
   // navigation. Only the first announcement resets the shared panel.
-  if (activeTabName.value !== tabName) showExtendPanel.value = false
+  const changed = activeTabName.value !== tabName
+  if (changed) showExtendPanel.value = false
   activeTabName.value = tabName
   showLeftPanel.value = ['t2i', 'i2i', 'inpaint'].includes(tabName)
-  if (showLeftPanel.value) compactPage.value=panelMode.value==='params' ? 'params':'prompt'
+  if (changed && showLeftPanel.value) compactPage.value = tabName === 't2i'
+    ? (panelMode.value === 'params' ? 'params' : 'prompt') : 'image'
   hideCtxMenu()
 }
 
@@ -1107,6 +1164,9 @@ async function loadHistory() {
 function applyHistoryImages(arr: unknown) {
   if (!Array.isArray(arr)) return
   historyImages.value = arr as string[]   // 캐시 저장은 아래 watch 한 곳에서
+  // 새로 읽은 목록이 더 짧으면 존재하지 않는 페이지에 남지 않는다.
+  const last = historyPageOf(Math.max(0, arr.length - 1), histPerPage.value)
+  histPage.value = Math.min(histPage.value, last)
 }
 // 목록 교체·생성 결과 추가(unshift)·삭제(splice) 때마다 부팅용 캐시 동기화 — 상위 50건이 바뀌었을 때만 저장
 let _lastHistoryCacheJson = ''
@@ -1122,6 +1182,9 @@ watch(historyImages, (arr) => {
 import { useRouter, useRoute } from 'vue-router'
 const router = useRouter()
 const route = useRoute()
+// 작업실에 들어갈 때 한 번만 읽는다. 사진을 선택할 때마다 조회하지 않는다.
+watch(() => !!(generationSkin.value && showLeftPanel.value && (historyImages.value.length || currentImage.value)),
+  visible => { if (visible) syncHistoryFavorites() }, { immediate: true })
 let initialDestinationPending = props.launchWorkspace === true
 async function openInitialWorkspace() {
   if (!initialDestinationPending) return
@@ -1154,6 +1217,7 @@ const {
 const _applyUiScale = (val: any) => {
   const scale = normalizeUiScale(val)   // 0.7~2.0 밖·숫자 아님 → 1.0 (utils/uiScale)
   try { document.documentElement.style.zoom = String(scale) } catch {}
+  fitWorkspace()
 }
 _applyUiScale(localStorage.getItem('ui.scale') || '1.0')
 
@@ -1178,11 +1242,28 @@ onUnmounted(() => {
 
 onMounted(async () => {
   const signal = _appAbort.signal
+  fitWorkspace()
+  if (appShell.value && workspace.value && typeof ResizeObserver !== 'undefined') {
+    const observer = new ResizeObserver(fitWorkspace)
+    observer.observe(appShell.value)
+    observer.observe(workspace.value, { box: 'border-box' })
+    signal.addEventListener('abort', () => observer.disconnect(), { once: true })
+  } else {
+    window.addEventListener('resize', fitWorkspace, { signal })
+  }
+  if (historyStrip.value && typeof ResizeObserver !== 'undefined') {
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect
+      if (width && height) stripBox.value = { width, height }
+    })
+    observer.observe(historyStrip.value)
+    signal.addEventListener('abort', () => observer.disconnect(), { once: true })
+  }
   const area = reviewDock.value?.parentElement
   if (area && typeof ResizeObserver !== 'undefined') {
     const observer = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect
-      canDockReview.value = width >= 264 && height >= 420 && !window.matchMedia('(max-width: 780px)').matches
+      canDockReview.value = width >= 264 && height >= 420 && !compactWorkspace.value
     })
     observer.observe(area)
     signal.addEventListener('abort', () => observer.disconnect(), { once: true })
@@ -1191,9 +1272,6 @@ onMounted(async () => {
   bindHistoryThumbs()
   setPreviewThumbWidth(normalizePreviewThumbWidth(window.localStorage.getItem('previewThumbWidth')), historyImages.value)
   window.addEventListener('previewThumbWidthChanged', onPreviewThumbWidthChanged, { signal })
-  window.addEventListener('resize', () => {
-    if (!window.matchMedia('(max-width: 780px)').matches) clampToViewport()
-  }, { signal })
   if (!await connectAppBridge(signal, addToast)) return
   // 게이트를 가장 먼저 붙인다. 파이썬은 Vue 로드 직후 backendSelectionRequired 를
   // 보내기 시작하므로(0.3초 뒤 첫 재전송), 다른 구독보다 늦으면 첫 신호를 흘린다.
@@ -1306,7 +1384,7 @@ onMounted(async () => {
         } else {
           // 보던 옛 이미지를 계속 보여주도록 그 이미지가 있는 페이지로 유지
           const ci = historyImages.value.indexOf(currentImage.value)
-          if (ci >= 0) histPage.value = Math.floor(ci / histPerPage)
+          if (ci >= 0) histPage.value = Math.floor(ci / histPerPage.value)
         }
       }
       if (wasViewingLatest && parsed.path) {
@@ -1496,44 +1574,42 @@ onMounted(async () => {
 .ws-panel-actions .ws-undo { border-color: transparent; background: transparent; padding: 3px; }
 .ws-panel-actions .ws-undo:disabled { opacity: .52; }
 .ws-panel-actions { display: inline-flex; align-items: center; gap: var(--sp-1); }
-.compact-pages { display: none; }
 /* Narrow workspaces use the existing single instances. No changes to the user's desktop panel sizes. */
-@media (max-width: 780px) {
-  .app-container[data-compact-page] > .main-workspace {
-    flex-direction: column; padding: 4px 7px 30px !important; gap: 5px !important; min-height: 0;
-  }
-  .compact-pages {
-    display: flex; align-items: center; gap: 2px; min-height: 40px; flex: none; padding-right: 84px;
-  }
-  .compact-pages button {
-    display: inline-flex; justify-content: center; align-items: center; gap: 4px; height: 36px;
-    min-width: 32px; flex: 1; color: var(--text-muted); background: transparent; border: 1px solid transparent;
-    font-size: var(--fs-label); border-radius: var(--radius-base); white-space: nowrap;
-  }
-  .compact-pages button[aria-pressed=true] {
-    background: var(--accent-dim); border-color: var(--border); color: var(--accent);
-    flex: 0 0 auto; padding: 0 8px;
-  }
-  .app-container[data-compact-page] > :deep(.nav-rail), [data-compact-page] .ws-splitter,
-  [data-compact-page] .ws-rail-restore, [data-compact-page] .ws-panel-toggle:not(.ws-undo),
-  [data-compact-page] :deep(.pe-expand), [data-compact-page] .side-panel,
-  [data-compact-page] .viewport-area { display: none !important; }
-  .app-container[data-compact-page=menu] > :deep(.nav-rail) {
-    display:flex !important; position:absolute; top:48px; left:0; bottom:0; right:0; margin-inline:auto;
-  }
-  [data-compact-page=prompt] .main-workspace > .side-panel.left,
-  [data-compact-page=params] .main-workspace > .side-panel.left,
-  [data-compact-page=history] .main-workspace > .side-panel.right,
-  [data-compact-page=image] .viewport-area {
-    display:flex !important; flex: 1 1 0 !important; width:100% !important; min-height:0; min-width:0;
-  }
-  [data-compact-page] .side-panel .panel-scroll { padding: 10px; }
-  [data-compact-page] .side-panel .ws-left-bar { padding-block: 4px; }
-  [data-compact-page] :deep(.notif-bell) { top: 7px; right: 8px; }
-  [data-compact-page] :deep(.queue-pin) { top: 7px; right:48px; bottom:auto; min-width:34px; padding: 0 8px; gap:2px; }
-  [data-compact-page] :deep(.queue-pin :is(.qp-caret,.qp-label)) { display:none; }
-  [data-compact-page] :deep(.qdk-menu) { top: 48px; right: 12px; bottom:auto; }
+.app-container[data-compact-page] > .main-workspace {
+  flex-direction: column; padding: 4px 7px 30px !important; gap: 5px !important; min-height: 0;
 }
+.compact-pages {
+  display: flex; align-items: center; gap: 2px; min-height: 40px; flex: none; padding-right: 84px;
+}
+.compact-pages button {
+  display: inline-flex; justify-content: center; align-items: center; gap: 4px; height: 36px;
+  min-width: 32px; flex: 1; color: var(--text-muted); background: transparent; border: 1px solid transparent;
+  font-size: var(--fs-label); border-radius: var(--radius-base); white-space: nowrap;
+}
+.compact-pages button[aria-pressed=true] {
+  background: var(--accent-dim); border-color: var(--border); color: var(--accent);
+  flex: 0 0 auto; padding: 0 8px;
+}
+.app-container.single-column[data-compact-page] > :deep(.nav-rail), [data-compact-page] .ws-splitter,
+[data-compact-page] .ws-rail-restore, [data-compact-page] .ws-panel-toggle:not(.ws-undo),
+[data-compact-page] :deep(.pe-expand), [data-compact-page] .side-panel,
+[data-compact-page] .viewport-area { display: none !important; }
+.app-container.single-column[data-compact-page=menu] > :deep(.nav-rail) {
+  display:flex !important; position:absolute; top:48px; left:0; bottom:0; right:0; margin-inline:auto;
+}
+[data-compact-page=prompt] .main-workspace > .side-panel.left,
+[data-compact-page=params] .main-workspace > .side-panel.left,
+[data-compact-page=history] .main-workspace > .side-panel.right,
+[data-compact-page=image] .viewport-area {
+  display:flex !important; flex: 1 1 0 !important; width:100% !important; min-height:0; min-width:0;
+}
+[data-compact-page] .side-panel .panel-scroll { padding: 10px; }
+[data-compact-page] .side-panel .ws-left-bar { padding-block: 4px; }
+[data-compact-page] .side-panel.right .hist-header { padding-right: 16px; }
+[data-compact-page] :deep(.notif-bell) { top: 7px; right: 8px; }
+[data-compact-page] :deep(.queue-pin) { top: 7px; right:48px; bottom:auto; min-width:34px; padding: 0 8px; gap:2px; }
+[data-compact-page] :deep(.queue-pin :is(.qp-caret,.qp-label)) { display:none; }
+[data-compact-page] :deep(.qdk-menu) { top: 48px; right: 12px; bottom:auto; }
 @media (max-width: 350px) {
   .compact-pages button[aria-pressed=true] span { display: none; }
 }
@@ -1665,6 +1741,14 @@ onMounted(async () => {
   50% { border-color: var(--text-primary); box-shadow: 0 0 20px var(--accent); }
 }
 .hist-card img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.hist-scroll.hist-squares {
+  display: grid; grid-template-columns: repeat(var(--hist-cols), minmax(0, var(--hist-side)));
+  grid-auto-rows: var(--hist-side); align-content: start; justify-content: center;
+}
+.hist-squares .hist-card { border-width: 1px; padding: 2px; border-radius: 9px; }
+.hist-squares .hist-card img { border-radius: 6px; }
+.hist-squares .hist-card:hover { border-color: var(--edge); }
+.hist-squares .hist-card.selected { border-color: var(--motif-symbol); box-shadow: none; }
 
 /* Context Menu */
 .modern-ctx-menu { position: fixed; background: var(--bg-input); border: 1px solid var(--border); border-radius: 10px; padding: 6px; z-index: var(--z-ctx); min-width: 200px; box-shadow: 0 12px 32px rgba(0,0,0,0.8); max-height: calc(100vh - 16px); overflow-y: auto; }

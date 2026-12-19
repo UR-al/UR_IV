@@ -6,7 +6,7 @@
         <span>밝기</span>
         <span class="ed-slider-val" title="더블클릭 초기화" @dblclick="brightness = 0">{{ brightness }}</span>
       </div>
-      <input type="range" :min="-100" :max="100" v-model.number="brightness" class="modern-slider" />
+      <input type="range" v-motif-range :min="-100" :max="100" v-model.number="brightness" class="modern-slider" />
     </div>
 
     <div class="ed-slider">
@@ -14,7 +14,7 @@
         <span>대비</span>
         <span class="ed-slider-val" title="더블클릭 초기화" @dblclick="contrast = 0">{{ contrast }}</span>
       </div>
-      <input type="range" :min="-100" :max="100" v-model.number="contrast" class="modern-slider" />
+      <input type="range" v-motif-range :min="-100" :max="100" v-model.number="contrast" class="modern-slider" />
     </div>
 
     <div class="ed-slider">
@@ -22,7 +22,7 @@
         <span>채도</span>
         <span class="ed-slider-val" title="더블클릭 초기화" @dblclick="saturation = 0">{{ saturation }}</span>
       </div>
-      <input type="range" :min="-100" :max="100" v-model.number="saturation" class="modern-slider" />
+      <input type="range" v-motif-range :min="-100" :max="100" v-model.number="saturation" class="modern-slider" />
     </div>
 
     <div class="ed-slider">
@@ -30,7 +30,7 @@
         <span>하이라이트</span>
         <span class="ed-slider-val" title="더블클릭 초기화" @dblclick="highlights = 0">{{ highlights }}</span>
       </div>
-      <input type="range" :min="-100" :max="100" v-model.number="highlights" class="modern-slider" />
+      <input type="range" v-motif-range :min="-100" :max="100" v-model.number="highlights" class="modern-slider" />
     </div>
 
     <div class="ed-slider">
@@ -38,7 +38,7 @@
         <span>섀도우</span>
         <span class="ed-slider-val" title="더블클릭 초기화" @dblclick="shadows = 0">{{ shadows }}</span>
       </div>
-      <input type="range" :min="-100" :max="100" v-model.number="shadows" class="modern-slider" />
+      <input type="range" v-motif-range :min="-100" :max="100" v-model.number="shadows" class="modern-slider" />
     </div>
 
     <div class="cp-divider" />
@@ -49,7 +49,7 @@
         <span>선명도 (언샤프)</span>
         <span class="ed-slider-val" title="더블클릭 초기화" @dblclick="sharpen = 0">{{ sharpen }}</span>
       </div>
-      <input type="range" :min="0" :max="100" v-model.number="sharpen" class="modern-slider" />
+      <input type="range" v-motif-range :min="0" :max="100" v-model.number="sharpen" class="modern-slider" />
     </div>
 
     <div v-if="sharpen > 0" class="ed-slider">
@@ -57,7 +57,7 @@
         <span>선명도 반경</span>
         <span class="ed-slider-val" title="더블클릭 초기화" @dblclick="sharpenRadius = 12">{{ (sharpenRadius / 10).toFixed(1) }}px</span>
       </div>
-      <input type="range" :min="5" :max="40" v-model.number="sharpenRadius" class="modern-slider" />
+      <input type="range" v-motif-range :min="5" :max="40" v-model.number="sharpenRadius" class="modern-slider" />
     </div>
 
     <div class="ed-slider">
@@ -65,7 +65,7 @@
         <span>필름 그레인</span>
         <span class="ed-slider-val" title="더블클릭 초기화" @dblclick="grain = 0">{{ grain }}</span>
       </div>
-      <input type="range" :min="0" :max="100" v-model.number="grain" class="modern-slider" />
+      <input type="range" v-motif-range :min="0" :max="100" v-model.number="grain" class="modern-slider" />
     </div>
 
     <div class="btn-row">
@@ -110,14 +110,14 @@
           <span>픽셀 크기</span>
           <span class="ed-slider-val">{{ pixelSizeLabel(pixelSize) }}</span>
         </div>
-        <input type="range" :min="PIXEL_SIZE_MIN" :max="PIXEL_SIZE_MAX" v-model.number="pixelSize" class="modern-slider" />
+        <input type="range" v-motif-range :min="PIXEL_SIZE_MIN" :max="PIXEL_SIZE_MAX" v-model.number="pixelSize" class="modern-slider" />
       </div>
       <div class="ed-slider">
         <div class="ed-slider-head">
           <span>색 수</span>
           <span class="ed-slider-val">{{ colorsLabel(pixelColors) }}</span>
         </div>
-        <input type="range" :min="COLORS_MIN" :max="COLORS_MAX" v-model.number="pixelColors" class="modern-slider" />
+        <input type="range" v-motif-range :min="COLORS_MIN" :max="COLORS_MAX" v-model.number="pixelColors" class="modern-slider" />
       </div>
     </template>
 
@@ -127,7 +127,7 @@
         <span>필터 강도</span>
         <span class="ed-slider-val">{{ filterStrength }}%</span>
       </div>
-      <input type="range" :min="1" :max="100" v-model.number="filterStrength" class="modern-slider" />
+      <input type="range" v-motif-range :min="1" :max="100" v-model.number="filterStrength" class="modern-slider" />
     </div>
 
     <div class="btn-row">
@@ -138,6 +138,7 @@
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../../theme/controls/motifRange'
 import { computed, ref, watch } from 'vue'
 import {
   COLORS_MAX, COLORS_MIN, PIXEL_SIZE_MAX, PIXEL_SIZE_MIN, colorsLabel, loadPixelArtPrefs, pixelSizeLabel,

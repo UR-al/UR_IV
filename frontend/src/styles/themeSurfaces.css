@@ -785,21 +785,6 @@
   to { opacity: 1; transform: none; }
 }
 
-/* 테마별 알림 토스트 테두리 광채 */
-:root[data-surface]:not([data-surface='flat']) .toast {
-  border: 1px solid color-mix(in srgb, var(--accent) 36%, transparent);
-  box-shadow:
-    0 8px 24px rgba(0, 0, 0, 0.32),
-    0 0 18px color-mix(in srgb, var(--accent) 22%, transparent);
-}
-:root[data-theme-mode='light'][data-surface]:not([data-surface='flat']) .toast {
-  box-shadow:
-    0 6px 18px rgba(0, 0, 0, 0.12),
-    0 0 14px color-mix(in srgb, var(--accent) 16%, transparent);
-}
-:root[data-surface='botanical'] .toast { border-radius: 14px 5px 14px 5px; }
-:root[data-surface='ember'] .toast { border-radius: 5px; }
-
 /* ── 5. 테마 전용 키프레임 ─────────────────────────────────────────────────── */
 
 @keyframes ur-cosmos-star {

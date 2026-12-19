@@ -193,13 +193,15 @@ describe('Themed workspace navigation', () => {
   it.each(['i2i', 'inpaint'])('keeps the current %s source when toggling panel modes', async name => {
     menuEnabled = true
     route.name = name
-    view = mountFake(NavRail)
+    const onWorkspacePage = vi.fn()
+    view = mountFake(NavRail, () => ({ onWorkspacePage }))
     const nodes = byClass(view.root, 'map-action')
-    for (const node of [nodes[1], nodes[0]]) {
+    for (const node of [nodes[1], nodes[0], nodes[0]]) {
       node.props.onClick()
       await nextTick()
       expect(node.props['aria-pressed']).toBe(true)
     }
+    expect(onWorkspacePage.mock.calls).toEqual([['params'], ['prompt'], ['prompt']])
     expect(push).not.toHaveBeenCalled()
   })
 
@@ -244,6 +246,24 @@ describe('NavRail width motion', () => {
     expect(rule('.nav-rail')).not.toMatch(/transition/)
     expect(rule('.nav-rail')).toMatch(/width:\s*196px/)
     expect(rule('.nav-rail.workspace-arc:not(.collapsed)')).toMatch(/width:\s*244px/)
+  })
+
+  it('keeps the narrow settings rail separate from desktop and workspace choices', async () => {
+    const mq = Object.assign(new EventTarget(), { matches: true })
+    window.matchMedia = vi.fn(() => mq as unknown as MediaQueryList)
+    route.name = 'settings'
+    view = mountFake(NavRail)
+    expect(railClass()).toContain('collapsed')
+    byClass(view.root, 'rail-toggle')[0].props.onClick()
+    await nextTick()
+    expect(railClass()).not.toContain('collapsed')
+    byClass(view.root, 'rail-toggle')[0].props.onClick()
+    await nextTick()
+    expect(window.localStorage.getItem('navRailCollapsed')).toBe('0')
+    mq.matches = false
+    mq.dispatchEvent(new Event('change'))
+    await nextTick()
+    expect(railClass()).not.toContain('collapsed')
   })
 
   it('animates the width only while the user collapses or expands the rail', async () => {

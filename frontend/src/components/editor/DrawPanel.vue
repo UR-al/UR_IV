@@ -48,19 +48,19 @@
     <!-- 크기 · 경도 · 투명도 -->
     <div class="rb-slider" title="단축키 [ / ] 로 빠르게 조절">
       <span class="rb-label">{{ currentToolName === 'text_overlay' ? '글자 크기' : '크기' }}</span>
-      <input type="range" :min="1" :max="120" v-model.number="brushSize" class="rb-range" />
+      <input type="range" v-motif-range :min="1" :max="120" v-model.number="brushSize" class="rb-range" />
       <span class="rb-val">{{ brushSize }}px</span>
     </div>
 
     <div v-if="currentToolName === 'pen' || currentToolName === 'draw_eraser'" class="rb-slider compact" title="100% 단단한 펜 · 낮을수록 부드러운 에어브러시">
       <span class="rb-label">경도</span>
-      <input type="range" :min="0" :max="100" v-model.number="brushHardness" class="rb-range" />
+      <input type="range" v-motif-range :min="0" :max="100" v-model.number="brushHardness" class="rb-range" />
       <span class="rb-val">{{ brushHardness }}%</span>
     </div>
 
     <div class="rb-slider compact">
       <span class="rb-label">투명도</span>
-      <input type="range" :min="1" :max="100" v-model.number="brushOpacity" class="rb-range" />
+      <input type="range" v-motif-range :min="1" :max="100" v-model.number="brushOpacity" class="rb-range" />
       <span class="rb-val">{{ brushOpacity }}%</span>
     </div>
 
@@ -95,7 +95,7 @@
     <div class="rb-utils">
       <div class="rb-slider compact" title="전체 드로잉 레이어 표시 불투명도">
         <span class="rb-label">레이어</span>
-        <input type="range" :min="0" :max="100" v-model.number="layerOpacity" class="rb-range" />
+        <input type="range" v-motif-range :min="0" :max="100" v-model.number="layerOpacity" class="rb-range" />
         <span class="rb-val">{{ layerOpacity }}%</span>
       </div>
       <button type="button" class="rb-chip" title="마지막 획 되돌리기" @click="$emit('undo-stroke')">획 취소</button>
@@ -106,6 +106,7 @@
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../../theme/controls/motifRange'
 import { computed, ref } from 'vue'
 import { toolById } from '../../utils/editorTools'
 import { DRAW_TEXT_FONTS } from '../../composables/useDrawLayer'

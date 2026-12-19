@@ -13,6 +13,7 @@
 import { ref } from 'vue'
 import { requestAction } from '../stores/widgetStore.js'
 import { mirrorPrefsToStorage, readStoredBool } from '../utils/uiPrefMirror'
+import { normalizePreview, readPreview, type PreviewOptions } from '../theme/controls/previewOptions'
 
 /** ui_prefs 조각을 캐시와 파일에 함께 저장한다(값 검증은 캐시 쪽에만 — 파일은 Python 이 정규화). */
 export function persistUiPrefs(payload: Record<string, unknown>): void {
@@ -25,6 +26,14 @@ export function persistUiPrefs(payload: Record<string, unknown>): void {
 export const tagBlockMode = ref(readStoredBool('tagBlockMode', false))
 /** 갤러리 메타데이터 패널 (기본 켜짐). */
 export const galleryShowMetadata = ref(readStoredBool('galleryShowMetadata', true))
+export const studioPreview = ref(readPreview())
+
+/** Range input stays local until change. Checkboxes commit once. */
+export function setStudioPreview(value: PreviewOptions) {
+  const next = normalizePreview(value)
+  studioPreview.value = next
+  persistUiPrefs({ studioPreview: next })
+}
 
 export function setTagBlockMode(value: boolean): void {
   const next = !!value
@@ -43,12 +52,16 @@ export function restoreUiFlagsFromPrefs(prefs: Record<string, unknown> | null | 
   if (!prefs || typeof prefs !== 'object') return
   if (typeof prefs.tagBlockMode === 'boolean') tagBlockMode.value = prefs.tagBlockMode
   if (typeof prefs.galleryShowMetadata === 'boolean') galleryShowMetadata.value = prefs.galleryShowMetadata
+  if (prefs.studioPreview && typeof prefs.studioPreview === 'object' && !Array.isArray(prefs.studioPreview)) {
+    studioPreview.value = normalizePreview(prefs.studioPreview)
+  }
 }
 
 // 웹 모드: 같은 브라우저의 다른 탭이 바꾼 값은 storage 이벤트로 온다(같은 문서의 변경은 안 온다).
 try {
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('storage', (event: StorageEvent) => {
+      if (event.key === 'studioPreview') studioPreview.value = readPreview(event.newValue)
       if (event.key === 'tagBlockMode' && (event.newValue === 'true' || event.newValue === 'false')) {
         tagBlockMode.value = event.newValue === 'true'
       } else if (event.key === 'galleryShowMetadata' && (event.newValue === 'true' || event.newValue === 'false')) {

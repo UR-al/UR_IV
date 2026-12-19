@@ -12,7 +12,10 @@
       </div>
       <div class="notif-list">
         <div v-for="n in toastHistory" :key="n.id" class="notif-item" :class="n.type">
-          <span class="notif-ico"><Icon :name="n.type === 'error' || n.type === 'warning' ? 'alert' : n.type === 'success' ? 'check' : 'info'" /></span>
+          <span class="notif-ico">
+            <MotifIcon v-if="skin && n.type === 'success'" :skin="skin" />
+            <Icon v-else :name="n.type === 'error' || n.type === 'warning' ? 'alert' : n.type === 'success' ? 'check' : 'info'" />
+          </span>
           <span class="notif-msg">{{ n.msg }}</span>
           <span class="notif-time">{{ relativeTimeKo(n.ts) }}</span>
         </div>
@@ -27,12 +30,15 @@
 import { ref } from 'vue'
 import { useFocusTrap } from '../composables/useFocusTrap'
 import { useToasts } from '../composables/useToasts'
+import { useGenerationTheme } from '../composables/useGenerationTheme'
+import MotifIcon from '../theme/controls/MotifIcon.vue'
 import { useModalLayer } from '../composables/useModalLayer'
 import { relativeTimeKo, unreadBadgeText } from '../utils/relativeTime'
 
 withDefaults(defineProps<{ showBell?: boolean }>(), { showBell: true })
 
 const { toastHistory, showNotifPanel, unread, toggleNotifPanel, clearNotifHistory } = useToasts()
+const { skin } = useGenerationTheme()
 const bell = ref<HTMLButtonElement | null>(null)
 const panel = ref<HTMLElement | null>(null)
 function closePanel() { showNotifPanel.value = false }

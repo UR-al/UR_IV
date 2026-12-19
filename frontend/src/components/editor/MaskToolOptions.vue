@@ -10,7 +10,7 @@
     <!-- 브러시/도구 크기 -->
     <div class="rb-slider" title="단축키 [ / ] 로 빠르게 조절">
       <span class="rb-label">크기</span>
-      <input type="range" min="1" max="300" v-model.number="toolSize" class="rb-range" />
+      <input type="range" v-motif-range min="1" max="300" v-model.number="toolSize" class="rb-range" />
       <span class="rb-val">{{ toolSize }}px</span>
     </div>
 
@@ -37,18 +37,18 @@
       </div>
       <div class="rb-slider compact">
         <span class="rb-label">간격</span>
-        <input type="range" min="5" max="200" v-model.number="stampSpacing" class="rb-range" />
+        <input type="range" v-motif-range min="5" max="200" v-model.number="stampSpacing" class="rb-range" />
         <span class="rb-val">{{ stampSpacing }}</span>
       </div>
       <template v-if="stampShape === 'bar'">
         <div class="rb-slider compact">
           <span class="rb-label">폭</span>
-          <input type="range" min="5" max="200" v-model.number="barW" class="rb-range" />
+          <input type="range" v-motif-range min="5" max="200" v-model.number="barW" class="rb-range" />
           <span class="rb-val">{{ barW }}</span>
         </div>
         <div class="rb-slider compact">
           <span class="rb-label">높이</span>
-          <input type="range" min="3" max="100" v-model.number="barH" class="rb-range" />
+          <input type="range" v-motif-range min="3" max="100" v-model.number="barH" class="rb-range" />
           <span class="rb-val">{{ barH }}</span>
         </div>
       </template>
@@ -76,7 +76,7 @@
       <button type="button" class="rb-chip" :disabled="!hasSelection" title="마스크 4px 확장" @click="emit('morph-mask', 4)">+4px</button>
       <div class="rb-slider compact" title="색보정·효과 적용 시 마스크 경계 부드럽게 (Feather)">
         <span class="rb-label">페더</span>
-        <input type="range" min="0" max="32" v-model.number="featherVal" class="rb-range" />
+        <input type="range" v-motif-range min="0" max="32" v-model.number="featherVal" class="rb-range" />
         <span class="rb-val">{{ featherVal }}px</span>
       </div>
       <button v-if="hasSelection" type="button" class="rb-chip subtle" title="선택 해제 (ESC)" @click="emit('clear-mask')">해제</button>
@@ -85,6 +85,7 @@
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../../theme/controls/motifRange'
 import { computed } from 'vue'
 import { toolById } from '../../utils/editorTools'
 

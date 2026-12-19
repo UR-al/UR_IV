@@ -85,6 +85,7 @@ PRESETS: dict[str, dict[str, str]] = {
         'bg-primary': '#0A0A0A', 'bg-secondary': '#131313', 'bg-card': '#161616',
         'bg-input': '#131313', 'bg-button': '#1E1E1E', 'bg-button-hover': '#282828',
         'accent': '#C9A227',
+        'motif-key': '#C9A227', 'motif-symbol': '#C9A227', 'motif-panel': '#161616', 'motif-slot': '#4A4A4A',
         'text-primary': '#E4E4E4', 'text-secondary': '#A2A2A2', 'text-muted': '#919191',
         'edge': '#747474', 'rule': '#242424',
         'border': '#242424', 'border-strong': '#4A4A4A',
@@ -102,6 +103,7 @@ PRESETS: dict[str, dict[str, str]] = {
         'bg-primary': '#050505', 'bg-secondary': '#0D0D0D', 'bg-card': '#121212',
         'bg-input': '#181818', 'bg-button': '#1E1E1E', 'bg-button-hover': '#2A2A2A',
         'accent': '#FACC15',
+        'motif-key': '#FACC15', 'motif-symbol': '#FACC15', 'motif-panel': '#121212', 'motif-slot': '#565656',
         'text-primary': '#FFFFFF', 'text-secondary': '#B8B8B8', 'text-muted': '#939393',
         'edge': '#767676', 'rule': '#2E2E2E',
         'border': '#363636', 'border-strong': '#565656',
@@ -119,6 +121,7 @@ PRESETS: dict[str, dict[str, str]] = {
         'bg-primary': '#F4F4F2', 'bg-secondary': '#FFFFFF', 'bg-card': '#FFFFFF',
         'bg-input': '#FFFFFF', 'bg-button': '#E9E9E6', 'bg-button-hover': '#DDDDD9',
         'accent': '#775C00',
+        'motif-key': '#775C00', 'motif-symbol': '#775C00', 'motif-panel': '#FFFFFF', 'motif-slot': '#B9B9B9',
         'text-primary': '#1B1B19', 'text-secondary': '#4E4E48', 'text-muted': '#5F5F59',
         'edge': '#6B6B64', 'rule': '#DCDCD7',
         'border': '#DCDCD7', 'border-strong': '#B4B4AD',
@@ -136,6 +139,7 @@ PRESETS: dict[str, dict[str, str]] = {
         'bg-primary': '#070914', 'bg-secondary': '#0E1223', 'bg-card': '#13182D',
         'bg-input': '#0F1426', 'bg-button': '#1A203A', 'bg-button-hover': '#232B4A',
         'accent': '#A88BFF',
+        'motif-key': '#BDAAFF', 'motif-symbol': '#DACBFF', 'motif-panel': '#141629', 'motif-slot': '#3C3C57',
         'text-primary': '#EEF1FA', 'text-secondary': '#BCC5E0', 'text-muted': '#A6B1D0',
         'edge': '#8B97BC', 'rule': '#252D4B',
         'border': '#283152', 'border-strong': '#4A5680',
@@ -152,6 +156,7 @@ PRESETS: dict[str, dict[str, str]] = {
         'bg-primary': '#07100F', 'bg-secondary': '#0D1917', 'bg-card': '#11201D',
         'bg-input': '#0E1B19', 'bg-button': '#172925', 'bg-button-hover': '#203631',
         'accent': '#E2B44C',
+        'motif-key': '#EFCB80', 'motif-symbol': '#A3D79C', 'motif-panel': '#13251F', 'motif-slot': '#3B5246',
         'text-primary': '#EAF2EE', 'text-secondary': '#B6CBC3', 'text-muted': '#A1BBB1',
         'edge': '#84A398', 'rule': '#213630',
         'border': '#253B35', 'border-strong': '#45635A',
@@ -168,6 +173,7 @@ PRESETS: dict[str, dict[str, str]] = {
         'bg-primary': '#050C14', 'bg-secondary': '#0A1522', 'bg-card': '#0E1D2D',
         'bg-input': '#0B1826', 'bg-button': '#142639', 'bg-button-hover': '#1D3349',
         'accent': '#4ADEE8',
+        'motif-key': '#7AE0E5', 'motif-symbol': '#93EDEC', 'motif-panel': '#0C2433', 'motif-slot': '#305164',
         'text-primary': '#E8F2FA', 'text-secondary': '#B3CADC', 'text-muted': '#9DBAD0',
         'edge': '#82A2BC', 'rule': '#1E3347',
         'border': '#21384E', 'border-strong': '#41617E',
@@ -184,6 +190,7 @@ PRESETS: dict[str, dict[str, str]] = {
         'bg-primary': '#0F0A0A', 'bg-secondary': '#181110', 'bg-card': '#1F1615',
         'bg-input': '#191211', 'bg-button': '#281C1A', 'bg-button-hover': '#342422',
         'accent': '#F08B62',
+        'motif-key': '#FFAC77', 'motif-symbol': '#FFBA75', 'motif-panel': '#291C1B', 'motif-slot': '#58403B',
         'text-primary': '#F3EBE5', 'text-secondary': '#CCBCB3', 'text-muted': '#B9A79D',
         'edge': '#9F8A82', 'rule': '#342422',
         'border': '#382724', 'border-strong': '#5F4843',
@@ -200,6 +207,7 @@ PRESETS: dict[str, dict[str, str]] = {
         'bg-primary': '#F6F3EC', 'bg-secondary': '#FCFBF7', 'bg-card': '#FFFDF9',
         'bg-input': '#FFFDF9', 'bg-button': '#ECE6DA', 'bg-button-hover': '#E0D8C9',
         'accent': '#9B324D',
+        'motif-key': '#A23246', 'motif-symbol': '#AC3443', 'motif-panel': '#FDF6E9', 'motif-slot': '#D9CABB',
         'text-primary': '#221C18', 'text-secondary': '#4C423B', 'text-muted': '#5B5048',
         'edge': '#685C52', 'rule': '#DFD7C8',
         'border': '#DCD3C3', 'border-strong': '#B4A996',
@@ -216,6 +224,7 @@ PRESETS: dict[str, dict[str, str]] = {
         'bg-primary': '#EEF3F9', 'bg-secondary': '#F9FBFE', 'bg-card': '#FFFFFF',
         'bg-input': '#FFFFFF', 'bg-button': '#E2EAF4', 'bg-button-hover': '#D5E0EE',
         'accent': '#255FA6',
+        'motif-key': '#23599A', 'motif-symbol': '#23599A', 'motif-panel': '#F0F6FE', 'motif-slot': '#BFCEE2',
         'text-primary': '#15202B', 'text-secondary': '#3E4D5F', 'text-muted': '#4B5B6E',
         'edge': '#596A7E', 'rule': '#D3DDE9',
         'border': '#CFD9E6', 'border-strong': '#A4B4C7',
@@ -383,6 +392,10 @@ def resolve(preset_name: str | None = None,
             # 배지만 바뀌고 문구는 프리셋 색으로 남아 둘이 따로 논다.
             if key.startswith('state-'):
                 colors[f'{key}-fg'] = readable_text(colors[key], colors['bg-button-hover'])
+            elif key == 'accent' and colors['surface'] != 'flat':
+                # 작은 조작부는 사용자가 고른 색을 존중하면서 밝은/어두운 배경에서 식별돼야 한다.
+                ink = readable_text(colors[key], colors['bg-button-hover'])
+                colors['motif-key'] = colors['motif-symbol'] = ink
     colors.update(derive_accent(colors['accent'], colors['mode']))
     return colors
 

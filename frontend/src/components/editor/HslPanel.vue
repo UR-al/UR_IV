@@ -19,7 +19,7 @@
         <span>색조 (Hue)</span>
         <span class="ed-slider-val" title="더블클릭 초기화" @dblclick="setChannel('h', 0)">{{ current.h }}°</span>
       </div>
-      <input type="range" min="-30" max="30" :value="current.h" class="modern-slider" @input="onInput('h', $event)" />
+      <input type="range" v-motif-range min="-30" max="30" :value="current.h" class="modern-slider" @input="onInput('h', $event)" />
     </div>
 
     <div class="ed-slider">
@@ -27,7 +27,7 @@
         <span>채도 (Saturation)</span>
         <span class="ed-slider-val" title="더블클릭 초기화" @dblclick="setChannel('s', 0)">{{ current.s }}</span>
       </div>
-      <input type="range" min="-100" max="100" :value="current.s" class="modern-slider" @input="onInput('s', $event)" />
+      <input type="range" v-motif-range min="-100" max="100" :value="current.s" class="modern-slider" @input="onInput('s', $event)" />
     </div>
 
     <div class="ed-slider">
@@ -35,7 +35,7 @@
         <span>명도 (Lightness)</span>
         <span class="ed-slider-val" title="더블클릭 초기화" @dblclick="setChannel('l', 0)">{{ current.l }}</span>
       </div>
-      <input type="range" min="-100" max="100" :value="current.l" class="modern-slider" @input="onInput('l', $event)" />
+      <input type="range" v-motif-range min="-100" max="100" :value="current.l" class="modern-slider" @input="onInput('l', $event)" />
     </div>
 
     <div class="btn-row">
@@ -46,6 +46,7 @@
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../../theme/controls/motifRange'
 import { computed, reactive, ref } from 'vue'
 
 export interface HslBandValue { h: number; s: number; l: number }

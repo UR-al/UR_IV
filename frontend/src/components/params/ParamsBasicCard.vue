@@ -23,7 +23,7 @@
       <div v-if="highResEnabled" class="hr-preview">
         <div class="hr-row">
           <span class="hr-label">배율</span>
-          <input type="range" min="1.1" max="2.5" step="0.05" v-model.number="highResFactor"
+          <input type="range" v-motif-range min="1.1" max="2.5" step="0.05" v-model.number="highResFactor"
             class="hr-slider" />
           <span class="hr-val">{{ highResFactor.toFixed(2) }}×</span>
         </div>
@@ -75,6 +75,7 @@
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../../theme/controls/motifRange'
 /**
  * 파라미터 열 — 기본 카드(해상도 · 랜덤/자동/고해상도 · 샘플러 · 스텝/CFG/Shift/Seed).
  * App.vue 에서 추출(App.vue 분할 ④). 고해상도·랜덤 해상도 상태의 주인은 App(부팅 복원·로드 시점을

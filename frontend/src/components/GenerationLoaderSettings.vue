@@ -43,7 +43,7 @@
             :aria-label="playing ? '미리보기 일시 정지' : '미리보기 재생'">
             <Icon :name="playing ? 'pause' : 'play'" size="15" />
           </button>
-          <input aria-label="미리보기 스텝" type="range" min="0" max="30" step="1" :value="demoStep"
+          <input aria-label="미리보기 스텝" type="range" v-motif-range min="0" max="30" step="1" :value="demoStep"
             @input="scrub" />
           <output>{{ demoStep }} / 30</output>
         </div>
@@ -54,6 +54,7 @@
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../theme/controls/motifRange'
 import { onActivated, onBeforeUnmount, onDeactivated, ref, watch } from 'vue'
 import { ARTWORK_SURFACE_IDS, type ArtworkSurfaceId } from '../theme/artworkAssets'
 import { setTheme } from '../theme/applyTheme'

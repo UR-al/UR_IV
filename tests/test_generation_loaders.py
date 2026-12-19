@@ -26,6 +26,7 @@ class LoaderStartTests(unittest.TestCase):
         from ui.vue_bridge import VueBridge
         bridge = VueBridge()
         bridge.set_action_handler(_PrefsHost(bridge).handle)
+        preview = {'size': 122, 'inset': 14, 'zoom': 160, 'seed': False, 'hover': True}
         options = {'cosmos': {'full': 'B', 'compact': 'A'}, 'abyssal': {'full': 'A', 'compact': 'B'}}
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'ui_prefs.json'
@@ -35,8 +36,10 @@ class LoaderStartTests(unittest.TestCase):
                     patch('core.forge_output_policy.update_forge_save_outputs_from_prefs'), \
                     patch('core.forge_override_settings.update_forge_option_overrides_from_prefs'):
                 bridge.onAction('save_ui_prefs', json.dumps({'themeGenerationLoaders': options}))
+                bridge.onAction('save_ui_prefs', json.dumps({'studioPreview': preview}))
                 bridge.onAction('save_ui_prefs', '{"theme": "glacier"}')
                 restored = json.loads(VueBridge().getInitialConfig())['uiPrefs']
+                self.assertEqual(restored['studioPreview'], preview)
                 self.assertEqual(restored['themeGenerationLoaders'], options)
                 self.assertEqual(restored['themeMenuOptions'], {'speed': 75})
                 self.assertEqual(restored['theme'], 'glacier')

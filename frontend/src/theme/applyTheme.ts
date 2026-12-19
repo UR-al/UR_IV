@@ -274,6 +274,8 @@ export function resolveTheme(preset?: string, overrides?: Record<string, string>
     // 배지만 바뀌고 문구는 프리셋 색으로 남아 둘이 따로 논다.
     if (key.startsWith('state-')) {
       colors[`${key}-fg`] = readableText(colors[key], colors['bg-button-hover'])
+    } else if (key === 'accent' && colors.surface !== 'flat') {
+      colors['motif-key'] = colors['motif-symbol'] = readableText(colors[key], colors['bg-button-hover'])
     }
   }
   return { ...colors, ...deriveAccent(colors.accent, colors.mode) }

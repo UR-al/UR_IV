@@ -51,7 +51,7 @@
         <span class="pe-weight-label">가중치</span>
         <button class="pe-icon" title="가중치 0.05 낮추기" aria-label="가중치 0.05 낮추기"
           :disabled="selected.weight <= minimum" @click="setWeight(selected.weight-.05)"><Icon name="minus" /></button>
-        <input type="range" :min="minimum" :max="maximum" step=".05" :value="draft ?? selected.weight"
+        <input type="range" v-motif-range :min="minimum" :max="maximum" step=".05" :value="draft ?? selected.weight"
           :aria-label="selected.label + ' 가중치'" @input="draft=($event.target as HTMLInputElement).valueAsNumber"
           @change="setWeight(($event.target as HTMLInputElement).valueAsNumber)" @pointercancel="draft=undefined" />
         <button class="pe-icon" title="가중치 0.05 높이기" aria-label="가중치 0.05 높이기"
@@ -84,6 +84,7 @@
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../../theme/controls/motifRange'
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { LEFT_WIDTH_DEFAULT, LEFT_WIDTH_MAX, useWorkspacePanels } from '../../composables/useWorkspacePanels'
 import { atWeight, displayWeight, editPrompt, partAt, parsePrompt, type PromptEdit } from '../../utils/promptEditor'

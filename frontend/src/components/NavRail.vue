@@ -625,6 +625,7 @@ function selectWorkspace(name: string, section?: NavSection) {
   const tab = tabByName.get(name)
   if (!tab) return
   if (name !== currentTab.value) switchTo(tab)
+  else if (!section && ['t2i', 'i2i', 'inpaint'].includes(name)) emit('workspace-page', 'image')
   if (section) goSection(section)
 }
 
@@ -689,6 +690,7 @@ const visibleGroups = computed(() => {
 // ── 전환 ───────────────────────────────────────────────────────────────
 const emit = defineEmits<{
   'tab-changed': [name: string]
+  'workspace-page': [page: 'prompt' | 'params' | 'image']
 }>()
 
 function switchTo(tab: RailTab) {
@@ -727,6 +729,10 @@ function isSectionOpen(section: NavSection): boolean {
 
 function goSection(section: NavSection) {
   setViewMode(section.scope, section.mode)
+  // On small screens a different page may cover the already selected mode.
+  if (section.scope === 'panel' && (section.mode === 'params' || section.mode === 'prompt')) {
+    emit('workspace-page', section.mode)
+  }
 }
 
 /**
@@ -749,7 +755,20 @@ function badgeText(section: NavSection): string {
 
 // ── 접기 ───────────────────────────────────────────────────────────────
 const COLLAPSE_KEY = 'navRailCollapsed'
-const collapsed = ref(readCollapsed())
+const desktopCollapsed = ref(readCollapsed())
+// 작은 창에서 설정과 갤러리가 가려지지 않도록 아이콘 레일로 시작한다.
+// 작업실의 전용 메뉴와 데스크톱에 저장한 펼침 상태는 유지한다.
+const narrowRail = window.matchMedia?.('(max-width: 780px)')
+const narrow = ref(!!narrowRail?.matches)
+const expandedHere = ref(false)
+const useCompactRail = computed(() => narrow.value && !isWorkspaceArc.value)
+const collapsed = computed(() => useCompactRail.value ? !expandedHere.value : desktopCollapsed.value)
+function resizeRail() {
+  narrow.value = !!narrowRail?.matches
+  expandedHere.value = false
+  hideTip()
+}
+watch(currentTab, () => { expandedHere.value = false })
 
 // The same navigation can be announced by the router and by the desktop
 // bridge. Animate the committed hub → workspace change once, never a remount.
@@ -794,9 +813,13 @@ function toggleCollapsed() {
   collapseAnimating.value = true
   if (collapseAnimTimer) clearTimeout(collapseAnimTimer)
   collapseAnimTimer = setTimeout(() => { collapseAnimating.value = false; collapseAnimTimer = null }, COLLAPSE_ANIM_MS)
-  collapsed.value = !collapsed.value
   hideTip()
-  try { window.localStorage.setItem(COLLAPSE_KEY, collapsed.value ? '1' : '0') } catch {}
+  if (useCompactRail.value) {
+    expandedHere.value = !expandedHere.value
+    return
+  }
+  desktopCollapsed.value = !desktopCollapsed.value
+  try { window.localStorage.setItem(COLLAPSE_KEY, desktopCollapsed.value ? '1' : '0') } catch {}
 }
 
 // ── 이름표 ─────────────────────────────────────────────────────────────
@@ -811,6 +834,7 @@ function showTip(label: string, event: Event) {
 function hideTip() { tip.value = null }
 
 onMounted(() => {
+  narrowRail?.addEventListener?.('change', resizeRail)
   themeState.value = getThemeState()
   unsubTheme = subscribeTheme((next) => { themeState.value = next })
   window.addEventListener('storage', _onStorageEvent)
@@ -818,6 +842,7 @@ onMounted(() => {
   window.addEventListener('navRailNavigate', _onNavigate)
 })
 onUnmounted(() => {
+  narrowRail?.removeEventListener?.('change', resizeRail)
   unsubTheme?.()
   unsubTheme = null
   window.removeEventListener('storage', _onStorageEvent)

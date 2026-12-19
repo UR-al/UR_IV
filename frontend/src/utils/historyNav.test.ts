@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { edgeHistoryIndex, historyPageOf, historyPageSlice, stepHistoryIndex } from './historyNav'
+import { edgeHistoryIndex, historyGrid, historyPageOf, historyPageSlice, resizeHistoryPage, stepHistoryIndex } from './historyNav'
 
 const LIST = ['a', 'b', 'c', 'd']
 
@@ -28,6 +28,20 @@ describe('edgeHistoryIndex', () => {
 })
 
 describe('paging', () => {
+  it('counts full squares only, including the gap between neighbouring cards', () => {
+    expect(historyGrid(144, 220, 68)).toEqual({ columns: 2, perPage: 6 })
+    expect(historyGrid(143.95, 219.99, 68)).toEqual({ columns: 1, perPage: 2 })
+    expect(historyGrid(0, 0, 136)).toEqual({ columns: 1, perPage: 1 })
+  })
+
+  it('anchors an on-page selection but keeps the browsing position if selection is elsewhere', () => {
+    expect(resizeHistoryPage(2, 14, 5, 97, 31)).toBe(6)
+    expect(resizeHistoryPage(2, 14, 5, 97, 4)).toBe(5)
+    expect(resizeHistoryPage(2, 14, 5, 97, 42)).toBe(5)
+    expect(resizeHistoryPage(2, 14, 5, 8, -1)).toBe(1)
+    expect(resizeHistoryPage(2, 14, 5, 0, -1)).toBe(0)
+  })
+
   it('finds the page of an index and slices a page', () => {
     expect(historyPageOf(0, 5)).toBe(0)
     expect(historyPageOf(4, 5)).toBe(0)

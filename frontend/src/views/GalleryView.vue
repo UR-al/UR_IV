@@ -34,7 +34,7 @@
         <!-- 썸네일 크기 슬라이더 -->
         <div class="thumb-size-ctl" :title="`썸네일 크기: ${thumbSize}px`">
           <span class="thumb-icon-small">▫</span>
-          <input type="range" v-model.number="thumbSize" min="100" max="380" step="20" class="thumb-slider" />
+          <input type="range" v-motif-range v-model.number="thumbSize" min="100" max="380" step="20" class="thumb-slider" />
           <span class="thumb-icon-large">▪</span>
           <span class="thumb-size-val">{{ thumbSize }}px</span>
         </div>
@@ -292,6 +292,7 @@
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../theme/controls/motifRange'
 import { computed, ref, watch, onActivated, onDeactivated, onMounted, onUnmounted } from 'vue'
 import UnsavedChangesDialog from '../components/UnsavedChangesDialog.vue'
 import { getBackend, onBackendEvent } from '../bridge.js'

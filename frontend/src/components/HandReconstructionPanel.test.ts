@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as Vue from 'vue'
+import * as motifRange from '../theme/controls/motifRange'
 import { createRenderer, h, nextTick, ref, type App } from 'vue'
 import { parse, compileScript } from '@vue/compiler-sfc'
 import ts from 'typescript'
@@ -18,6 +19,7 @@ const code = ts.transpileModule(script.content, { compilerOptions: { module: ts.
 const compiled: { default?: any } = {}
 new Function('require', 'exports', code)((name: string) => {
   if (name === 'vue') return Vue
+  if (name === '../theme/controls/motifRange') return motifRange
   if (name === '../bridge.js') return hostBridge
   if (name === '../stores/widgetStore.js') return widgetStore
   if (name === '../utils/media.js') return media

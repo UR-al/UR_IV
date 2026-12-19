@@ -57,7 +57,8 @@ export function useHistoryTrash(deps: HistoryTrashDeps) {
   const active = shallowRef<PendingRequest | null>(null)
   const undoStack = ref<UndoEntry[]>([])
   const requestPrefix = `history-trash:${requestNonce()}:`
-  const pageSize = Math.max(1, Math.floor(deps.perPage) || 1)
+  // A theme, thumbnail size or viewport change can happen during a trash/restore request.
+  const pageSize = () => Math.max(1, Math.floor(deps.perPage) || 1)
   const timeoutMs = Number.isFinite(deps.timeoutMs) && Number(deps.timeoutMs) > 0 ? Number(deps.timeoutMs) : 30_000
   // 타임아웃은 연결 실패의 증거가 아니므로 늦은 성공 결과도 받아야 한다.
   // 무한 연결 단절 중 메모리가 커지지 않도록 최근 미해결 요청만 보존한다.
@@ -167,11 +168,11 @@ export function useHistoryTrash(deps: HistoryTrashDeps) {
     deps.history.value = next.history
     const selectionChanged = next.current !== deps.current.value
     deps.current.value = next.current
-    const maxPage = Math.max(0, Math.ceil(next.history.length / pageSize) - 1)
+    const maxPage = Math.max(0, Math.ceil(next.history.length / pageSize()) - 1)
     deps.page.value = Math.max(0, Math.min(deps.page.value, maxPage))
     if (selectionChanged) {
       const index = next.history.findIndex(item => isSameImagePath(item, next.current))
-      deps.page.value = index < 0 ? 0 : Math.floor(index / pageSize)
+      deps.page.value = index < 0 ? 0 : Math.floor(index / pageSize())
       deps.onSelection(next.current)
     }
     deps.onChanged?.()
@@ -185,7 +186,7 @@ export function useHistoryTrash(deps: HistoryTrashDeps) {
     if (!request && !data.request_id.startsWith(requestPrefix)) {
       if (externalTrash.restore(data, deps.history.value)) {
         const index = deps.history.value.findIndex(p => isSameImagePath(p, deps.current.value))
-        if (index >= 0) deps.page.value = Math.floor(index / pageSize)
+        if (index >= 0) deps.page.value = Math.floor(index / pageSize())
       }
       return
     }
@@ -217,7 +218,7 @@ export function useHistoryTrash(deps: HistoryTrashDeps) {
     }
     const selected = list[index]
     deps.current.value = selected
-    deps.page.value = Math.floor(index / pageSize)
+    deps.page.value = Math.floor(index / pageSize())
     deps.onSelection(selected)
     deps.onChanged?.()
   }

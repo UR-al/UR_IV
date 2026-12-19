@@ -13,6 +13,7 @@
  * 둘 다 이 표 하나를 쓴다.
  */
 import { normalizePreviewThumbWidth } from '../composables/useHistoryThumbs'
+import { normalizePreview } from '../theme/controls/previewOptions'
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem'>
 
@@ -48,6 +49,8 @@ export const HISTORY_JUMP_MODIFIERS = ['shiftKey', 'ctrlKey', 'altKey'] as const
 export const PREF_MIRRORS: readonly PrefMirror[] = [
   { pref: 'tagBlockMode', storageKey: 'tagBlockMode', encode: bool },
   { pref: 'galleryShowMetadata', storageKey: 'galleryShowMetadata', encode: bool },
+  { pref: 'studioPreview', storageKey: 'studioPreview', encode: value =>
+    value && typeof value === 'object' && !Array.isArray(value) ? JSON.stringify(normalizePreview(value)) : null },
   { pref: 'autoAddCopyright', storageKey: 'autoAddCopyright', encode: bool },
   { pref: 'historyJumpModifier', storageKey: 'historyJumpModifier', encode: oneOf(HISTORY_JUMP_MODIFIERS) },
   { pref: 'historyBlinkSelected', storageKey: 'historyBlinkSelected', encode: bool },

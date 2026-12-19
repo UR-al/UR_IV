@@ -44,7 +44,7 @@
         <div class="mix-row">
           <label class="mix-label" title="그룹 전체 강도 상한 (1.0 = LoRA 하나 100% 크기, 1.5 = 더 강하게 섞기)">상한</label>
           <input
-            type="range"
+            type="range" v-motif-range
             :min="MIX_LIMIT_MIN"
             :max="MIX_LIMIT_MAX"
             step="0.05"
@@ -187,6 +187,7 @@
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../../theme/controls/motifRange'
 import { computed, type PropType } from 'vue'
 import ToggleSwitch from '../ToggleSwitch.vue'
 import type { LoraEntry } from '../../types/bridge'

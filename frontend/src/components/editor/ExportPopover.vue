@@ -24,7 +24,7 @@
         <span class="ep-label">압축 품질</span>
         <span class="ep-val">{{ quality }}%</span>
       </div>
-      <input type="range" min="50" max="100" v-model.number="quality" class="ep-range" />
+      <input type="range" v-motif-range min="50" max="100" v-model.number="quality" class="ep-range" />
     </div>
 
     <label class="ep-check">
@@ -45,6 +45,7 @@
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../../theme/controls/motifRange'
 import { computed, ref, watch } from 'vue'
 import { vHostDialog } from '../../utils/hostDialogs'
 

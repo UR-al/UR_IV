@@ -201,7 +201,7 @@
           </label>
           <label class="cm-opt cm-opt-range">
             <span>온도 {{ chatOptions.temperature.toFixed(1) }}</span>
-            <input type="range" min="0" max="2" step="0.1" v-model.number="chatOptions.temperature" aria-describedby="chat-temperature-help" @change="saveChatOptions" />
+            <input type="range" v-motif-range min="0" max="2" step="0.1" v-model.number="chatOptions.temperature" aria-describedby="chat-temperature-help" @change="saveChatOptions" />
           </label>
           <span v-if="provider === 'ollama'" class="cm-opt-hint">답이 중간에 끊기면 답변 최대 토큰과 문맥 창을 확인하세요. 문맥 창이 클수록 VRAM을 더 사용합니다.</span>
         </div>
@@ -407,6 +407,7 @@
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../theme/controls/motifRange'
 /** 대화 탭과 도크는 세션·공급자·생성 옵션을 공유하고, 각 입력창은 자신의 초안과 첨부를 관리한다. */
 import { computed, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import { onBackendEvent } from '../bridge.js'

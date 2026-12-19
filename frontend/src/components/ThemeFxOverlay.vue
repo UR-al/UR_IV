@@ -156,6 +156,10 @@ function onPointerDown(event: PointerEvent) {
   const target = event.target as HTMLElement | null
   if (!target || typeof target.closest !== 'function') return
   const hit = target.closest(INTERACTIVE_SELECTOR)
+  if (hit?.matches('.motif-choice')) {
+    lastClickBurst = null
+    return
+  }
   // Keep feedback local to the map and leave the current dropdown value legible.
   if (!hit || hit.matches('.map-action, .map-mode, .map-title, .csel-display, .favorite-tap')) return
   // The selected ornament is the feedback on routes with an illustrated entrance.

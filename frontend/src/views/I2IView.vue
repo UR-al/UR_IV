@@ -56,7 +56,7 @@
           <template v-if="isKrea2">
             <label>아이덴티티 유지도</label>
             <div class="premium-slider krea-slider">
-              <input type="range" min="0.5" max="12" step="0.1" v-model.number="fidelity" />
+              <input type="range" v-motif-range min="0.5" max="12" step="0.1" v-model.number="fidelity" />
               <div class="slider-display">
                 <span class="val">{{ fidelity.toFixed(1) }}</span>
                 <span class="label">참조 강도</span>
@@ -67,7 +67,7 @@
           <template v-else>
             <label>디노이즈 강도</label>
             <div class="premium-slider">
-              <input type="range" min="0" max="1" step="0.01" v-model.number="denoising" />
+              <input type="range" v-motif-range min="0" max="1" step="0.01" v-model.number="denoising" />
               <div class="slider-display">
                 <span class="val">{{ denoising.toFixed(2) }}</span>
                 <span class="label">강도</span>
@@ -97,12 +97,12 @@
           <summary class="card-header">고급 설정</summary>
           <div class="input-group mt-12">
             <label>스텝</label>
-            <input type="range" min="1" :max="isKrea2 ? 80 : 100" v-model.number="activeSteps" class="modern-slider" />
+            <input type="range" v-motif-range min="1" :max="isKrea2 ? 80 : 100" v-model.number="activeSteps" class="modern-slider" />
             <div class="val-tag">{{ activeSteps }}</div>
           </div>
           <div class="input-group mt-12">
             <label>CFG</label>
-            <input type="range" min="1" :max="isKrea2 ? 10 : 20" step="0.5" v-model.number="activeCfg" class="modern-slider" />
+            <input type="range" v-motif-range min="1" :max="isKrea2 ? 10 : 20" step="0.5" v-model.number="activeCfg" class="modern-slider" />
             <div class="val-tag">{{ activeCfg }}</div>
           </div>
           <div class="input-group mt-12">
@@ -156,6 +156,7 @@
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../theme/controls/motifRange'
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { requestAction, getProperty, getValue } from '../stores/widgetStore.js'
 import { onBackendEvent } from '../bridge.js'

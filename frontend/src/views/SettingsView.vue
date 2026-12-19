@@ -895,9 +895,10 @@
 
         <!-- 5. Theme -->
         <div v-show="currentTab === 'theme'" data-settings-tab="theme" class="section-fade">
+          <StudioAppearance :active="currentTab === 'theme'" @select="selectThemePreset" />
           <div class="glass-card">
             <label>프리셋</label>
-            <p class="theme-note">고르면 바로 적용됩니다. 미리보기는 아래에서 직접 바꾼 색까지 반영한 실제 모습입니다.</p>
+            <p class="theme-note">테마와 미리보기 설정은 변경하면 자동 저장됩니다. 아트워크 테마의 썸네일 크기는 작업실 히스토리에, 여백·배율·잔광은 T2I 결과에 적용됩니다. 이미지 정보는 히스토리와 갤러리, 즐겨찾기의 확대 미리보기에서 볼 수 있습니다.</p>
 
             <div class="theme-group-title">기본 프리셋</div>
             <div class="theme-preset-grid">
@@ -1213,7 +1214,7 @@
                 <span>폰트 · 아이콘 · 패딩 비례 확대</span>
                 <span class="slider-value-chip">{{ Math.round(uiScale * 100) }}%</span>
               </div>
-              <input type="range" min="0.8" max="1.5" step="0.05" v-model.number="uiScale"
+              <input type="range" v-motif-range min="0.8" max="1.5" step="0.05" v-model.number="uiScale"
                 @input="onUiScaleChange()" @change="onUiScaleChange(true)" class="w-slider" />
               <div class="scale-presets">
                 <button v-for="p in [0.9, 1.0, 1.1, 1.2, 1.3]" :key="p"
@@ -1260,7 +1261,7 @@
                 <span>사이드 패널 너비</span>
                 <span class="slider-value-chip">{{ editorSidePanelWidth }}px</span>
               </div>
-              <input type="range" min="200" max="500" step="10" v-model.number="editorSidePanelWidth"
+              <input type="range" v-motif-range min="200" max="500" step="10" v-model.number="editorSidePanelWidth"
                 @input="onSidePanelWidthChange()" @change="onSidePanelWidthChange(true)" class="w-slider" />
             </div>
           </div>
@@ -1435,6 +1436,7 @@
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../theme/controls/motifRange'
 import { ref, reactive, computed, nextTick, onMounted, onUnmounted, onActivated, onDeactivated, watch } from 'vue'
 import { useTabDefaultsEditor } from '../composables/useTabDefaultsEditor'
 import { useWorkspaceFamily } from '../composables/useWorkspaceFamily'
@@ -1465,6 +1467,7 @@ import ComfyWorkflowControls from '../components/ComfyWorkflowControls.vue'
 import AiAssistInstructionsSettings from '../components/AiAssistInstructionsSettings.vue'
 import MenuControls from '../components/workspace/menu/MenuControls.vue'
 import GenerationLoaderSettings from '../components/GenerationLoaderSettings.vue'
+import StudioAppearance from '../theme/controls/StudioAppearance.vue'
 import { DEFAULT_PRESET, EDITABLE_KEYS, PRESETS, PRESET_IDS, type EditableKey } from '../theme/presets'
 import {
   getThemeState,
@@ -1472,6 +1475,7 @@ import {
   reconcileTheme,
   resolveTheme,
   setTheme,
+  subscribeTheme,
   type ThemePersistPayload,
 } from '../theme/applyTheme'
 import { getArtworkUrl } from '../theme/artworkAssets'
@@ -3073,6 +3077,8 @@ const themeBgAnimationEnabled = ref<boolean>(getThemeState().bgAnimationEnabled)
 const themeMenuEnabled = ref(getThemeState().menuEnabled)
 const themeUiMotionEnabled = ref<boolean>(getThemeState().uiMotionEnabled)
 const themeCelebrationEnabled = ref<boolean>(getThemeState().celebrationEnabled)
+// 작업실의 빠른 선택창에서 바꿔도 keep-alive 된 테마 카드와 배경 설정을 동기화한다.
+onUnmounted(subscribeTheme(syncThemeState))
 
 /** setTheme 이 걸러낸 결과를 되읽는다 — 화면이 실제 적용값과 어긋나지 않게. */
 function syncThemeState() {
@@ -3155,41 +3161,32 @@ function themeColor(key: EditableKey): string {
 function selectThemePreset(id: string) {
   // 덮어쓰기는 일부러 유지한다 — 고른 강조색이 프리셋 전환으로 사라지면 놀란다.
   setTheme({ preset: id }, persistTheme)
-  syncThemeState()
 }
 function setThemeArtworkEnabled(value: boolean) {
   setTheme({ artworkEnabled: value }, persistTheme)
-  syncThemeState()
 }
 function setThemeBgAnimationEnabled(value: boolean) {
   setTheme({ bgAnimationEnabled: value }, persistTheme)
-  syncThemeState()
 }
 function setThemeMenuEnabled(value: boolean) {
   setTheme({ menuEnabled: value }, persistTheme)
-  syncThemeState()
 }
 function setThemeUiMotionEnabled(value: boolean) {
   setTheme({ uiMotionEnabled: value }, persistTheme)
-  syncThemeState()
 }
 function setThemeCelebrationEnabled(value: boolean) {
   setTheme({ celebrationEnabled: value }, persistTheme)
-  syncThemeState()
 }
 function setThemeColor(key: EditableKey, value: string) {
   setTheme({ overrides: { ...themeOverrides.value, [key]: value } }, persistTheme)
-  syncThemeState()
 }
 function resetThemeColor(key: EditableKey) {
   const next = { ...themeOverrides.value }
   delete next[key]
   setTheme({ overrides: next }, persistTheme)
-  syncThemeState()
 }
 function resetThemeOverrides() {
   setTheme({ overrides: {} }, persistTheme)
-  syncThemeState()
   requestAction('show_toast', { type: 'success', msg: '직접 바꾼 색을 모두 프리셋 기본값으로 되돌렸습니다' })
 }
 

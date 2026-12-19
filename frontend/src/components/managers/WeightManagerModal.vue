@@ -9,7 +9,7 @@
       <div class="wm-body">
         <div v-for="(w, i) in globalWeights" :key="weightRowKey(w)" class="wm-row">
           <input v-model="w.tag" placeholder="태그명..." class="wm-tag-input" />
-          <input type="range" min="50" max="200" v-model.number="w.weight" class="wm-slider" />
+          <input type="range" v-motif-range min="50" max="200" v-model.number="w.weight" class="wm-slider" />
           <span class="wm-val">{{ (w.weight / 100).toFixed(2) }}</span>
           <button class="wm-rm" @click="removeWeightRow(i)" title="가중치 삭제" aria-label="가중치 삭제"><Icon name="close" /></button>
         </div>
@@ -23,6 +23,7 @@
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../../theme/controls/motifRange'
 /**
  * 글로벌 태그 가중치 모달 — 표시만 한다. 목록은 composables/useGlobalWeights.ts(모듈 싱글턴):
  * 생성 경로가 모달이 닫혀 있어도 같은 목록을 적용한다. App.vue 가 `<transition name="fade">` 안에서 연다.

@@ -40,7 +40,7 @@
               <label for="region-caption">영역 캡션</label>
               <textarea id="region-caption" :value="selectedBox.caption" rows="2" placeholder="비워두면 전체 프롬프트 사용" @change="updateRegion('caption', $event)" />
               <label for="region-strength">영역 Denoising · {{ selectedBox.denoise.toFixed(2) }}</label>
-              <input id="region-strength" type="range" min="0" max="1" step="0.01" :value="selectedBox.denoise" @change="updateRegion('denoise', $event)" />
+              <input id="region-strength" type="range" v-motif-range min="0" max="1" step="0.01" :value="selectedBox.denoise" @change="updateRegion('denoise', $event)" />
             </template>
             <button class="act-btn" @click="removeRegion">선택 박스 삭제</button>
           </template>
@@ -81,7 +81,7 @@
         <div class="glass-card">
           <label>브러시 크기</label>
           <div class="slider-row">
-            <input type="range" min="3" max="200" v-model.number="brushSize" />
+            <input type="range" v-motif-range min="3" max="200" v-model.number="brushSize" />
             <span class="slider-val">{{ brushSize }}px</span>
           </div>
         </div>
@@ -89,7 +89,7 @@
         <div class="glass-card">
           <label>Denoising</label>
           <div class="slider-row">
-            <input type="range" min="0" max="1" step="0.01" v-model.number="denoising" />
+            <input type="range" v-motif-range min="0" max="1" step="0.01" v-model.number="denoising" />
             <span class="slider-val">{{ denoising.toFixed(2) }}</span>
           </div>
         </div>
@@ -107,13 +107,13 @@
           <CustomSelect v-model="inpaintAreaLabel" :options="inpaintAreas" placeholder="인페인트 범위" class="mt-6" />
           <label class="mt-6">마스크 블러</label>
           <div class="slider-row">
-            <input type="range" min="0" max="64" v-model.number="maskBlur" />
+            <input type="range" v-motif-range min="0" max="64" v-model.number="maskBlur" />
             <span class="slider-val">{{ maskBlur }}px</span>
           </div>
           <template v-if="inpaintArea === 1">
             <label class="mt-6">마스크 영역 여백</label>
             <div class="slider-row">
-              <input type="range" min="0" max="256" step="4" v-model.number="padding" />
+              <input type="range" v-motif-range min="0" max="256" step="4" v-model.number="padding" />
               <span class="slider-val">{{ padding }}px</span>
             </div>
           </template>
@@ -123,12 +123,12 @@
           <summary class="card-header">고급 설정</summary>
           <label class="mt-6">스텝</label>
           <div class="slider-row">
-            <input type="range" min="1" max="150" v-model.number="steps" />
+            <input type="range" v-motif-range min="1" max="150" v-model.number="steps" />
             <span class="slider-val">{{ steps }}</span>
           </div>
           <label class="mt-6">CFG</label>
           <div class="slider-row">
-            <input type="range" min="1" max="30" step="0.5" v-model.number="cfg" />
+            <input type="range" v-motif-range min="1" max="30" step="0.5" v-model.number="cfg" />
             <span class="slider-val">{{ cfg }}</span>
           </div>
           <label class="mt-6">Seed (−1 = 랜덤)</label>
@@ -184,6 +184,7 @@
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../theme/controls/motifRange'
 import { ref, computed, watch, nextTick, onActivated, onDeactivated, onMounted, onUnmounted } from 'vue'
 import EditorToolbar from '../components/editor/EditorToolbar.vue'
 import { INPAINT_TOOLS, toolById, toolByKey } from '../utils/editorTools'

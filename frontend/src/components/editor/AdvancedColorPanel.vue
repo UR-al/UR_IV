@@ -25,7 +25,7 @@
         <span>블랙 포인트</span>
         <span class="ed-slider-val" title="더블클릭 초기화" @dblclick="blackPoint = 0">{{ blackPoint }}</span>
       </div>
-      <input type="range" :min="0" :max="255" v-model.number="blackPoint" class="modern-slider" />
+      <input type="range" v-motif-range :min="0" :max="255" v-model.number="blackPoint" class="modern-slider" />
     </div>
 
     <div class="ed-slider">
@@ -33,7 +33,7 @@
         <span>화이트 포인트</span>
         <span class="ed-slider-val" title="더블클릭 초기화" @dblclick="whitePoint = 255">{{ whitePoint }}</span>
       </div>
-      <input type="range" :min="0" :max="255" v-model.number="whitePoint" class="modern-slider" />
+      <input type="range" v-motif-range :min="0" :max="255" v-model.number="whitePoint" class="modern-slider" />
     </div>
 
     <div class="ed-slider">
@@ -41,7 +41,7 @@
         <span>감마</span>
         <span class="ed-slider-val" title="더블클릭 초기화" @dblclick="gamma = 10">{{ (gamma / 10).toFixed(1) }}</span>
       </div>
-      <input type="range" :min="1" :max="30" v-model.number="gamma" class="modern-slider" />
+      <input type="range" v-motif-range :min="1" :max="30" v-model.number="gamma" class="modern-slider" />
     </div>
 
     <div class="divider" />
@@ -52,7 +52,7 @@
         <span>색온도</span>
         <span class="ed-slider-val" title="더블클릭 초기화" @dblclick="temperature = 0">{{ temperature }}</span>
       </div>
-      <input type="range" :min="-100" :max="100" v-model.number="temperature" class="modern-slider" />
+      <input type="range" v-motif-range :min="-100" :max="100" v-model.number="temperature" class="modern-slider" />
     </div>
 
     <div class="ed-slider">
@@ -60,7 +60,7 @@
         <span>틴트</span>
         <span class="ed-slider-val" title="더블클릭 초기화" @dblclick="tint = 0">{{ tint }}</span>
       </div>
-      <input type="range" :min="-100" :max="100" v-model.number="tint" class="modern-slider" />
+      <input type="range" v-motif-range :min="-100" :max="100" v-model.number="tint" class="modern-slider" />
     </div>
 
     <div class="btn-row">
@@ -71,6 +71,7 @@
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../../theme/controls/motifRange'
 import { ref, watch } from 'vue'
 import HistogramChart from './HistogramChart.vue'
 import CurvesEditor from './CurvesEditor.vue'

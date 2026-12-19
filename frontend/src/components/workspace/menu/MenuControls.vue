@@ -7,6 +7,7 @@
       <Icon :name="open ? 'chevron-down' : 'chevron-up'" size="13" />
     </button>
     <div v-if="skin && (open || !compact)" :id="id" class="menu-options" role="group" aria-label="작업 메뉴 설정">
+      <MotifPicker v-if="compact" compact :paused="paused" @select="chooseSkin" />
       <strong v-if="compact">{{ headline[skin] }}</strong>
       <div class="menu-line">
         <span data-setting-label data-keywords="테마 자동 공전 유성 해파리 숲길 등불 매화 설릉 허브 카드 작업실 진입 전환 효과">메뉴 움직임</span>
@@ -25,7 +26,7 @@
       </div>
       <label class="menu-speed">
         <span>흐름 속도</span><output>{{ draft }}%</output>
-        <input type="range" min="50" max="150" step="5" aria-label="움직임 속도"
+        <input type="range" v-motif-range min="50" max="150" step="5" aria-label="움직임 속도"
           :disabled="blocked || !options.motion" :value="draft" @input="draft = Number(($event.target as HTMLInputElement).value)"
           @change="save({ speed: draft })" @keydown="handleRange" />
       </label>
@@ -38,8 +39,10 @@
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../../../theme/controls/motifRange'
 import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import ToggleSwitch from '../../ToggleSwitch.vue'
+import MotifPicker from '../../../theme/controls/MotifPicker.vue'
 import { getSurfaceForPreset, getThemeState, setTheme, subscribeTheme } from '../../../theme/applyTheme'
 import { isArtworkSurface, type ArtworkSurfaceId } from '../../../theme/artworkAssets'
 import { menuNames, type MenuOptions } from '../../../theme/menuOptions'
@@ -67,6 +70,9 @@ let unsubscribe: (() => void) | undefined
 
 function save(change: Partial<MenuOptions>) {
   setTheme({ menuOptions: { ...options.value, ...change } }, payload => requestAction('save_ui_prefs', payload))
+}
+function chooseSkin(preset: ArtworkSurfaceId) {
+  setTheme({ preset }, payload => requestAction('save_ui_prefs', payload))
 }
 function saveNames(enabled: boolean) {
   if (skin.value) save({ names: { ...options.value.names, [skin.value]: enabled } })
@@ -143,12 +149,16 @@ onBeforeUnmount(() => {
   display: grid;
   gap: 4px;
   width: 216px;
+  background: var(--motif-panel);
+  border-color: var(--iv-outline);
+  border-radius: var(--iv-radius);
   font-size: 12px;
   box-shadow: 0 6px 26px color-mix(in srgb, var(--bg-primary) 48%, transparent);
   max-height: calc(100vh - 100px);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+.compact .motif-picker { margin: -12px -16px 6px; }
 .menu-options strong { color: var(--text-primary); margin-bottom: 3px; font-size: 13px; }
 .menu-line, .menu-speed { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; }
 .menu-speed { flex: 1; flex-wrap: wrap; gap: 4px; min-width: 145px; margin: 0; }

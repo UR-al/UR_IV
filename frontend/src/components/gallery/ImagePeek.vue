@@ -5,10 +5,11 @@
         <img :key="path" :src="thumbnailUrl(path, 640, mediaVersion(path))" alt="" decoding="async"
           @error="fallbackToOriginal($event.target, withUrlVersion(mediaUrl(path), mediaVersion(path)))" />
         <div class="peek-info">
-          <strong>{{ filenameOf(path) }}</strong>
+          <strong>{{ path.startsWith('data:') ? '미리보기' : filenameOf(path) }}</strong>
           <div v-if="summary">{{ summary }}</div>
-          <div v-if="fields.lora" class="peek-lora">LoRA · {{ fields.lora }}</div>
-          <p v-if="info?.prompt">{{ info.prompt }}</p>
+          <div v-if="skin && studioPreview.model && fields.model">{{ fields.model }}</div>
+          <div v-if="options.settings && fields.lora" class="peek-lora">LoRA · {{ fields.lora }}</div>
+          <p v-if="options.prompt && info?.prompt">{{ info.prompt }}</p>
         </div>
       </aside>
     </transition>
@@ -23,13 +24,24 @@ import { fallbackToOriginal } from '../../utils/thumbFallback'
 import { filenameOf, isImage } from '../../utils/mediaKind'
 import { appModalStack } from '../../utils/modalStack'
 import { metadataFields, readGalleryMetadata, type PictureInfo } from '../../utils/galleryMetadata'
+import { studioPreview } from '../../composables/uiPrefs'
+import { useGenerationTheme } from '../../composables/useGenerationTheme'
+import { previewSummary } from '../../theme/controls/previewOptions'
 
 const path = ref('')
 const placement = ref({})
 const info = shallowRef<PictureInfo | null>(null)
 const fields = computed(() => metadataFields(info.value))
-const summary = computed(() => [fields.value.model, info.value?.size !== '—' && info.value?.size,
-  fields.value.seed && '시드 ' + fields.value.seed].filter(Boolean).join(' · '))
+const { skin } = useGenerationTheme()
+const options = computed(() => skin.value ? studioPreview.value : { prompt: true, settings: true })
+const summary = computed(() => {
+  const size = info.value?.size !== '—' && info.value?.size
+  if (skin.value) {
+    const { seed, steps, cfg } = fields.value
+    return [size, previewSummary(studioPreview.value, { seed, steps, cfg })].filter(Boolean).join(' · ')
+  }
+  return [fields.value.model, size, fields.value.seed && '시드 ' + fields.value.seed].filter(Boolean).join(' · ')
+})
 let timer: ReturnType<typeof setTimeout> | undefined
 let epoch = 0
 const dismissEvents = ['scroll', 'resize', 'blur', 'keydown', 'pointerdown', 'dragstart', 'contextmenu']
@@ -56,10 +68,11 @@ function schedule(event: PointerEvent, item: string) {
     const gap = 14 * zoom
     const free = Math.max(box.left, innerWidth - box.right) - gap * 2
     const w = Math.min(342 * zoom, free)
-    const h = Math.min(w, innerHeight - 160 * zoom)
+    const textSpace = skin.value && studioPreview.value.model ? 184 : 160
+    const h = Math.min(w, innerHeight - textSpace * zoom)
     if (w < 210 * zoom || h < 116 * zoom) return hide()
     const x = innerWidth - box.right > box.left ? box.right + gap : box.left - gap - w
-    const y = Math.max(gap, Math.min(box.top + (box.height - h - 108 * zoom) / 2, innerHeight - h - 158 * zoom))
+    const y = Math.max(gap, Math.min(box.top + (box.height - h - 108 * zoom) / 2, innerHeight - h - textSpace * zoom))
     placement.value = { left: x / zoom + 'px', top: y / zoom + 'px', width: w / zoom + 'px', '--peek-height': h / zoom + 'px' }
     info.value = null
     path.value = item
@@ -80,7 +93,7 @@ defineExpose({ schedule, hide })
   box-shadow: 0 14px 44px #0004, 0 2px 8px #0002;
 }
 .image-peek img { display: block; height: var(--peek-height); width: 100%; object-fit: contain; background: var(--bg-primary); }
-.peek-info { padding: 11px 14px 13px; font-size: var(--fs-meta); display: grid; gap: 3px; max-height: 125px; overflow: hidden; }
+.peek-info { padding: 11px 14px 13px; font-size: var(--fs-meta); display: grid; gap: 3px; max-height: 148px; overflow: hidden; }
 .peek-info strong, .peek-info div { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
 .peek-info strong { font-size: var(--fs-body); }
 .peek-info div { color: var(--text-secondary); }

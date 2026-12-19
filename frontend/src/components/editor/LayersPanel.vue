@@ -47,7 +47,7 @@
           <span class="ed-slider-val">{{ activeLayer.opacity }}%</span>
         </div>
         <input
-          type="range" min="0" max="100"
+          type="range" v-motif-range min="0" max="100"
           :value="activeLayer.opacity"
           class="modern-slider"
           @input="emit('set-opacity', activeLayer.id, Number(($event.target as HTMLInputElement).value))"
@@ -82,7 +82,7 @@
           <span class="ed-slider-val">{{ masterOpacity }}%</span>
         </div>
         <input
-          type="range" min="0" max="100"
+          type="range" v-motif-range min="0" max="100"
           :value="masterOpacity"
           class="modern-slider"
           @input="emit('master-opacity-changed', Number(($event.target as HTMLInputElement).value))"
@@ -100,6 +100,7 @@
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../../theme/controls/motifRange'
 import { computed } from 'vue'
 import { LAYER_BLEND_MODES, type DrawLayerMeta, type LayerBlendMode } from '../../composables/useDrawLayer'
 

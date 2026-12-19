@@ -2,11 +2,13 @@
   <div class="viewer" :class="{ generating }">
     <!-- 이미지 표시 영역 -->
     <GenerationLoader v-if="themed && loaderKind === 'full'" kind="full" :steps="steps" :eta="eta" />
-    <div v-else class="image-area">
+    <div v-else class="image-area" :class="{ 'preview-ready': skin && imageUrl && !generating }">
       <!-- 생성 중 + 중간 그림이 오면 그걸 보여 준다 — 보던 옛 그림이 아니라 지금 만들어지는 것 -->
       <template v-if="generating && previewUrl">
         <img :src="previewUrl" alt="생성 중 미리보기" class="generated-image preview" />
       </template>
+      <PreviewSurface v-else-if="skin && imageUrl && !generating" ref="surface" :src="imageSrc"
+        alt="생성 이미지" image-class="generated-image" :options="studioPreview" />
       <template v-else-if="imageUrl">
         <img :key="imageSrc" :src="imageSrc" alt="Generated" class="generated-image" :class="{ dimmed: generating && !themed }" />
       </template>
@@ -48,18 +50,28 @@
         <span class="info-label">해상도</span>
         <span class="info-val selectable">{{ displayInfo(resolution) }}</span>
       </span>
-      <span class="info-sep" aria-hidden="true" />
-      <span class="info-item">
+      <span v-if="!skin || studioPreview.seed" class="info-sep" aria-hidden="true" />
+      <span v-if="!skin || studioPreview.seed" class="info-item">
         <span class="info-label">시드</span>
         <span class="info-val selectable">{{ displayInfo(seed) }}</span>
       </span>
       <button class="explore-btn" @click="exploreSeed" v-if="seed"><Icon name="search" /> 시드 탐색</button>
+      <button v-if="skin && !generating && !surface?.failed" type="button" class="preview-zoom"
+        :title="surface?.enlarged ? '전체 이미지 보기' : '이미지 확대'" :aria-label="surface?.enlarged ? '전체 이미지 보기' : '이미지 확대'" :aria-pressed="!!surface?.enlarged"
+        @click="surface?.toggle()" @keydown.esc="surface?.escape($event)">
+        <Icon :name="surface?.enlarged ? 'minus' : 'search'" :size="15" />{{ surface?.enlarged ? '전체' : studioPreview.zoom + '%' }}
+      </button>
+      <PreviewFavorite v-if="skin && !generating && !surface?.failed" :checked="favorite"
+        @click="emit('toggleFavorite', imageUrl, $event.currentTarget)" />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { studioPreview } from '../composables/uiPrefs'
+import PreviewSurface from '../theme/controls/PreviewSurface.vue'
+import PreviewFavorite from '../theme/controls/PreviewFavorite.vue'
 import { requestAction } from '../stores/widgetStore.js'
 import { mediaUrl, withUrlVersion } from '../utils/media.js'
 import { mediaVersion } from '../utils/mediaVersions'
@@ -72,6 +84,7 @@ import type { GenerationSteps } from '../utils/generationProgress'
 
 const props = withDefaults(defineProps<{
   imageUrl?: string
+  favorite?: boolean
   resolution?: string
   seed?: string
   status?: string
@@ -87,6 +100,7 @@ const props = withDefaults(defineProps<{
   loaderKind?: LoaderKind
 }>(), {
   imageUrl: '',
+  favorite: false,
   resolution: '',
   seed: '',
   status: '',
@@ -97,7 +111,9 @@ const props = withDefaults(defineProps<{
   loaderKind: 'compact',
 })
 
+const emit = defineEmits<{ toggleFavorite: [path: string, target: EventTarget | null] }>()
 const { skin } = useGenerationTheme()
+const surface = ref<InstanceType<typeof PreviewSurface>>()
 const themed = computed(() => props.generating && !!skin.value)
 
 function exploreSeed() {
@@ -154,6 +170,13 @@ const statusLine = computed(() => {
   padding: 20px;
 }
 
+.image-area.preview-ready { padding: 0; align-items: stretch; }
+.preview-zoom {
+  display: inline-flex; align-items: center; gap: 5px;
+  background: transparent; color: var(--text-secondary); border: none;
+  min-height: 28px; padding: 0 5px; font-size: var(--fs-label); cursor: pointer;
+}
+.preview-zoom:is(:hover,[aria-pressed="true"]) { color: var(--motif-key); }
 .generated-image {
   max-width: 100%;
   max-height: 100%;

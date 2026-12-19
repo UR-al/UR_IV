@@ -236,6 +236,32 @@ class PresetShapeTests(unittest.TestCase):
 class ContrastTests(unittest.TestCase):
     """모든 프리셋이 읽히는가. 숫자로 못박아 프리셋 수정 때 바로 걸리게 한다."""
 
+    def test_control_symbols_remain_legible_for_custom_accents(self):
+        for name, preset in PRESETS.items():
+            if preset['surface'] == 'flat':
+                continue
+            for overrides in ({}, {'accent': '#FFFFFF'}, {'accent': '#000000'},
+                              {'accent': preset['motif-panel']}, {'accent': '#888888'}):
+                colors = resolve(name, overrides)
+                for mark in ('motif-key', 'motif-symbol'):
+                    for panel in ('motif-panel', 'bg-card', 'bg-primary'):
+                        self.assertGreaterEqual(contrast_ratio(colors[mark], colors[panel]), MIN_BODY,
+                                                (name, overrides, mark, panel))
+
+    def test_native_surfaces_use_the_same_control_color_and_keep_basic_themes(self):
+        from utils.theme_manager import ThemeManager
+        manager = ThemeManager()
+        for name, preset in PRESETS.items():
+            colors = manager.set_theme(name)
+            css = manager.get_stylesheet()
+            if preset['surface'] == 'flat':
+                self.assertNotIn('QSlider::sub-page', css)
+                self.assertEqual(colors['control_mark'], preset['accent'])
+            else:
+                self.assertIn('QToolTip', css)
+                self.assertIn('QSlider::sub-page', css)
+                self.assertIn(preset['motif-symbol'], css)
+
     def test_body_text_is_readable_on_every_background(self):
         for name in PRESETS:
             colors = resolve(name)

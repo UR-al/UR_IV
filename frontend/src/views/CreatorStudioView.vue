@@ -119,7 +119,7 @@
         </div>
         <label class="range-field">
           <span><b>아이덴티티 유지도</b><output>{{ kreaForm.fidelity.toFixed(2) }}</output></span>
-          <input v-model.number="kreaForm.fidelity" type="range" min="0.5" max="12" step="0.25" />
+          <input v-model.number="kreaForm.fidelity" type="range" v-motif-range min="0.5" max="12" step="0.25" />
           <small>Lower values allow larger edits; higher values preserve the reference identity.</small>
         </label>
         <div class="field-grid two">
@@ -261,6 +261,7 @@
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../theme/controls/motifRange'
 import { computed, defineComponent, h, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { onBackendEvent } from '../bridge.js'
 import { requestAction } from '../stores/widgetStore.js'
