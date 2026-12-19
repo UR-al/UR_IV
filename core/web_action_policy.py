@@ -55,6 +55,8 @@ WEB_BLOCKED_ACTIONS: Mapping[str, str] = {
     # 예전엔 원격 클라이언트의 복사 버튼이 호스트 PC 사용자의 클립보드를 덮어쓰고 '복사됨'으로 답했다
     # — 텍스트 복사(VueBridge.copyTextToClipboard)와 같은 규칙.
     "copy_to_clipboard": COPY_IMAGE_MESSAGE,
+    # 웹에서 XYZ 결과는 브라우저가 직접 내려받는다.
+    "export_xyz_csv": LOCAL_APP_ONLY_MESSAGE,
     # 로컬 앱 전용 실험/타일 수리 액션 — 결과 시그널 자체가 _WEB_SIGNALS 에 없으므로 웹에서는
     # 브리지 진입점에서 즉시 showNotification 으로 거부한다.
     "tile_repair_options": "Tile & Repair 는 로컬 앱에서만 사용할 수 있습니다.",

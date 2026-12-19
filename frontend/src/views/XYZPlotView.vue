@@ -102,22 +102,19 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, onActivated, onDeactivated, onUnmounted } from 'vue'
 import { requestAction } from '../stores/widgetStore.js'
-import { mediaUrl } from '../utils/media.js'
+import { isWebMode, mediaUrl } from '../utils/media.js'
 import CustomSelect from '../components/CustomSelect.vue'
 import { getBackend, onBackendEvent } from '../bridge.js'
-import { acceptCapabilityEvent, parseAxisValues, quoteAxisValue, type XYZAxisDefinition } from '../utils/xyzPlot'
+import {
+  acceptCapabilityEvent, buildXYZCsv, parseAxisValues, quoteAxisValue,
+  type XYZAxisDefinition, type XYZResultImage,
+} from '../utils/xyzPlot'
 
 interface Axis {
   name: string
   type: string
   values: string
   search: string
-}
-
-interface ResultImage {
-  path: string
-  label: string
-  [k: string]: any
 }
 
 const definitions = ref<XYZAxisDefinition[]>([])
@@ -139,7 +136,7 @@ const axes = reactive<Axis[]>([
   { name: 'Y', type: '', values: '', search: '' },
   { name: 'Z', type: '', values: '', search: '' },
 ])
-const resultImages = ref<ResultImage[]>([])
+const resultImages = ref<XYZResultImage[]>([])
 
 const definitionFor = (axis: Axis) => definitions.value.find(item => item.label === axis.type)
 function resetAxis(axis: Axis) { axis.values = ''; axis.search = '' }
@@ -223,37 +220,15 @@ onActivated(() => { active = true; if (bridgeReady) refreshCapabilities() })
 onDeactivated(() => { active = false })
 onUnmounted(() => { disposed = true; clearTimeout(queryTimer); clearTimeout(plotTimer); disconnects.forEach(disconnect => disconnect()) })
 
-// CSV 내보내기 — 결과 이미지 + 축 메타데이터 (라벨에서 축값 파싱)
 function exportCSV() {
   if (!resultImages.value.length) return
-  // CSV escape
-  const esc = (v: any) => {
-    const s = String(v ?? '')
-    if (s.includes(',') || s.includes('"') || s.includes('\n')) {
-      return '"' + s.replace(/"/g, '""') + '"'
-    }
-    return s
+  const csv = buildXYZCsv(resultImages.value)
+  if (!isWebMode()) {
+    requestAction('export_xyz_csv', { csv })
+    return
   }
-  const headers = ['index', 'path', 'label']
-  const axisHeaders = axes.filter(a => a.type && a.values.trim()).map(a => a.type)
-  headers.push(...axisHeaders)
-  const lines = [headers.map(esc).join(',')]
-  resultImages.value.forEach((img, i) => {
-    // 라벨은 보통 "축타입=값, ..." 형식 — 파싱 시도
-    const axisValues: Record<string, string> = { ...(img.axes || {}) }
-    if (img.label && !img.axes) {
-      img.label.split(/\s*[,;]\s*/).forEach((part: string) => {
-        const [k, ...vparts] = part.split('=')
-        if (k && vparts.length) axisValues[k.trim()] = vparts.join('=').trim()
-      })
-    }
-    const row = [i + 1, img.path || '', img.label || '']
-    for (const ah of axisHeaders) row.push(axisValues[ah] || '')
-    lines.push(row.map(esc).join(','))
-  })
-  // BOM + UTF-8로 Excel 호환
-  const csv = '﻿' + lines.join('\n')
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
+  // 웹에서는 브라우저가 저장 위치를 정한다. Excel 호환을 위해 UTF-8 BOM을 붙인다.
+  const blob = new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
@@ -261,7 +236,7 @@ function exportCSV() {
   a.download = `xyz_plot_${ts}.csv`
   document.body.appendChild(a); a.click(); document.body.removeChild(a)
   setTimeout(() => URL.revokeObjectURL(url), 1000)
-  requestAction('show_toast', { type: 'success', msg: `CSV 저장됨 (${resultImages.value.length}건)` })
+  requestAction('show_toast', { type: 'info', msg: `CSV 다운로드 요청 (${resultImages.value.length}건)` })
 }
 </script>
 

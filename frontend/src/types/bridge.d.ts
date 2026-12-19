@@ -54,7 +54,7 @@ export type ActionName =
   | 'chat_send' | 'chat_stop' | 'chat_load' | 'chat_save' | 'chat_export' | 'chat_model_info'
   | 'chat_models' | 'chat_save_api_key' | 'chat_delete_api_key' | 'chat_get_provider_status' | 'chat_test_connection' | 'chat_extract_prompt'
   | 'memo_list' | 'memo_save' | 'memo_delete' | 'memo_sync'
-  | 'get_xyz_capabilities'
+  | 'get_xyz_capabilities' | 'export_xyz_csv'
   | 'sam_extra_capabilities_get'
   | 'comfy_compatibility_refresh' | 'comfy_compatibility_save_baseline'
   | 'comfy_controls_inspect' | 'comfy_controls_save' | 'comfy_controls_clear'
@@ -674,6 +674,7 @@ export interface ActionPayloads {
   start_batch: StartBatchPayload
   start_upscale: StartUpscalePayload
   start_xyz_plot: StartXyzPlotPayload
+  export_xyz_csv: { csv: string }
   update_queue_item: UpdateQueueItemPayload
   retry_queue_item: { item_id: string }
   retry_failed_queue: Record<string, never>

@@ -5,6 +5,8 @@ import copy
 import json
 import secrets
 import threading
+from datetime import datetime
+from pathlib import Path
 
 from PyQt6.QtCore import QObject, Qt, pyqtSignal
 
@@ -27,6 +29,9 @@ class _XYZGuiRelay(QObject):
 
 class XYZActionsMixin:
     def _handle_xyz_action(self, action, payload):
+        if action == "export_xyz_csv":
+            self._xyz_export_csv(payload)
+            return True
         if action not in ("get_xyz_capabilities", "start_xyz_plot"):
             return False
         self._xyz_ensure()
@@ -35,6 +40,30 @@ class XYZActionsMixin:
         elif action == "start_xyz_plot":
             self._xyz_start_plot(payload or {})
         return True
+
+    def _xyz_export_csv(self, payload):
+        """Qt의 파일 저장 창에서 사용자가 선택한 CSV에만 쓴다."""
+        from PyQt6.QtWidgets import QFileDialog
+        from utils.atomic_json import atomic_write_text
+
+        notify = self.vue_bridge.showNotification.emit
+        csv = payload.get("csv") if isinstance(payload, dict) else None
+        if not isinstance(csv, str) or not csv.startswith("index,path,label") or "\n" not in csv:
+            notify("error", "내보낼 XYZ 결과를 확인하세요.")
+            return
+        suggested = f"xyz_plot_{datetime.now():%Y%m%d_%H%M%S}.csv"
+        path, _ = QFileDialog.getSaveFileName(self, "XYZ 결과 내보내기", suggested, "CSV (*.csv)")
+        if not path:
+            return
+        if Path(path).suffix.lower() != ".csv":
+            notify("error", "파일 이름을 .csv로 끝내 주세요.")
+            return
+        try:
+            atomic_write_text(path, csv, encoding="utf-8-sig", newline="", tmp_suffix=f".{secrets.token_hex(8)}.tmp")
+        except (OSError, UnicodeError):
+            notify("error", "CSV를 저장하지 못했습니다. 파일이 열려 있는지 또는 저장 권한이 있는지 확인하세요.")
+            return
+        notify("success", f"CSV 저장 완료 · {Path(path).name}")
 
     def _xyz_ensure(self):
         if hasattr(self, "_xyz_lock"):
