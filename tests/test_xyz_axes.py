@@ -14,7 +14,8 @@ FORGE_LABELS = [
 STUDIO_LABELS = [
     "[LoRA] Base 먼저 %", "[LoRA] 교차 어텐션 제외",  # not Forge's: the LoRA card's adherence settings (1.17.0)
     "[Routed] 작가", "[Routed] 상한",  # and the Routed LoRA card's artists & cap limit (1.28.0+)
-    "[LoRA Mix] 켜기", "[LoRA Mix] 비중", "[LoRA Mix] 정규화 방식", "[LoRA Mix] 상한",
+    "[LoRA Mix] 켜기", "[LoRA Mix] 비중", "[LoRA Mix] 블록 역할·구간 탐색",
+    "[LoRA Mix] 정규화 방식", "[LoRA Mix] 상한",
     "[LoRA Mix] ||ΔW|| 크기 맞춤", "[LoRA Mix] 프롬프트 강조 → 비중",
     "[LoRA Mix] 항상 상한 맞춤 (fit)", "[DoRA] 순서 무관 합산",
 ]
@@ -32,7 +33,19 @@ def _has_path(state: dict, path: str) -> bool:
 
 class AxisListTests(unittest.TestCase):
     def test_axis_labels_match_forge(self):
-        self.assertEqual([a.label for a in xa.AXES], FORGE_LABELS + STUDIO_LABELS)
+        labels = [a.label for a in xa.AXES]
+        self.assertEqual(labels[:len(FORGE_LABELS)], FORGE_LABELS)
+        self.assertEqual(labels[len(FORGE_LABELS):], STUDIO_LABELS)
+
+    def test_lora_mix_axes_match_app_capabilities(self):
+        from core.xyz_capabilities import comfy_capabilities
+
+        schema = {name: {"input": {"required": {}}} for name in ("AIStudioLoraStack", "ForgeNeoDoraInferenceMode")}
+        advertised = comfy_capabilities(schema)["axes"]
+        self.assertEqual(
+            [(a["id"], a["label"]) for a in advertised if a["id"].startswith("lora_mix_")],
+            [(a.id, a.label) for a in xa.AXES if a.id.startswith("lora_mix_")],
+        )
 
     def test_ids_are_unique(self):
         ids = [a.id for a in xa.AXES]
