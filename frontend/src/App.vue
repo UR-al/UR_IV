@@ -1,6 +1,6 @@
 <template>
   <div class="app-container" ref="appShell" :class="{ 'single-column': singleColumn }"
-    :data-compact-page="compactWorkspace ? compactPage : undefined">
+    :data-compact-page="compactXYZ ? (xyzMenu ? 'menu' : 'image') : compactWorkspace ? compactPage : undefined">
     <!-- 아트워크 테마 6종의 배경 일러스트 + 초경량 2D 캔버스 환경 입자 (생성 중 자동 일시정지) -->
     <AmbientBackdrop :paused="isGenerating" />
     <!-- 테마별 고유 화면 코너 장식 · 질감 오버레이 (중앙 캔버스 방해 없음) -->
@@ -31,7 +31,11 @@
     <NavRail :paused="isGenerating" @tab-changed="onTabChanged" @workspace-page="compactPage = $event" />
 
     <main class="main-workspace" ref="workspace" :data-tab="activeTabName">
-      <div v-if="compactWorkspace" class="compact-pages" role="group" aria-label="작업실 화면">
+      <div v-if="compactXYZ" class="compact-pages xyz-pages" role="group" aria-label="실험실 화면">
+        <button type="button" :aria-pressed="xyzMenu" @click="xyzMenu=true"><Icon name="list" />메뉴</button>
+        <button type="button" :aria-pressed="!xyzMenu" @click="xyzMenu=false"><Icon name="grid" />XYZ 실험실</button>
+      </div>
+      <div v-else-if="compactWorkspace" class="compact-pages" role="group" aria-label="작업실 화면">
         <button v-for="item of compactPages" :key="item.id" type="button"
           :aria-label="item.text" :aria-pressed="compactPage===item.id"
           @click="openCompactPage(item.id)">
@@ -384,7 +388,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
+import { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick, provide } from 'vue'
+import { xyzLoraKey } from './utils/xyzTransfer'
 import { onBackendEvent, getBackend } from './bridge.js'
 import { connectAppBridge } from './composables/connectAppBridge'
 import { useWorkspaceFamily } from './composables/useWorkspaceFamily'
@@ -756,6 +761,7 @@ const { syncLoraStack, showLoraModal, onLoraAdd, restoreFromPrefs: restoreLoraFr
 const loraMix = useLoraMix({ saveUiPrefs })
 const { syncLoraMix, restoreFromPrefs: restoreLoraMixFromPrefs } = loraMix
 const routedLora = useRoutedLora({ addToast, saveUiPrefs, loraStack: lora.loraStack })
+provide(xyzLoraKey, { stack: lora.loraStack, mix: loraMix.loraMix, routed: routedLora.routed })
 const { syncRoutedLora, restoreFromPrefs: restoreRoutedFromPrefs } = routedLora
 const isAnimaContext = computed(() => {
   if (activeFamily.value === 'anima') return true
@@ -1126,14 +1132,18 @@ function onDragStart(e: DragEvent, path: string) {
 
 /** 지금 탭 — `.main-workspace[data-tab]` 로 노출돼 화면·테스트가 '어느 탭인가'를 읽는다. */
 const activeTabName = ref('t2i')
+const xyzMenu = ref(false)
+const compactXYZ = computed(() => activeTabName.value === 'xyz' && singleColumn.value)
+watch(compactXYZ, () => { xyzMenu.value = false })
 
 // The main flex item excludes the real rail, even during a collapse. Use the
 // border box: compact tabs change its padding, never the measured width.
 function fitWorkspace() {
-  if (!workspace.value || !appShell.value || !showLeftPanel.value) return
+  if (!workspace.value || !appShell.value || (!showLeftPanel.value && activeTabName.value !== 'xyz')) return
+  singleColumn.value = appShell.value.clientWidth <= 780
+  if (!showLeftPanel.value) return
   const width = workspace.value.offsetWidth
   if (!width) return
-  singleColumn.value = appShell.value.clientWidth <= 780
   // themeSurfaces.css adds 22px of padding and two 10px gaps per splitter.
   const gutters = generationSkin.value && generationTheme.value.artworkEnabled
     ? 22 + (leftCollapsed.value ? 0 : 20) + (rightCollapsed.value ? 0 : 20) : 0
@@ -1144,6 +1154,7 @@ watch([activeTabName, generationSkin, () => generationTheme.value.artworkEnabled
   fitWorkspace, { flush: 'post' })
 
 function onTabChanged(tabName: string) {
+  xyzMenu.value = false
   // NavRail, the router and the desktop bridge can all announce the same
   // navigation. Only the first announcement resets the shared panel.
   const changed = activeTabName.value !== tabName
@@ -1590,6 +1601,8 @@ onMounted(async () => {
   background: var(--accent-dim); border-color: var(--border); color: var(--accent);
   flex: 0 0 auto; padding: 0 8px;
 }
+.xyz-pages { justify-content: flex-start; padding-right: 104px; }
+.xyz-pages button { flex: none; padding: 0 8px; }
 .app-container.single-column[data-compact-page] > :deep(.nav-rail), [data-compact-page] .ws-splitter,
 [data-compact-page] .ws-rail-restore, [data-compact-page] .ws-panel-toggle:not(.ws-undo),
 [data-compact-page] :deep(.pe-expand), [data-compact-page] .side-panel,

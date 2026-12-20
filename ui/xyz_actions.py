@@ -32,13 +32,15 @@ class XYZActionsMixin:
         if action == "export_xyz_csv":
             self._xyz_export_csv(payload)
             return True
-        if action not in ("get_xyz_capabilities", "start_xyz_plot"):
+        if action not in ("get_xyz_capabilities", "start_xyz_plot", "retry_xyz_cell"):
             return False
         self._xyz_ensure()
         if action == "get_xyz_capabilities":
             self._xyz_request_capabilities(payload or {})
         elif action == "start_xyz_plot":
             self._xyz_start_plot(payload or {})
+        elif action == "retry_xyz_cell":
+            self._xyz_retry_cell(payload if isinstance(payload, dict) else {})
         return True
 
     def _xyz_export_csv(self, payload):
@@ -188,6 +190,77 @@ class XYZActionsMixin:
             self._xyz_on_gui(lambda: self._xyz_start_plot(payload, forge_reread=fresh is not None))
         threading.Thread(target=work, daemon=True, name="xyz-forge-modules").start()
 
+    def _xyz_keep_failure(self, gen_info, message, *, cancelled=False):
+        """실제로 소비될 실패 항목만 보관한다. 중지·보류된 작업은 대기열에서 재개한다."""
+        info = gen_info.get("_xyz_info") if isinstance(gen_info, dict) else None
+        if not isinstance(info, dict) or not info.get("requestId") or type(info.get("index")) is not int:
+            return
+        if getattr(self, "_auto_processing_queue", False):
+            item = self.queue_panel.get_item_by_id(getattr(self, "_auto_queue_item_id", None))
+        elif self.queue_manager.is_running:
+            item = self.queue_manager.awaited_item()
+        else:
+            return
+        if not item or item.get("_xyz_info") != info:
+            return
+        key = (info["requestId"], info["index"])
+        failed = self.__dict__.setdefault("_xyz_failures", {})
+        failed[key] = copy.deepcopy(item)
+        if len(failed) > 256:
+            del failed[next(iter(failed))]
+        self._xyz_emit("xyzPlotEvent", {
+            "type": "result", "requestId": key[0], "index": key[1], "attempt": info.get("attempt", 0),
+            "ok": False, "cancelled": cancelled, "error": message[:500],
+        })
+
+    def _xyz_check_worker(self):
+        if getattr(self.queue_manager, "is_running", False):
+            return
+        # Starting a stopped queue must never interrupt a manual generation.
+        worker = getattr(self, "gen_worker", None)
+        try:
+            active = worker is not None and worker.isRunning()
+        except RuntimeError:
+            active = False  # A deleted Qt wrapper is no longer active.
+        if active and getattr(worker, "_result_emitted", False) is not True:
+            raise ValueError("이미지 생성 중입니다. 현재 생성이 끝난 뒤 XYZ를 시작하세요")
+
+    def _xyz_dispatch(self, count):
+        if getattr(self.queue_manager, "is_running", False):
+            self.queue_manager.total_count += count
+        else:
+            self.queue_manager.start()
+
+    def _xyz_retry_cell(self, payload):
+        """브라우저에서 받은 생성 설정이나 경로를 실행하지 않고 원래 항목만 한 번 재등록한다."""
+        from backends import get_backend, get_backend_type
+        request_id = str(payload.get("requestId") or "")[:100]
+        index, attempt = payload.get("index"), payload.get("attempt")
+        event = {"type": "retry", "requestId": request_id, "index": index, "attempt": attempt, "ok": False}
+        try:
+            if type(index) is not int or type(attempt) is not int:
+                raise ValueError("실패한 XYZ 칸을 선택하세요.")
+            key = (request_id, index)
+            item = getattr(self, "_xyz_failures", {}).get(key)
+            if not item or item["_xyz_info"].get("attempt", 0) != attempt:
+                raise ValueError("이미 재시도했거나 보관 기간이 지난 칸입니다.")
+            if item["_xyz_backend_id"] != backend_identity(get_backend_type().value, get_backend()):
+                raise ValueError("실험을 실행한 백엔드로 돌아가서 다시 시도하세요.")
+            self._xyz_check_worker()
+            job = copy.deepcopy(item)
+            for field in ("id", "status", "error"):
+                job.pop(field, None)
+            job["_xyz_info"]["attempt"] = attempt + 1
+            item_id = self.queue_panel.add_single_item(job)
+            del self._xyz_failures[key]
+            event.update(ok=True, itemId=item_id)
+        except Exception as exc:
+            event["error"] = str(exc)[:500]
+        # start()는 동기적으로 첫 항목을 보낼 수 있다. 새 시도를 먼저 알린다.
+        self._xyz_emit("xyzPlotEvent", event)
+        if event["ok"]:
+            self._xyz_dispatch(1)
+
     def _xyz_start_plot(self, payload, *, forge_reread=None):
         """``forge_reread`` = 이 클릭을 Forge 목록을 다시 읽은 뒤 다시 부른 것인지(None = 클릭 그대로, True = 다시 읽음,
         False = 다시 읽지 못함 — _xyz_reread_forge_modules)."""
@@ -204,17 +277,7 @@ class XYZActionsMixin:
             backend = get_backend()
             if cached["backend"] is not backend or cached["context"] != self._xyz_context():
                 raise ValueError("백엔드 또는 생성 모드가 바뀌었습니다. 축 목록을 새로고침하세요")
-            manager = self.queue_manager
-            if not getattr(manager, "is_running", False):
-                # Starting the queue replaces the main generation worker. Do
-                # not implicitly cancel a manual job to start an XYZ plot.
-                worker = getattr(self, "gen_worker", None)
-                try:
-                    active = worker is not None and worker.isRunning()
-                except RuntimeError:
-                    active = False  # A deleted Qt wrapper is no longer active.
-                if active and getattr(worker, "_result_emitted", False) is not True:
-                    raise ValueError("이미지 생성 중입니다. 현재 생성이 끝난 뒤 XYZ를 시작하세요")
+            self._xyz_check_worker()
             base, error = self._build_generation_payload(snapshot=True)
             if error or base is None:
                 raise ValueError(error or "생성 설정을 확인하세요")
@@ -239,23 +302,27 @@ class XYZActionsMixin:
                     raise ValueError(f"{exc} (Forge 의 지금 목록을 다시 읽지 못해 축 목록을 받을 때 읽은 목록으로 "
                                      "봤습니다 — 연결을 확인하세요)") from exc
                 raise
-            for index, job in enumerate(jobs):
-                job["_xyz_backend_id"] = backend_identity(kind, backend)
-                job["_xyz_info"].update(requestId=request_id, index=index, total=len(jobs))
-                self.queue_panel.add_single_item(job)
+            item_ids = []
+            try:
+                for index, job in enumerate(jobs):
+                    job["_xyz_backend_id"] = backend_identity(kind, backend)
+                    job["_xyz_info"].update(requestId=request_id, index=index, total=len(jobs))
+                    item_ids.append(self.queue_panel.add_single_item(job))
+            except Exception:
+                if item_ids:
+                    self.queue_panel.remove_items_by_ids(item_ids)
+                raise
             with self._xyz_lock:
                 self._xyz_seen_requests.add(request_id)
                 if len(self._xyz_seen_requests) > 128:
                     self._xyz_seen_requests = {request_id}
             show_sampling_notice_list(self, notices)   # before the queue can dispatch
-            if getattr(manager, "is_running", False):
-                manager.total_count += len(jobs)
-            else:
-                manager.start()
-            event.update(ok=True, count=len(jobs))
+            event.update(ok=True, count=len(jobs), itemIds=item_ids)
         except Exception as exc:
             event["error"] = str(exc)[:500]
         self._xyz_emit("xyzPlotEvent", event)
+        if event["ok"]:
+            self._xyz_dispatch(len(item_ids))
 
     def _xyz_prepare_queue_generation(self, item):
         """Return the exact queued snapshot; never rebuild from later UI settings."""

@@ -651,6 +651,7 @@ class GenerationMixin:
                 and expected.get('requestId')
                 and actual.get('requestId') == expected.get('requestId')
                 and actual.get('index') == expected.get('index')
+                and actual.get('attempt', 0) == expected.get('attempt', 0)
             )
         return True
 
@@ -702,6 +703,8 @@ class GenerationMixin:
                 # Vue 스피너 리셋 (✕로 이미 리셋된 경우 무해)
                 self.vue_bridge.generationError.emit('생성 취소됨')
             if self._generation_matches_queue(gen_info):
+                if hasattr(self, '_xyz_keep_failure'):
+                    self._xyz_keep_failure(gen_info, "생성 취소됨", cancelled=True)
                 self.queue_manager.on_generation_completed(False)
             return
 
@@ -763,6 +766,8 @@ class GenerationMixin:
             # 변환 없이 다시 낸다(generator_actions._automation_after_generation).
             if self.is_automating and self._automation_after_generation(False):
                 return   # 큐 진행/다음 사이클 스킵 — 재시도가 이어받음
+            if hasattr(self, '_xyz_keep_failure'):
+                self._xyz_keep_failure(gen_info, str(result))
 
         # 대기열 매니저에 생성 완료 알림
         if self._generation_matches_queue(gen_info):
@@ -865,6 +870,8 @@ class GenerationMixin:
         if isinstance(xyz_info, dict) and xyz_info and hasattr(self, '_xyz_emit'):
             self._xyz_emit('xyzPlotEvent', {"type": "result", "ok": True,
                 "requestId": xyz_info.get('requestId', ''), "path": filepath,
+                "index": xyz_info.get('index'), "attempt": xyz_info.get('attempt', 0),
+                "seed": info.get('seed'), "shares": xyz_info.get('shares'), "blocks": xyz_info.get('blocks'),
                 "label": xyz_info.get('label', ''), "axes": xyz_info.get('axes', {})})
 
     def _build_adetailer_args(self):

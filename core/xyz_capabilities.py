@@ -744,10 +744,27 @@ def build_jobs(base_payload, model, axes, capability, *, text_encoders=(), forge
                 payload["_lora_mix"] = cell_mix
             else:
                 payload.pop("_lora_mix", None)
+        # 작업실 전용 그래프는 체크포인트·TE 위젯 대신 family별 preset에서 로더 파일을 읽는다.
+        workspace = payload.get("_workspace_params")
+        if isinstance(workspace, dict):
+            family = workspace.get("family")
+            prefix = "qwen21" if family == "qwen" else family
+            if "model" in used_ids:
+                key = "checkpoint" if family == "sdxl" else f"{prefix}_unet"
+                workspace.setdefault("model_preset", {})[key] = selected_model
+            if text_encoder_axis_used and family in ("anima", "moss", "qwen"):
+                selected_te = metadata[definitions[TEXT_ENCODER]["label"]]
+                if selected_te != TEXT_ENCODER_CURRENT:
+                    workspace.setdefault("model_preset", {})[f"{prefix}_clip"] = selected_te
         for sr_key, sr_search, sr_value in pending_sr:
             field = "prompt" if sr_key == "prompt_sr" else "negative_prompt"
             payload[field] = str(payload.get(field, "")).replace(sr_search, sr_value)
         payload["_xyz_info"] = {"axes": metadata, "label": ", ".join(f"{k}={v}" for k, v in metadata.items())}
+        # 그대로 보관해야 스택의 순서가 바뀌어도 XYZ에서 해석한 이름별 비중·역할을 적용할 수 있다.
+        if cell_share_overrides is not None:
+            payload["_xyz_info"]["shares"] = cell_share_overrides
+        if cell_block_overrides is not None:
+            payload["_xyz_info"]["blocks"] = cell_block_overrides
         payload["_xyz_model"] = selected_model
         jobs.append(payload)
     return jobs

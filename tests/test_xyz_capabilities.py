@@ -4,6 +4,23 @@ from core.xyz_capabilities import comfy_capabilities
 
 
 class XYZCapabilityTests(unittest.TestCase):
+    def test_workspace_loader_reads_cell_model_and_clip_without_changing_base(self):
+        from core.xyz_capabilities import build_jobs, text_encoder_axis, TEXT_ENCODER_CURRENT
+        cap = {"backend": "comfyui", "axes": [
+            {"id": "model", "label": "Model", "type": "choice", "choices": ["a", "b"]},
+            text_encoder_axis(["new"], source="test"),
+        ]}
+        for family, prefix in (("anima", "anima"), ("moss", "moss"), ("qwen", "qwen21")):
+            preset = {prefix + "_unet": "base", prefix + "_clip": "old", prefix + "_vae": "vae"}
+            base = {"_workspace_params": {"family": family, "model_preset": preset}}
+            jobs = build_jobs(base, "default", [{"id": "model", "values": ["a", "b"]},
+                                               {"id": "text_encoder", "values": [TEXT_ENCODER_CURRENT, "new"]}], cap)
+            self.assertEqual([job["_workspace_params"]["model_preset"] for job in jobs],
+                             [{prefix + "_unet": model, prefix + "_clip": clip, prefix + "_vae": "vae"}
+                              for model in ("a", "b") for clip in ("old", "new")])
+            self.assertEqual(preset[prefix + "_unet"], "base")
+            self.assertEqual(preset[prefix + "_clip"], "old")
+
     def test_semantic_custom_graph_advertises_sr_and_compiles_both_replacements(self):
         from core.comfy_workflow_compiler import ComfyWorkflowCompiler
         from core.xyz_capabilities import build_jobs
@@ -346,6 +363,7 @@ class XYZCapabilityTests(unittest.TestCase):
             [{"id": "lora_mix_shares", "values": ["1:0", "1:0.5", "1:1", "0:1", "artist_a:1.5+artist_b:0.5"]}],
             cap,
         )
+        self.assertEqual(ratio_jobs[0]["_xyz_info"]["shares"], {"artist_a": 1.0, "artist_b": 0.0})
         self.assertEqual([j["prompt"] for j in ratio_jobs], [
             "1girl, <lora:artist_a:1.00:mix=style>",
             "1girl, <lora:artist_a:1.00:mix=style>, <lora:artist_b:0.40:mix=style>",
