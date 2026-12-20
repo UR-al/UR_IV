@@ -5,13 +5,15 @@
         <div>
           <h3>LoRA 매니저</h3>
           <span class="lm-sub">
-            {{ extMode ? 'sam-extra 임베드 매니저 (civitai 다운로드 · 메타데이터 · 레시피)'
+            {{ draft ? '편집 중인 조합에만 LoRA를 추가합니다' : extMode ? 'sam-extra 임베드 매니저 (civitai 다운로드 · 메타데이터 · 레시피)'
                        : '설치된 LoRA를 검색해서 스택에 추가합니다' }}
           </span>
         </div>
         <div class="lm-head-actions">
-          <button class="lm-modetab" :class="{ active: !extMode }" @click="extMode = false">간편</button>
-          <button class="lm-modetab" :class="{ active: extMode }" @click="openExtManager">확장 매니저</button>
+          <template v-if="!draft">
+            <button class="lm-modetab" :class="{ active: !extMode }" @click="extMode = false">간편</button>
+            <button class="lm-modetab" :class="{ active: extMode }" @click="openExtManager">확장 매니저</button>
+          </template>
           <button class="lm-close" @click="close" title="닫기" aria-label="LoRA 매니저 닫기"><Icon name="close" /></button>
         </div>
       </div>
@@ -71,7 +73,7 @@
             </div>
             <input type="number" v-model.number="l._w" step="0.05" min="-2" max="3" class="lm-weight"
               title="가중치" :disabled="l.backendAvailable === false" />
-            <button class="lm-add lm-add-routed" :disabled="l.backendAvailable === false"
+            <button v-if="!draft" class="lm-add lm-add-routed" :disabled="l.backendAvailable === false"
               :title="l.backendAvailable === false ? '현재 백엔드에서 사용할 수 없습니다' : `${l.runtimeName || l.name} Routed LoRA 카드에 추가`"
               @click="addRouted(l)">Routed</button>
             <button class="lm-add" :disabled="l.backendAvailable === false"
@@ -131,6 +133,7 @@ interface LoraSection {
   items: LoraItem[]
 }
 
+defineProps<{ draft?: boolean }>()
 const emit = defineEmits<{
   close: []
   add: [payload: { name: string; weight: number; triggerWords: string[] }]
@@ -306,7 +309,7 @@ function applyBatch() {
   let n = 0
   while ((m = re.exec(batchText.value)) !== null) {
     const name = m[1].trim()
-    const w = parseFloat(m[2]) || 1.0
+    const w = Number.isFinite(Number(m[2])) ? Number(m[2]) : 1.0
     if (name) { emit('add', { name, weight: w, triggerWords: [] }); n++ }
   }
   if (n) batchText.value = ''

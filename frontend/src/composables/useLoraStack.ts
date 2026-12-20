@@ -213,6 +213,7 @@ export function useLoraStack({ storeWidgets, addToast, saveUiPrefs }: LoraStackD
     allLorasOn, toggleAllLoras, insertTriggerWord, insertAllTriggers,
     showLoraModal, onLoraAdd,
     loraSetName, loraSetSel, loraSetNames, saveLoraSet, loadLoraSet, deleteLoraSet,
+    readSet: (name: string) => loraSets.value[name],
     loraDragIdx, loraDropIdx, loraDragStart, loraDragOver, loraDragEnd, loraDrop,
     restoreFromPrefs,
   }

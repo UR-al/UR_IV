@@ -572,6 +572,7 @@ export interface StartXyzPlotPayload {
   requestId: string
   capabilityId: string
   axes: unknown
+  loraCombination?: { stack: LoraEntry[]; mix: import('../utils/loraMixPlan').LoraMixState }
 }
 
 export interface UpdateQueueItemPayload {

@@ -2,7 +2,7 @@
   <div class="compare-container" ref="container"
     tabindex="0"
     role="slider"
-    aria-label="이전/이후 이미지 비교 슬라이더"
+    :aria-label="beforeLabel + '/' + afterLabel + ' 이미지 비교 슬라이더'"
     aria-valuemin="0"
     aria-valuemax="100"
     :aria-valuenow="Math.round(position)"
@@ -12,13 +12,13 @@
     @pointercancel="endDrag"
     @keydown="onKeydown"
   >
-    <img class="compare-img before" :src="beforeSrc" alt="이전 이미지" @load="onImgLoad" />
-    <img class="compare-img after" :src="afterSrc" alt="이후 이미지" :style="{ clipPath: clipStyle }" />
+    <img class="compare-img before" :src="beforeSrc" :alt="beforeLabel + ' 이미지'" @load="onImgLoad" @error="emit('unavailable')" />
+    <img class="compare-img after" :src="afterSrc" :alt="afterLabel + ' 이미지'" :style="{ clipPath: clipStyle }" @error="emit('unavailable')" />
     <div class="slider-line" :style="{ left: position + '%' }">
       <div class="slider-handle"><Icon name="arrows-horizontal" size="14" /></div>
     </div>
-    <div class="compare-label before-label">이전</div>
-    <div class="compare-label after-label">이후</div>
+    <div class="compare-label before-label">{{ beforeLabel }}</div>
+    <div class="compare-label after-label">{{ afterLabel }}</div>
     <div class="compare-info" v-if="imgSize">{{ imgSize }}</div>
   </div>
 </template>
@@ -26,12 +26,17 @@
 <script setup lang="ts">
 import { ref, computed, onUnmounted } from 'vue'
 
+const emit = defineEmits<{ unavailable: [] }>()
 withDefaults(defineProps<{
   beforeSrc?: string
   afterSrc?: string
+  beforeLabel?: string
+  afterLabel?: string
 }>(), {
   beforeSrc: '',
   afterSrc: '',
+  beforeLabel: '이전',
+  afterLabel: '이후',
 })
 
 const container = ref<HTMLElement | null>(null)

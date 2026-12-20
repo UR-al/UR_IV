@@ -22,7 +22,7 @@ it('includes all SPA tabs in the default order and documents Ctrl+S as saving a 
   const html = await renderSettings()
   expect(tabLabels(html)).toEqual([
     'T2I', 'I2I', 'Inpaint', 'Event Gen', 'Search', 'Batch / Upscale', 'Gallery', 'XYZ Plot',
-    'PNG Info', 'Favorites', 'Settings', 'Editor', 'Creator Studio', '대화 (Chat)',
+    'PNG Info', 'Favorites', 'LoRA 조합', 'Settings', 'Editor', 'Creator Studio', '대화 (Chat)',
   ])
   expect(html).toMatch(/편집 사본 저장 \(원본 보존\)<\/span><kbd[^>]*>Ctrl \+ S<\/kbd>/)
 })
@@ -32,5 +32,6 @@ it('keeps the saved relative order and appends missing tabs exactly once', async
   expect(labels.slice(0, 3)).toEqual(['Favorites', 'Gallery', '대화 (Chat)'])
   expect(labels).toContain('Creator Studio')
   expect(labels).toContain('Editor')
-  expect(labels).toHaveLength(14)
+  expect(labels).toContain('LoRA 조합')
+  expect(labels).toHaveLength(15)
 })

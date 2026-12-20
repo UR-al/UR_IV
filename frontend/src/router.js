@@ -29,6 +29,7 @@ const routes = [
   { path: '/xyz', name: 'xyz', component: XYZPlotView, meta: { title: 'XYZ Plot' } },
   { path: '/png', name: 'png', component: PngInfoView, meta: { title: 'PNG Info' } },
   { path: '/fav', name: 'fav', component: FavoritesView, meta: { title: 'Favorites' } },
+  { path: '/lora', name: 'lora', component: () => import('./views/LoraLibraryView.vue'), meta: { title: 'LoRA 조합' } },
   { path: '/settings', name: 'settings', component: SettingsView, meta: { title: 'Settings' } },
   { path: '/editor', name: 'editor', component: EditorView, meta: { title: 'Editor' } },
   { path: '/creator', name: 'creator', component: CreatorStudioView, meta: { title: 'Creator' } },

@@ -20,7 +20,6 @@ const emit = defineEmits<{ close: []; undo: [] }>()
 const { target } = useImageRestore()
 </script>
 
-<style src="../xyz/labControls.css"></style>
 <style scoped>
 .receipt-file { margin: 0 0 6px; font-weight: var(--fw-bold); color: var(--motif-key, var(--accent)); }
 small { flex: 1; min-width: 120px; font-size: 12px; line-height: 1.5; color: var(--text-secondary); }

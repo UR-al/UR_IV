@@ -545,7 +545,7 @@ def _sync_prompt_lora_mix(
 
 
 def build_jobs(base_payload, model, axes, capability, *, text_encoders=(), forge_modules=None,
-               lora_entries=None, routed_state=None, lora_mix_state=None):
+               lora_entries=None, routed_state=None, lora_mix_state=None, library_trial=False):
     """Validate a bounded Cartesian product and preserve the full generation snapshot.
 
     ``text_encoders``: 지금 앱 TE 선택(TE 칩 값 — base_payload 의 forge_additional_modules 중 TE 칸). Text Encoder 축이 그
@@ -614,6 +614,8 @@ def build_jobs(base_payload, model, axes, capability, *, text_encoders=(), forge
     used_ids = {axis["id"] for axis in normalized}
     has_mix_axis = bool(used_ids & LORA_MIX_AXIS_KEYS)
     has_mix_shares = "lora_mix_shares" in used_ids
+    if library_trial and "lora_mix_on" in used_ids:
+        raise ValueError("조합 비중 실험에서는 Mix 켜기/끄기 축을 함께 사용할 수 없습니다.")
     has_mix_blocks = "lora_mix_blocks" in used_ids
     has_routed_limit = "routed_limit" in used_ids
     mix_members: list[dict] = []
@@ -628,6 +630,14 @@ def build_jobs(base_payload, model, axes, capability, *, text_encoders=(), forge
         seed_mix = normalize_lora_mix(lora_mix_state if isinstance(lora_mix_state, dict) else base_payload.get("_lora_mix"))
         seed_mix["on"] = True
         mix_members = _extract_mix_members_from_prompt(str(base_payload.get("prompt", "")), seed_mix, lora_entries)
+        if library_trial:
+            # A positional ratio may not silently apply to a different LoRA when a
+            # hand-written prompt tag precedes the stack or Routed LoRA replaces one.
+            from core.lora_mix import apply_mix_groups_to_entries
+            expected = [item["name"] for item in apply_mix_groups_to_entries(lora_entries, seed_mix)
+                        if item.get("enabled") is not False and item.get("mixGroup")]
+            if len(expected) < 2 or expected != [member["name"] for member in mix_members]:
+                raise ValueError("조합의 Mix 목록과 생성 프롬프트가 다릅니다. 수동 LoRA 태그와 Routed LoRA를 확인하세요.")
         if not mix_members:
             axis_title = "[LoRA Mix] 비중" if has_mix_shares else "[LoRA Mix] 블록 역할·구간 탐색"
             raise ValueError(f"{axis_title}: LoRA 스택에 믹스할 활성 LoRA를 최소 1개 이상 켜 주세요")
@@ -758,7 +768,11 @@ def build_jobs(base_payload, model, axes, capability, *, text_encoders=(), forge
                     workspace.setdefault("model_preset", {})[f"{prefix}_clip"] = selected_te
         for sr_key, sr_search, sr_value in pending_sr:
             field = "prompt" if sr_key == "prompt_sr" else "negative_prompt"
-            payload[field] = str(payload.get(field, "")).replace(sr_search, sr_value)
+            previous = str(payload.get(field, ""))
+            replaced = previous.replace(sr_search, sr_value)
+            if library_trial and field == "prompt" and _PROMPT_LORA_TAG_RE.findall(previous) != _PROMPT_LORA_TAG_RE.findall(replaced):
+                raise ValueError("조합 비중 실험 중에는 Prompt S/R로 LoRA 태그를 변경할 수 없습니다.")
+            payload[field] = replaced
         payload["_xyz_info"] = {"axes": metadata, "label": ", ".join(f"{k}={v}" for k, v in metadata.items())}
         # 그대로 보관해야 스택의 순서가 바뀌어도 XYZ에서 해석한 이름별 비중·역할을 적용할 수 있다.
         if cell_share_overrides is not None:

@@ -278,7 +278,22 @@ class XYZActionsMixin:
             if cached["backend"] is not backend or cached["context"] != self._xyz_context():
                 raise ValueError("백엔드 또는 생성 모드가 바뀌었습니다. 축 목록을 새로고침하세요")
             self._xyz_check_worker()
-            base, error = self._build_generation_payload(snapshot=True)
+            lora_entries = getattr(self, "_vue_lora_entries", None)
+            lora_mix = getattr(self, "_vue_lora_mix", None)
+            if "loraCombination" in payload:
+                from core.lora_library import stack_snapshot
+                from core.lora_stack import UNIT_PERCENT, normalize_lora_entries
+                if get_backend_type().value != "comfyui" or self._is_krea2_generation():
+                    raise ValueError("이 백엔드 또는 모델에서 LoRA 조합 실험을 지원하지 않습니다.")
+                axes = payload.get("axes")
+                if not isinstance(axes, list) or not any(isinstance(a, dict) and a.get("id") == "lora_mix_shares" for a in axes):
+                    raise ValueError("LoRA 조합을 실험하려면 비중 축이 필요합니다.")
+                stack, lora_mix = stack_snapshot(payload["loraCombination"])
+                lora_entries = normalize_lora_entries(stack, unit=UNIT_PERCENT)
+                lora_mix["on"] = True
+                base, error = self._build_generation_payload(snapshot=True, lora_snapshot=(lora_entries, lora_mix))
+            else:
+                base, error = self._build_generation_payload(snapshot=True)
             if error or base is None:
                 raise ValueError(error or "생성 설정을 확인하세요")
             # This click is the send site: queued copies no longer carry the
@@ -290,9 +305,10 @@ class XYZActionsMixin:
                 jobs = build_jobs(base, self.model_combo.currentText(), payload.get("axes"), cached["data"],
                                   text_encoders=self._xyz_text_encoder_selection(),
                                   forge_modules=cached.get("forge_modules"),
-                                  lora_entries=getattr(self, "_vue_lora_entries", None),
+                                  lora_entries=lora_entries,
                                   routed_state=getattr(self, "_vue_routed_lora", None),
-                                  lora_mix_state=getattr(self, "_vue_lora_mix", None))
+                                  lora_mix_state=lora_mix,
+                                  library_trial="loraCombination" in payload)
             except ForgeTextEncoderListError as exc:
                 if forge_reread is None:
                     # 읽어 둔 목록이 낡았을 수 있다 — 지금 목록으로 다시 본 뒤 답한다(이 클릭은 아직 답하지 않는다)

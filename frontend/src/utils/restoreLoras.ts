@@ -19,7 +19,7 @@ export function row(id: string, label: string, from: string, to: string): Restor
 const clean = (name: string) => name.trim().replace(/\\/g, '/').toLowerCase()
   .replace(/\s*\[[0-9a-f]{6,64}\]$/, '').replace(/\.(safetensors|ckpt|pt2?|pth|bin|sft|pkl)$/i, '')
 const leaf = (name: string) => clean(name).split('/').pop()!
-const overlaps = (a: string, b: string) =>
+export const overlaps = (a: string, b: string) =>
   clean(a) === clean(b) || (leaf(a) === leaf(b) && (!clean(a).includes('/') || !clean(b).includes('/')))
 const safeRelative = (name: string) => !!name && !/^[\\/]|[:<>\r\n\0]|(?:^|[\\/])\.\.?(?:[\\/]|$)/.test(name)
 

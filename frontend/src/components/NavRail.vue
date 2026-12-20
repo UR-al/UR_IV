@@ -297,7 +297,7 @@ const ICON_BY_TAB: Record<string, string> = {
   t2i: 'type', i2i: 'image', inpaint: 'brush', event: 'sparkles',
   search: 'search', xyz: 'grid', creator: 'cards', chat: 'message',
   editor: 'pencil', batch: 'layers',
-  gallery: 'folder', fav: 'star', png: 'info',
+  gallery: 'folder', fav: 'star', png: 'info', lora: 'layers',
   settings: 'settings', web: 'globe', backend: 'cpu',
 }
 const FALLBACK_ICON = 'square'
@@ -314,7 +314,7 @@ const NATIVE_TABS: RailTab[] = [
 const GROUPS: { id: string; label: string; names: string[] }[] = [
   { id: 'make', label: '생성', names: ['t2i', 'i2i', 'inpaint', 'event', 'search', 'xyz', 'creator', 'chat'] },
   { id: 'edit', label: '편집', names: ['editor', 'batch'] },
-  { id: 'lib', label: '라이브러리', names: ['gallery', 'fav', 'png'] },
+  { id: 'lib', label: '라이브러리', names: ['gallery', 'fav', 'png', 'lora'] },
   { id: 'sys', label: '시스템', names: ['settings', 'web', 'backend'] },
 ]
 const GROUPED_NAMES = new Set(GROUPS.flatMap((g) => g.names))
@@ -346,7 +346,8 @@ const tabByName = new Map(allTabs.map((t) => [t.name, t]))
 const currentTab = ref<string>(String(route.name || 't2i'))
 watch(route, (r) => { currentTab.value = String(r.name || '') })
 
-const isWorkspaceArc = computed(() => WORKSPACE_TAB_NAMES.has(currentTab.value))
+const isWorkspaceArc = computed(() => WORKSPACE_TAB_NAMES.has(currentTab.value)
+  || (currentTab.value === 'lora' && route.query.view === 'studio' && !narrow.value))
 const toolsExpanded = ref(false)
 const listHeight = ref(0)
 

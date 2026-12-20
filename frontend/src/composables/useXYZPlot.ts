@@ -1,4 +1,4 @@
-import { computed, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onActivated, onDeactivated, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { getBackend, onBackendEvent } from '../bridge.js'
 import { requestAction, useWidgetStore } from '../stores/widgetStore.js'
 import { buildXYZCsv, acceptCapabilityEvent, type XYZAxisDefinition } from '../utils/xyzPlot'
@@ -6,6 +6,8 @@ import { emptyAxis, makeCells, makePlan, planPayload, project, recordResult, ref
   canRetry, type Experiment, type LabCell } from '../utils/xyzLab'
 import { isWebMode } from '../utils/media.js'
 import { useWorkspaceFamily } from './useWorkspaceFamily'
+import { useLoraWorkspace } from './loraWorkspace'
+import { cloneCombination, ratioText, updatePair, type LibraryTrial } from '../utils/loraLibrary'
 
 function identifier() {
   // LAN 웹 모드의 비보안 컨텍스트에서도 요청을 구별한다.
@@ -26,14 +28,52 @@ export function useXYZPlot() {
   const loading = ref(false), submitting = ref(false), error = ref(''), notice = ref('')
   const notes = ref<string[]>([]), unsupported = ref<string[]>([])
   const drafts = ref([emptyAxis(), emptyAxis(), emptyAxis()])
+  const workspace = useLoraWorkspace()
+  const trial = shallowRef<LibraryTrial>()
+  let previousAxes: typeof drafts.value | undefined
+  const ratioSteps = ref(3)
+  function setRatios(steps = 3) {
+    if (!trial.value) return
+    let slot = drafts.value.findIndex(a => a.id === 'lora_mix_shares')
+    if (slot < 0) slot = drafts.value.findIndex(a => !a.id)
+    if (slot < 0) return
+    ratioSteps.value = steps
+    drafts.value[slot] = { id:'lora_mix_shares', search:'', text:ratioText(trial.value,steps) }
+  }
+  function changePair(slot: number, name: string) {
+    const current = trial.value
+    if (!current || current.pair[slot] === name) return
+    trial.value = { ...current, pair: updatePair(current.pair,slot,name) }
+    setRatios(ratioSteps.value)
+  }
+  function detach() {
+    trial.value = undefined
+    if (previousAxes) drafts.value = previousAxes
+    previousAxes = undefined
+  }
+  function beginTrial() {
+    if (!workspace.experiment.value) return
+    previousAxes ??= drafts.value
+    trial.value = workspace.experiment.value
+    workspace.experiment.value = undefined
+    drafts.value = [emptyAxis(), emptyAxis(), emptyAxis()]
+    setRatios()
+  }
   const plan = computed(() => makePlan(drafts.value, definitions.value))
+  const trialProblem = computed(() => {
+    if (!trial.value || !capabilityId.value) return ''
+    if (!definitions.value.some(a => a.id === 'lora_mix_shares')) return '현재 백엔드에서 LoRA Mix 비중 축을 지원하지 않습니다.'
+    if (!drafts.value.some(a => a.id === 'lora_mix_shares')) return '조합을 실험하려면 비중 축을 선택하거나 조합 연결을 해제하세요.'
+    if (drafts.value.some(a => a.id === 'lora_mix_on')) return '조합 실험에서는 Mix가 켜져 있어야 합니다. 켜기/끄기 축을 해제하세요.'
+    return ''
+  })
   const run = ref<Experiment>()
   const layout = computed(() => run.value && project(run.value, plan.value))
   const completed = computed(() => run.value?.cells.filter(c => c.status === 'done') ?? [])
   const failures = computed(() => run.value?.cells.filter(canRetry) ?? [])
   const removed = computed(() => run.value?.cells.filter(c => c.status === 'removed').length ?? 0)
   const pending = computed(() => run.value?.cells.filter(c => c.status === 'pending' || c.status === 'running').length ?? 0)
-  const canStart = computed(() => !!(capabilityId.value && !loading.value && !submitting.value && plan.value.count && !plan.value.error))
+  const canStart = computed(() => !!(capabilityId.value && !loading.value && !submitting.value && plan.value.count && !plan.value.error && !trialProblem.value))
   const retrying = ref<number>()
   const queuePaused = ref(false)
   let queryId = '', ready = false, active = true, disposed = false
@@ -70,13 +110,14 @@ export function useXYZPlot() {
     capabilityId.value = event.ok ? event.capabilityId : ''
     backendName.value = event.backend === 'comfyui' ? 'ComfyUI' : event.backend === 'webui' ? 'Forge / WebUI' : ''
     notes.value = event.notes || []; unsupported.value = event.unsupported || []
-    if (event.ok) drafts.value = drafts.value.map(d => definitions.value.some(a => a.id === d.id) ? d : emptyAxis())
+    if (event.ok) drafts.value = drafts.value.map(d => (trial.value && d.id === 'lora_mix_shares')
+      || definitions.value.some(a => a.id === d.id) ? d : emptyAxis())
   }
 
   function start() {
     if (!canStart.value || retrying.value != null) return
     const requestId = 'xyz-plot-' + identifier()
-    next = { requestId, axes: plan.value.axes, backendId: backendId.value, model: model.value, family: activeFamily.value,
+    next = { requestId, axes: plan.value.axes, backendId: backendId.value, model: model.value, family: activeFamily.value, trial: trial.value,
       prompt: String(widgets.total_prompt_display ?? ''), negative: String(widgets.neg_prompt_text ?? ''), cells: [] }
     submitting.value = true; notice.value = ''
     clearTimeout(plotTimer)
@@ -84,7 +125,9 @@ export function useXYZPlot() {
       submitting.value = false
       notice.value = '대기열 등록 응답이 지연되고 있습니다. 대기열을 확인하세요.'
     }, 15000)
-    requestAction('start_xyz_plot', { requestId, capabilityId: capabilityId.value, axes: planPayload(plan.value) })
+    const snapshot = next.trial && cloneCombination(next.trial.source)
+    requestAction('start_xyz_plot', { requestId, capabilityId: capabilityId.value, axes: planPayload(plan.value),
+      ...(snapshot ? { loraCombination: { stack: snapshot.stack, mix: { ...snapshot.mix, on:true } } } : {}) })
   }
 
   function retry(cell: LabCell) {
@@ -156,7 +199,7 @@ export function useXYZPlot() {
     void getBackend().then(() => { ready = true; refresh() }).catch(() => { error.value = '백엔드 연결을 확인하세요.' })
   })
   watch(() => widgets.hires_options_group, () => { if (active) refresh() })
-  onActivated(() => { active = true; if (ready) refresh() })
+  onActivated(() => { active = true; beginTrial(); if (ready) refresh() })
   onDeactivated(() => { active = false })
   onUnmounted(() => {
     disposed = true; clearTimeout(queryTimer); clearTimeout(plotTimer); clearTimeout(retryTimer)
@@ -164,5 +207,5 @@ export function useXYZPlot() {
   })
   return { drafts, definitions, plan, model, managed, backendId, backendName, capabilityId, notes, unsupported,
     loading, submitting, error, notice, canStart, run, layout, completed, failures, removed, pending, queuePaused,
-    retrying, refresh, start, retry, exportCSV, swap, restore }
+    retrying, refresh, start, retry, exportCSV, swap, restore, trial, trialProblem, detach, setRatios, changePair }
 }

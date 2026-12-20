@@ -1,4 +1,5 @@
 import { parseAxisValues, type XYZAxisDefinition, type XYZResultImage } from './xyzPlot'
+import type { LibraryTrial } from './loraLibrary'
 
 export const letters = ['X', 'Y', 'Z'] as const
 export const roles = ['가로', '세로', '페이지'] as const
@@ -30,6 +31,7 @@ export interface LabCell extends XYZResultImage {
   blocks?: Record<string, string>
 }
 export interface Experiment {
+  trial?: LibraryTrial
   requestId: string
   axes: LabAxis[]
   backendId: string

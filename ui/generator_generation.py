@@ -256,7 +256,7 @@ class GenerationMixin:
         return model, copied
 
     def _build_generation_payload(self, *, prompt_override=None, snapshot=False, comfy_workflow_snapshot=None,
-                                  target='t2i'):
+                                  target='t2i', lora_snapshot=None):
         """입력 위젯 → 검증된 payload. 성공 시 (payload, None), 실패 시 (None, 사유).
         UI 상태는 건드리지 않음 — start_generation이 검증 통과 후에만 busy 전환.
         ``target``: 샘플링 블록 규칙('t2i' 기본, 채팅 이미지 편집은 'i2i' — core/alwayson_propagation)."""
@@ -331,7 +331,12 @@ class GenerationMixin:
         if not self._is_krea2_generation():
             from core.lora_mix import apply_mix_groups_to_entries, normalize_lora_mix
             from core.lora_stack import UNIT_MULTIPLIER, append_lora_stack_to_prompt
-            lora_entries = getattr(self, '_vue_lora_entries', None) or []
+            # Library experiments use their own stack without swapping the live T2I state.
+            if lora_snapshot is None:
+                lora_entries = getattr(self, '_vue_lora_entries', None) or []
+                lora_mix_state = getattr(self, '_vue_lora_mix', None)
+            else:
+                lora_entries, lora_mix_state = lora_snapshot
             routed_state = getattr(self, '_vue_routed_lora', None)
             if isinstance(routed_state, dict) and routed_state.get('on') is True:
                 ws_peek = getattr(self, '_workspace_params', None) if prompt_override is None else None
@@ -346,7 +351,6 @@ class GenerationMixin:
                 final_prompt, lora_entries, routed_summary = apply_routed_card_to_prompt(
                     final_prompt, lora_entries, routed_state, is_anima=is_anima_target,
                 )
-            lora_mix_state = getattr(self, '_vue_lora_mix', None)
             if isinstance(lora_mix_state, dict) and lora_mix_state.get('on') is True:
                 active_lora_mix = normalize_lora_mix(lora_mix_state)
                 lora_entries = apply_mix_groups_to_entries(lora_entries, active_lora_mix)

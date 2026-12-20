@@ -1,7 +1,7 @@
 <template>
   <Teleport to="body">
     <div class="xyz-modal" @click.self="emit('close')">
-      <section ref="panel" role="dialog" aria-modal="true" tabindex="-1" :aria-label="title">
+      <section ref="panel" role="dialog" aria-modal="true" tabindex="-1" :aria-label="title" :class="{ wide }">
         <header>
           <h2>{{ title }}</h2>
           <button type="button" class="lab-icon" aria-label="닫기" @click="emit('close')"><Icon name="close" /></button>
@@ -17,7 +17,7 @@
 import { ref } from 'vue'
 import { useFocusTrap } from '../../composables/useFocusTrap'
 import { useModalLayer } from '../../composables/useModalLayer'
-defineProps<{ title: string }>()
+defineProps<{ title: string; wide?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const panel = ref<HTMLElement | null>(null)
 useFocusTrap(panel, true)
@@ -27,6 +27,7 @@ function escape() {
 }
 </script>
 
+<style src="./labControls.css"></style>
 <style scoped>
 .xyz-modal {
   position: fixed; inset: 0; z-index: var(--z-modal); display: grid; place-items: center;
@@ -41,6 +42,7 @@ header, footer { display: flex; align-items: center; gap: 8px; padding: 12px 16p
 header { justify-content: space-between; border-bottom: 1px solid var(--rule); }
 h2 { font-weight: var(--fw-bold); font-size: 15px; flex: 1; overflow-wrap: anywhere; margin: 0; }
 .dialog-body { min-height: 0; overflow: auto; padding: 16px; overscroll-behavior: contain; overflow-wrap: anywhere; }
+section.wide { width: min(1180px, 100%); max-height: 96vh; }
 footer { border-top: 1px solid var(--rule); justify-content: flex-end; }
 @media (max-width: 440px) {
   header, footer { padding: 8px 10px; }

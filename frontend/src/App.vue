@@ -149,7 +149,7 @@
 
             <!-- NegPiP 상시 적용 / 조건부 프롬프트는 STUDIO TOOLS '조건부' 모달로 이동 -->
 
-            <LoraStackCard :lora="lora" />
+            <LoraStackCard :lora="lora" @library="loraWorkspace.open()" @save-combination="loraWorkspace.open(true, { saveLive: true })" />
             <LoraMixCard :mix-api="loraMix" :lora-stack="lora.loraStack" />
             <RoutedLoraCard :routed-api="routedLora" :is-anima="isAnimaContext" :has-stack-entries="lora.loraStack.length > 0" />
             <!-- DoRA 추론 방식 — 카드가 위젯 스토어(_dora_*)를 직접 읽는다(destructure 없음) -->
@@ -219,7 +219,7 @@
               </button>
             </span>
             <button v-if="restoreReceipt.from !== 't2i'" type="button" title="복원 화면으로" aria-label="복원 화면으로"
-              @click="imageRestore.go(restoreReceipt.from)"><Icon name="arrow-left" :size="14" /></button>
+              @click="restoreReceipt.from === 'lora' ? loraWorkspace.open(loraWorkspace.lastStudio.value) : imageRestore.go(restoreReceipt.from)"><Icon name="arrow-left" :size="14" /></button>
             <button type="button" class="revert" @click="imageRestore.undo"><Icon name="undo" :size="14" />되돌리기</button>
             <button type="button" aria-label="복원 알림 닫기" @click="restoreReceipt = undefined"><Icon name="close" :size="14" /></button>
           </div>
@@ -322,6 +322,13 @@
             <div v-if="isImage(ctxMenu.path)" class="ctx-item" role="menuitem" tabindex="0"
               @click="openHistoryRestore(ctxMenu.path)" @keydown.enter.prevent="openHistoryRestore(ctxMenu.path)"
               @keydown.space.prevent="openHistoryRestore(ctxMenu.path)"><Icon name="sliders" /> 설정 부분 복원</div>
+            <div v-if="isImage(ctxMenu.path) && lora.loraStack.length" class="ctx-item" tabindex="0" role="menuitem"
+              @click="coverFromHistory" @keydown.enter.prevent="coverFromHistory" @keydown.space.prevent="coverFromHistory">
+              <Icon name="layers" /> 현재 LoRA 조합과 저장</div>
+            <div v-if="isImage(ctxMenu.path) && loraWorkspace.selected.value" class="ctx-item" tabindex="0" role="menuitem"
+              :title="loraWorkspace.selected.value.name + ' · 대표 이미지로 사용'"
+              @click="setCombinationCover" @keydown.enter.prevent="setCombinationCover" @keydown.space.prevent="setCombinationCover">
+              <Icon name="image" /> 선택한 조합의 대표 이미지로</div>
             <div class="ctx-item" role="menuitem" tabindex="0" @click="ctxAddToQueue" @keydown.enter.prevent="ctxAddToQueue" @keydown.space.prevent="ctxAddToQueue"><Icon name="plus" /> 다음 대기열에 추가</div>
             <div class="ctx-separator" role="separator"></div>
             <div class="ctx-item" role="menuitem" tabindex="0" @click="ctxCopyPath" @keydown.enter.prevent="ctxCopyPath" @keydown.space.prevent="ctxCopyPath"><Icon name="clipboard" /> 경로 복사</div>
@@ -434,6 +441,7 @@ import { initialiseAppUpdates } from './stores/appUpdateStore'
 import { mediaUrl } from './utils/media.js'
 import { bumpMediaVersion, recordListedMediaVersions } from './utils/mediaVersions'
 import { useLoraStack } from './composables/useLoraStack'
+import { provideLoraWorkspace } from './composables/loraWorkspace'
 import { useLoraMix } from './composables/useLoraMix'
 import { useRoutedLora } from './composables/useRoutedLora'
 import { useHighRes } from './composables/useHighRes'
@@ -790,6 +798,9 @@ function applyAutomationSettingsFromServer(patch: Partial<AutomationSettings>) {
 // ── LoRA 스택 — composables/useLoraStack.js (App.vue 분할 ④). 카드(LoraStackCard)는 이 객체를 prop 으로 받고,
 //    App 은 생성 직전 전송·LoRA 매니저 모달·부팅 복원에 쓰는 이름만 꺼낸다.
 const lora = useLoraStack({ storeWidgets, addToast, saveUiPrefs })
+const loraWorkspace = provideLoraWorkspace({
+  current: currentImage, history: historyImages, setNames: lora.loraSetNames, readSet: lora.readSet,
+})
 const { syncLoraStack, showLoraModal, onLoraAdd, restoreFromPrefs: restoreLoraFromPrefs } = lora
 const loraMix = useLoraMix({ saveUiPrefs })
 const { syncLoraMix, restoreFromPrefs: restoreLoraMixFromPrefs } = loraMix
@@ -947,7 +958,7 @@ const ctxMenuStyle = computed(() => {
   // 보정 규칙은 Gallery·Favorites 와 같은 utils/ctxMenuPosition 한 곳.
   return menuPositionStyle(clampMenuPosition(
     { x: ctxMenu.value.x, y: ctxMenu.value.y },
-    { width: 210, height: 465 },
+    { width: 222, height: 530 },
     { width: window.innerWidth, height: window.innerHeight },
   ))
 })
@@ -1041,6 +1052,14 @@ function showHistoryMenu(e: MouseEvent, path: string) {
   ctxMenu.value = { show: true, x: e.clientX, y: e.clientY, path }
 }
 function hideCtxMenu() { ctxMenu.value.show = false }
+function coverFromHistory() {
+  void loraWorkspace.open(true, { saveLive: true, cover: ctxMenu.value.path })
+  hideCtxMenu()
+}
+function setCombinationCover() {
+  void loraWorkspace.open(loraWorkspace.lastStudio.value, { coverFor: loraWorkspace.selected.value?.id, cover: ctxMenu.value.path })
+  hideCtxMenu()
+}
 const ctxAddFavorite = (event: Event) => {
   const path = ctxMenu.value.path
   if (requestAction('add_favorite', { path })) {
@@ -1415,7 +1434,8 @@ onMounted(async () => {
 
   _trackUnsub(onBackendEvent('tabChanged', (tabId: string) => {
     const targetPath = tabId === 't2i' ? '/' : `/${tabId}`
-    router.push(targetPath)
+    // The host echoes the tab name only. Keep the current library layout on its echo.
+    if (route.name !== tabId) router.push(targetPath)
     onTabChanged(tabId)
   }))
 

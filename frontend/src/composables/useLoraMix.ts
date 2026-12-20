@@ -36,7 +36,7 @@ export function useLoraMix({ saveUiPrefs }: LoraMixDeps) {
   function _saveState() {
     const snap = _snapshot()
     try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(snap)) } catch {}
-    if (!_initialized && !snap.on) return
+    if (!_initialized && !snap.on && JSON.stringify(snap) === JSON.stringify(DEFAULT_LORA_MIX)) return
     _initialized = true
     _persistDebounced(snap)
   }

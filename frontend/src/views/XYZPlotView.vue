@@ -24,6 +24,25 @@
           </div>
         </header>
         <div class="setup-scroll">
+          <div class="trial" v-if="trial">
+            <div class="line">
+              <button type="button" class="lab-light" @click="returnToLibrary"><Icon name="arrow-left" />조합으로</button>
+              <button type="button" class="lab-light" :disabled="submitting" title="실험 전 축으로 되돌리기" @click="detach">연결 해제</button>
+            </div>
+            <b class="ellipsis" :title="trial.source.name">{{ trial.source.name }}</b>
+            <div class="trial-members">
+              <div v-for="(name,i) in trial.pair" :key="i" :title="name">
+                <CustomSelect :model-value="name" :options="members" :disabled="!canSetPair"
+                  @update:model-value="changePair(i,String($event))" />
+              </div>
+            </div>
+            <div class="line">
+              <button v-for="steps in [3,5]" :key="steps" type="button" class="lab-btn" :disabled="!canSetPair"
+                :aria-pressed="currentRatios===ratioText(trial,steps)" @click="setRatios(steps)">{{ steps }}단계</button>
+            </div>
+            <small class="selectable">비중 순서　{{ members.join(' : ') }}</small>
+            <p v-if="trialProblem" class="lab-alert">{{ trialProblem }}</p>
+          </div>
           <div class="line setup-title">
             <b v-if="!narrow">실험 축</b>
             <button v-if="notes.length || unsupported.length" type="button" class="lab-icon" title="서버 지원 범위와 축 안내" @click="dialog='notes'"><Icon name="info" /></button>
@@ -46,7 +65,7 @@
           </p>
         </div>
         <footer class="config-footer">
-          <p v-if="!disabled && plan.error" class="lab-alert" role="alert">{{ plan.error }}</p>
+          <p v-if="!disabled && plan.error && !trialProblem" class="lab-alert" role="alert">{{ plan.error }}</p>
           <div class="line">
             <span>조합 수</span>
             <span class="math">{{ formula }}<strong>{{ plan.count }}장</strong></span>
@@ -108,6 +127,11 @@
         <template v-if="run && layout && selected">
           <LabCanvas :key="run.requestId" :layout="layout" :selected="selected" :pinned="pinned"
             :comparing="comparing" :coords="coords" @choose="choose" @peek="hovered=$event" />
+          <div class="trial-result" v-if="run.trial && selected.path && selected.shares">
+            <span class="ellipsis" :title="resultLabel">{{ resultLabel }}</span>
+            <label><input type="checkbox" v-model="takeCover" /> 대표 이미지로</label>
+            <button class="lab-btn primary" @click="takeRatio"><Icon name="undo" /> 이 비중 가져오기</button>
+          </div>
           <footer class="selection">
             <div class="summary">
               <button v-if="pinned" type="button" class="reference" aria-label="기준 이미지 상세" @click="dialog='reference'">
@@ -203,6 +227,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useXYZPlot } from '../composables/useXYZPlot'
+import { useLoraWorkspace } from '../composables/loraWorkspace'
+import { ratioText, trialMembers } from '../utils/loraLibrary'
+import CustomSelect from '../components/CustomSelect.vue'
 import { canRetry, displayValue, letters, valueAt, visibleCell, type LabCell } from '../utils/xyzLab'
 import { mediaUrl, thumbnailUrl } from '../utils/media.js'
 import { fallbackToOriginal } from '../utils/thumbFallback'
@@ -217,7 +244,30 @@ import { transferRows } from '../utils/xyzTransfer'
 
 const { drafts, definitions, plan, model, managed, backendId, backendName, capabilityId, notes, unsupported,
   loading, submitting, error, notice, canStart, run, layout, completed, failures, removed, pending, queuePaused,
-  retrying, refresh, start, retry, exportCSV, swap, restore } = useXYZPlot()
+  retrying, refresh, start, retry, exportCSV, swap, restore, trial, trialProblem, detach, setRatios, changePair } = useXYZPlot()
+const library = useLoraWorkspace()
+const takeCover = ref(false)
+const members = computed(() => trial.value ? trialMembers(trial.value.source).map(e => e.name) : [])
+const currentRatios = computed(() => drafts.value.find(a => a.id === 'lora_mix_shares')?.text)
+const canSetPair = computed(() => !disabled.value && definitions.value.some(a => a.id==='lora_mix_shares')
+  && drafts.value.some(a => !a.id || a.id === 'lora_mix_shares'))
+const resultLabel = computed(() => {
+  const linked = run.value?.trial
+  if (!linked) return ''
+  return linked.source.name + ' · ' + linked.pair.map(name => name + ' ×' + selected.value?.shares?.[name]).join(' : ')
+})
+function returnToLibrary() {
+  if (!trial.value) return
+  const studio = trial.value.workspace
+  detach()
+  void library.open(studio)
+}
+function takeRatio() {
+  const linked = run.value?.trial, cell = selected.value
+  if (!linked || !cell?.path || !cell.shares) return
+  if (linked.source.id === trial.value?.source.id) detach()
+  void library.open(linked.workspace, { result: { trial:linked, cell, cover:takeCover.value } })
+}
 
 const dialog = ref<'' | 'notes' | 'page' | 'replace' | 'apply' | 'photo' | 'reference' | 'failure'>('')
 const imageRestore = useImageRestore()
@@ -255,6 +305,13 @@ function resize() {
 }
 onMounted(() => { resize(); observer = new ResizeObserver(resize); observer.observe(root.value!) })
 onActivated(resize)
+watch(trial, (linked,old) => {
+  if (!linked || linked.source === old?.source) return
+  wide.value = false
+  folded.value = false
+  setupOpen.value = true
+  void nextTick(() => root.value?.querySelector('.setup-scroll')?.scrollTo(0,0))
+})
 onDeactivated(() => { close(); wide.value = false; hovered.value = undefined })
 onUnmounted(() => observer?.disconnect())
 
@@ -310,6 +367,7 @@ const summary = computed(() => {
 })
 
 watch(run, () => {
+  takeCover.value = false
   selected.value = layout.value?.at(0,0,0)
   pinned.value = undefined; hovered.value = undefined; comparing.value = false; setupOpen.value = false
   close()
@@ -389,6 +447,19 @@ function choose(cell: LabCell) {
   border: 1px solid var(--border-strong); border-radius: var(--radius-card); background: var(--surface);
 }
 .config-panel { width: clamp(226px, 28cqi, 317px); flex: none; }
+.trial { display: grid; grid-template-columns: minmax(0,1fr); gap: 7px; padding: 10px 0; border-bottom: 1px solid var(--rule); }
+.trial small { color: var(--text-secondary); overflow-wrap: anywhere; line-height: 1.5; font-size: 11px; }
+.trial .lab-btn { flex: 1; }
+.trial .lab-btn[aria-pressed=true] { color: var(--accent); background: var(--accent-dim); border-color: var(--accent); }
+.trial-members { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 6px; }
+.trial-members :deep(.csel) { width: 100%; min-width: 0; }
+.trial-result {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px var(--pad); border-top: 1px solid var(--rule);
+  font-size: 11.5px; background: var(--accent-dim);
+}
+.trial-result span { flex: 1 1 92px; font-weight: var(--fw-bold); }
+.trial-result label { display: flex; align-items: center; gap: 5px; cursor: pointer; }
+.trial-result button { margin-left: auto; }
 .config-heading { border-bottom: 1px solid var(--rule); padding: 14px var(--pad); background: linear-gradient(115deg,var(--accent-dim),transparent 88%); }
 .line, .mobile-heading, .result-tools, .setup-title, .tools, .engine, h2, .pager, .guide, .selection, .summary, .actions, .chips, .chips > span, .underbar, .issue-banner {
   display: flex; align-items: center; gap: 7px; min-width: 0;
@@ -525,6 +596,11 @@ code, .math { font-family: var(--font-mono); }
       grid-template-rows: auto minmax(100px,1fr) auto auto;
       grid-template-areas: "tools tools" "canvas zoom" "canvas actions" "footer footer";
     }
+    .results.has-result:has(.trial-result) {
+      grid-template-rows: auto minmax(100px,1fr) auto auto auto;
+      grid-template-areas: "tools tools" "canvas zoom" "canvas actions" "trial trial" "footer footer";
+    }
+    .trial-result { grid-area: trial; }
   }
   @container results (max-height: 490px) {
     .result-tools { grid-area: tools; }
@@ -535,5 +611,3 @@ code, .math { font-family: var(--font-mono); }
   }
 }
 </style>
-
-<style src="../components/xyz/labControls.css"></style>

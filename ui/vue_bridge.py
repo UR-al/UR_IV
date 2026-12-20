@@ -1680,6 +1680,18 @@ class VueBridge(QObject):
         return self._instruction_presets_request('list', scope)
 
     @pyqtSlot(str, result=str)
+    def loraLibrary(self, payload):
+        """Only report success after the requested combination is on disk."""
+        from core.lora_library import library_request
+        try:
+            result = library_request(payload)
+        except (TypeError, ValueError) as exc:
+            result = {"ok": False, "error": str(exc)[:400]}
+        except (OSError, RecursionError, OverflowError):
+            result = {"ok": False, "error": "조합 파일과 config 폴더의 접근 권한을 확인하세요."}
+        return json.dumps(result, ensure_ascii=False)
+
+    @pyqtSlot(str, result=str)
     def saveChatSchemaDraft(self, text):
         """Acknowledge after atomic persistence, not after a fire-and-forget action."""
         try:
