@@ -10,6 +10,7 @@ import json
 
 from config import OUTPUT_DIR
 from core.prompt_comments import strip_prompt_comments
+from core.lenient_numbers import lenient_int
 from workers.generation_worker import GenerationFlowWorker
 from utils.file_wildcard import resolve_file_wildcards, wildcards_enabled
 from utils.wildcard import process_wildcards
@@ -140,7 +141,12 @@ class GenerationMixin:
                 from ui.sampling_blocks import move_sampling_notices, regate_frozen_payload
                 move_sampling_notices(self, payload_override, payload)
                 regate_frozen_payload(self, payload, backend=backend_override)
-                validation = PayloadValidator.validate(payload)
+                from backends import BackendType, get_backend_type
+                from core.generation_family import is_krea2_family
+                comfy = (get_backend_type() == BackendType.COMFYUI if backend_override is None
+                         else getattr(backend_override, 'get_backend_type', lambda: '')() == 'comfyui')
+                validation = PayloadValidator.validate(
+                    payload, comfy_standard=comfy and not is_krea2_family(payload.get('_generation_family')))
                 err = " / ".join(validation.errors)
                 if not validation.ok:
                     payload = None
@@ -357,7 +363,8 @@ class GenerationMixin:
             "scheduler": self.scheduler_combo.currentText(),
             "steps": _widget_int(self.steps_input, 28),
             "cfg_scale": _widget_float(self.cfg_input, 7.0),
-            "seed": _widget_int(self.seed_input, -1),
+            # A ComfyUI seed may use all 64 bits. Never round it through a float.
+            "seed": lenient_int(_widget_text(self.seed_input), -1),
             "width": width,
             "height": height,
             "send_images": True,
@@ -484,7 +491,9 @@ class GenerationMixin:
 
         # payload 사전 검증 — 잘못된 값은 API 호출 전에 사용자에게 안내
         from core.payload_validator import PayloadValidator
-        vr = PayloadValidator.validate(payload)
+        vr = PayloadValidator.validate(
+            payload, comfy_standard=get_backend_type() == BackendType.COMFYUI and
+            not (self._is_krea2_generation() or payload.get('_generation_family') == 'krea2'))
         for w in vr.warnings:
             _logger.warning("payload warning: %s", w)
         if not vr.ok:

@@ -9,6 +9,7 @@ import {
 } from './hubArtPreload'
 import type { ThemeState } from './applyTheme'
 import { normalizeLoaders } from './generation/loaders'
+import { normalizeBackdrops } from './backdrop'
 
 function fakeImageFactory() {
   const made: Array<DecodableImage & { decodeCalls: number }> = []
@@ -28,7 +29,7 @@ function fakeImageFactory() {
 function themeState(preset: string): ThemeState {
   return { preset, overrides: {}, artworkEnabled: true, bgAnimationEnabled: true, uiMotionEnabled: true,
     menuEnabled: true, menuOptions: { motion: true, speed: 100, names: {}, summitFlag: true },
-    loaders: normalizeLoaders(), celebrationEnabled: true }
+    loaders: normalizeLoaders(), backdrops: normalizeBackdrops(), celebrationEnabled: true }
 }
 
 describe('hubArtworkUrlsFor', () => {

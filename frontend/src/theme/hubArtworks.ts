@@ -115,7 +115,7 @@ const WORLD_BESPOKE_COVERS: Record<ArtworkSurfaceId, Record<PrimaryHubModelArtwo
   },
 }
 
-const WORLD_FALLBACK_COVERS: Record<ArtworkSurfaceId, string> = {
+export const WORLD_FALLBACK_COVERS: Readonly<Record<ArtworkSurfaceId, string>> = {
   cosmos: cosmosWorldUrl,
   botanical: botanicalWorldUrl,
   abyssal: abyssalWorldUrl,

@@ -172,6 +172,24 @@ describe('AmbientBackdrop 컴포넌트', () => {
     expect(rafQueue.length).toBeGreaterThan(0)
   })
 
+  it('비침을 바꿔도 장면을 재시작하지 않고 0%에서만 숨겨진 입자 루프를 멈춘다', async () => {
+    setupEnv('cosmos')
+    mounted = mountFake(AmbientBackdrop, { paused: false })
+    attachMockCanvasContext(mounted.root)
+    await Vue.nextTick()
+    await Vue.nextTick()
+    const count = createSceneSpy.mock.calls.length
+    const backdrops = applyTheme.getThemeState().backdrops
+    for (const amount of [55, 0, 26]) {
+      backdrops.cosmos.amount = amount
+      applyTheme.setTheme({ backdrops })
+      await Vue.nextTick()
+      await Vue.nextTick()
+      expect(rafQueue.length > 0).toBe(amount > 0)
+      expect(createSceneSpy).toHaveBeenCalledTimes(count)
+    }
+  })
+
   it('60fps 로 돈다 — 16.5 ms 로 흔들린 프레임도 건너뛰지 않고, 165 Hz 의 6 ms 프레임은 건너뛴다', async () => {
     setupEnv('cosmos')
     mounted = mountFake(AmbientBackdrop, { paused: false })

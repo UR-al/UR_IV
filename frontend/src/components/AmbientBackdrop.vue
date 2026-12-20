@@ -11,9 +11,8 @@
     aria-hidden="true"
   >
     <div
-      v-if="showArtwork && artworkUrl"
+      v-if="showArtwork"
       class="ambient-art"
-      :style="{ backgroundImage: `url(${artworkUrl})` }"
     ></div>
     <div v-if="showArtwork" class="ambient-scrim"></div>
     <canvas
@@ -33,7 +32,7 @@ import {
   subscribeTheme,
   type ThemeState,
 } from '../theme/applyTheme'
-import { getArtworkUrl, isArtworkSurface, type ArtworkSurfaceId } from '../theme/artworkAssets'
+import { isArtworkSurface, type ArtworkSurfaceId } from '../theme/artworkAssets'
 import {
   createAmbientScene,
   recolorAmbientScene,
@@ -67,11 +66,16 @@ const particleAccent = computed<string | null>(() => (
 ))
 
 const hasSurface = computed(() => activeSurface.value !== null)
-const artworkUrl = computed(() => getArtworkUrl(activeSurface.value))
-const showArtwork = computed(() => Boolean(activeSurface.value && themeState.value.artworkEnabled && artworkUrl.value))
+const showArtwork = computed(() => hasSurface.value && themeState.value.artworkEnabled)
+const fullyCovered = computed(() => {
+  const id = activeSurface.value
+  const backdrop = id && themeState.value.backdrops[id]
+  return showArtwork.value && backdrop?.connected && backdrop.amount === 0
+})
 const showCanvas = computed(() => Boolean(activeSurface.value && themeState.value.bgAnimationEnabled && !reducedMotion.value))
 const breathingActive = computed(() => Boolean(
   showArtwork.value &&
+  !fullyCovered.value &&
   themeState.value.bgAnimationEnabled &&
   !reducedMotion.value &&
   !props.paused &&
@@ -79,6 +83,7 @@ const breathingActive = computed(() => Boolean(
 ))
 const shouldRunLoop = computed(() => Boolean(
   showCanvas.value &&
+  !fullyCovered.value &&
   !props.paused &&
   !documentHidden.value,
 ))
@@ -278,6 +283,7 @@ onUnmounted(() => {
 .ambient-art {
   position: absolute;
   inset: -2%;
+  background-image: var(--theme-artwork-url);
   background-size: cover;
   background-position: left center;
   background-repeat: no-repeat;

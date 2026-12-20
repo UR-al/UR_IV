@@ -16,6 +16,7 @@
 """
 from __future__ import annotations
 
+import math
 import os
 
 from core.theme_presets import (
@@ -414,13 +415,20 @@ class ThemeManager:
         self._font_size = DEFAULT_FONT_SIZE
         self._preset = DEFAULT_PRESET
         self._overrides: dict = {}
+        self._backdrop_amount = 0
         self._colors: dict | None = None  # None = ui_prefs 를 아직 안 읽음
 
     @property
     def current_preset(self) -> str:
-        """실제로 적용 중인 프리셋 id(default/dark/light)."""
+        """실제로 적용 중인 프리셋 id."""
         self._ensure_colors()
         return self._preset
+
+    @property
+    def backdrop_amount(self) -> int:
+        """앱이 그리는 Qt 표면도 Vue의 theme/backdrop.ts와 같은 비침을 쓴다."""
+        self._ensure_colors()
+        return self._backdrop_amount
 
     # ── 글꼴 ──
 
@@ -458,34 +466,41 @@ class ThemeManager:
 
     def reload_from_prefs(self) -> dict:
         """``ui_prefs.json`` 에서 theme/themeOverrides 를 다시 읽어 색을 만든다."""
-        preset, overrides = DEFAULT_PRESET, {}
         try:
             from core.config_migration import load_ui_prefs
             from core.ui_prefs import ui_prefs_path
 
             prefs = load_ui_prefs(ui_prefs_path())
             if isinstance(prefs, dict):
-                preset = prefs.get('theme') or DEFAULT_PRESET
-                raw = prefs.get('themeOverrides')
-                overrides = raw if isinstance(raw, dict) else {}
+                return self.apply_prefs(prefs)
         except Exception:
             # 설정을 못 읽어도 앱이 색 없이 뜨면 안 된다 — 기본 프리셋으로 간다.
             pass
-        return self.set_theme(preset, overrides)
+        return self.set_theme(DEFAULT_PRESET)
 
     def apply_prefs(self, prefs: dict) -> dict:
         """이미 읽어 둔 prefs 덩어리에서 테마만 뽑아 적용(파일 재읽기 없음)."""
         if not isinstance(prefs, dict):
             return self.get_colors()
         raw = prefs.get('themeOverrides')
-        return self.set_theme(
+        colors = self.set_theme(
             prefs.get('theme') or DEFAULT_PRESET,
             raw if isinstance(raw, dict) else {},
         )
+        walls = prefs.get('themeBackdrops')
+        wall = walls.get(self._preset) if isinstance(walls, dict) else None
+        if prefs.get('themeArtworkEnabled') is False or (isinstance(wall, dict) and wall.get('connected') is False):
+            self._backdrop_amount = 0
+        elif self._backdrop_amount and isinstance(wall, dict):
+            value = wall.get('amount')
+            if type(value) is int or (type(value) is float and math.isfinite(value)):
+                self._backdrop_amount = int(min(55, max(0, value)) + 0.5)
+        return colors
 
     def set_theme(self, preset: str | None, overrides: dict | None = None) -> dict:
         """프리셋/덮어쓰기를 정하고 색표를 다시 계산한다."""
-        self._preset = preset if preset in PRESETS else DEFAULT_PRESET
+        self._preset = preset if isinstance(preset, str) and preset in PRESETS else DEFAULT_PRESET
+        self._backdrop_amount = 0 if PRESETS[self._preset]['surface'] == 'flat' else 26
         self._overrides = dict(overrides or {})
         self._colors = _build_colors(self._preset, self._overrides)
         return self._colors

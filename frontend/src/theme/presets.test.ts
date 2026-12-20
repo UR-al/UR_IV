@@ -16,6 +16,7 @@ import {
 } from './applyTheme'
 import { ARTWORK_BY_SURFACE, ARTWORK_SURFACE_IDS, getArtworkUrl } from './artworkAssets'
 import { normalizeLoaders } from './generation/loaders'
+import { normalizeBackdrops } from './backdrop'
 
 function createMockRoot(): {
   root: ThemeRootLike
@@ -54,6 +55,44 @@ afterEach(() => {
 })
 
 describe('9개 테마 프리셋 계약 (기본 3종 + 아트워크 6종)', () => {
+  it('배경 이어짐은 6종 모두 26%로 시작하고 테마마다 비침과 기존 모드를 따로 기억한다', () => {
+    const { root, attrs, vars } = createMockRoot()
+    const storage = createMemoryStorage({ 'theme.preset': 'cosmos' })
+    vi.stubGlobal('document', { documentElement: root })
+    vi.stubGlobal('window', { localStorage: storage })
+    bootTheme()
+    const choices = getThemeState().backdrops
+    expect(Object.keys(choices)).toEqual(ARTWORK_SURFACE_IDS)
+    for (const choice of Object.values(choices)) expect(choice).toEqual({ connected: true, amount: 26 })
+    expect(attrs.get('data-backdrop')).toBe('flow')
+    expect(vars.get('--iv-reveal')).toBe('0.26')
+    choices.cosmos.amount = 0
+    choices.ember = { connected: false, amount: 45 }
+    expect(getThemeState().backdrops.cosmos.amount).toBe(26)
+    const saved: ThemePersistPayload[] = []
+    setTheme({ backdrops: choices }, p => saved.push(p))
+    expect(saved[0].themeBackdrops).toEqual(choices)
+    expect(vars.get('--iv-reveal')).toBe('0')
+    setTheme({ preset: 'ember' })
+    bootTheme()
+    expect(attrs.get('data-backdrop')).toBe('classic')
+    expect(getThemeState().backdrops.ember.amount).toBe(45)
+    setTheme({ preset: 'washi' })
+    expect(vars.get('--iv-reveal')).toBe('0.26')
+    reconcileTheme({ themeBackdrops: { washi: { amount: 88 }, cosmos: { amount: -20 }, ember: { amount: '5' } } })
+    expect(vars.get('--iv-reveal')).toBe('0.55')
+    expect(getThemeState().backdrops.cosmos.amount).toBe(0)
+    expect(getThemeState().backdrops.ember.amount).toBe(26)
+    reconcileTheme(saved[0])
+    expect(getThemeState().backdrops).toEqual(choices)
+    for (const preset of ['dark', 'default', 'light']) {
+      setTheme({ preset })
+      expect(attrs.get('data-backdrop')).toBe('classic')
+    }
+    setTheme({ preset: 'cosmos', artworkEnabled: false })
+    expect(attrs.get('data-backdrop')).toBe('classic')
+  })
+
   it('기본 3종과 아트워크 6종이 정확한 라벨·모드·서피스로 존재한다', () => {
     expect(PRESET_IDS).toEqual([
       'default', 'dark', 'light',
@@ -261,6 +300,7 @@ describe('분리된 서피스·모션 설정과 DOM 속성 계약', () => {
       themeMenuEnabled: false,
       themeMenuOptions: { motion: true, speed: 100, names: {}, summitFlag: true },
       themeGenerationLoaders: normalizeLoaders(),
+      themeBackdrops: normalizeBackdrops(),
       themeCelebrationEnabled: true,
     })
     expect(storage.store.get('theme.preset')).toBe('ember')

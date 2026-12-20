@@ -14,13 +14,14 @@ WebEngine·브리지에 기대지 않는 순수 Qt 다.
 """
 import ctypes
 import sys
+from functools import lru_cache
 from pathlib import Path
 
 from PyQt6.QtCore import QEvent, QObject, QPoint, QRectF, Qt, QThread
-from PyQt6.QtGui import QColor, QGuiApplication, QPainter, QPen
+from PyQt6.QtGui import QColor, QGuiApplication, QImage, QLinearGradient, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import (
     QApplication, QDialog, QFileDialog, QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QInputDialog, QLabel,
-    QMessageBox, QPushButton, QVBoxLayout, QWidget,
+    QMessageBox, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from core.theme_presets import readable_text
@@ -218,6 +219,60 @@ def apply_native_shell_theme(window, theme=None):
         theme_native_window(window, None if theme is get_theme_manager() else theme)
 
 
+@lru_cache(maxsize=1)
+def _backdrop_image(preset: str) -> QImage:
+    """Use the original theme artwork. A packaged install may have only Vite assets."""
+    root = Path(__file__).resolve().parents[1]
+    path = root / 'frontend' / 'src' / 'theme' / 'artworks' / f'{preset}.webp'
+    if not path.is_file():
+        path = next((root / 'frontend_dist' / 'assets').glob(f'{preset}-*.webp'), None)
+    return QImage(str(path)) if path else QImage()
+
+
+class BackdropFrame(QFrame):
+    """Decorate only app-owned chrome, never the web page or its inputs."""
+
+    def __init__(self, parent, *, card_theme=None):
+        super().__init__(parent)
+        self._card_theme = card_theme
+        if card_theme is None:
+            self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        theme = self._card_theme or get_theme_manager()
+        amount = theme.backdrop_amount
+        if not amount or not self.width():
+            return
+        image = _backdrop_image(theme.current_preset)
+        if image.isNull():
+            return
+        rect = QRectF(self.rect())
+        painter = QPainter(self)
+        try:
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            if self._card_theme:
+                path = QPainterPath()
+                path.addRoundedRect(rect.adjusted(1, 1, -1, -1), 13, 13)
+                painter.setClipPath(path)
+            scale = max(rect.width() / image.width(), rect.height() / image.height())
+            width, height = rect.width() / scale, rect.height() / scale
+            source = QRectF(image.width() - width, (image.height() - height) / 2, width, height)
+            painter.setOpacity(amount / 100)
+            painter.drawImage(rect, image, source)
+            if self._card_theme:
+                # Keep the button row solid without a visible cut at its top.
+                base = QColor(theme.get_colors()['bg_card'])
+                gradient = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+                gradient.setColorAt(.76, base)
+                base.setAlpha(0)
+                gradient.setColorAt(0, base)
+                painter.setOpacity(1)
+                painter.fillRect(rect, gradient)
+        finally:
+            painter.end()
+
+
 # ── 종료 확인 ──────────────────────────────────────────────────────────────
 
 def _mix(color: str, base: str, amount: float) -> str:
@@ -318,7 +373,7 @@ class ExitConfirmDialog(QDialog):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(28, 22, 28, 34)   # 그림자가 잘리지 않을 여백
 
-        card = QFrame(self)
+        card = BackdropFrame(self, card_theme=self._theme)
         card.setObjectName('exitCard')
         self.card = card
         outer.addWidget(card)

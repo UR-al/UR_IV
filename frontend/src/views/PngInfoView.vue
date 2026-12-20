@@ -217,7 +217,7 @@
             <OrganicThemeBorder variant="panel" :seed="61" inset-mode="inside" />
 
             <div class="inspector-head">
-              <h3>메타데이터 인스펙터</h3>
+              <RestoreSwitch v-model="restoring" :disabled="loadingExif" />
               <span v-if="sourceLabel" class="inspector-source-pill" :class="{ comfy: exif.source === 'comfyui' }">
                 {{ sourceLabel }}
               </span>
@@ -230,6 +230,7 @@
                 <p>이미지에 저장된 프롬프트와 파라미터를 분석하고 있습니다.</p>
               </div>
 
+              <RestorePanel v-else-if="restoring" :key="imagePath" :data="restoreData" @cancel="restoring = false" />
               <template v-else-if="exif.raw">
                 <!-- Positive Prompt 카드 -->
                 <section v-if="exif.prompt" class="meta-card prompt-card">
@@ -578,6 +579,8 @@ import { vHostDialog } from '../utils/hostDialogs'
 import { useViewMode } from '../composables/useViewMode'
 import { compareImageTags, imageTags } from '../utils/promptDiff'
 import { displayParameters } from '../utils/galleryMetadata'
+import RestoreSwitch from '../components/gallery/RestoreSwitch.vue'
+import RestorePanel from '../components/gallery/RestorePanel.vue'
 import { mediaUrl } from '../utils/media.js'
 import CompareSlider from '../components/CompareSlider.vue'
 import CustomSelect from '../components/CustomSelect.vue'
@@ -650,6 +653,8 @@ const WIDE_PARAM_KEYS = new Set(['model', 'vae', 'hires upscaler', 'sampler'])
 const { mode: subTab } = useViewMode('png')
 const imagePath = ref('')
 const exif = ref<ExifData>({})
+const restoring = ref(false)
+const restoreData = computed(() => ({ ...exif.value, path: imagePath.value, filename: displayFilename.value }))
 const loadingExif = ref(false)
 const imgWidth = ref(0)
 const imgHeight = ref(0)
@@ -1266,6 +1271,7 @@ onUnmounted(() => {
 
 /* ── 로드 상태: 상단 스튜디오 헤더바 ── */
 .studio-shell {
+  container: png-info / inline-size;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -1639,6 +1645,7 @@ onUnmounted(() => {
 }
 
 .inspector-head {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1697,6 +1704,34 @@ onUnmounted(() => {
 }
 
 /* 하단 84px 여백으로 우하단 플로팅 '대기열' 핀과 겹침 방지 */
+.inspector-scroll:has(> .restore-panel) { margin-bottom: 48px; padding-bottom: 0; }
+.inspector-scroll > .restore-panel { flex: 1 0 auto; }
+/* Keep both the original preview and the restore actions within the available
+   width, including when the navigation rail takes most of a small window. */
+@container png-info (max-width: 770px) {
+  .studio-top-bar { gap: 6px; padding-left: 8px; flex-wrap: wrap; }
+  .bar-group.center { display: none; }
+  .studio-body { padding: 7px; gap: 7px; }
+  .preview-stage, .inspector-panel { min-width: 0; }
+  .inspector-panel { flex: 0 0 51%; }
+  .quick-action-bar { padding: 7px; gap: 5px; }
+  .qa-row { gap: 4px; }
+  .qa-btn, .qa-btn.compact { padding: 0 2px; height: 32px; font-size: 11px; }
+  .qa-btn :deep(svg) { display: none; }
+}
+@container png-info (max-width: 615px) {
+  .studio-body { flex-direction: column; overflow-y: auto; }
+  .preview-stage { flex: 0 0 clamp(165px, 32%, 246px); }
+  .preview-canvas { padding: 5px; }
+  .inspector-panel { flex: 1 0 224px; width: 100%; }
+  .inspector-head { padding: 6px; }
+  .view-badge { display: none; }
+  .bar-group, .bar-btn { gap: 4px; }
+  .bar-btn { padding: 0 7px; font-size: 11px; }
+}
+@container png-info (max-width: 350px) {
+  .bar-btn:not(.icon-only) :deep(svg), .inspector-source-pill { display: none; }
+}
 .inspector-scroll {
   flex: 1;
   min-height: 0;

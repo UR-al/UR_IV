@@ -13,7 +13,9 @@
  */
 
 import { PRESETS, DEFAULT_PRESET, EDITABLE_KEYS, type ThemeColors } from './presets'
-import { getArtworkUrl } from './artworkAssets'
+import { getArtworkUrl, isArtworkSurface } from './artworkAssets'
+import { WORLD_FALLBACK_COVERS } from './hubArtworks'
+import { normalizeBackdrops, type Backdrops } from './backdrop'
 import { normalizeMenuOptions, type MenuOptions } from './menuOptions'
 import { normalizeLoaders, type LoaderOptions } from './generation/loaders'
 
@@ -25,6 +27,7 @@ const STORAGE_UI_MOTION = 'theme.uiMotionEnabled'
 const STORAGE_MENU = 'theme.menuEnabled'
 const STORAGE_MENU_OPTIONS = 'theme.menuOptions'
 const STORAGE_LOADERS = 'theme.generationLoaders'
+const STORAGE_BACKDROPS = 'theme.backdrops'
 const STORAGE_CELEBRATION = 'theme.celebrationEnabled'
 
 /** 테마 상태가 바뀔 때 window 로 발행되는 이벤트 이름. */
@@ -42,6 +45,7 @@ export interface ThemeSurfacePrefs {
 }
 
 export interface ThemeState extends ThemeSurfacePrefs {
+  backdrops: Backdrops
   menuOptions: MenuOptions
   loaders: LoaderOptions
   preset: string
@@ -57,6 +61,7 @@ export interface ThemePersistPayload {
   themeMenuEnabled: boolean
   themeMenuOptions: MenuOptions
   themeGenerationLoaders: LoaderOptions
+  themeBackdrops: Backdrops
   themeCelebrationEnabled: boolean
 }
 
@@ -69,6 +74,7 @@ export interface ThemeRootLike {
 }
 
 export interface ApplyColorsOptions extends Partial<ThemeSurfacePrefs> {
+  backdrops?: Backdrops
   preset?: string
   reducedMotion?: boolean
   root?: ThemeRootLike
@@ -310,10 +316,14 @@ export function applyColors(colors: ThemeColors, options?: ApplyColorsOptions): 
   root.setAttribute('data-theme-preset', preset)
   root.setAttribute('data-surface', surface)
   root.setAttribute('data-artwork', artworkOn ? 'on' : 'off')
+  const backdrop = artworkOn && isArtworkSurface(surface) ? (options?.backdrops ?? current.backdrops)[surface] : null
+  root.setAttribute('data-backdrop', backdrop?.connected ? 'flow' : 'classic')
+  root.style.setProperty('--iv-reveal', String((backdrop?.amount ?? 0) / 100))
   root.setAttribute('data-bg-anim', bgAnimOn ? 'on' : 'off')
   root.setAttribute('data-ui-motion', uiMotionOn ? 'on' : 'off')
   root.setAttribute('data-celebration', celebrationOn ? 'on' : 'off')
-  const artworkUrl = artworkOn ? getArtworkUrl(surface) : null
+  const artworkUrl = backdrop?.connected && isArtworkSurface(surface)
+    ? WORLD_FALLBACK_COVERS[surface] : artworkOn ? getArtworkUrl(surface) : null
   root.style.setProperty('--theme-artwork-url', artworkUrl ? `url("${artworkUrl}")` : 'none')
   root.style.colorScheme = mode
 }
@@ -358,6 +368,7 @@ function readStored(): ThemeState {
   let overrides: Record<string, string> = {}
   let menuOptions = normalizeMenuOptions()
   let loaders = normalizeLoaders()
+  let backdrops = normalizeBackdrops()
   try {
     const saved = window.localStorage.getItem(STORAGE_PRESET)
     if (saved && PRESETS[saved]) preset = saved
@@ -367,6 +378,7 @@ function readStored(): ThemeState {
     }
     menuOptions = normalizeMenuOptions(JSON.parse(window.localStorage.getItem(STORAGE_MENU_OPTIONS) || '{}'))
     loaders = normalizeLoaders(JSON.parse(window.localStorage.getItem(STORAGE_LOADERS) || '{}'))
+    backdrops = normalizeBackdrops(JSON.parse(window.localStorage.getItem(STORAGE_BACKDROPS) || '{}'))
   } catch {
     /* 사생활 모드 등 — 기본값으로 간다 */
   }
@@ -379,6 +391,7 @@ function readStored(): ThemeState {
     menuEnabled: readBoolPref(STORAGE_MENU, true),
     menuOptions,
     loaders,
+    backdrops,
     celebrationEnabled: readBoolPref(STORAGE_CELEBRATION, true),
   }
 }
@@ -393,6 +406,7 @@ function writeStored(state: ThemeState): void {
     window.localStorage.setItem(STORAGE_MENU, String(state.menuEnabled))
     window.localStorage.setItem(STORAGE_MENU_OPTIONS, JSON.stringify(state.menuOptions))
     window.localStorage.setItem(STORAGE_LOADERS, JSON.stringify(state.loaders))
+    window.localStorage.setItem(STORAGE_BACKDROPS, JSON.stringify(state.backdrops))
     window.localStorage.setItem(STORAGE_CELEBRATION, String(state.celebrationEnabled))
   } catch {
     /* 무시 — 화면은 이미 바뀌었고, 다음 실행에 기본값으로 뜰 뿐이다 */
@@ -409,6 +423,7 @@ let current: ThemeState = {
   menuEnabled: true,
   menuOptions: normalizeMenuOptions(),
   loaders: normalizeLoaders(),
+  backdrops: normalizeBackdrops(),
   celebrationEnabled: true,
 }
 
@@ -424,6 +439,7 @@ export function getThemeState(): ThemeState {
     menuEnabled: current.menuEnabled,
     menuOptions: normalizeMenuOptions(current.menuOptions),
     loaders: normalizeLoaders(current.loaders),
+    backdrops: normalizeBackdrops(current.backdrops),
     celebrationEnabled: current.celebrationEnabled,
   }
 }
@@ -487,6 +503,7 @@ function toPersistPayload(state: ThemeState): ThemePersistPayload {
     themeMenuEnabled: state.menuEnabled,
     themeMenuOptions: normalizeMenuOptions(state.menuOptions),
     themeGenerationLoaders: normalizeLoaders(state.loaders),
+    themeBackdrops: normalizeBackdrops(state.backdrops),
     themeCelebrationEnabled: state.celebrationEnabled,
   }
 }
@@ -510,6 +527,7 @@ export function setTheme(
   if (typeof next.menuEnabled === 'boolean') current.menuEnabled = next.menuEnabled
   if (next.menuOptions) current.menuOptions = normalizeMenuOptions(next.menuOptions)
   if (next.loaders) current.loaders = normalizeLoaders(next.loaders)
+  if (next.backdrops) current.backdrops = normalizeBackdrops(next.backdrops)
   if (typeof next.celebrationEnabled === 'boolean') current.celebrationEnabled = next.celebrationEnabled
 
   writeStored(current)
@@ -534,6 +552,7 @@ export function reconcileTheme(prefs: {
   themeMenuEnabled?: unknown
   themeMenuOptions?: unknown
   themeGenerationLoaders?: unknown
+  themeBackdrops?: unknown
   themeCelebrationEnabled?: unknown
 }): ThemeColors | null {
   const preset = typeof prefs.theme === 'string' && PRESETS[prefs.theme] ? prefs.theme : null
@@ -549,6 +568,8 @@ export function reconcileTheme(prefs: {
     ? normalizeMenuOptions(prefs.themeMenuOptions) : null
   const loaders = prefs.themeGenerationLoaders && typeof prefs.themeGenerationLoaders === 'object'
     ? normalizeLoaders(prefs.themeGenerationLoaders) : null
+  const backdrops = prefs.themeBackdrops && typeof prefs.themeBackdrops === 'object'
+    ? normalizeBackdrops(prefs.themeBackdrops) : null
   const celebrationEnabled = typeof prefs.themeCelebrationEnabled === 'boolean' ? prefs.themeCelebrationEnabled : null
 
   if (
@@ -560,6 +581,7 @@ export function reconcileTheme(prefs: {
     menuEnabled === null &&
     menuOptions === null &&
     loaders === null &&
+    backdrops === null &&
     celebrationEnabled === null
   ) {
     return null
@@ -573,6 +595,7 @@ export function reconcileTheme(prefs: {
   const nextMenu = menuEnabled ?? current.menuEnabled
   const nextMenuOptions = menuOptions ?? current.menuOptions
   const nextLoaders = loaders ?? current.loaders
+  const nextBackdrops = backdrops ?? current.backdrops
   const nextCelebration = celebrationEnabled ?? current.celebrationEnabled
 
   const same =
@@ -584,6 +607,7 @@ export function reconcileTheme(prefs: {
     nextMenu === current.menuEnabled &&
     JSON.stringify(nextMenuOptions) === JSON.stringify(current.menuOptions) &&
     JSON.stringify(nextLoaders) === JSON.stringify(current.loaders) &&
+    JSON.stringify(nextBackdrops) === JSON.stringify(current.backdrops) &&
     nextCelebration === current.celebrationEnabled
   if (same) return null
 
@@ -596,6 +620,7 @@ export function reconcileTheme(prefs: {
     menuEnabled: nextMenu,
     menuOptions: nextMenuOptions,
     loaders: nextLoaders,
+    backdrops: nextBackdrops,
     celebrationEnabled: nextCelebration,
   }
   writeStored(current)

@@ -137,8 +137,10 @@
               <img v-else :src="versionedMediaUrl(largeView.path)" />
             </div>
             <div class="large-exif">
-              <PictureHeader :data="largeView" :reference="referencePath" @pin="pin" @compare="compareWith" />
-              <GenerationDetails v-if="isImage(largeView.path)" v-model:tags="editorTags"
+              <RestoreSwitch v-if="isImage(largeView.path)" v-model="restoring" :disabled="exifSaving" />
+              <RestorePanel v-if="isImage(largeView.path) && restoring" :key="largeView.path" :data="largeView" @cancel="restoring = false" />
+              <PictureHeader v-if="!restoring || !isImage(largeView.path)" :data="largeView" :reference="referencePath" @pin="pin" @compare="compareWith" />
+              <GenerationDetails v-if="isImage(largeView.path) && !restoring" v-model:tags="editorTags"
                 :data="largeView" :original="exifData" :baseline="baseline">
                 <template v-if="largeView.source !== 'comfyui'" #prompt>
                   <div class="code-box selectable editable" role="textbox" aria-multiline="true" aria-label="프롬프트 편집"
@@ -167,12 +169,14 @@
         class="exif-sidebar" aria-label="이미지 메타데이터" :aria-busy="metadataLoading">
         <button type="button" class="exif-close" title="사이드바 닫기 (Esc)" aria-label="사이드바 닫기"
           @click="closePanel"><Icon name="arrow-right" /></button>
-        <div ref="panelScroller" class="exif-content">
+        <div ref="panelScroller" class="exif-content" :class="{ 'restore-open': restoring }">
           <PictureHeader cover :data="exifData" :favorite="isFavoritePath(exifData.path)" :reference="referencePath"
             :index="panelIndex" :count="displaySource.length" :loading="metadataLoading"
             @favorite="toggleFavoriteSingle" @step="stepPanel" @pin="pin" @compare="compareWith" @expand="openDetail" />
           <div class="exif-meta">
+            <RestoreSwitch v-model="restoring" :disabled="metadataLoading" />
             <div v-if="metadataLoading" role="status">메타데이터 읽는 중…</div>
+            <RestorePanel v-else-if="restoring && !largeView" :key="exifData.path" :data="exifData" @cancel="restoring = false" />
             <GenerationDetails v-else :key="exifData.path" v-model:tags="panelTags" :data="exifData" :baseline="baseline">
               <template #actions>
                 <button v-if="importable.length" type="button" class="sx-import-btn" :title="IMPORT_TITLE"
@@ -181,7 +185,7 @@
             </GenerationDetails>
           </div>
         </div>
-        <div class="exif-footer">
+        <div v-if="!restoring" class="exif-footer">
           <button class="main-apply-btn" :disabled="metadataLoading || exifData.can_apply === false" @click="sendExifToT2I">
             <Icon name="arrow-up" :size="15" /> T2I에서 사용
           </button>
@@ -329,6 +333,8 @@ import { IMPORT_LABELS, IMPORT_TITLE, importSamExtra, importText, importableFeat
 import { pictureStub, readGalleryMetadata, type PictureInfo as ExifData } from '../utils/galleryMetadata'
 import { useImageReference } from '../composables/useImageReference'
 import GenerationDetails from '../components/gallery/GenerationDetails.vue'
+import RestoreSwitch from '../components/gallery/RestoreSwitch.vue'
+import RestorePanel from '../components/gallery/RestorePanel.vue'
 import PictureHeader from '../components/gallery/PictureHeader.vue'
 import ReferenceButton from '../components/gallery/ReferenceButton.vue'
 import ImagePeek from '../components/gallery/ImagePeek.vue'
@@ -677,6 +683,7 @@ let exifViewGen = 0
 const showMetadata = galleryShowMetadata
 
 const panelTags = ref(false)
+const restoring = ref(false)
 const editorTags = ref(false)
 const metadataLoading = ref(false)
 let panelVersion = ''
@@ -838,6 +845,7 @@ useModalLayer({ isOpen: () => !!largeView.value, close: closeLargeView })
 
 const openFolder = () => requestAction('gallery_open_folder')
 function closePanel() {
+  restoring.value = false
   if (largeView.value) return
   exifViewGen++
   metadataLoading.value = false
@@ -1048,6 +1056,12 @@ onUnmounted(() => {
 .exif-sidebar .main-apply-btn:disabled { opacity: .55; cursor: default; }
 .exif-meta { color: var(--text-secondary); font-size: var(--fs-label); }
 .large-exif > * { flex-shrink: 0; }
+.exif-meta > .restore-switch { margin: 6px 0 12px; }
+.exif-content.restore-open { margin-bottom: 52px; }
+.exif-content.restore-open .exif-meta { display: flex; flex: 1 0 auto; flex-direction: column; padding-bottom: 0; }
+.exif-content.restore-open .restore-panel { flex: 1 0 auto; }
+.large-exif :deep(.rp-footer), .exif-content.restore-open :deep(.rp-footer) { bottom: 0; }
+.large-exif > .restore-panel { flex: 1 0 auto; }
 @media (min-width: 901px) and (max-width: 1200px) {
   .gallery-workspace .lv-btn { padding: 0 7px; gap: 4px; }
   .gallery-workspace .large-view-header { gap: 6px; padding: 8px 12px; }

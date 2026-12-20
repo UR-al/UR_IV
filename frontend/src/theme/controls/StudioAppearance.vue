@@ -3,6 +3,29 @@
     <div class="appearance-layout">
       <div class="appearance-tools">
         <MotifPicker v-if="active && visible" @select="emit('select', $event)" />
+        <div v-if="wall" class="tool-group backdrop-adjust" :key="skin!">
+          <div class="group-heading">
+            <h3 data-setting-label data-keywords="이어짐 기존 배경 투명도 비침 배경 연결">앱 배경</h3>
+            <div class="wall-options" role="group" aria-label="앱 배경 연결">
+              <button v-for="flow in [false, true]" :key="String(flow)" type="button"
+                :aria-pressed="wall.connected === flow" :disabled="!theme.artworkEnabled"
+                @click="changeWall({ connected: flow })">{{ flow ? '이어짐' : '기존' }}</button>
+            </div>
+            <button type="button" :title="wallReset" :aria-label="wallReset"
+              :disabled="!theme.artworkEnabled || (wall.connected && wall.amount === DEFAULT_REVEAL)"
+              @click="changeWall({ connected: true, amount: DEFAULT_REVEAL })"><Icon name="undo" :size="15" /></button>
+          </div>
+          <div class="measure">
+            <label :for="id + 'wall'" data-keywords="투명도 이어짐">배경 비침</label>
+            <output :for="id + 'wall'">{{ amount }}%</output>
+            <input v-motif-range :id="id + 'wall'" type="range" min="0" :max="MAX_REVEAL" step="1"
+              :value="amount" :aria-valuetext="amount + '%'" :disabled="!theme.artworkEnabled || !wall.connected"
+              @input="previewWall" @change="changeWall({ amount: ($event.target as HTMLInputElement).valueAsNumber })"
+              @pointercancel="cancelPreview" @blur="cancelPreview" />
+          </div>
+          <p>{{ !theme.artworkEnabled ? '아트워크 배경을 켜면 조절할 수 있어요.' :
+            wall.connected ? wallLabel + ' 테마에서만 저장됩니다.' : '이어짐을 선택하면 비침을 조절할 수 있어요.' }}</p>
+        </div>
         <div class="tool-group adjust">
           <div class="group-heading">
             <h3>미리보기</h3>
@@ -69,9 +92,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onActivated, onDeactivated, ref, useId, watch } from 'vue'
+import { computed, onActivated, onDeactivated, onUnmounted, ref, useId, watch } from 'vue'
 import ToggleSwitch from '../../components/ToggleSwitch.vue'
 import { setStudioPreview, studioPreview } from '../../composables/uiPrefs'
+import { requestAction } from '../../stores/widgetStore.js'
+import { useGenerationTheme } from '../../composables/useGenerationTheme'
+import { setTheme } from '../applyTheme'
+import { DEFAULT_REVEAL, MAX_REVEAL, type Backdrops } from '../backdrop'
+import { PRESETS } from '../presets'
 import type { ArtworkSurfaceId } from '../artworkAssets'
 import { vMotifRange } from './motifRange'
 import { normalizePreview, previewFields, previewFlags, previewSliders, previewSummary } from './previewOptions'
@@ -85,7 +113,35 @@ import horizon from './preview/horizon.webp'
 import snow from './preview/snow.webp'
 import blossom from './preview/blossom.webp'
 
-defineProps<{ active: boolean }>()
+const props = defineProps<{ active: boolean }>()
+const { theme, skin } = useGenerationTheme()
+const wall = computed(() => skin.value && theme.value.backdrops[skin.value])
+const wallLabel = computed(() => PRESETS[theme.value.preset].label.split(' · ')[0])
+const wallReset = computed(() => wallLabel.value + ' 배경 초기화 · 이어짐 ' + DEFAULT_REVEAL + '%')
+const pending = ref<number>()
+const amount = computed(() => pending.value ?? wall.value?.amount ?? DEFAULT_REVEAL)
+
+// A drag previews CSS only. Save once on change, without restarting the theme's effects.
+function previewWall(event: Event) {
+  const next = (event.target as HTMLInputElement).valueAsNumber
+  if (next === wall.value?.amount) return cancelPreview()
+  pending.value = next
+  document.documentElement.style.setProperty('--iv-preview-reveal', String(pending.value / 100))
+}
+function cancelPreview() {
+  if (pending.value === undefined) return
+  pending.value = undefined
+  document.documentElement.style.removeProperty('--iv-preview-reveal')
+}
+watch([() => props.active, skin, () => theme.value.artworkEnabled], cancelPreview)
+onDeactivated(cancelPreview)
+onUnmounted(cancelPreview)
+function changeWall(patch: Partial<Backdrops[ArtworkSurfaceId]>) {
+  cancelPreview()
+  if (!wall.value || !skin.value || !theme.value.artworkEnabled) return
+  const backdrops = { ...theme.value.backdrops, [skin.value]: { ...wall.value, ...patch } }
+  setTheme({ backdrops }, ({ themeBackdrops }) => requestAction('save_ui_prefs', { themeBackdrops }))
+}
 const visible = ref(true)
 onActivated(() => { visible.value = true })
 onDeactivated(() => { visible.value = false })
@@ -165,6 +221,13 @@ h3 { font-size: 14px; font-weight: var(--fw-bold); line-height: 1.5; }
 }
 .group-heading button:enabled:hover, .sample-zoom:hover { color: var(--motif-key); background: var(--bg-button-hover); }
 .group-heading button:disabled { cursor: default; }
+.wall-options { display: flex; gap: 2px; background: var(--bg-input); padding: 2px; border-radius: 8px; margin-left: auto; }
+.wall-options button { width: auto; height: 26px; padding: 0 8px; font-size: 12px; white-space: nowrap; }
+.wall-options button[aria-pressed=true] { background: var(--accent-dim); color: var(--accent); box-shadow: inset 0 0 0 1px var(--border-strong); }
+.backdrop-adjust .group-heading { flex-wrap: wrap; gap: 5px; }
+.backdrop-adjust .measure { margin-top: 7px; }
+.backdrop-adjust p { font-size: 11px; color: var(--text-secondary); line-height: 1.55; }
+.backdrop-adjust output { font-weight: var(--fw-bold); font-variant-numeric: tabular-nums; }
 .adjust, .fields, .flags { display: grid; gap: 7px; }
 .measure { display: grid; grid-template-columns: 1fr auto; align-items: center; }
 .measure > input { grid-column: 1 / -1; margin: 0; --iv-gap: var(--motif-panel); }

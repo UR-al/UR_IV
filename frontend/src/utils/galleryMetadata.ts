@@ -89,7 +89,7 @@ export function displayParameters(data?: Pick<PictureInfo, 'parameters' | 'param
   return exact && /^-?\d+$/.test(exact) && Number(exact) === seed ? { ...fields, [key]: exact } : fields
 }
 
-function connectedLoras(data?: PictureInfo | null): string[] {
+export function connectedLoras(data?: PictureInfo | null): string[] {
   const candidates = data?.prompt_candidates
   if (!Array.isArray(candidates) || !candidates.length) return []
   const first = candidates[0]?.display_loras
@@ -99,12 +99,16 @@ function connectedLoras(data?: PictureInfo | null): string[] {
     && first.every((v, i) => c.display_loras[i] === v)) ? first : []
 }
 
-export function metadataFields(data?: PictureInfo | null) {
+export function parameterReader(data?: PictureInfo | null) {
   const fields = new Map(Object.entries(displayParameters(data) ?? {}).map(([k, v]) => [k.trim().toLowerCase(), v]))
   const legacy = !fields.size ? lineValues(data?.params_line || '') : null
-  function field(key: string) {
+  return function field(key: string) {
     return displayValue(fields.get(key)) || legacy?.get(key) || ''
   }
+}
+
+export function metadataFields(data?: PictureInfo | null) {
+  const field = parameterReader(data)
   const loras = connectedLoras(data).slice()
   const fromModel = new Set(loras)
   for (const text of [data?.prompt, data?.negative]) {

@@ -43,6 +43,7 @@
           <span v-if="compactPage===item.id">{{ item.text }}</span>
         </button>
       </div>
+      <div id="compact-restore-slot" />
       <!-- Left Panel -->
       <aside class="side-panel left" v-show="showLeftPanel" :class="{ 'ws-panel-collapsed': leftCollapsed }" :style="leftPanelStyle">
         <OrganicThemeBorder variant="panel" inset-mode="inside" :seed="101" />
@@ -50,6 +51,8 @@
           <span class="ws-left-title">프롬프트</span>
           <span class="ws-token-info" title="최종 프롬프트 예상 토큰 수">토큰 {{ promptPanel?.tokenCount ?? 0 }}</span>
           <div class="ws-panel-actions">
+            <button v-if="activeTabName === 't2i'" type="button" class="ws-panel-toggle ws-undo"
+              title="현재 T2I 설정" aria-label="현재 T2I 설정" @click="review = 'current'"><Icon name="list" :size="14" /></button>
             <button type="button" class="ws-panel-toggle ws-undo" :disabled="!promptPanel?.canUndo" title="실행 취소 (Ctrl+Z)" aria-label="실행 취소" @click="promptPanel?.performUndo()">
               <Icon name="undo" :size="14" />
             </button>
@@ -104,6 +107,8 @@
           <div class="extend-header">
             <h3>파라미터</h3>
             <div class="ws-panel-actions">
+              <button v-if="activeTabName === 't2i'" type="button" class="ws-panel-toggle ws-undo"
+                title="현재 T2I 설정" aria-label="현재 T2I 설정" @click="review = 'current'"><Icon name="list" :size="14" /></button>
               <button type="button" class="ws-panel-toggle" title="좌측 패널 접기" aria-label="좌측 패널 접기" @click="toggleLeft">
                 <Icon name="chevron-left" :size="13" />
               </button>
@@ -204,6 +209,21 @@
       <!-- Center: Viewport + EXIF Bar -->
       <section class="viewport-area">
         <OrganicThemeBorder v-if="showLeftPanel" variant="panel" inset-mode="inside" :seed="137" />
+        <Teleport v-if="activeTabName === 't2i' && restoreReceipt" to="#compact-restore-slot" :disabled="!compactWorkspace">
+          <div class="restore-receipt">
+            <span role="status">
+              <button type="button" class="review-changes" @click="review = 'applied'" aria-haspopup="dialog"
+                :title="restoreReceipt.filename + ' · 부분 복원 내역 보기'">
+                <Icon name="check" :size="14" />{{ restoreReceipt.labels.length }}개 적용됨
+                <small>{{ restoreReceipt.labels.join(' · ') }}</small><Icon name="chevron-right" :size="12" />
+              </button>
+            </span>
+            <button v-if="restoreReceipt.from !== 't2i'" type="button" title="복원 화면으로" aria-label="복원 화면으로"
+              @click="imageRestore.go(restoreReceipt.from)"><Icon name="arrow-left" :size="14" /></button>
+            <button type="button" class="revert" @click="imageRestore.undo"><Icon name="undo" :size="14" />되돌리기</button>
+            <button type="button" aria-label="복원 알림 닫기" @click="restoreReceipt = undefined"><Icon name="close" :size="14" /></button>
+          </div>
+        </Teleport>
         <div class="viewport-main">
           <router-view v-slot="{ Component, route }">
             <!-- 탭이 바뀌었다는 걸 무대도 말한다 — 레일 표시만 바뀌면 같은 화면으로 읽힌다.
@@ -231,6 +251,10 @@
             <button v-for="tab in exifTabs" :key="tab.id" class="exif-tab"
               :class="{ active: activeExifTab === tab.id }" @click="activeExifTab = tab.id">
               {{ tab.label }}
+            </button>
+            <button v-if="isImage(currentImage)" type="button" class="open-restore" title="이 이미지에서 설정 부분 복원"
+              aria-label="이 이미지에서 설정 부분 복원" @click="openHistoryRestore(currentImage)">
+              <Icon name="sliders" :size="14" /><span>부분 복원</span>
             </button>
           </div>
           <div class="exif-content" v-if="activeExifTab !== 'params'">{{ exifContent }}</div>
@@ -295,6 +319,9 @@
             <div class="ctx-item" role="menuitem" tabindex="0" @click="ctxRunAdetailer" @keydown.enter.prevent="ctxRunAdetailer" @keydown.space.prevent="ctxRunAdetailer"><Icon name="target" /> ADetailer</div>
             <div class="ctx-separator" role="separator"></div>
             <div class="ctx-item" role="menuitem" tabindex="0" @click="ctxPullPrompt" @keydown.enter.prevent="ctxPullPrompt" @keydown.space.prevent="ctxPullPrompt"><Icon name="download" /> 프롬프트 당겨오기</div>
+            <div v-if="isImage(ctxMenu.path)" class="ctx-item" role="menuitem" tabindex="0"
+              @click="openHistoryRestore(ctxMenu.path)" @keydown.enter.prevent="openHistoryRestore(ctxMenu.path)"
+              @keydown.space.prevent="openHistoryRestore(ctxMenu.path)"><Icon name="sliders" /> 설정 부분 복원</div>
             <div class="ctx-item" role="menuitem" tabindex="0" @click="ctxAddToQueue" @keydown.enter.prevent="ctxAddToQueue" @keydown.space.prevent="ctxAddToQueue"><Icon name="plus" /> 다음 대기열에 추가</div>
             <div class="ctx-separator" role="separator"></div>
             <div class="ctx-item" role="menuitem" tabindex="0" @click="ctxCopyPath" @keydown.enter.prevent="ctxCopyPath" @keydown.space.prevent="ctxCopyPath"><Icon name="clipboard" /> 경로 복사</div>
@@ -335,6 +362,9 @@
     <CondPromptModal v-if="showCondModal" @close="showCondModal = false" />
     <BackendDiagnosticsModal v-if="showBackendDiagnostics" @close="showBackendDiagnostics = false" />
     <ImagePeek v-if="showLeftPanel && (compactWorkspace ? compactPage === 'history' : !rightCollapsed)" ref="historyPeek" />
+    <RestoreDialog v-if="restorePath" :path="restorePath" @close="restorePath = ''" />
+    <RestoreReview v-if="review" :receipt="review === 'applied' ? restoreReceipt : undefined"
+      @close="review = ''" @undo="review = ''; imageRestore.undo()" />
     <GalleryCompareModal v-if="historyComparing" :open="historyComparing" :before-path="historyPair[0]"
       :after-path="historyPair[1]" @close="historyComparing = false" />
     <QuickLookModal
@@ -388,8 +418,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick, provide } from 'vue'
+import { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick, provide, defineAsyncComponent } from 'vue'
 import { xyzLoraKey } from './utils/xyzTransfer'
+import { provideImageRestore } from './composables/useImageRestore'
+const RestoreDialog = defineAsyncComponent(() => import('./components/gallery/RestoreDialog.vue'))
+const RestoreReview = defineAsyncComponent(() => import('./components/gallery/RestoreReview.vue'))
 import { onBackendEvent, getBackend } from './bridge.js'
 import { connectAppBridge } from './composables/connectAppBridge'
 import { useWorkspaceFamily } from './composables/useWorkspaceFamily'
@@ -761,7 +794,24 @@ const { syncLoraStack, showLoraModal, onLoraAdd, restoreFromPrefs: restoreLoraFr
 const loraMix = useLoraMix({ saveUiPrefs })
 const { syncLoraMix, restoreFromPrefs: restoreLoraMixFromPrefs } = loraMix
 const routedLora = useRoutedLora({ addToast, saveUiPrefs, loraStack: lora.loraStack })
-provide(xyzLoraKey, { stack: lora.loraStack, mix: loraMix.loraMix, routed: routedLora.routed })
+const liveLora = { stack: lora.loraStack, mix: loraMix.loraMix, routed: routedLora.routed }
+provide(xyzLoraKey, liveLora)
+const restorePath = ref('')
+const imageRestore = provideImageRestore(liveLora, {
+  backend: () => backendStatus.value?.url || '',
+  highRes: () => highRes.highResEnabled.value,
+  openPanel(parameters) {
+    if (leftCollapsed.value) toggleLeft()
+    openCompactPage(parameters ? 'params' : 'prompt')
+  },
+})
+const { receipt: restoreReceipt } = imageRestore
+const review = ref<'' | 'current' | 'applied'>('')
+function openHistoryRestore(path: string) {
+  hideCtxMenu()
+  historyPeek.value?.hide()
+  if (path && isImage(path)) restorePath.value = path
+}
 const { syncRoutedLora, restoreFromPrefs: restoreRoutedFromPrefs } = routedLora
 const isAnimaContext = computed(() => {
   if (activeFamily.value === 'anima') return true
@@ -897,7 +947,7 @@ const ctxMenuStyle = computed(() => {
   // 보정 규칙은 Gallery·Favorites 와 같은 utils/ctxMenuPosition 한 곳.
   return menuPositionStyle(clampMenuPosition(
     { x: ctxMenu.value.x, y: ctxMenu.value.y },
-    { width: 210, height: 420 },
+    { width: 210, height: 465 },
     { width: window.innerWidth, height: window.innerHeight },
   ))
 })
@@ -1154,10 +1204,12 @@ watch([activeTabName, generationSkin, () => generationTheme.value.artworkEnabled
   fitWorkspace, { flush: 'post' })
 
 function onTabChanged(tabName: string) {
+  restorePath.value = ''
   xyzMenu.value = false
   // NavRail, the router and the desktop bridge can all announce the same
   // navigation. Only the first announcement resets the shared panel.
   const changed = activeTabName.value !== tabName
+  if (changed) review.value = ''
   if (changed) showExtendPanel.value = false
   activeTabName.value = tabName
   showLeftPanel.value = ['t2i', 'i2i', 'inpaint'].includes(tabName)
@@ -1722,6 +1774,31 @@ onMounted(async () => {
 /* EXIF Bar */
 .exif-bar { flex-shrink: 0; background: var(--bg-secondary); border-top: 1px solid var(--border); }
 .exif-tabs { display: flex; gap: 0; border-bottom: 1px solid var(--border); }
+#compact-restore-slot:empty { display: none; }
+.exif-bar, .restore-receipt { container: restore-bar / inline-size; }
+.restore-receipt, .restore-receipt span, .restore-receipt button, .open-restore {
+  display: flex; align-items: center; gap: 5px; color: var(--text-primary); font-size: 12px; white-space: nowrap;
+}
+.restore-receipt {
+  flex: none; flex-wrap: wrap; padding: 7px 12px; border-bottom: 1px solid var(--border); background: var(--accent-dim);
+  position: relative; z-index: 1;
+}
+.restore-receipt span { flex: 1; min-width: 0; font-weight: var(--fw-bold); }
+.restore-receipt .review-changes { min-width: 0; max-width: 100%; font-weight: inherit; }
+.review-changes svg { flex: none; }
+.restore-receipt small { color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; font-weight: var(--fw-normal); }
+.restore-receipt button, .open-restore {
+  border: 1px solid transparent; border-radius: 6px; background: transparent;
+  min-height: 28px; padding: 4px 6px; cursor: pointer;
+}
+.restore-receipt button.revert, .open-restore { color: var(--accent); }
+.restore-receipt button.revert { background: var(--bg-button); border-color: var(--border-strong); }
+.restore-receipt button:hover, .open-restore:hover { background: var(--bg-button-hover); }
+@container restore-bar (max-width: 425px) {
+  .open-restore span, .restore-receipt small { display: none; }
+  .restore-receipt span { min-width: max-content; }
+  .exif-tabs { flex-wrap: wrap; }
+}
 .exif-tab { flex: 1; padding: 6px; background: transparent; border: none; color: var(--text-muted); font-size: var(--fs-label); font-weight: var(--fw-bold); cursor: pointer; text-align: center; border-bottom: 2px solid transparent; }
 .exif-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
 .exif-content { padding: 6px 12px; font-size: 11px; color: var(--text-secondary); max-height: 80px; overflow-y: auto; line-height: 1.5; font-family: 'Consolas', monospace; white-space: pre-wrap; word-break: break-all; }

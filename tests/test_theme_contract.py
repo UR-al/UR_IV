@@ -248,6 +248,20 @@ class ContrastTests(unittest.TestCase):
                         self.assertGreaterEqual(contrast_ratio(colors[mark], colors[panel]), MIN_BODY,
                                                 (name, overrides, mark, panel))
 
+    def test_native_backdrops_follow_the_active_artwork_and_normalize_partial_preferences(self):
+        from utils.theme_manager import ThemeManager
+        manager = ThemeManager()
+        walls = {'cosmos': {'amount': 12.5}, 'washi': {'amount': 89}, 'ember': {'connected': False}}
+        for name, amount in (('cosmos', 13), ('glacier', 26), ('washi', 55), ('ember', 0),
+                             ('abyssal', 26), ('botanical', 26), ('light', 0), ('dark', 0), ('default', 0)):
+            manager.apply_prefs({'theme': name, 'themeBackdrops': walls})
+            self.assertEqual(manager.backdrop_amount, amount, name)
+        for value, expected in ((-3, 0), (False, 26), ('42', 26), (float('nan'), 26), (0, 0)):
+            manager.apply_prefs({'theme': 'cosmos', 'themeBackdrops': {'cosmos': {'amount': value}}})
+            self.assertEqual(manager.backdrop_amount, expected, value)
+        manager.apply_prefs({'theme': 'cosmos', 'themeArtworkEnabled': False, 'themeBackdrops': walls})
+        self.assertEqual(manager.backdrop_amount, 0)
+
     def test_native_surfaces_use_the_same_control_color_and_keep_basic_themes(self):
         from utils.theme_manager import ThemeManager
         manager = ThemeManager()

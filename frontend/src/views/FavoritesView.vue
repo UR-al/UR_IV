@@ -125,29 +125,33 @@
               <img v-else :src="versionedMediaUrl(viewerData.path)" />
             </div>
             <div class="viewer-info">
-              <PictureHeader :data="viewerData" :reference="referencePath" @pin="pin" @compare="compareWith" />
-              <GenerationDetails v-if="isImage(viewerData.path)" v-model:tags="showTags" :data="viewerData" :baseline="baseline" />
-              <div v-if="isImage(viewerData.path)" class="vi-actions-section">
-                <label class="vi-actions-label">보내기</label>
-                <div class="vi-send-grid">
-                  <button class="send-card primary" :disabled="viewerData.can_apply === false" @click="sendExifToT2I" title="이미지의 프롬프트를 T2I 탭에 전송">
-                    <span class="send-ico"><Icon name="upload" /></span>
-                    <span class="send-name">T2I</span>
-                  </button>
-                  <button class="send-card" @click="action('send_to_i2i', { path: viewerData.path })" title="I2I 탭으로">
-                    <span class="send-ico"><Icon name="image" /></span>
-                    <span class="send-name">I2I</span>
-                  </button>
-                  <button class="send-card" @click="action('send_to_inpaint', { path: viewerData.path })" title="인페인트 탭으로">
-                    <span class="send-ico"><Icon name="scissors" /></span>
-                    <span class="send-name">인페인트</span>
-                  </button>
-                  <button class="send-card" @click="action('send_to_editor', { path: viewerData.path })" title="에디터 탭으로">
-                    <span class="send-ico"><Icon name="palette" /></span>
-                    <span class="send-name">에디터</span>
-                  </button>
+              <RestoreSwitch v-if="isImage(viewerData.path)" v-model="restoring" />
+              <RestorePanel v-if="restoring && isImage(viewerData.path)" :key="viewerData.path" :data="viewerData" @cancel="restoring = false" />
+              <template v-else>
+                <PictureHeader :data="viewerData" :reference="referencePath" @pin="pin" @compare="compareWith" />
+                <GenerationDetails v-if="isImage(viewerData.path)" v-model:tags="showTags" :data="viewerData" :baseline="baseline" />
+                <div v-if="isImage(viewerData.path)" class="vi-actions-section">
+                  <label class="vi-actions-label">보내기</label>
+                  <div class="vi-send-grid">
+                    <button class="send-card primary" :disabled="viewerData.can_apply === false" @click="sendExifToT2I" title="이미지의 프롬프트를 T2I 탭에 전송">
+                      <span class="send-ico"><Icon name="upload" /></span>
+                      <span class="send-name">T2I</span>
+                    </button>
+                    <button class="send-card" @click="action('send_to_i2i', { path: viewerData.path })" title="I2I 탭으로">
+                      <span class="send-ico"><Icon name="image" /></span>
+                      <span class="send-name">I2I</span>
+                    </button>
+                    <button class="send-card" @click="action('send_to_inpaint', { path: viewerData.path })" title="인페인트 탭으로">
+                      <span class="send-ico"><Icon name="scissors" /></span>
+                      <span class="send-name">인페인트</span>
+                    </button>
+                    <button class="send-card" @click="action('send_to_editor', { path: viewerData.path })" title="에디터 탭으로">
+                      <span class="send-ico"><Icon name="palette" /></span>
+                      <span class="send-name">에디터</span>
+                    </button>
+                  </div>
                 </div>
-              </div>
+              </template>
             </div>
           </div>
         </div>
@@ -281,6 +285,8 @@ import type { ActionName, ActionPayload, BackendEvent } from '../types/bridge'
 import { readGalleryMetadata, type PictureInfo as ViewerData } from '../utils/galleryMetadata'
 import { useImageReference } from '../composables/useImageReference'
 import GenerationDetails from '../components/gallery/GenerationDetails.vue'
+import RestoreSwitch from '../components/gallery/RestoreSwitch.vue'
+import RestorePanel from '../components/gallery/RestorePanel.vue'
 import PictureHeader from '../components/gallery/PictureHeader.vue'
 import ReferenceButton from '../components/gallery/ReferenceButton.vue'
 import ImagePeek from '../components/gallery/ImagePeek.vue'
@@ -577,10 +583,12 @@ function onWindowKeyDown(e: KeyboardEvent) {
 
 // 중앙 모달 뷰어 (이전 Favorites 방식)
 const viewerData = ref<ViewerData | null>(null)
+const restoring = ref(false)
 const mountedViewer = ref(true)
 let viewerGen = 0
 function closeViewer() {
   viewerGen++
+  restoring.value = false
   viewerData.value = null
 }
 useModalLayer({ isOpen: () => !!viewerData.value, close: closeViewer })
@@ -769,6 +777,7 @@ onUnmounted(() => {
   border-left: 1px solid var(--border);
 }
 .viewer-info > * { flex-shrink: 0; }
+.viewer-info > .restore-panel { flex: 1 0 auto; }
 @media (prefers-reduced-motion: no-preference) {
   .fade-enter-active, .fade-leave-active { transition: opacity 165ms ease; }
   .fade-enter-from, .fade-leave-to { opacity: 0; }

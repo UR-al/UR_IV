@@ -62,6 +62,11 @@ watch(
 </script>
 
 <style scoped>
+/* A fresh revert notice must leave the next Apply and Undo buttons reachable. */
+@media (max-width: 1050px) {
+  :global(body:has(.restore-panel) .toast-container) { top: 66px !important; bottom: auto !important; }
+}
+:global(body:has(#compact-restore-slot .restore-receipt) .toast-container) { top: 110px !important; bottom: auto !important; }
 /* Toast Notifications */
 /* 기본 프리셋. 아트워크의 면·글자·남은 시간은 motifControls.css 에서 함께 정한다. */
 .toast-container {

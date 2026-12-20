@@ -130,7 +130,9 @@
               </button>
               <button v-if="canRetry(selected)" type="button" class="lab-btn primary" :disabled="retrying != null || submitting"
                 @click="retry(selected)"><Icon name="rotate-cw" />이 칸 재시도</button>
-              <button v-else type="button" class="lab-btn primary" :disabled="!selected.path || !capabilityId || loading"
+              <button v-if="selected.path" type="button" class="lab-btn restore-photo" title="이미지 설정 부분 복원"
+                aria-label="이미지 설정 부분 복원" @click="dialog='photo'"><Icon name="sliders" /><span>부분 복원</span></button>
+              <button v-if="!canRetry(selected)" type="button" class="lab-btn primary" :disabled="!selected.path || !capabilityId || loading"
                 @click="dialog='apply'">T2I에 적용 <Icon name="arrow-right" /></button>
             </div>
           </footer>
@@ -194,6 +196,7 @@
       </template>
     </LabDialog>
     <TransferDialog v-if="dialog==='apply' && run && selected" :run="run" :cell="selected" :backend-id="backendId" :managed="managed" @close="close" />
+    <RestoreDialog v-if="dialog==='photo' && run && selected?.path" :path="selected.path" :caption="selected.label" :axes="mixAxes" @close="close" />
   </div>
 </template>
 
@@ -207,12 +210,24 @@ import AxisEditor from '../components/xyz/AxisEditor.vue'
 import LabCanvas from '../components/xyz/LabCanvas.vue'
 import LabDialog from '../components/xyz/LabDialog.vue'
 import TransferDialog from '../components/xyz/TransferDialog.vue'
+import RestoreDialog from '../components/gallery/RestoreDialog.vue'
+import { useImageRestore } from '../composables/useImageRestore'
+import { isKreaRestore } from '../utils/imageRestore'
+import { transferRows } from '../utils/xyzTransfer'
 
 const { drafts, definitions, plan, model, managed, backendId, backendName, capabilityId, notes, unsupported,
   loading, submitting, error, notice, canStart, run, layout, completed, failures, removed, pending, queuePaused,
   retrying, refresh, start, retry, exportCSV, swap, restore } = useXYZPlot()
 
-const dialog = ref<'' | 'notes' | 'page' | 'replace' | 'apply' | 'reference' | 'failure'>('')
+const dialog = ref<'' | 'notes' | 'page' | 'replace' | 'apply' | 'photo' | 'reference' | 'failure'>('')
+const imageRestore = useImageRestore()
+// Shares and block roles belong to an experiment cell, not to its PNG prompt.
+const mixAxes = computed(() => {
+  if (!run.value || !selected.value || isKreaRestore(imageRestore.target.value)) return []
+  const axes = run.value.axes.filter(a => ['lora_mix_shares','lora_mix_blocks'].includes(a.id))
+  return transferRows({ ...run.value, axes }, selected.value, { ...imageRestore.target.value, backendId: backendId.value })
+    .map(row => ({ ...row, auto: true }))
+})
 const close = () => { dialog.value = '' }
 const root = ref<HTMLElement>(), narrow = ref(false), folded = ref(false), setupOpen = ref(false)
 const wide = ref(false)
@@ -419,6 +434,10 @@ code, .math { font-family: var(--font-mono); }
 .guide b, .chips b, .page-current b { color: var(--ink); }
 .selection { padding: 10px var(--pad); border-top: 1px solid var(--rule); min-height: 65px; gap: 9px; flex: none; }
 .actions { flex: none; }
+@container results (max-width: 630px) {
+  .actions .restore-photo { flex: none; padding: 5px 7px; }
+  .restore-photo span { display: none; }
+}
 .reference {
   height: 43px; width: 51px; flex: none; position: relative; border: none; background: var(--bg-primary);
   padding: 0; border-radius: 7px; overflow: hidden; cursor: pointer;
@@ -510,7 +529,7 @@ code, .math { font-family: var(--font-mono); }
   @container results (max-height: 490px) {
     .result-tools { grid-area: tools; }
     .selection { grid-area: actions; padding: 6px 4px; flex-direction: row; }
-    .actions { margin: auto; gap: 4px; }
+    .actions { margin: auto; gap: 4px; flex-wrap: wrap; justify-content: center; }
     .actions .lab-btn { padding-inline: 6px; }
     .underbar { grid-area: footer; min-height: 36px; }
   }

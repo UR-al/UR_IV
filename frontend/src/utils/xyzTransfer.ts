@@ -31,7 +31,7 @@ const mixFor: Record<string, keyof LoraMixState> = {
   lora_mix_emphasis: 'emphasis', lora_mix_fit: 'fit', lora_mix_dora: 'order_free_dora',
 }
 
-interface Write {
+export interface Write {
   matches: (applied: boolean) => boolean
   set: (apply: boolean) => void
 }
@@ -46,7 +46,7 @@ export interface TransferRow {
   prompt?: PromptPatch
 }
 
-function change<T extends object, K extends keyof T>(target: T, key: K, next: T[K], resolve: () => T | undefined = () => target): Write {
+export function change<T extends object, K extends keyof T>(target: T, key: K, next: T[K], resolve: () => T | undefined = () => target): Write {
   const previous = target[key]
   return {
     matches: applied => {

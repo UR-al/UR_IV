@@ -1351,8 +1351,8 @@ class GeneratorMainUI(
                     from core.forge_override_settings import update_forge_option_overrides_from_prefs
                     update_forge_option_overrides_from_prefs(prefs)
                     # 테마는 PyQt 쪽 색표에도 반영 — 다음에 뜨는 다이얼로그/스플래시가
-                    # Vue 와 같은 색이어야 한다. (theme 키가 안 왔으면 no-op)
-                    if 'theme' in payload or 'themeOverrides' in payload:
+                    # Vue 와 같은 색이어야 한다. 배경 슬라이더는 배경 설정만 전송한다.
+                    if any(key in payload for key in ('theme', 'themeOverrides', 'themeBackdrops', 'themeArtworkEnabled')):
                         self._apply_theme_prefs(prefs)
                     # 재전송 하지 않음 — uiPrefsLoaded는 앱 시작 시에만 emit
                     # 재전송하면 watch → save → emit → watch 무한 루프 발생
