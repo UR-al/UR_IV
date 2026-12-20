@@ -1,6 +1,6 @@
 /** Only display options belong here. Never save image paths, prompts or metadata. */
 export const previewSliders = [
-  { key: 'size', label: '썸네일 크기', unit: 'px', min: 60, max: 136, step: 2, initial: 68 },
+  { key: 'size', label: '격자 썸네일 크기', unit: 'px', min: 60, max: 136, step: 2, initial: 68 },
   { key: 'inset', label: '이미지 여백', unit: 'px', min: 0, max: 48, step: 1, initial: 15 },
   { key: 'zoom', label: '확대 배율', unit: '%', min: 110, max: 250, step: 5, initial: 210 },
 ] as const
@@ -14,6 +14,7 @@ export const previewFlags = [
 ] as const
 
 export interface PreviewOptions {
+  t2iHistory: 'column' | 'grid'
   size: number
   inset: number
   zoom: number
@@ -27,7 +28,10 @@ export interface PreviewOptions {
 
 export function normalizePreview(value?: unknown): PreviewOptions {
   const data = value && typeof value === 'object' ? value as Partial<PreviewOptions> : {}
-  const opts = { prompt: true, seed: true, settings: true, model: false, hover: false, glow: true } as PreviewOptions
+  // A legacy size may have been written by an unrelated preview change. Only
+  // an explicit layout choice should pack T2I history into multiple columns.
+  const opts = { t2iHistory: data.t2iHistory === 'grid' ? 'grid' : 'column',
+    prompt: true, seed: true, settings: true, model: false, hover: false, glow: true } as PreviewOptions
   for (const { key, min, max, step, initial } of previewSliders) {
     const raw = data[key]
     const val = typeof raw === 'number' && Number.isFinite(raw) ? raw : initial

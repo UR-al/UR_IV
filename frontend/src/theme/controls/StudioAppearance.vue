@@ -32,6 +32,14 @@
             <button type="button" title="미리보기 설정 초기화" aria-label="미리보기 설정 초기화"
               :disabled="!changed" @click="restore"><Icon name="undo" :size="15" /></button>
           </div>
+          <div class="group-heading history-mode">
+            <span data-setting-label data-keywords="히스토리 배치 썸네일 크기 한 열 한 줄 1열 2열 격자 history">T2I 히스토리</span>
+            <div class="wall-options" role="group" aria-label="T2I 히스토리 배치">
+              <button v-for="layout in historyModes" :key="layout.value" type="button"
+                :aria-pressed="draft.t2iHistory === layout.value"
+                @click="draft.t2iHistory = layout.value; commit()">{{ layout.label }}</button>
+            </div>
+          </div>
           <div class="measure" v-for="s in previewSliders" :key="s.key">
             <label :for="id + s.key">{{ s.label }}</label>
             <div class="unit">
@@ -76,7 +84,8 @@
           <p v-if="draft.prompt" class="example-prompt">{{ sample.prompt }}</p>
         </div>
       </div>
-      <div v-if="active && visible" class="sample-list" :style="{ '--thumb': draft.size + 'px' }">
+      <div v-if="active && visible" class="sample-list" :class="{ 'column-sample': draft.t2iHistory === 'column' }"
+        :style="{ '--thumb': draft.size + 'px' }">
         <div class="sample-head">예시 <span>{{ examples.length }}</span></div>
         <div class="samples">
           <button v-for="(item,i) in examples" :key="item.title" type="button"
@@ -114,6 +123,7 @@ import snow from './preview/snow.webp'
 import blossom from './preview/blossom.webp'
 
 const props = defineProps<{ active: boolean }>()
+const historyModes = [{ value: 'column', label: '한 열' }, { value: 'grid', label: '격자' }] as const
 const { theme, skin } = useGenerationTheme()
 const wall = computed(() => skin.value && theme.value.backdrops[skin.value])
 const wallLabel = computed(() => PRESETS[theme.value.preset].label.split(' · ')[0])
@@ -229,6 +239,7 @@ h3 { font-size: 14px; font-weight: var(--fw-bold); line-height: 1.5; }
 .backdrop-adjust p { font-size: 11px; color: var(--text-secondary); line-height: 1.55; }
 .backdrop-adjust output { font-weight: var(--fw-bold); font-variant-numeric: tabular-nums; }
 .adjust, .fields, .flags { display: grid; gap: 7px; }
+.history-mode { flex-wrap: wrap; color: var(--text-secondary); }
 .measure { display: grid; grid-template-columns: 1fr auto; align-items: center; }
 .measure > input { grid-column: 1 / -1; margin: 0; --iv-gap: var(--motif-panel); }
 .unit { display: flex; align-items: baseline; gap: 2px; font-size: 11px; color: var(--text-secondary); }
@@ -252,7 +263,7 @@ h3 { font-size: 14px; font-weight: var(--fw-bold); line-height: 1.5; }
 .sample-zoom { margin-left: auto; }
 .summary { line-height: 1.65; font-variant-numeric: tabular-nums; margin-top: 6px; }
 .example-prompt { min-height: 3em; margin-top: 8px; font-size: 13px; line-height: 1.5; word-break: normal; overflow-wrap: anywhere; }
-.sample-list { display: flex; flex-direction: column; border-left: 1px solid var(--border); background: var(--bg-secondary); width: calc(var(--thumb) + 24px); }
+.sample-list { display: flex; flex-direction: column; border-left: 1px solid var(--border); background: var(--bg-secondary); width: 168px; }
 .sample-head { padding: 16px 12px 12px; color: var(--text-secondary); font-size: 12px; }
 .samples { display: flex; flex-direction: column; gap: 8px; align-items: center; overflow: auto; height: 0; flex: 1; padding: 4px 6px 12px; }
 .samples button {
@@ -261,6 +272,12 @@ h3 { font-size: 14px; font-weight: var(--fw-bold); line-height: 1.5; }
   border: 1px solid transparent; border-radius: 9px; cursor: pointer;
 }
 .samples img { display: block; height: 100%; width: 100%; object-fit: cover; border-radius: 6px; }
+.column-sample .samples button { width: 144px; height: 100px; }
+@container appearance (width > 705px) {
+  .sample-list:not(.column-sample) .samples {
+    display: grid; grid-template-columns: repeat(auto-fill, var(--thumb)); place-content: start center;
+  }
+}
 .samples button:hover { border-color: var(--edge); }
 .samples button[aria-pressed="true"] { border-color: var(--motif-symbol); }
 @container appearance (max-width:705px) {

@@ -288,8 +288,9 @@
         </div>
         <button class="hist-nav-btn" @click="histPage = Math.max(0, histPage - 1)" :disabled="histPage <= 0" title="이전 히스토리 페이지" aria-label="이전 히스토리 페이지"><Icon name="chevron-up" /></button>
         <div class="hist-scroll" ref="historyStrip" v-scroll-memory="'history'"
-          :class="{ 'hist-squares': generationSkin }"
-          :style="generationSkin ? { '--hist-side': studioPreview.size + 'px', '--hist-cols': historyLayout.columns } : undefined">
+          :class="{ 'hist-squares': historyLayout.grid, 'hist-artwork': generationSkin }"
+          :style="historyLayout.grid ? { '--hist-side': studioPreview.size + 'px', '--hist-cols': historyLayout.columns }
+            : { '--hist-max': HISTORY_COLUMN_MAX_WIDTH + 'px' }">
           <div v-for="(img, index) in visibleHistory" :key="img" class="hist-card"
             tabindex="0" role="button" :aria-label="`히스토리 이미지 ${histPage * histPerPage + index + 1}`"
             :aria-description="markedHistory.has(img) ? '즐겨찾기' : undefined" :aria-pressed="currentImage === img"
@@ -463,7 +464,7 @@ import { vramLevel, vramTooltipText, type VramInfo } from './utils/vramStatus'
 import { useGenerationProgress } from './composables/useGenerationProgress'
 import { useGenerationTheme } from './composables/useGenerationTheme'
 import { exifFromPayload, exifTabContent, type ExifData } from './utils/exifPayload'
-import { edgeHistoryIndex, historyGrid, historyPageOf, historyPageSlice, resizeHistoryPage, stepHistoryIndex } from './utils/historyNav'
+import { edgeHistoryIndex, HISTORY_COLUMN_MAX_WIDTH, historyPageOf, historyPageSlice, resizeHistoryPage, stepHistoryIndex, workspaceHistoryLayout } from './utils/historyNav'
 import { normalizeUiScale } from './utils/uiScale'
 import { useHistoryThumbs, normalizePreviewThumbWidth } from './composables/useHistoryThumbs'
 import { useBackendGate } from './composables/useBackendGate'
@@ -594,6 +595,8 @@ const generation = useGenerationProgress()
 const { skin: generationSkin, theme: generationTheme } = useGenerationTheme()
 const { running: isGenerating, percent: progressVal, frame: livePreview, eta: genEta,
   steps: genSteps, kind: loaderKind } = generation
+/** 지금 탭 — `.main-workspace[data-tab]` 로 노출돼 화면·테스트가 '어느 탭인가'를 읽는다. */
+const activeTabName = ref('t2i')
 const showLeftPanel = ref(true)
 
 // 스크롤 위치 기억(v-scroll-memory) — directives/vScrollMemory.ts
@@ -623,11 +626,10 @@ const historyImages = ref<string[]>([])
 const histPage = ref(0)
 const historyStrip = ref<HTMLElement>()
 const stripBox = ref({ width: 0, height: 0 })
-const historyLayout = computed(() => {
-  const { width, height } = stripBox.value
-  return generationSkin.value && width && height
-    ? historyGrid(width, height, studioPreview.value.size)
-    : { columns: 1, perPage: 5 }
+const historyLayout = computed<ReturnType<typeof workspaceHistoryLayout>>(previous => {
+  // Visiting Settings or the library must not repaginate an invisible strip.
+  if (!showLeftPanel.value && previous) return previous
+  return workspaceHistoryLayout(activeTabName.value, !!generationSkin.value, studioPreview.value, stripBox.value)
 })
 const histPerPage = computed(() => historyLayout.value.perPage)
 watch(histPerPage, (count, old) => {
@@ -1199,8 +1201,6 @@ function onDragStart(e: DragEvent, path: string) {
   e.dataTransfer!.effectAllowed = 'copy'
 }
 
-/** 지금 탭 — `.main-workspace[data-tab]` 로 노출돼 화면·테스트가 '어느 탭인가'를 읽는다. */
-const activeTabName = ref('t2i')
 const xyzMenu = ref(false)
 const compactXYZ = computed(() => activeTabName.value === 'xyz' && singleColumn.value)
 watch(compactXYZ, () => { xyzMenu.value = false })
@@ -1851,14 +1851,17 @@ onMounted(async () => {
   50% { border-color: var(--text-primary); box-shadow: 0 0 20px var(--accent); }
 }
 .hist-card img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.main-workspace[data-tab='t2i'] .hist-scroll:not(.hist-squares) .hist-card {
+  width: 100%; max-width: var(--hist-max); align-self: center;
+}
 .hist-scroll.hist-squares {
   display: grid; grid-template-columns: repeat(var(--hist-cols), minmax(0, var(--hist-side)));
   grid-auto-rows: var(--hist-side); align-content: start; justify-content: center;
 }
-.hist-squares .hist-card { border-width: 1px; padding: 2px; border-radius: 9px; }
-.hist-squares .hist-card img { border-radius: 6px; }
-.hist-squares .hist-card:hover { border-color: var(--edge); }
-.hist-squares .hist-card.selected { border-color: var(--motif-symbol); box-shadow: none; }
+.hist-artwork .hist-card { border-width: 1px; padding: 2px; border-radius: 9px; }
+.hist-artwork .hist-card img { border-radius: 6px; }
+.hist-artwork .hist-card:hover { border-color: var(--edge); }
+.hist-artwork .hist-card.selected { border-color: var(--motif-symbol); box-shadow: none; }
 
 /* Context Menu */
 .modern-ctx-menu { position: fixed; background: var(--bg-input); border: 1px solid var(--border); border-radius: 10px; padding: 6px; z-index: var(--z-ctx); min-width: 200px; box-shadow: 0 12px 32px rgba(0,0,0,0.8); max-height: calc(100vh - 16px); overflow-y: auto; }
