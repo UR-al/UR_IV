@@ -29,38 +29,35 @@ describe('edgeHistoryIndex', () => {
 })
 
 describe('paging', () => {
-  it('defaults T2I to one full-width column even with the old 68px preview setting or a wider panel', () => {
+  it('defaults workspace history to one full-width column even with an older size setting or a wider panel', () => {
     for (const saved of [undefined, { size: 68 }, { size: 114 }, { t2iHistory: 'unknown' }]) {
       const options = normalizePreview(saved)
       for (const [width, perPage] of [[147, 5], [191, 5], [323, 3]]) {
-        expect(workspaceHistoryLayout('t2i', true, options, { width, height: 612 }))
+        expect(workspaceHistoryLayout(options, { width, height: 612 }))
           .toEqual({ grid: false, columns: 1, perPage })
       }
     }
   })
   it('reduces the number of cards on short screens instead of squeezing all five', () => {
-    const layout = (height: number) => workspaceHistoryLayout('t2i', true, normalizePreview(), { width: 191, height })
+    const layout = (height: number) => workspaceHistoryLayout(normalizePreview(), { width: 191, height })
     expect(layout(375)).toEqual({ grid: false, columns: 1, perPage: 3 })
     expect(layout(80).perPage).toBe(1)
     expect(layout(0).perPage).toBe(5)
   })
   it('gives wide single-column cards more height on phones and tablets', () => {
     const layout = (width: number, height: number) =>
-      workspaceHistoryLayout('t2i', true, normalizePreview(), { width, height })
+      workspaceHistoryLayout(normalizePreview(), { width, height })
     expect(layout(359, 602)).toEqual({ grid: false, columns: 1, perPage: 3 })
     expect(layout(639, 480)).toEqual({ grid: false, columns: 1, perPage: 2 })
     expect(layout(323, 866)).toEqual({ grid: false, columns: 1, perPage: 5 })
   })
-  it('uses the stored tile size in grid mode and keeps the other workspaces unchanged', () => {
+  it('respects the saved T2I layout and tile size for the shared workspace history', () => {
     const box = { width: 191, height: 612 }
     const grid = { grid: true, columns: 2, perPage: 16 }
     const options = normalizePreview({ size: 68, t2iHistory: 'grid' })
-    expect(workspaceHistoryLayout('t2i', true, options, box)).toEqual(grid)
-    expect(workspaceHistoryLayout('t2i', true, { ...options, size: 122 }, box)).toEqual({ grid: true, columns: 1, perPage: 4 })
-    for (const tab of ['i2i', 'inpaint']) {
-      expect(workspaceHistoryLayout(tab, true, normalizePreview(), box)).toEqual(grid)
-      expect(workspaceHistoryLayout(tab, false, options, box)).toEqual({ grid: false, columns: 1, perPage: 5 })
-    }
+    expect(workspaceHistoryLayout(options, box)).toEqual(grid)
+    expect(workspaceHistoryLayout({ ...options, size: 122 }, box)).toEqual({ grid: true, columns: 1, perPage: 4 })
+    expect(workspaceHistoryLayout({ ...options, t2iHistory: 'column' }, box)).toEqual({ grid: false, columns: 1, perPage: 5 })
   })
 
   it('counts full squares only, including the gap between neighbouring cards', () => {

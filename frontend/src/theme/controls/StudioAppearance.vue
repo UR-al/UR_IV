@@ -33,13 +33,14 @@
               :disabled="!changed" @click="restore"><Icon name="undo" :size="15" /></button>
           </div>
           <div class="group-heading history-mode">
-            <span data-setting-label data-keywords="히스토리 배치 썸네일 크기 한 열 한 줄 1열 2열 격자 history">T2I 히스토리</span>
-            <div class="wall-options" role="group" aria-label="T2I 히스토리 배치">
+            <span data-setting-label data-keywords="히스토리 배치 T2I 히스토리 I2I 히스토리 인페인트 히스토리 inpaint 히스토리 T2I history I2I history inpaint history 썸네일 크기 한 열 한 줄 1열 2열 격자">작업실 히스토리</span>
+            <div class="wall-options" role="group" aria-label="작업실 히스토리 배치" :aria-describedby="id + 'history-scope'">
               <button v-for="layout in historyModes" :key="layout.value" type="button"
                 :aria-pressed="draft.t2iHistory === layout.value"
                 @click="draft.t2iHistory = layout.value; commit()">{{ layout.label }}</button>
             </div>
           </div>
+          <p :id="id + 'history-scope'" class="history-scope">T2I · I2I · 인페인트에 함께 적용됩니다.</p>
           <div class="measure" v-for="s in previewSliders" :key="s.key">
             <label :for="id + s.key">{{ s.label }}</label>
             <div class="unit">
@@ -236,7 +237,7 @@ h3 { font-size: 14px; font-weight: var(--fw-bold); line-height: 1.5; }
 .wall-options button[aria-pressed=true] { background: var(--accent-dim); color: var(--accent); box-shadow: inset 0 0 0 1px var(--border-strong); }
 .backdrop-adjust .group-heading { flex-wrap: wrap; gap: 5px; }
 .backdrop-adjust .measure { margin-top: 7px; }
-.backdrop-adjust p { font-size: 11px; color: var(--text-secondary); line-height: 1.55; }
+.backdrop-adjust p, .history-scope { font-size: 11px; color: var(--text-secondary); line-height: 1.55; }
 .backdrop-adjust output { font-weight: var(--fw-bold); font-variant-numeric: tabular-nums; }
 .adjust, .fields, .flags { display: grid; gap: 7px; }
 .history-mode { flex-wrap: wrap; color: var(--text-secondary); }

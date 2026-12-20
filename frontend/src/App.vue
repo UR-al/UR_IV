@@ -629,7 +629,7 @@ const stripBox = ref({ width: 0, height: 0 })
 const historyLayout = computed<ReturnType<typeof workspaceHistoryLayout>>(previous => {
   // Visiting Settings or the library must not repaginate an invisible strip.
   if (!showLeftPanel.value && previous) return previous
-  return workspaceHistoryLayout(activeTabName.value, !!generationSkin.value, studioPreview.value, stripBox.value)
+  return workspaceHistoryLayout(studioPreview.value, stripBox.value)
 })
 const histPerPage = computed(() => historyLayout.value.perPage)
 watch(histPerPage, (count, old) => {
@@ -1851,7 +1851,7 @@ onMounted(async () => {
   50% { border-color: var(--text-primary); box-shadow: 0 0 20px var(--accent); }
 }
 .hist-card img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.main-workspace[data-tab='t2i'] .hist-scroll:not(.hist-squares) .hist-card {
+.hist-scroll:not(.hist-squares) .hist-card {
   width: 100%; max-width: var(--hist-max); align-self: center;
 }
 .hist-scroll.hist-squares {

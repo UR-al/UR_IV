@@ -47,7 +47,7 @@ it('mirrors only display settings and does not send a save on file or cross-tab 
   expect(mocks.actionSpy).toHaveBeenCalledTimes(1)
 })
 
-it('uses the large T2I column for old settings and persists an explicit grid independently of its size', async () => {
+it('uses a large column for old settings and persists the shared history layout under the original T2I key', async () => {
   storage.set('studioPreview', JSON.stringify({ size: 68, zoom: 135 }))
   const m = await load()
   expect(m.studioPreview.value).toMatchObject({ t2iHistory: 'column', size: 68, zoom: 135 })

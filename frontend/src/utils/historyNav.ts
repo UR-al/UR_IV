@@ -39,13 +39,13 @@ export const HISTORY_COLUMN_MAX_WIDTH = 440
 /** Keep the five full-width cards on desktop. In compact workspaces the
  * history takes the whole screen, so allow more height per thumbnail. */
 export function workspaceHistoryLayout(
-  tab: string, themed: boolean, options: Pick<PreviewOptions, 't2iHistory' | 'size'>,
+  options: Pick<PreviewOptions, 't2iHistory' | 'size'>,
   { width, height }: { width: number; height: number },
 ) {
-  const grid = tab === 't2i' ? options.t2iHistory === 'grid' : themed
+  const grid = options.t2iHistory === 'grid'
   if (grid && width > 0 && height > 0) return { grid, ...historyGrid(width, height, options.size) }
   const minHeight = Math.max(96, Math.min(width, HISTORY_COLUMN_MAX_WIDTH) / 2)
-  const perPage = tab === 't2i' && height > 0 ? Math.min(5, fitCount(height, minHeight, HISTORY_GAP)) : 5
+  const perPage = height > 0 ? Math.min(5, fitCount(height, minHeight, HISTORY_GAP)) : 5
   return { grid, columns: 1, perPage }
 }
 

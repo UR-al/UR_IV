@@ -898,7 +898,7 @@
           <StudioAppearance :active="currentTab === 'theme'" @select="selectThemePreset" />
           <div class="glass-card">
             <label>프리셋</label>
-            <p class="theme-note">T2I 히스토리는 한 열로 두면 패널 너비에 맞춰 크게 표시합니다. 격자에서는 썸네일 크기에 따라 열 수가 바뀝니다. 아트워크 테마의 I2I와 인페인트는 격자 크기를 공유합니다. 여백·배율·잔광은 T2I 결과에, 이미지 정보는 히스토리·갤러리·즐겨찾기의 확대 미리보기에 적용됩니다. 설정은 자동 저장됩니다.</p>
+            <p class="theme-note">작업실 히스토리에서 한 열을 선택하면 패널 너비에 맞춰 이미지를 크게 표시합니다. 격자에서는 썸네일 크기에 따라 열 수가 바뀝니다. 여백·배율·잔광은 T2I 결과에, 이미지 정보는 히스토리·갤러리·즐겨찾기의 확대 미리보기에 적용됩니다. 설정은 자동 저장됩니다.</p>
 
             <div class="theme-group-title">기본 프리셋</div>
             <div class="theme-preset-grid">

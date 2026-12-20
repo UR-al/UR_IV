@@ -14,6 +14,7 @@ export const previewFlags = [
 ] as const
 
 export interface PreviewOptions {
+  /** Shared by T2I, I2I and inpaint. Keep the original key for saved preferences. */
   t2iHistory: 'column' | 'grid'
   size: number
   inset: number
@@ -29,7 +30,7 @@ export interface PreviewOptions {
 export function normalizePreview(value?: unknown): PreviewOptions {
   const data = value && typeof value === 'object' ? value as Partial<PreviewOptions> : {}
   // A legacy size may have been written by an unrelated preview change. Only
-  // an explicit layout choice should pack T2I history into multiple columns.
+  // an explicit layout choice should pack workspace history into multiple columns.
   const opts = { t2iHistory: data.t2iHistory === 'grid' ? 'grid' : 'column',
     prompt: true, seed: true, settings: true, model: false, hover: false, glow: true } as PreviewOptions
   for (const { key, min, max, step, initial } of previewSliders) {
