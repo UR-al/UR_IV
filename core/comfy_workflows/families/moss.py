@@ -7,7 +7,7 @@ from collections.abc import Mapping
 
 from core.comfy_workflows import shared_edits
 from core.comfy_workflows.graph import (
-    WorkflowGraph, add_image_output, apply_attention, apply_vae_compile, model_choice,
+    WorkflowGraph, add_image_output, apply_attention, apply_vae_compile, choices_for, model_choice,
 )
 from core.creator_workflows import (
     CreatorWorkflowError, _choice, _integer, _number, _relative_filename, _text, workflow_result,
@@ -43,8 +43,16 @@ def _layout(graph, params, prompt, width, height):
 
 def _snapref(graph, params, models, model, vae, filenames, object_info):
     cls = "SnapRefMossAdvanced"
-    adapter = model_choice(params, "moss_snapref", "snapref_moss_v1_pre1.safetensors",
-                           ("*snapref*moss*.safetensors",), object_info, cls, "adapter")
+    # The PRE1 node (0.1.0) has no `mode` and reads a v4 file as a style adapter without a word: the person is lost.
+    pre1_node = bool(object_info) and cls in object_info and not choices_for(object_info, cls, "mode")
+    default, patterns = (("snapref_moss_v1_pre1.safetensors", ("snapref_moss_v1*.safetensors",)) if pre1_node
+                         else ("snapref_moss_v4.safetensors", ("snapref_moss_v4*.safetensors",)))
+    adapter = model_choice(params, "moss_snapref", default, (*patterns, "*snapref*moss*.safetensors"),
+                           object_info, cls, "adapter")
+    if pre1_node and "moss_v4" in adapter.lower():
+        raise CreatorWorkflowError(
+            "SnapRef MOSS v4 가중치는 snapref_moss 노드 4.0 이상이 필요합니다: ComfyUI 의 노드를 업데이트하거나 "
+            "snapref_moss_v1_pre1.safetensors 를 고르세요.")
     models["moss_snapref"] = adapter
     weights = params.get("reference_weights", [1.] * len(filenames))
     if not isinstance(weights, (list, tuple)) or len(weights) != len(filenames):
@@ -53,6 +61,8 @@ def _snapref(graph, params, models, model, vae, filenames, object_info):
                   fidelity=number(params, "reference_fidelity", 1., 0., 1.),
                   background=_choice(params.get("reference_background", "auto"), "reference_background",
                                      {"auto", "remove", "keep"}))
+    if not pre1_node:                     # node 4.x: "Auto" reads a v4 file as a style adapter, so say what these are
+        inputs["mode"] = "Character"
     for index, (name, weight) in enumerate(zip(filenames, weights), 1):
         image = load_image(graph, name)
         inputs[f"image_{index}"] = image

@@ -555,6 +555,31 @@ class FamilyContractsTests(unittest.TestCase):
         self.assertTrue(nodes(graph, "MOSSi2iTextEncode"))
         self.assertEqual(one(graph, "MossSpectrumKSampler")[1]["latent_image"], [one(graph, "MOSSi2iReference")[0], 1])
 
+    def test_moss_snapref_prefers_v4_and_keeps_reading_a_character(self):
+        v4, v4_fp8, pre1 = "snapref_moss_v4.safetensors", "snapref_moss_v4_fp8.safetensors", "snapref_moss_v1_pre1.safetensors"
+        modes = {"mode": [["Auto", "Character", "Style", "Character & Style", "Mix"]]}
+
+        def reference(files, optional=None, **params):
+            info = {"SnapRefMossAdvanced": schema({"adapter": [files]}, ["MODEL"], optional)}
+            result = build("moss", "reference", reference_images=["id.jpg"], object_info=info, **params)
+            return one(result.workflow, "SnapRefMossAdvanced")[1]
+
+        for files, expected in (([pre1, v4_fp8, v4], v4), ([pre1, v4_fp8], v4_fp8), ([pre1], pre1)):
+            with self.subTest(files=files):
+                inputs = reference(files, modes)
+                self.assertEqual(inputs["adapter"], expected)
+                # the v4 file is a style adapter to the node's "Auto": a person's picture would only lend its look
+                self.assertEqual(inputs["mode"], "Character")
+        self.assertEqual(reference([pre1, v4], modes, moss_snapref=pre1)["adapter"], pre1)
+        self.assertNotIn("mode", reference([pre1]))                      # the PRE1 node has no such input
+        # that node would read a v4 file as a style adapter without a word: keep PRE1, or say what to update
+        self.assertEqual(reference([pre1, v4])["adapter"], pre1)
+        for files, picked in (([v4], {}), ([pre1, v4], {"moss_snapref": v4})):
+            with self.subTest(files=files), self.assertRaisesRegex(ValueError, "SnapRef MOSS v4.*4\\.0"):
+                reference(files, **picked)
+        offline = one(build("moss", "reference", reference_images=["id.jpg"]).workflow, "SnapRefMossAdvanced")[1]
+        self.assertEqual((offline["adapter"], offline["mode"]), (v4, "Character"))
+
     def test_moss_works_without_optional_caption_helper_and_uses_aistudio_te_loader(self):
         info = {
             "UNETLoader": schema({"unet_name": [["moss_image_sft_bf16.safetensors"]], "weight_dtype": [["default"]]}, ["MODEL"]),
