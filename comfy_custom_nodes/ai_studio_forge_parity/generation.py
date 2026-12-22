@@ -33,7 +33,9 @@ from .guidance_cns import (
 )
 from .guidance_common import DY_SUBSTEPS_OFF_KEY, set_transformer_option
 from .guidance_detail import PASS_BASE, PASS_HIRES, with_pass_tag
-from .studio_adherence_nodes import SPLIT_REFUSED, base_model_of, has_wrapper, planned_split, split_lora_sample
+from .studio_adherence_nodes import (STEPS_REFUSED, base_model_of, has_wrapper, phased_lora_sample, planned_split,
+                                     split_lora_sample, split_refusal)
+from .studio_lora_phases import lora_step_phases
 from .studio_forge_noise import forge_image_seeds, forge_initial_noise, forge_step_noise_seed
 from .anima_lora_nodes import (
     AnimaLoraStateCache,
@@ -292,7 +294,8 @@ FORGE_NOISE_INPUT = ("BOOLEAN", {"default": False, "tooltip": (
 def _common_sample(model, seed, steps, cfg, sampler_name, scheduler, positive, negative, latent, denoise, forge_noise=False,
                    lora_split=False):
     """One sampling run. ``lora_split`` (the main sampler only): a LoRA control node's "Base 먼저" on ``model`` runs
-    its first steps without the LoRAs (``studio_adherence_nodes.split_lora_sample``)."""
+    its first steps without the LoRAs (``studio_adherence_nodes.split_lora_sample``), and LoRA step ranges (pack
+    1.30.0, ``studio_lora_phases``) run each stretch of steps with its own LoRAs (``phased_lora_sample``)."""
     require_torch()
     import comfy.sample
     import comfy.utils
@@ -314,10 +317,18 @@ def _common_sample(model, seed, steps, cfg, sampler_name, scheduler, positive, n
     else:
         noise = comfy.sample.prepare_noise(latent_image, int(seed), batch_inds)
     callback = latent_preview.prepare_callback(model, int(steps))
-    schedule, split = planned_split(model, steps, latent) if lora_split else (None, 0)
+    phases = lora_step_phases(model, steps, latent) if lora_split else None  # LoRA step ranges: [(MODEL, end step)]
+    if phases is not None and len(phases) == 1:
+        model, phases = phases[0][0], None  # nothing to cut: one plain run of that MODEL
+    schedule, split = planned_split(model, steps, latent) if lora_split and not phases else (None, 0)
     if split >= int(steps):
         model, split = base_model_of(model, schedule), 0  # every step without the LoRAs
-    if split:
+    if phases:
+        samples = phased_lora_sample(
+            phases, noise, int(steps), float(cfg), sampler_name, scheduler, positive, negative, latent_image,
+            float(denoise), callback=callback, disable_pbar=not comfy.utils.PROGRESS_BAR_ENABLED, seed=sampler_seed,
+        )
+    elif split:
         samples = split_lora_sample(
             model, schedule, split, noise, int(steps), float(cfg), sampler_name, scheduler, positive, negative,
             latent_image, float(denoise), callback=callback, disable_pbar=not comfy.utils.PROGRESS_BAR_ENABLED,
@@ -399,9 +410,15 @@ class ForgeNeoKSamplerCNS:
         from .speed_nodes import SPEED_WRAPPER_KEY
 
         _schedule, split = planned_split(model, steps, latent_image, warn=False)
-        if 0 < split < int(steps) and (speed_enabled or spectrum_enabled or has_wrapper(model, SPEED_WRAPPER_KEY)):
-            # SPEED and Spectrum segment the sampler themselves; the split cuts it as well.
-            raise RuntimeError(SPLIT_REFUSED.format(what="SPEED·Spectrum"))
+        if speed_enabled or spectrum_enabled or has_wrapper(model, SPEED_WRAPPER_KEY):
+            # SPEED and Spectrum segment the sampler themselves; the split and the LoRA step ranges cut it as well.
+            if 0 < split < int(steps):
+                raise RuntimeError(split_refusal(_schedule).format(what="SPEED·Spectrum"))
+            ranged = lora_step_phases(model, steps, latent_image, warn=False) or ()
+            if len(ranged) > 1:
+                raise RuntimeError(STEPS_REFUSED.format(what="SPEED·Spectrum"))
+            if speed_enabled and len(ranged) == 1:
+                model = ranged[0][0]  # one segment has every step: its LoRAs (the legacy provider samples by itself)
         if speed_enabled:
             # CNS rides on the MODEL's sampler wrapper, so it also colours the
             # SPEED sampler's steps (Path B when SPEED wraps sample_*).

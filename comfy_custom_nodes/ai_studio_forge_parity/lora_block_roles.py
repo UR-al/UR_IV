@@ -46,18 +46,51 @@ _PROFILES_40: dict[str, tuple[float, ...]] = {
     "b3": (*((0.0,) * 13), *((1.0,) * 10), *((0.0,) * 17)),
     "b4": (*((0.0,) * 23), *((1.0,) * 8), *((0.0,) * 9)),
     "b5": (*((0.0,) * 31), *((1.0,) * 9)),
+    # Module-aware 5-LoRA coexistence roles (weighted block averages over 6 self + 4 mlp + 6 cross linear modules)
+    "frame_attn": (
+        *((0.8237,) * 14),
+        0.4488, 0.404, 0.3591, 0.3142, 0.2693, 0.2244, 0.1795, 0.1347, 0.0898, 0.0449,
+        *((0.0,) * 16),
+    ),
+    "skin_mlp": (
+        *((0.0,) * 8),
+        *((0.4175,) * 6),
+        *((0.52,) * 15),
+        *((0.235,) * 11),
+    ),
+    "hatch_late": (
+        *((0.3862,) * 14),
+        *((0.8638,) * 15),
+        *((0.965,) * 11),
+    ),
+    "hatch_attn": (
+        *((0.3862,) * 14),
+        *((0.8638,) * 15),
+        *((0.965,) * 11),
+    ),
 }
 
 for _role, _vec in _PROFILES_40.items():
     assert len(_vec) == CANONICAL_BLOCKS, f"{_role} has {len(_vec)} blocks, expected {CANONICAL_BLOCKS}"
 
-BLOCK_ROLE_CHOICES: tuple[str, ...] = ("", "face", "surface", "micro", "b1", "b2", "b3", "b4", "b5")
+MODULE_AWARE_ROLES: frozenset[str] = frozenset({"frame_attn", "skin_mlp", "hatch_late", "hatch_attn"})
+ROLE_LATE_PERCENTS: dict[str, int] = {"hatch_late": 47}
+
+BLOCK_ROLE_CHOICES: tuple[str, ...] = (
+    "", "face", "surface", "micro",
+    "frame_attn", "skin_mlp", "hatch_late", "hatch_attn",
+    "b1", "b2", "b3", "b4", "b5",
+)
 
 BLOCK_ROLE_LABELS: dict[str, str] = {
     "": "전체 블록",
     "face": "얼굴·구도 (초중반)",
     "surface": "표면·광택 (후반)",
     "micro": "미세 해칭 (최후반)",
+    "frame_attn": "골격·얼굴 (초중반 Attn)",
+    "skin_mlp": "반실사 피부 (중후반 MLP)",
+    "hatch_late": "사선 해칭 (47%후반+Attn)",
+    "hatch_attn": "사선 해칭 (고정 Attn)",
     "b1": "탐색1: 초입·색조 (0~4)",
     "b2": "탐색2: 구도·체형 (5~12)",
     "b3": "탐색3: 얼굴·인상 (13~22)",
@@ -83,6 +116,21 @@ _ALIASES: dict[str, str] = {
     "hatch": "micro",
     "해칭": "micro",
     "미세해칭": "micro",
+    "frame_attn": "frame_attn",
+    "frame": "frame_attn",
+    "골격": "frame_attn",
+    "골격·얼굴": "frame_attn",
+    "skin_mlp": "skin_mlp",
+    "skin": "skin_mlp",
+    "mlp": "skin_mlp",
+    "피부": "skin_mlp",
+    "반실사피부": "skin_mlp",
+    "hatch_late": "hatch_late",
+    "v2plus": "hatch_late",
+    "후반해칭": "hatch_late",
+    "사선해칭": "hatch_late",
+    "hatch_attn": "hatch_attn",
+    "고정해칭": "hatch_attn",
     "b1": "b1",
     "b2": "b2",
     "b3": "b3",
@@ -165,6 +213,79 @@ def block_vector_for_role(role: str, block_count: int = CANONICAL_BLOCKS) -> str
     base = round(blocks[0], 4)
     fmt = lambda v: str(int(v)) if float(v).is_integer() else f"{v:g}"
     return ",".join(fmt(v) for v in (base, *blocks))
+
+
+def is_module_aware_role(role: object) -> bool:
+    """True when `role` distinguishes Self-Attention vs MLP inside each ANIMA DiT block."""
+    return sanitize_block_role(role) in MODULE_AWARE_ROLES
+
+
+def role_late_percent(role: object) -> int:
+    """Step-split delay percent (`47` for `hatch_late`, `0` for all other roles)."""
+    return ROLE_LATE_PERCENTS.get(sanitize_block_role(role), 0)
+
+
+def _canonical_module_ratio_40(clean_role: str, blk: int, is_self: bool, is_mlp: bool) -> float:
+    if clean_role == "frame_attn":
+        if blk <= 13:
+            return 1.00 if is_self else (0.52 if is_mlp else 0.85)
+        if blk <= 23:
+            t = (24 - blk) / 11.0
+            base = 0.72 if is_self else (0.22 if is_mlp else 0.45)
+            return round(base * t, 4)
+        return 0.0
+    if clean_role == "skin_mlp":
+        if blk <= 7:
+            return 0.0
+        if blk <= 13:
+            return 0.68 if is_mlp else (0.28 if is_self else 0.38)
+        if blk <= 28:
+            return 1.00 if is_mlp else (0.30 if is_self else 0.42)
+        return 0.46 if is_mlp else (0.12 if is_self else 0.20)
+    if clean_role in ("hatch_late", "hatch_attn"):
+        if blk <= 13:
+            return 0.42 if is_self else (0.24 if is_mlp else 0.45)
+        if blk <= 28:
+            return 1.00 if is_self else (0.68 if is_mlp else 0.85)
+        return 1.02 if is_self else (0.98 if is_mlp else 0.90)
+    return 1.0
+
+
+def module_role_ratio(
+    role: object,
+    block_index: Optional[int],
+    key_name: str = "",
+    block_count: int = CANONICAL_BLOCKS,
+) -> float:
+    """Module-aware ANIMA DiT multiplier for `(role, block_index, key_name)` across 28/40/52-block layouts."""
+    clean = sanitize_block_role(role)
+    if not clean:
+        return 1.0
+    if clean not in MODULE_AWARE_ROLES:
+        vec = resample_profile(clean, max(1, int(block_count)))
+        if block_index is None:
+            return vec[0]
+        return vec[min(max(0, int(block_index)), len(vec) - 1)]
+
+    text = f".{key_name}."
+    is_self = (".self_attn." in text) or (".adaln_modulation_self_attn." in text)
+    is_mlp = (".mlp." in text) or (".adaln_modulation_mlp." in text)
+
+    if block_index is None:
+        return round(_canonical_module_ratio_40(clean, 0, False, False), 4)
+
+    count = max(1, int(block_count))
+    if count == CANONICAL_BLOCKS or count == 1:
+        b_idx = 0 if count == 1 else min(max(0, int(block_index)), CANONICAL_BLOCKS - 1)
+        return _canonical_module_ratio_40(clean, b_idx, is_self, is_mlp)
+
+    pos = min(max(0, int(block_index)), count - 1) * (CANONICAL_BLOCKS - 1) / (count - 1)
+    lo = int(math.floor(pos))
+    hi = min(CANONICAL_BLOCKS - 1, lo + 1)
+    frac = pos - lo
+    v_lo = _canonical_module_ratio_40(clean, lo, is_self, is_mlp)
+    v_hi = _canonical_module_ratio_40(clean, hi, is_self, is_mlp)
+    return round(v_lo * (1.0 - frac) + v_hi * frac, 4)
 
 
 def profile_lora_5bands(path: str) -> Optional[dict[str, float]]:

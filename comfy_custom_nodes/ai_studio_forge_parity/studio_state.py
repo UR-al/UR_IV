@@ -70,6 +70,8 @@ LORA_MIX_DEFAULT: dict = {
     "groups": {},
     "shares": {},
     "blocks": {},
+    "steps_on": False,        # pack 1.30.0: per-LoRA step ranges of the main sampler (`st=a-b`)
+    "steps": {},              # {LoRA name: [start %, end %]}; no entry = the whole run
 }
 
 DEFAULT_STATE: dict = {
@@ -97,7 +99,7 @@ DEFAULT_STATE: dict = {
     "lora_base": 0,
     "lora_cross_attn": CROSS_ATTN_MODES[0],
     # LoRA Mix card: L2/L1 cap, ||dW|| equalization, trigger emphasis, fit, order-free DoRA, block roles; off by default
-    "lora_mix": {**LORA_MIX_DEFAULT, "groups": {}, "shares": {}, "blocks": {}},
+    "lora_mix": {**LORA_MIX_DEFAULT, "groups": {}, "shares": {}, "blocks": {}, "steps": {}},
     "negpip": True,
     # MOSS has its own switch: on, its tokenizer reads the parentheses of a plain sentence as weights, so it starts off
     # and a panel saved before MOSS had NegPiP stays as it was.
@@ -178,10 +180,17 @@ def sanitize_mix_group(value) -> str:
     return _MIX_GROUP_CLEAN.sub("", value.strip().lower())[:32]
 
 
+def _step_percent(value):
+    """A step-range edge as a whole percent in 0..100 (half rounds up), None for anything but a finite number."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return None
+    return max(0, min(100, int(math.floor(value + 0.5))))
+
+
 def normalize_lora_mix(raw) -> dict:
     """Clean LoRA Mix card state; twin of `web/ai_studio/lora_mix_plan.js` `normalizeLoraMix`."""
     if not isinstance(raw, dict):
-        return {**LORA_MIX_DEFAULT, "groups": {}, "shares": {}, "blocks": {}}
+        return {**LORA_MIX_DEFAULT, "groups": {}, "shares": {}, "blocks": {}, "steps": {}}
     norm_raw = raw.get("norm").strip().lower() if isinstance(raw.get("norm"), str) else ""
     norm = norm_raw if norm_raw in MIX_NORMS else LORA_MIX_DEFAULT["norm"]
     groups: dict[str, str] = {}
@@ -219,6 +228,18 @@ def normalize_lora_mix(raw) -> dict:
             role = sanitize_block_role(value)
             if name and role:
                 blocks[name] = role
+    # 1.30.0 step ranges: [start, end] in whole percent; the whole run (0-100) is no entry, an empty range
+    # (end <= start) stays so the card can show it (that LoRA is then not applied)
+    steps: dict[str, list[int]] = {}
+    raw_steps = raw.get("steps")
+    if isinstance(raw_steps, dict):
+        for key, value in raw_steps.items():
+            if not isinstance(key, str) or not isinstance(value, (list, tuple)) or len(value) != 2:
+                continue
+            name = key.strip()
+            pair = [_step_percent(value[0]), _step_percent(value[1])]
+            if name and None not in pair and pair != [0, 100]:
+                steps[name] = pair
     return {
         "on": raw.get("on") is True,
         "norm": norm,
@@ -231,6 +252,8 @@ def normalize_lora_mix(raw) -> dict:
         "groups": groups,
         "shares": shares,
         "blocks": blocks,
+        "steps_on": raw.get("steps_on") is True,
+        "steps": steps,
     }
 
 
@@ -266,6 +289,18 @@ def effective_mix_block(name: str, mix) -> str:
         return ""
     key = name.strip() if isinstance(name, str) else ""
     return m["blocks"].get(key, "")
+
+
+def effective_mix_steps(name: str, mix):
+    """A list LoRA's step range ``(start %, end %)`` while the card and its 스텝 구간 option are on, else None (the
+    whole run). Not tied to a mix group: a LoRA kept out of the cap takes its range too. ``end <= start`` is an empty
+    range: that LoRA is not applied (``effective_prompt`` writes no tag for it)."""
+    m = normalize_lora_mix(mix)
+    if not m["on"] or not m["steps_on"]:
+        return None
+    key = name.strip() if isinstance(name, str) else ""
+    pair = m["steps"].get(key)
+    return (pair[0], pair[1]) if pair else None
 
 
 def effective_mix_weight(strength: float, name: str, mix) -> float:
@@ -655,7 +690,11 @@ def effective_prompt(state: dict, *, card_additions: bool = True) -> str:
         group = effective_mix_group(item["name"], mix)
         weight = effective_mix_weight(item["strength"], item["name"], mix) if group else item["strength"]
         blk = effective_mix_block(item["name"], mix) if group else ""
-        suffix = (f":mix={group}" if group else "") + (f":blk={blk}" if blk else "")
+        steps = effective_mix_steps(item["name"], mix)
+        if steps is not None and steps[1] <= steps[0]:
+            continue                               # an empty step range: this LoRA is not applied
+        suffix = ((f":mix={group}" if group else "") + (f":blk={blk}" if blk else "")
+                  + (f":st={steps[0]}-{steps[1]}" if steps is not None else ""))
         tags.append(f"<lora:{item['name']}:{weight:g}{suffix}>")
     camera_tag = camera_lora_tag(state.get("camera"), unet, tagged | {item["name"] for item in items})
     card_tags = [routed_lora_tag(plan) for plan in plans] if card_additions else []

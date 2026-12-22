@@ -43,6 +43,7 @@ def _axis(id, label, kind, field, cost=0.0, fmt="label_value", choices=None, val
 
 
 _MIX_ON = (("lora_mix.on", True),)
+_MIX_STEPS_ON = _MIX_ON + (("lora_mix.steps_on", True),)
 
 
 AXES: tuple[AxisSpec, ...] = (
@@ -88,6 +89,8 @@ AXES: tuple[AxisSpec, ...] = (
     _axis("lora_mix_emphasis", "[LoRA Mix] 프롬프트 강조 → 비중", "bool", "lora_mix.emphasis", 0.5, switches=_MIX_ON),
     _axis("lora_mix_fit", "[LoRA Mix] 항상 상한 맞춤 (fit)", "bool", "lora_mix.fit", 0.5, switches=_MIX_ON),
     _axis("lora_mix_dora", "[DoRA] 순서 무관 합산", "bool", "lora_mix.order_free_dora", 0.5, switches=_MIX_ON),
+    # pack 1.30.0: per-LoRA step ranges of the main sampler per column (xyz_lora_mix)
+    _axis("lora_mix_steps", "[LoRA Mix] 스텝 구간", "str", "lora_mix.steps", 0.5, "value", switches=_MIX_STEPS_ON),
 )
 
 EXT_COST = 0.2  # a model patch to redo, no file to load

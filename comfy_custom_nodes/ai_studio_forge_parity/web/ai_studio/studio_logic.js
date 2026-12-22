@@ -7,7 +7,7 @@ import { postDefaults, postInputs } from "./studio_post.js";
 import { DEFAULT_PAIR, REFERENCE_CHARACTERS, STYLE_SLOTS, isLegacySnapref, normalizePair, snaprefPlan, supportsStyle, withPair } from "./reference_plan.js";
 import { ROLES } from "./studio_roles.js";
 import { CAMERA_DEFAULT, cameraLora, normalizeCamera, withCamera } from "./camera_plan.js";
-import { LORA_MIX_DEFAULT, effectiveMixBlock, effectiveMixGroup, effectiveMixWeight, loraMixDoraInputs, loraMixNodeInputs, normalizeLoraMix } from "./lora_mix_plan.js";
+import { LORA_MIX_DEFAULT, effectiveMixBlock, effectiveMixGroup, effectiveMixSteps, effectiveMixWeight, loraMixDoraInputs, loraMixNodeInputs, normalizeLoraMix } from "./lora_mix_plan.js";
 import { ROUTED_DEFAULT, cardRunsFor, normalizeRouted, packedTriggers, routedLoraTag, routedPlan, runOf, withPackedTriggers, withoutCardRunTags } from "./routed_plan.js";
 
 export const DORA_MODES = Object.freeze([
@@ -274,12 +274,15 @@ export function effectivePrompt(state) {
   if (runs.size) prompt = withPackedTriggers(withoutCardRunTags(prompt, runs), packedTriggers(plans));
   const tagged = new Set([...prompt.matchAll(/<lora:([^:>]*)[:>]/g)].map((match) => match[1]));
   const items = (state.loras || []).filter((item) => item.on && item.name && !tagged.has(item.name) && !runs.has(runOf(item.name)));
-  const tags = items.map((item) => {
+  const tags = [];
+  for (const item of items) {
     const group = effectiveMixGroup(item.name, state.lora_mix);
     const weight = group ? effectiveMixWeight(item.strength, item.name, state.lora_mix) : item.strength;
     const blk = group ? effectiveMixBlock(item.name, state.lora_mix) : "";
-    return `<lora:${item.name}:${formatG(weight)}${group ? `:mix=${group}` : ""}${blk ? `:blk=${blk}` : ""}>`;
-  });
+    const steps = effectiveMixSteps(item.name, state.lora_mix); // pack 1.30.0: `st=a-b`
+    if (steps && steps[1] <= steps[0]) continue; // an empty step range: this LoRA is not applied
+    tags.push(`<lora:${item.name}:${formatG(weight)}${group ? `:mix=${group}` : ""}${blk ? `:blk=${blk}` : ""}${steps ? `:st=${steps[0]}-${steps[1]}` : ""}>`);
+  }
   const camera = cameraLora(state.camera, state.unet, new Set([...tagged, ...items.map((item) => item.name)]));
   if (camera) tags.push(`<lora:${camera.name}:${formatG(camera.strength)}>`);
   tags.push(...plans.map(routedLoraTag));
@@ -622,6 +625,9 @@ export const inpaintByDetailer = (s) => s.tab === "i2i" && s.i2i_mode === "inpai
 /** studio_state.effective_layer_skip: a run skips MOSS's block 22 in the uncond pass (MOSS only). */
 export const layerSkipOn = (s) => modelFamily(s.unet) === "moss" && s.moss_layer_skip !== false;
 
+/** Does a LoRA tag of the run carry a step range (`st=`; pack 1.30.0)? The LoRA Mix card's, or one typed in a prompt. */
+export const loraStepRanges = (s) => /<lora:[^>]*:\s*st\s*=/.test(`${effectivePrompt(s)}\n${effectiveNegative(s)}`);
+
 /** The Base 먼저 % a run uses: none on an inpaint run (the inpaint detailer, not the main sampler, draws it). */
 export const effectiveLoraBase = (s) => (inpaintByDetailer(s) ? 0 : s.lora_base);
 
@@ -846,7 +852,8 @@ export function stageModes(state, postAction = null, options = {}) {
       : ["unet38", "qwen35", "pos_encode38", "neg_encode38"],
   );
   if (family !== "moss" || (!s.moss_stream && !layerSkipOn(s))) bypass.add("moss_stream"); // one node carries both MOSS switches
-  if (!effectiveLoraBase(s) && effectiveCrossAttn(s) === CROSS_ATTN_MODES[0]) bypass.add("lora_ctl");
+  // LoRA step ranges resolve in the LoRA control node (it hands every later pass the LoRAs that reach the end)
+  if (!effectiveLoraBase(s) && effectiveCrossAttn(s) === CROSS_ATTN_MODES[0] && !loraStepRanges(s)) bypass.add("lora_ctl");
   const reference = referenceRuns(s, family);
   const plan = reference ? snaprefRun(s, family, options.loras) : null; // only SnapRef reads a second or third picture
   if (!reference) bypass.add("reference_image");

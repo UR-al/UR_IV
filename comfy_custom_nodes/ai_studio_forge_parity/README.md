@@ -110,6 +110,53 @@ model chain as they are (they already handle the 28/40/52-block layouts) and
 remaps only a core `LoraLoader` to `ForgeNeoAnimaLoraLoader`. Other LoRA nodes
 (including core `LoraLoaderModelOnly`) are rejected before queueing.
 
+## 1.30.0 changes
+
+- **LoRA 스텝 구간** (스튜디오 LoRA Mix 카드의 "스텝 구간 (순차 적용)" 옵션, 기본 끔). LoRA마다 메인 샘플러 스텝의
+  구간(시작~끝 %)을 정해, 한 번의 샘플링 안에서 LoRA를 순서대로 넣고 뺀다. 앞쪽은 구도·형태, 뒤쪽은 질감·디테일에
+  듣는다. 프리셋은 전 구간(0~100), 앞쪽 · 형태(0~40), 중간(30~70), 뒤쪽 · 질감(60~100), 직접 입력. 카드는 구간 띠와
+  구간별 실제 세기를 미리 보여 준다. 끝이 시작보다 크지 않은 구간은 빨갛게 표시되고 그 LoRA는 적용되지 않는다.
+  - 태그로는 `<lora:이름:세기:st=0-40>`. 프롬프트에 직접 적어도 되고, mix 그룹 밖의 LoRA에도 쓸 수 있다.
+    잘못 적은 `st=` 는 그 태그를 짚어 거절한다.
+  - 경계 스텝은 `floor(스텝 × % / 100 + 0.5)`. 구간 a~b 의 LoRA는 그 사이 스텝에서만 켜진다 (32스텝의 0~40 = 1~13스텝).
+    스텝이 적어 한 스텝도 못 받는 구간은 카드에 "스텝 없음"으로 나온다.
+  - mix 그룹의 상한(L2/L1, fit)은 구간마다 그 구간에 켜진 LoRA끼리 다시 계산한다. ||ΔW|| 크기 맞춤과 프롬프트 강조는
+    전체 기준으로 한 번만 계산한다. 그래서 다른 LoRA가 빠져도 남은 LoRA의 세기는 상한이 움직일 때만 바뀐다.
+  - LoRA의 텍스트 인코더 쪽은 구간과 상관없이 전체 세기로 한 번만 들어간다 (프롬프트는 한 번만 인코딩한다).
+  - Hires·SAM3·후처리·인페인트 패스는 끝(100 %)까지 가는 LoRA 구성으로 샘플링한다. LoRA 제어 노드가 없는 예전
+    그래프에서는 메인 샘플러만 구간을 따르고 뒤 패스는 모든 LoRA를 쓴다.
+  - LoRA 카드의 Base 먼저 % 와 겹치면 Base 먼저가 우선한다 (그 스텝은 LoRA 없이 돈다).
+  - 구간이 바뀔 때마다 ComfyUI가 LoRA를 다시 합치므로 경계 하나에 몇 초씩 더 걸리고, 다단계 샘플러(DPM++ 2M 등)는
+    경계에서 이전 스텝 기록 없이 다시 시작한다. SPEED·Spectrum, 그리고 구간을 자를 수 없는 샘플러와는 같이 쓸 수
+    없다(실행 전에 거절). 요청한 스텝 수와 다른 수의 스텝을 만드는 스케줄러(일부 스텝 수의 `ddim_uniform` 등)도
+    경계가 어긋나므로 실행 전에 거절한다. 마스크가 있는 잠재(인페인트)는 자르지 않고 끝 구성 그대로 샘플링한다.
+    구간이 달라도 LoRA 구성이 같은 이웃 구간(세기 0, 없는 파일 등)은 자르지 않고 이어서 돈다.
+  - Routed LoRA 파일의 `st=` 는 무시한다(경고). mix 그룹에 든 routed 파일은 구간별 상한 계산에서 크기는 세되,
+    세기는 전체 기준 값 그대로 끝까지 간다 (다른 LoRA가 빠진 구간에서도 올라가지 않는다; 상한을 넘지는 않는다).
+  - 동작: `AIStudioLoraStack` 이 모든 LoRA를 전체 세기로 올리면서 구간 계획을
+    `model_options["ai_studio_lora_steps"]` 에 남기고, `AIStudioLoraControl` (DoRA 묶음·교차 어텐션 제외 뒤) 이 구간별
+    패치 목록을 만들어 MODEL 은 끝 구간 구성으로 내보낸다. `ForgeNeoKSamplerCNS` 는 구간마다 ComfyUI 샘플링을 한 번씩
+    돌리되 시그마 전체를 주고 샘플러 함수만 자른다(Base 먼저와 같은 방식: 노이즈 샘플러·스텝 오프셋·미리보기는 한 번의
+    실행처럼 이어진다). `AIStudioLoraStack` 을 두 개 이어도 앞 스택의 구간이 유지되고 (둘 다 `AIStudioLoraControl` 앞에
+    있을 때. 그 노드 뒤에 구간이 있는 스택을 또 두면 거절한다), 스택 뒤의
+    `AIStudioRoutedLora` 가 패치를 목록 앞에 넣어도 구간이 따라간다. 스택 뒤에서 LoRA 패치 목록이 줄어들었으면 구간을
+    적용하지 않고 오류로 알린다 (다른 노드가 목록 앞에 끼워 넣은 항목까지는 알아채지 못한다).
+  - PNG 정보의 "LoRA mix" 에 `steps 0-40% a 0.5+b 0.4 | 40-100% a 0.5` 형태로 구간별 세기가 남는다.
+- **모듈 인식 블록 역할** (LoRA Mix 카드의 블록 역할 목록에 ★ 표시; 2026-12-20 설치본에 먼저 들어가 있던 수정을
+  저장소로 옮김). `frame_attn` 골격·얼굴(초중반 Attn), `skin_mlp` 반실사 피부(중후반 MLP), `hatch_late` 사선 해칭
+  (47 % 후반 + Attn), `hatch_attn` 사선 해칭(고정 Attn). 블록 번호뿐 아니라 블록 안의 self-attention / MLP /
+  cross-attention 을 다른 비율로 싣는다 (`lora_block_roles.module_role_ratio`, 28/40/52 블록 배치에 맞춰 보간).
+  - `hatch_late` 는 그 LoRA를 메인 샘플러의 앞 47 % 스텝에서 뺀다 (스택이 그 LoRA를 맨 뒤에 올리고 Base 먼저와 같은
+    분리를 그 LoRA의 패치에만 건다). LoRA 카드의 Base 먼저 % 가 켜져 있으면 그쪽이 우선한다 (그 LoRA도 Base 먼저 %
+    에서 들어온다). Base 먼저와 같은 제약을 받는다: SPEED·Spectrum, 자를 수 없는 샘플러와는 같이 못 쓰고(역할 이름으로
+    거절), 마스크가 있는 잠재는 나누지 않는다. `hatch_late` LoRA는 한 LoRA 스택에 모아야 한다(두 스택에 나누면 거절).
+  - `hatch_late` 와 스텝 구간(`st=`)은 한 MODEL 에서 같이 쓸 수 없다: 스택이 아무것도 올리기 전에 거절하고, 카드와
+    X/Y/Z 도 미리 알린다 (세기 0 이거나 파일이 없는 태그는 세지 않는다). 같은 블록 비율을 구간으로 쓰려면 `hatch_attn` 역할에 `st=47-100` 을 준다 (경계 스텝 계산은
+    같고, mix 상한만 구간별로 계산된다).
+- X/Y/Z 축 **[LoRA Mix] 스텝 구간**: 칸마다 구간을 바꿔 비교한다. `all`, `묵밥=0-40`, `묵밥=0-40+illus=60-100`,
+  `#3=60-100`, 순서대로 `0-100:0-100:0-40`. 적지 않은 LoRA는 카드의 구간 그대로다. 다른 LoRA Mix 축과 같이 써도
+  구간이 있는 LoRA의 비중·블록이 칸마다 맞게 바뀐다. (앱의 X/Y/Z 에는 아직 없다.)
+
 ## 1.29.0 changes
 
 - Anima 레퍼런스에서 [SnapRef V3](https://github.com/ArcAnima/SnapRef)를 지원한다.

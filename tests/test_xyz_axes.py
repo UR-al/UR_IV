@@ -18,7 +18,10 @@ STUDIO_LABELS = [
     "[LoRA Mix] 정규화 방식", "[LoRA Mix] 상한",
     "[LoRA Mix] ||ΔW|| 크기 맞춤", "[LoRA Mix] 프롬프트 강조 → 비중",
     "[LoRA Mix] 항상 상한 맞춤 (fit)", "[DoRA] 순서 무관 합산",
+    "[LoRA Mix] 스텝 구간",  # per-LoRA step ranges of the main sampler (1.30.0)
 ]
+# The studio's own: the app's X/Y/Z (core.xyz_capabilities) has no LoRA step ranges yet.
+STUDIO_ONLY_MIX_AXES = {"lora_mix_steps"}
 CHOICE_KINDS = {"samplers", "schedulers", "unets", "vaes", "tes", "upscalers", "sam3", "dora_modes", "attentions"}
 
 
@@ -44,7 +47,7 @@ class AxisListTests(unittest.TestCase):
         advertised = comfy_capabilities(schema)["axes"]
         self.assertEqual(
             [(a["id"], a["label"]) for a in advertised if a["id"].startswith("lora_mix_")],
-            [(a.id, a.label) for a in xa.AXES if a.id.startswith("lora_mix_")],
+            [(a.id, a.label) for a in xa.AXES if a.id.startswith("lora_mix_") and a.id not in STUDIO_ONLY_MIX_AXES],
         )
 
     def test_ids_are_unique(self):

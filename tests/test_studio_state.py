@@ -466,6 +466,8 @@ class StudioStateTests(unittest.TestCase):
             "groups": {"a": "style", "b": "off"},
             "shares": {},
             "blocks": {"a": "face", "b": "surface"},
+            "steps_on": False,  # pack 1.30.0: LoRA step ranges, off by default
+            "steps": {},
         })
         state = ss.normalize_state({
             "prompt": "1girl",

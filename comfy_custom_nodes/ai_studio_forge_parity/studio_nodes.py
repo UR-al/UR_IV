@@ -11,6 +11,10 @@ from . import studio_upscale
 from .compat import filename_choices, invoke_provider
 from .studio_infotext import build_infotext
 from .studio_lora_mix import INFOTEXT_KEY, board_root, file_trigger, infotext_for, plan_mix, remember, stack_key
+from .lora_block_roles import role_late_percent
+from .studio_adherence import LORA_SCHEDULE_KEY, lora_spans
+from .studio_lora_phases import flat_lengths, load_span, lora_steps, with_step_plan
+from .studio_lora_steps import STEPS_OPTION, plan_step_segments, segment_label, tag_steps
 from .studio_lora_tags import MIX_NORMS, collapse_duplicates, parse_lora_tags, resolve_lora_name
 from .studio_prompt_schedule import schedule_prompt
 from .studio_state import inpaint_by_detailer, normalize_state
@@ -81,7 +85,9 @@ class AIStudioLoraStack:
     DESCRIPTION = ("Applies <lora:name:strength> tags from the prompts (Forge rules) and returns the cleaned prompts. "
                    "LoRAs tagged mix=<group> share a strength cap (mix_norm / mix_limit, ratios kept); optionally "
                    "matched by ||dW|| (mix_equalize), weighted by (@trigger:w) (mix_emphasis) and fitted to the cap "
-                   "(mix_fit), in that order.")
+                   "(mix_fit), in that order. st=a-b keeps a LoRA to that percent range of the main sampler's steps "
+                   "(the cap is worked out per stretch of steps); AI Studio LoRA Control after the LoRA nodes hands "
+                   "the later passes the LoRAs that reach the end.")
 
     def _get_loader(self):
         # One loader per node object: its state cache survives between runs of the same queue.
@@ -210,17 +216,60 @@ class AIStudioLoraStack:
                 for line in plan.lines():
                     LOGGER.info("LoRA mix=%s", line)
             info = plan.infotext()
-            for tag in plan.tags:
+            ranges = []                           # 1.30.0 st=a-b per tag of the plan (None = the whole run)
+            for index, tag in enumerate(plan.tags):
+                try:
+                    steps = tag_steps(tag)
+                except ValueError as exc:
+                    raise ValueError(f"<lora:{tag.name}:...:{STEPS_OPTION}={tag.option(STEPS_OPTION)}> {exc}") from exc
                 file_name = resolve_lora_name(tag.name, available)
+                routed_path = self._routed_path(file_name) if file_name is not None else None
+                if steps is not None and routed_path is not None:
+                    LOGGER.warning("routed-lokr %s: st=%s ignored (a routed file runs the whole way)", tag.name,
+                                   tag.option(STEPS_OPTION))
+                    steps = None
+                ranges.append(steps)
                 if file_name is None:
                     LOGGER.warning("LoRA not found, skipped: %s", tag.name)
                     continue
-                resolved.append((tag, file_name, self._routed_path(file_name)))
+                resolved.append((tag, file_name, routed_path, index))
+            # A late block role (hatch_late) keeps its LoRA out of the first steps with the Base 먼저 split; step
+            # ranges cut the same run another way.  One MODEL takes one of the two, never both.
+            # Tags that load nothing (a missing file, strength 0) are on neither side.
+            loading = [(tag, index) for tag, _file_name, routed_path, index in resolved
+                       if routed_path is None and tag.strength_model != 0]
+            late_tags = [tag for tag, _index in loading if role_late_percent(tag.option("blk")) > 0]
+            cuts = any(ranges[index] is not None for _tag, index in loading)
+            # ... and ranges on nothing but such tags cut nothing: the MODEL then takes no step plan at all
+            step_plan = plan_step_segments(plan.uncapped, ranges, norm=mix_norm, limit=mix_limit,
+                                           fit=bool(mix_fit)) if cuts else []
+            options = getattr(model, "model_options", None) or {}
+            split_before = isinstance(options.get(LORA_SCHEDULE_KEY), dict)     # an earlier stack's late role, Base 먼저
+            earlier = lora_steps(model)
+            ranged_before = earlier is not None                                  # step ranges, resolved or not
+            names = ", ".join(f"<lora:{tag.name}>" for tag in late_tags)
+            if late_tags and (cuts or ranged_before):
+                raise ValueError(
+                    "LoRA 스텝 구간(st=)은 블록 역할 hatch_late(사선 해칭 47%후반)와 같이 못 씁니다: "
+                    f"{names} 의 역할을 hatch_attn(사선 해칭 고정 Attn)으로 바꾸고 st=47-100 을 주면 "
+                    "같은 블록 비율로 뒤 53 % 에만 들어갑니다.")
+            if cuts and ranged_before and not earlier.get("raw"):
+                raise ValueError(
+                    "LoRA 스텝 구간(st=)이 있는 LoRA 스택은 LoRA 제어 노드(AI Studio LoRA Control)보다 앞에 두세요: 이 MODEL 은 "
+                    "앞 LoRA 스택의 구간이 이미 그 노드에서 정해져, 여기서 더하면 앞 스택의 구간이 사라집니다.")
+            if cuts and split_before:
+                raise ValueError(
+                    "LoRA 스텝 구간(st=)은 이 MODEL 에 이미 걸린 앞 스텝 분리(앞 LoRA 스택의 블록 역할 hatch_late, 또는 "
+                    "LoRA Base 먼저)와 같이 못 씁니다: 둘 중 하나만 쓰세요.")
+            if late_tags and split_before:
+                raise ValueError(
+                    f"블록 역할 hatch_late 인 LoRA({names})는 한 LoRA 스택에 모아 주세요: 이 MODEL 에는 이미 앞 스텝 "
+                    "분리(앞 스택의 hatch_late, 또는 LoRA Base 먼저)가 걸려 있습니다.")
             # Routed files first: their DoRA normalises the weight the MODEL came with, and the other LoRAs then add
             # on top (the result a bake gives, whatever the tag order); their patches still end the lists, which is
             # what AIStudioLoraControl's LoRA spans expect.
-            cards, keep = self._plan_cards(resolved)
-            for tag, _file_name, routed_path in resolved:
+            cards, keep = self._plan_cards([item[:3] for item in resolved])
+            for tag, _file_name, routed_path, _index in resolved:
                 if routed_path is not None:
                     from .routed_lokr import strip_triggers
                     from .routed_lokr_nodes import apply_card, routed_spec
@@ -238,9 +287,13 @@ class AIStudioLoraStack:
                     if spec is not None and spec.strip_trigger:   # packed independent LoRAs keep their trigger
                         negative_text = strip_triggers(negative_text, [t for t in spec.triggers if t not in keep],
                                                        spec.separator)
-            for tag, file_name, routed_path in resolved:
-                if routed_path is not None:
-                    continue
+            tracked = []                          # with step ranges: which patch entries each LoRA added
+            lengths = flat_lengths(model) if step_plan else {}
+            plain = [(tag, file_name, index) for tag, file_name, routed_path, index in resolved if routed_path is None]
+            late_items = [item for item in plain if role_late_percent(item[0].option("blk")) > 0]
+            for tag, file_name, index in plain:
+                if role_late_percent(tag.option("blk")) > 0:
+                    continue                      # after the others: its entries end the lists (below)
                 blk_role = tag.option("blk")
                 if blk_role:
                     model, clip = self._get_loader().load_lora_role(
@@ -250,6 +303,41 @@ class AIStudioLoraStack:
                     model, clip = self._get_loader().load_lora(
                         model, clip, file_name, tag.strength_model, tag.strength_clip
                     )
+                if step_plan:
+                    after = flat_lengths(model)
+                    tracked.append({"name": tag.name, "loaded": tag.strength_model, "index": index,
+                                    "spans": load_span(lengths, after)})
+                    lengths = after
+            segments = [(segment.start, segment.end, tuple(segment.strengths[lora["index"]] for lora in tracked))
+                        for segment in step_plan]
+            if any(lora["spans"] and (strength is None or strength != lora["loaded"])   # a LoRA without a patch
+                   for _start, _end, strengths in segments for lora, strength in zip(tracked, strengths)):  # cuts nothing
+                # the text encoder keeps every LoRA at its whole-run strength: the prompt is encoded once
+                model = with_step_plan(model, tracked, segments)
+                parts = []
+                for start, end, strengths in segments:
+                    on = "+".join(f"{lora['name']} {strength:.3g}" for lora, strength in zip(tracked, strengths)
+                                  if strength is not None) or "-"
+                    parts.append(f"{segment_label(start, end)} {on}")
+                    LOGGER.info("LoRA 스텝 구간 %s: %s", segment_label(start, end), on)
+                info = "; ".join(part for part in (info, "steps " + " | ".join(parts)) if part)
+            if late_items:
+                from .dora_infer_mode import flat_patches
+
+                before_late = flat_patches(getattr(model, "patches", None) or {})
+                late_pct = max(role_late_percent(tag.option("blk")) for tag, _file_name, _index in late_items)
+                for tag, file_name, _index in late_items:
+                    model, clip = self._get_loader().load_lora_role(
+                        model, clip, file_name, tag.strength_model, tag.strength_clip, tag.option("blk")
+                    )
+                late_spans = lora_spans(before_late, flat_patches(getattr(model, "patches", None) or {}))
+                if late_spans:
+                    options = dict(getattr(model, "model_options", None) or {})
+                    options[LORA_SCHEDULE_KEY] = {"base_percent": int(late_pct), "spans": dict(late_spans),
+                                                  "late_role": "hatch_late"}   # the sampler's refusals name it
+                    model.model_options = options
+                    LOGGER.info("LoRA late-role split: first %d %% steps without %d late-role patch keys",
+                                int(late_pct), len(late_spans))
         remember(key, info)                        # for AIStudioSaveForge's infotext (this node may be cached)
         return (model, clip, positive_text, negative_text)
 

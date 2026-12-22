@@ -93,6 +93,8 @@ test("normalizeLoraMix drops unknown keys, clamps limit to 0.05..4.0, and saniti
     groups: { artist_a: "style", char_x: "char_1" },
     shares: { artist_a: 1.5, char_x: 0.4, over: 5.0 },
     blocks: { artist_a: "face", char_x: "surface" },
+    steps_on: false,
+    steps: {},
   });
   assert.equal(normalizeLoraMix({ limit: 0.001 }).limit, 0.05);
   assert.equal(normalizeLoraMix({ norm: "bogus" }).norm, "l2");

@@ -160,7 +160,11 @@ PACK_ID = "ai_studio_forge_parity"
 # off by default; parameters get a "Routed" key; route /loras/routed. Also: routed files with strip_trigger false keep
 # their trigger, and the routed loader's DoRA magnitude floor (1e-6) is gone (trained negative magnitudes as trained).
 # 1.29.0: SnapRef V3 native two-character references, explicit Style and Mix in the Anima card.
-PACK_VERSION = "1.29.0"
+# 1.30.0: LoRA step ranges. The LoRA Mix card's "스텝 구간" option gives each LoRA a part of the main sampler's steps
+# (<lora:name:w:st=0-40>): the stack plans the segments (the cap again per segment), AIStudioLoraControl builds each
+# segment's patch lists and hands the later passes the LoRAs that reach the end, the main sampler runs one phase per
+# segment. X/Y/Z axis "[LoRA Mix] 스텝 구간".
+PACK_VERSION = "1.30.0"
 OWNER_ID = "ai-studio-pro.bundled-comfy-nodes"
 OWNER_MARKER = ".aistudio-owned.json"
 

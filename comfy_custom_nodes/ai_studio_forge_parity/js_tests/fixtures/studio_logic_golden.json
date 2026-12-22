@@ -46,7 +46,9 @@
       "apply_all": true,
       "groups": {},
       "shares": {},
-      "blocks": {}
+      "blocks": {},
+      "steps_on": false,
+      "steps": {}
     },
     "negpip": true,
     "moss_negpip": false,
@@ -3302,6 +3304,223 @@
         }
       },
       "expected": "1girl <lora:artist_a:1.5:mix=style> <lora:artist_b:0.5:mix=style> <lora:raw_c:0.8>"
+    },
+    {
+      "state": {
+        "prompt": "1girl",
+        "loras": [
+          {
+            "on": true,
+            "name": "ena",
+            "strength": 0.65
+          },
+          {
+            "on": true,
+            "name": "wil",
+            "strength": 0.35
+          },
+          {
+            "on": true,
+            "name": "muk",
+            "strength": 0.25
+          },
+          {
+            "on": true,
+            "name": "illus",
+            "strength": 0.2
+          }
+        ],
+        "lora_mix": {
+          "on": true,
+          "steps_on": true,
+          "steps": {
+            "muk": [
+              0,
+              40
+            ],
+            "illus": [
+              60,
+              100
+            ]
+          },
+          "blocks": {
+            "muk": "face",
+            "illus": "surface"
+          }
+        }
+      },
+      "expected": "1girl <lora:ena:0.65:mix=style> <lora:wil:0.35:mix=style> <lora:muk:0.25:mix=style:blk=face:st=0-40> <lora:illus:0.2:mix=style:blk=surface:st=60-100>"
+    },
+    {
+      "state": {
+        "prompt": "1girl",
+        "loras": [
+          {
+            "on": true,
+            "name": "ena",
+            "strength": 0.65
+          },
+          {
+            "on": true,
+            "name": "wil",
+            "strength": 0.35
+          },
+          {
+            "on": true,
+            "name": "muk",
+            "strength": 0.25
+          },
+          {
+            "on": true,
+            "name": "illus",
+            "strength": 0.2
+          }
+        ],
+        "lora_mix": {
+          "on": true,
+          "steps_on": false,
+          "steps": {
+            "muk": [
+              0,
+              40
+            ],
+            "illus": [
+              60,
+              100
+            ]
+          }
+        }
+      },
+      "expected": "1girl <lora:ena:0.65:mix=style> <lora:wil:0.35:mix=style> <lora:muk:0.25:mix=style> <lora:illus:0.2:mix=style>"
+    },
+    {
+      "state": {
+        "prompt": "1girl",
+        "loras": [
+          {
+            "on": true,
+            "name": "ena",
+            "strength": 0.65
+          },
+          {
+            "on": true,
+            "name": "wil",
+            "strength": 0.35
+          },
+          {
+            "on": true,
+            "name": "muk",
+            "strength": 0.25
+          },
+          {
+            "on": true,
+            "name": "illus",
+            "strength": 0.2
+          }
+        ],
+        "lora_mix": {
+          "on": false,
+          "steps_on": true,
+          "steps": {
+            "muk": [
+              0,
+              40
+            ],
+            "illus": [
+              60,
+              100
+            ]
+          }
+        }
+      },
+      "expected": "1girl <lora:ena:0.65> <lora:wil:0.35> <lora:muk:0.25> <lora:illus:0.2>"
+    },
+    {
+      "state": {
+        "prompt": "1girl",
+        "loras": [
+          {
+            "on": true,
+            "name": "ena",
+            "strength": 0.65
+          },
+          {
+            "on": true,
+            "name": "wil",
+            "strength": 0.35
+          },
+          {
+            "on": true,
+            "name": "muk",
+            "strength": 0.25
+          }
+        ],
+        "lora_mix": {
+          "on": true,
+          "steps_on": true,
+          "steps": {
+            "muk": [
+              60,
+              40
+            ],
+            "wil": [
+              50,
+              50
+            ]
+          }
+        }
+      },
+      "expected": "1girl <lora:ena:0.65:mix=style>"
+    },
+    {
+      "state": {
+        "prompt": "1girl",
+        "loras": [
+          {
+            "on": true,
+            "name": "ena",
+            "strength": 0.65
+          },
+          {
+            "on": true,
+            "name": "wil",
+            "strength": 0.35
+          },
+          {
+            "on": true,
+            "name": "muk",
+            "strength": 0.25
+          },
+          {
+            "on": true,
+            "name": "illus",
+            "strength": 0.2
+          }
+        ],
+        "lora_mix": {
+          "on": true,
+          "steps_on": true,
+          "groups": {
+            "wil": "off"
+          },
+          "steps": {
+            "wil": [
+              30,
+              70
+            ],
+            "ena": [
+              0,
+              100
+            ],
+            "muk": "0-40",
+            "illus": [
+              12.4,
+              87.5
+            ]
+          }
+        }
+      },
+      "expected": "1girl <lora:ena:0.65:mix=style> <lora:wil:0.35:st=30-70> <lora:muk:0.25:mix=style> <lora:illus:0.2:mix=style:st=12-88>"
     }
   ],
   "effective_negative": [
@@ -10882,6 +11101,787 @@
         "multi7"
       ],
       "summary": "multi7-000015: ena 1.41, oro9 1.41, shared 1"
+    }
+  ],
+  "lora_mix_steps_normalize": [
+    {
+      "raw": {
+        "on": true
+      },
+      "steps_on": false,
+      "steps": {}
+    },
+    {
+      "raw": {
+        "steps_on": true,
+        "steps": {
+          "a": [
+            0,
+            40
+          ],
+          " b ": [
+            60,
+            100
+          ]
+        }
+      },
+      "steps_on": true,
+      "steps": {
+        "a": [
+          0,
+          40
+        ],
+        "b": [
+          60,
+          100
+        ]
+      }
+    },
+    {
+      "raw": {
+        "steps_on": 1,
+        "steps": {
+          "a": [
+            0,
+            100
+          ],
+          "b": [
+            -20,
+            140
+          ],
+          "c": [
+            60,
+            40
+          ],
+          "d": [
+            12.5,
+            87.4
+          ]
+        }
+      },
+      "steps_on": false,
+      "steps": {
+        "c": [
+          60,
+          40
+        ],
+        "d": [
+          13,
+          87
+        ]
+      }
+    },
+    {
+      "raw": {
+        "steps_on": true,
+        "steps": {
+          "a": "0-40",
+          "b": [
+            0
+          ],
+          "c": [
+            0,
+            40,
+            60
+          ],
+          "d": [
+            true,
+            40
+          ],
+          "e": [
+            "0",
+            40
+          ],
+          "": [
+            0,
+            40
+          ],
+          "f": [
+            null,
+            40
+          ],
+          "g": {
+            "0": 0,
+            "1": 40
+          }
+        }
+      },
+      "steps_on": true,
+      "steps": {}
+    },
+    {
+      "raw": {
+        "steps_on": true,
+        "steps": [
+          [
+            "a",
+            [
+              0,
+              40
+            ]
+          ]
+        ]
+      },
+      "steps_on": true,
+      "steps": {}
+    }
+  ],
+  "lora_mix_segments": [
+    {
+      "name": "main and sub the whole way, face early, skin late",
+      "state": {
+        "prompt": "1girl",
+        "loras": [
+          {
+            "on": true,
+            "name": "ena",
+            "strength": 0.65
+          },
+          {
+            "on": true,
+            "name": "wil",
+            "strength": 0.35
+          },
+          {
+            "on": true,
+            "name": "muk",
+            "strength": 0.25
+          },
+          {
+            "on": true,
+            "name": "illus",
+            "strength": 0.2
+          }
+        ],
+        "lora_mix": {
+          "on": true,
+          "steps_on": true,
+          "steps": {
+            "muk": [
+              0,
+              40
+            ],
+            "illus": [
+              60,
+              100
+            ]
+          },
+          "blocks": {
+            "muk": "face",
+            "illus": "surface"
+          }
+        }
+      },
+      "steps": 32,
+      "expected": [
+        {
+          "start": 0,
+          "end": 40,
+          "first": 1,
+          "last": 13,
+          "members": {
+            "ena": 0.65,
+            "wil": 0.35,
+            "muk": 0.25
+          }
+        },
+        {
+          "start": 40,
+          "end": 60,
+          "first": 14,
+          "last": 19,
+          "members": {
+            "ena": 0.65,
+            "wil": 0.35
+          }
+        },
+        {
+          "start": 60,
+          "end": 100,
+          "first": 20,
+          "last": 32,
+          "members": {
+            "ena": 0.65,
+            "wil": 0.35,
+            "illus": 0.2
+          }
+        }
+      ]
+    },
+    {
+      "name": "a tight limit caps each segment by its own members",
+      "state": {
+        "prompt": "1girl",
+        "loras": [
+          {
+            "on": true,
+            "name": "ena",
+            "strength": 1.0
+          },
+          {
+            "on": true,
+            "name": "wil",
+            "strength": 1.0
+          },
+          {
+            "on": true,
+            "name": "muk",
+            "strength": 1.0
+          },
+          {
+            "on": true,
+            "name": "illus",
+            "strength": 1.0
+          }
+        ],
+        "lora_mix": {
+          "on": true,
+          "steps_on": true,
+          "steps": {
+            "muk": [
+              0,
+              40
+            ],
+            "illus": [
+              60,
+              100
+            ]
+          },
+          "blocks": {
+            "muk": "face",
+            "illus": "surface"
+          },
+          "limit": 1.2
+        }
+      },
+      "steps": 32,
+      "expected": [
+        {
+          "start": 0,
+          "end": 40,
+          "first": 1,
+          "last": 13,
+          "members": {
+            "ena": 0.756182,
+            "wil": 0.756182,
+            "muk": 0.756182
+          }
+        },
+        {
+          "start": 40,
+          "end": 60,
+          "first": 14,
+          "last": 19,
+          "members": {
+            "ena": 0.848528,
+            "wil": 0.848528
+          }
+        },
+        {
+          "start": 60,
+          "end": 100,
+          "first": 20,
+          "last": 32,
+          "members": {
+            "ena": 0.765744,
+            "wil": 0.765744,
+            "illus": 0.765744
+          }
+        }
+      ]
+    },
+    {
+      "name": "fit fills every segment to the limit",
+      "state": {
+        "prompt": "1girl",
+        "loras": [
+          {
+            "on": true,
+            "name": "ena",
+            "strength": 0.65
+          },
+          {
+            "on": true,
+            "name": "wil",
+            "strength": 0.35
+          },
+          {
+            "on": true,
+            "name": "muk",
+            "strength": 0.25
+          },
+          {
+            "on": true,
+            "name": "illus",
+            "strength": 0.2
+          }
+        ],
+        "lora_mix": {
+          "on": true,
+          "steps_on": true,
+          "steps": {
+            "muk": [
+              0,
+              40
+            ],
+            "illus": [
+              60,
+              100
+            ]
+          },
+          "fit": true
+        }
+      },
+      "steps": 28,
+      "expected": [
+        {
+          "start": 0,
+          "end": 40,
+          "first": 1,
+          "last": 11,
+          "members": {
+            "ena": 0.83395,
+            "wil": 0.44905,
+            "muk": 0.32075
+          }
+        },
+        {
+          "start": 40,
+          "end": 60,
+          "first": 12,
+          "last": 17,
+          "members": {
+            "ena": 0.880471,
+            "wil": 0.4741
+          }
+        },
+        {
+          "start": 60,
+          "end": 100,
+          "first": 18,
+          "last": 28,
+          "members": {
+            "ena": 0.849837,
+            "wil": 0.457604,
+            "illus": 0.261488
+          }
+        }
+      ]
+    },
+    {
+      "name": "l1, a second group and a LoRA outside the cap with a range",
+      "state": {
+        "prompt": "1girl",
+        "loras": [
+          {
+            "on": true,
+            "name": "ena",
+            "strength": 1.0
+          },
+          {
+            "on": true,
+            "name": "wil",
+            "strength": 1.0
+          },
+          {
+            "on": true,
+            "name": "muk",
+            "strength": 1.0
+          },
+          {
+            "on": true,
+            "name": "illus",
+            "strength": 1.0
+          }
+        ],
+        "lora_mix": {
+          "on": true,
+          "steps_on": true,
+          "norm": "l1",
+          "limit": 1.5,
+          "groups": {
+            "wil": "off",
+            "illus": "char"
+          },
+          "steps": {
+            "wil": [
+              30,
+              70
+            ],
+            "muk": [
+              0,
+              50
+            ]
+          },
+          "shares": {
+            "ena": 1.5
+          }
+        }
+      },
+      "steps": 20,
+      "expected": [
+        {
+          "start": 0,
+          "end": 30,
+          "first": 1,
+          "last": 6,
+          "members": {
+            "ena": 0.9,
+            "muk": 0.6,
+            "illus": 1.0
+          }
+        },
+        {
+          "start": 30,
+          "end": 50,
+          "first": 7,
+          "last": 10,
+          "members": {
+            "ena": 0.9,
+            "wil": 1.0,
+            "muk": 0.6,
+            "illus": 1.0
+          }
+        },
+        {
+          "start": 50,
+          "end": 70,
+          "first": 11,
+          "last": 14,
+          "members": {
+            "ena": 1.5,
+            "wil": 1.0,
+            "illus": 1.0
+          }
+        },
+        {
+          "start": 70,
+          "end": 100,
+          "first": 15,
+          "last": 20,
+          "members": {
+            "ena": 1.5,
+            "illus": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "name": "overlapping ranges",
+      "state": {
+        "prompt": "1girl",
+        "loras": [
+          {
+            "on": true,
+            "name": "ena",
+            "strength": 1.0
+          },
+          {
+            "on": true,
+            "name": "wil",
+            "strength": 1.0
+          },
+          {
+            "on": true,
+            "name": "muk",
+            "strength": 1.0
+          }
+        ],
+        "lora_mix": {
+          "on": true,
+          "steps_on": true,
+          "steps": {
+            "wil": [
+              0,
+              60
+            ],
+            "muk": [
+              40,
+              100
+            ]
+          }
+        }
+      },
+      "steps": 20,
+      "expected": [
+        {
+          "start": 0,
+          "end": 40,
+          "first": 1,
+          "last": 8,
+          "members": {
+            "ena": 0.707107,
+            "wil": 0.707107
+          }
+        },
+        {
+          "start": 40,
+          "end": 60,
+          "first": 9,
+          "last": 12,
+          "members": {
+            "ena": 0.57735,
+            "wil": 0.57735,
+            "muk": 0.57735
+          }
+        },
+        {
+          "start": 60,
+          "end": 100,
+          "first": 13,
+          "last": 20,
+          "members": {
+            "ena": 0.707107,
+            "muk": 0.707107
+          }
+        }
+      ]
+    },
+    {
+      "name": "an empty range is not applied; nothing else has a range",
+      "state": {
+        "prompt": "1girl",
+        "loras": [
+          {
+            "on": true,
+            "name": "ena",
+            "strength": 0.65
+          },
+          {
+            "on": true,
+            "name": "wil",
+            "strength": 0.35
+          },
+          {
+            "on": true,
+            "name": "muk",
+            "strength": 0.25
+          },
+          {
+            "on": true,
+            "name": "illus",
+            "strength": 0.2
+          }
+        ],
+        "lora_mix": {
+          "on": true,
+          "steps_on": true,
+          "steps": {
+            "muk": [
+              50,
+              50
+            ]
+          }
+        }
+      },
+      "steps": 30,
+      "expected": [
+        {
+          "start": 0,
+          "end": 100,
+          "first": 1,
+          "last": 30,
+          "members": {
+            "ena": 0.65,
+            "wil": 0.35,
+            "illus": 0.2
+          }
+        }
+      ]
+    },
+    {
+      "name": "norm off: no cap, the LoRAs still come and go",
+      "state": {
+        "prompt": "1girl",
+        "loras": [
+          {
+            "on": true,
+            "name": "ena",
+            "strength": 1.0
+          },
+          {
+            "on": true,
+            "name": "wil",
+            "strength": 1.0
+          }
+        ],
+        "lora_mix": {
+          "on": true,
+          "steps_on": true,
+          "norm": "off",
+          "steps": {
+            "wil": [
+              20,
+              80
+            ]
+          }
+        }
+      },
+      "steps": 25,
+      "expected": [
+        {
+          "start": 0,
+          "end": 20,
+          "first": 1,
+          "last": 5,
+          "members": {
+            "ena": 1.0
+          }
+        },
+        {
+          "start": 20,
+          "end": 80,
+          "first": 6,
+          "last": 20,
+          "members": {
+            "ena": 1.0,
+            "wil": 1.0
+          }
+        },
+        {
+          "start": 80,
+          "end": 100,
+          "first": 21,
+          "last": 25,
+          "members": {
+            "ena": 1.0
+          }
+        }
+      ]
+    },
+    {
+      "name": "few steps: a short segment gets none",
+      "state": {
+        "prompt": "1girl",
+        "loras": [
+          {
+            "on": true,
+            "name": "ena",
+            "strength": 0.65
+          },
+          {
+            "on": true,
+            "name": "wil",
+            "strength": 0.35
+          },
+          {
+            "on": true,
+            "name": "muk",
+            "strength": 0.25
+          },
+          {
+            "on": true,
+            "name": "illus",
+            "strength": 0.2
+          }
+        ],
+        "lora_mix": {
+          "on": true,
+          "steps_on": true,
+          "steps": {
+            "muk": [
+              0,
+              10
+            ],
+            "illus": [
+              90,
+              100
+            ]
+          }
+        }
+      },
+      "steps": 4,
+      "expected": [
+        {
+          "start": 0,
+          "end": 10,
+          "first": 1,
+          "last": 0,
+          "members": {
+            "ena": 0.65,
+            "wil": 0.35,
+            "muk": 0.25
+          }
+        },
+        {
+          "start": 10,
+          "end": 90,
+          "first": 1,
+          "last": 4,
+          "members": {
+            "ena": 0.65,
+            "wil": 0.35
+          }
+        },
+        {
+          "start": 90,
+          "end": 100,
+          "first": 5,
+          "last": 4,
+          "members": {
+            "ena": 0.65,
+            "wil": 0.35,
+            "illus": 0.2
+          }
+        }
+      ]
+    },
+    {
+      "name": "the option off: one segment whatever the ranges say",
+      "state": {
+        "prompt": "1girl",
+        "loras": [
+          {
+            "on": true,
+            "name": "ena",
+            "strength": 0.65
+          },
+          {
+            "on": true,
+            "name": "wil",
+            "strength": 0.35
+          },
+          {
+            "on": true,
+            "name": "muk",
+            "strength": 0.25
+          },
+          {
+            "on": true,
+            "name": "illus",
+            "strength": 0.2
+          }
+        ],
+        "lora_mix": {
+          "on": true,
+          "steps_on": false,
+          "steps": {
+            "muk": [
+              0,
+              40
+            ],
+            "illus": [
+              60,
+              100
+            ]
+          }
+        }
+      },
+      "steps": 32,
+      "expected": [
+        {
+          "start": 0,
+          "end": 100,
+          "first": 1,
+          "last": 32,
+          "members": {
+            "ena": 0.65,
+            "wil": 0.35,
+            "muk": 0.25,
+            "illus": 0.2
+          }
+        }
+      ]
     }
   ]
 }

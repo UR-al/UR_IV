@@ -303,6 +303,9 @@ def apply_routed(model, tensors: dict, spec: RoutedSpec, weights, strength: floa
             for key in accepted:
                 entries = patched.patches[key]
                 entries.insert(0, entries.pop())
+            from .studio_lora_phases import shift_step_plan
+
+            shift_step_plan(patched, accepted)     # a LoRA stack's step ranges (1.30.0): its positions move along
     if merged:
         import uuid
 

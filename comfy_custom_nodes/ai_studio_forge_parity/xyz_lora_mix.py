@@ -9,6 +9,13 @@ Supported column formats:
    - ``ena, ena+uyouu, uyouu`` (named without weight -> 1.0 for listed LoRAs, 0.0 for unlisted mixed LoRAs)
 3. ``없음`` / ``none`` / ``0``: sets all mixed LoRAs to share 0.0 (base model without mixed LoRAs).
 
+"[LoRA Mix] 스텝 구간" axis (pack 1.30.0): per-LoRA step ranges of the main sampler (``st=a-b``) per column, over
+every enabled list LoRA (also one kept out of the cap):
+   - ``all`` / ``전체`` / ``없음``: every LoRA the whole run
+   - ``0-40``: every LoRA that range
+   - ``0-100:0-100:60-100``: positional, the enabled LoRAs from top to bottom
+   - ``묵밥=0-40+illus=60-100`` / ``#3=0-40``: named, the others keep the card's range
+
 Pure Python (no ComfyUI / torch).
 """
 from __future__ import annotations
@@ -26,6 +33,7 @@ from .studio_state import (
     effective_mix_block,
     effective_mix_group,
     effective_mix_share,
+    effective_mix_steps,
     normalize_lora_mix,
 )
 
@@ -36,6 +44,11 @@ NONE_WORDS = frozenset({"없음", "none", "-"})
 _PREFIX = "[LoRA Mix] 비중"
 _POS_SPLIT_RE = re.compile(r"[:/]")
 _PURE_RATIO_RE = re.compile(r"^\s*\d+(?:\.\d+)?(?:\s*[:/]\s*\d+(?:\.\d+)?)*\s*$")
+STEPS_AXIS_ID = "lora_mix_steps"
+_STEPS_PREFIX = "[LoRA Mix] 스텝 구간"
+WHOLE_RUN = (0, 100)
+_WHOLE_WORDS = NONE_WORDS | {"all", "전체"}
+_STEP_RANGE_RE = re.compile(r"^\s*(\d{1,3})\s*[-~]\s*(\d{1,3})\s*$")
 
 
 class LoraMixAxisError(ValueError):
@@ -128,7 +141,7 @@ def _parse_weight(text: str, raw_col: str) -> float:
     return val
 
 
-def _match_member(query: str, members: list[dict], raw_col: str) -> dict:
+def _match_member(query: str, members: list[dict], raw_col: str, _PREFIX: str = _PREFIX) -> dict:
     raw_key = query.strip()
     key = raw_key.casefold()
     if not key:
@@ -306,4 +319,113 @@ def apply_block_column(cell: dict, members: list[dict], value: str) -> None:
             new_blocks.pop(name, None)
     mix["blocks"] = new_blocks
     mix["on"] = True
+    cell["lora_mix"] = mix
+
+
+# ------------------------------------------------------------------------------- "[LoRA Mix] 스텝 구간" (1.30.0)
+
+def step_members(state: dict, loras=None) -> list[dict]:
+    """Ordered enabled list LoRAs (any mix group, also one kept out of the cap), each with ``default_steps``: the
+    range the card has for it once the axis has switched the card on (the whole run when the card's 스텝 구간 option
+    is off: its stored ranges are not in use)."""
+    mix = normalize_lora_mix({**(state.get("lora_mix") or {}), "on": True})
+    lora_files = _read_lora_files(loras)
+    members: list[dict] = []
+    seen: set[str] = set()
+    for item in state.get("loras") or ():
+        if not isinstance(item, dict) or not item.get("on"):
+            continue
+        name = str(item.get("name") or "").strip()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        resolved = resolve_lora_name(name, lora_files) if lora_files else None
+        members.append(enrich_member_aliases({
+            "name": name,
+            "stem": _short_stem(name),
+            "default_steps": tuple(effective_mix_steps(name, mix) or WHOLE_RUN),
+        }, full_entry=resolved or ""))
+    return members
+
+
+def _parse_step_range(text: str, raw_col: str) -> tuple[int, int]:
+    clean = text.strip()
+    if clean.casefold() in _WHOLE_WORDS:
+        return WHOLE_RUN
+    match = _STEP_RANGE_RE.match(clean)
+    if match is None:
+        raise LoraMixAxisError(
+            f'{_STEPS_PREFIX}: "{raw_col}" 의 구간 "{clean}" 은(는) "시작-끝" (0~100 %, 예: 0-40) 으로 적어 주세요')
+    start, end = int(match.group(1)), int(match.group(2))
+    if end > 100 or end <= start:
+        raise LoraMixAxisError(f'{_STEPS_PREFIX}: "{raw_col}" 의 구간 "{clean}" 은(는) 0 <= 시작 < 끝 <= 100 이어야 해요')
+    return start, end
+
+
+def _is_step_range(text: str) -> bool:
+    return text.strip().casefold() in _WHOLE_WORDS or _STEP_RANGE_RE.match(text) is not None
+
+
+def parse_steps_column(text: str, members: list[dict]) -> dict[str, tuple[int, int]]:
+    """Parse one `[LoRA Mix] 스텝 구간` column into ``{member_name: (start %, end %)}`` for every member."""
+    if not members:
+        raise LoraMixAxisError(f"{_STEPS_PREFIX}: LoRA 카드에서 LoRA를 최소 1개 이상 켜 주세요")
+    raw = str(text or "").strip()
+    if not raw:
+        raise LoraMixAxisError(f"{_STEPS_PREFIX}: 빈 값이에요 (예: all, 묵밥=0-40, #3=60-100)")
+
+    # Mode 1: one range (or all / 전체 / 없음) for every LoRA
+    if _is_step_range(raw):
+        shared = _parse_step_range(raw, raw)
+        return {m["name"]: shared for m in members}
+
+    # Mode 2: positional ranges (`0-100:0-100:60-100`, the enabled LoRAs from top to bottom)
+    if "+" not in raw and "=" not in raw and ":" in raw:
+        parts = [p.strip() for p in raw.split(":")]
+        if all(_is_step_range(p) for p in parts):
+            if len(parts) != len(members):
+                names = " : ".join(m["stem"] for m in members)
+                raise LoraMixAxisError(
+                    f'{_STEPS_PREFIX}: 켜진 LoRA는 {len(members)}개({names})인데 "{raw}" 에는 {len(parts)}개가 적혔어요')
+            return {m["name"]: _parse_step_range(p, raw) for m, p in zip(members, parts)}
+
+    # Mode 3: named ranges joined by `+` (`묵밥=0-40+illus=60-100`, `#3=0-40`); the others keep the card's range
+    tokens = [tok.strip() for tok in raw.split("+")]
+    if any(not tok for tok in tokens):
+        raise LoraMixAxisError(f'{_STEPS_PREFIX}: "{raw}" 에 빈 항목이 있어요')
+    out = {m["name"]: tuple(m["default_steps"]) for m in members}
+    for tok in tokens:
+        if "=" in tok:
+            lhs, _, rhs = tok.rpartition("=")
+        elif ":" in tok:
+            lhs, _, rhs = tok.rpartition(":")
+        else:
+            raise LoraMixAxisError(
+                f'{_STEPS_PREFIX}: "{raw}" 은(는) "이름=시작-끝" 형식이어야 해요 (예: 묵밥=0-40+illus=60-100, #3=0-40, 또는 all)')
+        member = _match_member(lhs, members, raw, _STEPS_PREFIX)
+        out[member["name"]] = _parse_step_range(rhs, raw)
+    return out
+
+
+def check_steps_columns(state: dict, values: Iterable[str], loras=None) -> list[dict]:
+    members = step_members(state, loras=loras)
+    if not members:
+        raise LoraMixAxisError(f"{_STEPS_PREFIX}: LoRA 카드에서 LoRA를 최소 1개 이상 켜 주세요")
+    for value in values:
+        parse_steps_column(value, members)
+    return members
+
+
+def apply_steps_column(cell: dict, members: list[dict], value: str) -> None:
+    """Write the column's ranges into ``cell['lora_mix']['steps']`` (the whole run = no entry). The axis' switches
+    turn the card and its 스텝 구간 option on; a "[LoRA Mix] 켜기" column that turns the card off stays off."""
+    ranges = parse_steps_column(value, members)
+    mix = dict(cell.get("lora_mix") or {})
+    steps = dict(mix.get("steps") or {})
+    for name, (start, end) in ranges.items():
+        if (start, end) == WHOLE_RUN:
+            steps.pop(name, None)
+        else:
+            steps[name] = [start, end]
+    mix["steps"] = steps
     cell["lora_mix"] = mix

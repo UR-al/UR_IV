@@ -40,12 +40,12 @@ import re
 from dataclasses import dataclass, field
 
 from .dora_infer_mode import MODE_LABELS, mode_key
-from .studio_lora_tags import parse_lora_tags, resolve_lora_name
+from .studio_lora_tags import collapse_duplicates, parse_lora_tags, resolve_lora_name
 from .studio_camera import without_camera
 from .studio_routed import without_routed
 from .studio_choices import unet_family
 from .studio_state import (ATTENTION_MODES, EXT_SCHEMA, NEGATIVE_SWITCH, effective_mix_block, effective_mix_group,
-                           effective_mix_weight, effective_negative, effective_prompt, generation_size,
+                           effective_mix_steps, effective_mix_weight, effective_negative, effective_prompt, generation_size,
                            inpaint_by_detailer, normalize_state, single_prompt, without_pair_words)
 from .studio_wildcards import expand_state, uses_wildcards
 from . import xyz_lora, xyz_lora_mix, xyz_routed
@@ -349,6 +349,11 @@ def _apply(state: dict, axis: _Axis, value, search) -> None:
         if members is None:
             members = xyz_lora_mix.mixed_members(axis.block.get("_base") or state)
         xyz_lora_mix.apply_block_column(state, members, value)
+    elif spec.id == xyz_lora_mix.STEPS_AXIS_ID:
+        members = axis.block.get("_members")
+        if members is None:
+            members = xyz_lora_mix.step_members(axis.block.get("_base") or state)
+        xyz_lora_mix.apply_steps_column(state, members, value)
     elif spec.id == "denoising":
         _set_path(state, "hires.denoise" if state["tab"] == "t2i" else "i2i.denoise", value)
     elif spec.id == "dora_mode":
@@ -442,18 +447,52 @@ def _refusal(errors, axes) -> list:
     return [*errors, xyz_lora.NOT_MADE] if lora_axis else list(errors)
 
 
+def _check_late_roles(cells) -> None:
+    """A cell whose LoRA tags carry both a step range and a late block role (hatch_late) would stop at the LoRA
+    stack: refuse the plan instead, naming the LoRA and what to pick."""
+    from .lora_block_roles import role_late_percent
+    from .studio_lora_steps import tag_steps
+
+    def ranged(tag) -> bool:
+        try:
+            return tag_steps(tag) is not None
+        except ValueError:
+            return True                               # a range the stack will refuse by itself
+
+    hit = 0
+    names: list[str] = []
+    for cell in cells:
+        tags, _texts = parse_lora_tags(cell.state.get("prompt") or "", cell.state.get("negative") or "")
+        # as in the stack: the last tag of a name counts, and strength 0 loads nothing (on neither side)
+        tags = [tag for tag in collapse_duplicates(tags) if tag.strength_model != 0]
+        late = [tag.name for tag in tags if role_late_percent(tag.option("blk")) > 0]
+        if late and any(ranged(tag) for tag in tags):
+            hit += 1
+            names.extend(name for name in late if name not in names)
+    if hit:
+        tagged = ", ".join(f"<lora:{name}>" for name in names)
+        raise _PlanError(
+            f"LoRA 스텝 구간은 블록 역할 hatch_late(사선 해칭 47%후반)와 같이 못 씁니다 ({hit}칸): {tagged} 의 역할을 "
+            "hatch_attn(사선 해칭 고정 Attn)으로 바꾸고 구간 47-100 을 주면 같은 블록 비율로 뒤쪽에만 들어갑니다.")
+
+
 _CELL_LORA_TAG = re.compile(r"<lora:([^:>]+):([^>]+)>")
 _LORA_MIX_AXIS_IDS = frozenset({
     "lora_mix_on", "lora_mix_shares", "lora_mix_blocks", "lora_mix_norm", "lora_mix_limit", "lora_mix_equalize",
-    "lora_mix_emphasis", "lora_mix_fit", "lora_mix_dora",
+    "lora_mix_emphasis", "lora_mix_fit", "lora_mix_dora", "lora_mix_steps",
 })
+_DERIVED_TAG_PARTS = ("mix=", "blk=", "st=")  # what the LoRA Mix card writes after a list LoRA's strength
 
 
-def _sync_cell_lora_mix(cell: dict, base_strengths: dict[str, float] | None = None) -> None:
-    """Keep baked `<lora:...>` tags in `cell['prompt']` aligned with `cell['lora_mix']` across XYZ columns."""
+def _sync_cell_lora_mix(cell: dict, base_strengths: dict[str, float] | None = None,
+                        renamed: dict[str, tuple[str, float | None]] | None = None) -> None:
+    """Keep baked `<lora:...>` tags in `cell['prompt']` aligned with `cell['lora_mix']` across XYZ columns.
+    ``renamed``: the tags a LoRA axis wrote in this cell, ``{new name (casefold): (the list LoRA it stands for, the
+    column's own strength or None)}``: such a tag takes the list LoRA's group, share, block and step range."""
     mix = cell.get("lora_mix") or {}
     mix_on = bool(mix.get("on"))
     strengths = base_strengths or {}
+    listed = {name.casefold(): name for name in strengths}
 
     def rewrite(match: re.Match) -> str:
         name, rest = match.group(1), match.group(2)
@@ -462,25 +501,37 @@ def _sync_cell_lora_mix(cell: dict, base_strengths: dict[str, float] | None = No
             return match.group(0)
         explicit_mix = next((part for part in parts if part.lower().startswith("mix=")), "")
         explicit_blk = next((part for part in parts if part.lower().startswith("blk=")), "")
-        clean_parts = [part for part in parts if not part.lower().startswith(("mix=", "blk="))]
+        explicit_st = next((part for part in parts if part.lower().startswith("st=")), "")
+        clean_parts = [part for part in parts if not part.lower().startswith(_DERIVED_TAG_PARTS)]
         key = name.strip()
+        own_strength = None
+        if key.casefold() in (renamed or {}):          # a LoRA axis column in place of a list LoRA
+            base_name, own_strength = renamed[key.casefold()]
+            key = listed.get(base_name.strip().casefold(), key)
         has_base = key in strengths and len(clean_parts) == 1
+        base_strength = (strengths[key] if own_strength is None else own_strength) if has_base else None
+        # a list LoRA's step range is the card's (1.30.0); a range typed in the prompt stays as written
+        typed_st = [explicit_st] if explicit_st and not has_base else []
         if not mix_on:
             if has_base:
-                clean_parts = [f"{strengths[key]:g}"]
-            return f"<lora:{name}:{':'.join(clean_parts)}>"
+                clean_parts = [f"{base_strength:g}"]
+            return f"<lora:{name}:{':'.join(clean_parts + typed_st)}>"
         override = (mix.get("groups") or {}).get(key, "")
         if explicit_mix and not override and not has_base:
             extra = [explicit_mix] + ([explicit_blk] if explicit_blk else [])
-            return f"<lora:{name}:{':'.join(clean_parts + extra)}>"
-        group = effective_mix_group(name, mix)
-        blk = effective_mix_block(name, mix) if group else ""
+            return f"<lora:{name}:{':'.join(clean_parts + extra + typed_st)}>"
+        group = effective_mix_group(key, mix)
+        blk = effective_mix_block(key, mix) if group else ""
+        steps = effective_mix_steps(key, mix) if has_base else None
         if has_base:
-            w = effective_mix_weight(strengths[key], name, mix) if group else strengths[key]
+            if steps and steps[1] <= steps[0]:
+                return ""  # an empty range: this LoRA is not applied in this cell
+            w = effective_mix_weight(base_strength, key, mix) if group else base_strength
             if group and w == 0.0:
                 return ""
             clean_parts = [f"{w:g}"]
         suffix = ([f"mix={group}"] if group else []) + ([f"blk={blk}"] if blk else [])
+        suffix += [f"st={steps[0]}-{steps[1]}"] if steps else typed_st
         return f"<lora:{name}:{':'.join(clean_parts + suffix)}>"
 
     updated = _CELL_LORA_TAG.sub(rewrite, cell.get("prompt") or "")
@@ -513,6 +564,7 @@ def plan_xyz(state: dict, axes: list, options: dict, *, rng: random.Random, fami
         routed_axis = sum(axis.spec.id == xyz_routed.AXIS_ID for axis in parsed)
         mix_shares_axis = sum(axis.spec.id == xyz_lora_mix.AXIS_ID for axis in parsed)
         mix_blocks_axis = sum(axis.spec.id == xyz_lora_mix.BLOCKS_AXIS_ID for axis in parsed)
+        mix_steps_axis = sum(axis.spec.id == xyz_lora_mix.STEPS_AXIS_ID for axis in parsed)
         routed_limit_axis = any(axis.spec.id == "routed_limit" for axis in parsed)
         keep_routed = bool(routed_axis or routed_limit_axis)
         has_mix_axis = any(axis.spec.id in _LORA_MIX_AXIS_IDS for axis in parsed)
@@ -522,6 +574,8 @@ def plan_xyz(state: dict, axes: list, options: dict, *, rng: random.Random, fami
             raise _PlanError("[LoRA Mix] 비중: 한 축에만 쓸 수 있어요")
         if mix_blocks_axis > 1:
             raise _PlanError("[LoRA Mix] 블록 역할·구간 탐색: 한 축에만 쓸 수 있어요")
+        if mix_steps_axis > 1:
+            raise _PlanError("[LoRA Mix] 스텝 구간: 한 축에만 쓸 수 있어요")
         base = normalize_state(state)
         base_lora_strengths = {
             item["name"].strip(): item["strength"]
@@ -530,7 +584,11 @@ def plan_xyz(state: dict, axes: list, options: dict, *, rng: random.Random, fami
         }
         # "[Routed] 작가" / "[Routed] 상한": the cells keep the card on and add its tags themselves, so the other axes
         # see the prompt without them (the card runs' rows and typed tags still leave)
-        prompt = effective_prompt(base, card_additions=not keep_routed)
+        baked = base
+        if has_mix_axis:  # a LoRA whose card range is empty keeps its tag here: a column may give it a range or
+            live = {name: pair for name, pair in base["lora_mix"]["steps"].items() if pair[1] > pair[0]}
+            baked = {**base, "lora_mix": {**base["lora_mix"], "steps": live}}  # switch the card off; else its cell drops it
+        prompt = effective_prompt(baked, card_additions=not keep_routed)
         if keep_routed:
             xyz_routed.check_other_axes(base, [xyz_lora.base_lora(axis.block) for axis in parsed if axis.spec.id == "lora"])
         if routed_limit_axis:
@@ -553,7 +611,7 @@ def plan_xyz(state: dict, axes: list, options: dict, *, rng: random.Random, fami
         if base["seed"] == -1 and not keep_minus1:
             base["seed"] = rng.randrange(SEED_RANGE)
         fixed = _fix_seed_axes(parsed, resolved, rng, keep_minus1)
-        if mix_shares_axis or mix_blocks_axis:
+        if mix_shares_axis or mix_blocks_axis or mix_steps_axis:
             base_snapshot = copy.deepcopy(base)
             for axis, values in zip(parsed, resolved):
                 if axis.spec.id == xyz_lora_mix.AXIS_ID:
@@ -561,6 +619,9 @@ def plan_xyz(state: dict, axes: list, options: dict, *, rng: random.Random, fami
                     axis.block = {**axis.block, "_base": base_snapshot, "_members": members}
                 elif axis.spec.id == xyz_lora_mix.BLOCKS_AXIS_ID:
                     members = xyz_lora_mix.check_block_columns(base_snapshot, values, loras=loras)
+                    axis.block = {**axis.block, "_base": base_snapshot, "_members": members}
+                elif axis.spec.id == xyz_lora_mix.STEPS_AXIS_ID:
+                    members = xyz_lora_mix.check_steps_columns(base_snapshot, values, loras=loras)
                     axis.block = {**axis.block, "_base": base_snapshot, "_members": members}
         base.update(single_prompt(prompt), loras=[])
         base = without_pair_words(base)  # the 2인 words are in the baked prompt: the cells add none again
@@ -583,13 +644,16 @@ def plan_xyz(state: dict, axes: list, options: dict, *, rng: random.Random, fami
                     for axis, values, search, i in zip(parsed, resolved, searches, (ix, iy, iz)):
                         _apply(cell, axis, values[i], search)
                     if has_mix_axis:
-                        _sync_cell_lora_mix(cell, base_lora_strengths)
+                        renamed = {values[i].name.casefold(): (xyz_lora.base_lora(axis.block), values[i].strength)
+                                   for axis, values, i in zip(parsed, resolved, (ix, iy, iz)) if axis.spec.id == "lora"}
+                        _sync_cell_lora_mix(cell, base_lora_strengths, renamed)
                     if find_file:
                         picked = [values[i] for axis, values, i in zip(parsed, resolved, (ix, iy, iz)) if axis.spec.id == "lora"]
                         xyz_lora.check_cell(cell, picked, find_file)
                     cell["seed"] += _seed_offset(ix, iy, iz, counts, options)
                     cells.append(Cell(ix, iy, iz, normalize_state(cell)))
         wildcards_missing = _expand_wildcards(cells, wildcards, rng) if wildcards is not None else []
+        _check_late_roles(cells)                      # on the prompts the cells run with
         if loras is not None:
             _check_loras(cells, loras)
     except (_PlanError, xyz_lora.LoraAxisError, xyz_routed.RoutedAxisError, xyz_lora_mix.LoraMixAxisError) as exc:

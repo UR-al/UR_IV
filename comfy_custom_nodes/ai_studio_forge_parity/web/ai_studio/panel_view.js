@@ -532,6 +532,7 @@ export class PanelView {
       memory: this.extMemory,
       rerender: () => this.scheduleRender(),
       loras: this.choices.loras || [],
+      loraCtlMissing: Boolean(this.loraCtlBlock()), // an older graph: step ranges still cut the main run (1.30.0)
     };
   }
 

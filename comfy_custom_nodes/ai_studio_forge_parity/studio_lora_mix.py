@@ -212,6 +212,7 @@ class MixPlan:
     groups: list[tuple[str, int, float, float]] = field(default_factory=list)   # cap notes (group, n, size, factor)
     members: list[MemberNote] = field(default_factory=list)
     changed: bool = False            # a 1.26.0 step was on or the cap moved a strength
+    uncapped: list[LoraTag] = field(default_factory=list)   # the tags before the cap (1.30.0: capped per step segment)
 
     def lines(self) -> list[str]:
         out = []
@@ -288,6 +289,7 @@ def plan_mix(tags: Iterable[LoraTag], prompt: str, *, norm: str = "l2", limit: f
             factor = max(0.0, float(w))
             notes[i].emphasis = factor
             out[i] = _scaled(out[i], factor)
+    uncapped = list(out)
     out, cap_notes = cap_mix_groups(out, norm, limit, fit=fit)
     cap_by_group = {group: factor for group, _n, _size, factor in cap_notes}
     for i in members:
@@ -295,7 +297,7 @@ def plan_mix(tags: Iterable[LoraTag], prompt: str, *, norm: str = "l2", limit: f
         note.cap = cap_by_group.get(note.group, 1.0)
         note.final, note.final_clip = out[i].strength_model, out[i].strength_clip
     changed = bool(members) and (equalize or emphasis or fit or any(n.cap != 1.0 for n in notes.values()))
-    return MixPlan(out, text, cap_notes, [notes[i] for i in members], changed)
+    return MixPlan(out, text, cap_notes, [notes[i] for i in members], changed, uncapped)
 
 
 # ----------------------------------------------------------------------------------------------- triggers

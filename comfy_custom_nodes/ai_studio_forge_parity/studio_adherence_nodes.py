@@ -5,14 +5,16 @@ functions so the app can import the node classes.
 
 - ``AIStudioLoraControl`` sits after the LoRA nodes. It notes which patch entries the LoRAs added (against the MODEL
   before them), drops those of Anima's text path when asked, and, for "Base 먼저", leaves the split for
-  ``ForgeNeoKSamplerCNS`` under ``model_options[LORA_SCHEDULE_KEY]``.
+  ``ForgeNeoKSamplerCNS`` under ``model_options[LORA_SCHEDULE_KEY]``. A MODEL with LoRA step ranges (pack 1.30.0,
+  ``studio_lora_phases``) gets its segments resolved here instead, "Base 먼저" included, and leaves with the last
+  segment's LoRAs.
 - Base 먼저 (``split_lora_sample``) runs two ComfyUI sampling runs, the first with the base MODEL and the second with
   the LoRAs, so ComfyUI loads and patches each MODEL the usual way. Both runs get the WHOLE schedule: what plans over
   the run (Detail Daemon, DAVE, S², CFG 스케줄, 단어 주목, the preview) sees one run. Only the innermost sampler
   function is cut: the first run samples steps ``0..split`` and keeps the latent, the second picks it up at ``split``
   with the step offset (``sam_extra_step_offset``, the Dy samplers) and the noise sampler of the first run, so the step
   noise goes on as one stream. Samplers that cannot be cut there (Restart, UniPC, DPM fast/adaptive; SPEED's list) are
-  refused, as are SPEED and Spectrum.
+  refused, as are SPEED and Spectrum. ``phased_lora_sample`` is the same with any number of cuts (LoRA step ranges).
 - ``AIStudioCFGSchedule`` changes the guider's CFG per step (a ``PREDICT_NOISE`` wrapper): everything downstream (APG,
   Skimmed CFG, Optimal Scale, CFG 1 skipping the negative) sees the scheduled value as the run's CFG.
 - ``AIStudioWordEmphasis`` adds ``log(multiplier)`` to the cross-attention logits of the listed words' tokens: the
@@ -31,6 +33,7 @@ from typing import Any
 
 from .compat import clone_model, require_torch
 from .dora_infer_mode import flat_patches, remove_spans
+from .studio_lora_phases import FEATURE as STEPS_FEATURE, lora_steps, phase_lines, resolve_lora_steps
 from .guidance_common import STEP_OFFSET_KWARG, declares_keyword, republished_from, sampler_base
 from .studio_adherence import (
     CFG_CURVES,
@@ -59,6 +62,9 @@ EMPHASIS_OPTION_KEY = "ai_studio_emphasis"  # transformer_options key while a ca
 CROSS_PENDING = "cross_pending"  # set by the attn2 patch, taken by the next attention call
 
 SPLIT_REFUSED = "LoRA Base 먼저 는 {what} 과 같이 못 씁니다: 둘 중 하나를 끄세요 (Base 0 %)."
+LATE_ROLE_REFUSED = ("블록 역할 hatch_late (사선 해칭 47%후반) 는 {what} 과 같이 못 씁니다: 그 LoRA 의 역할을 "
+                     "hatch_attn (사선 해칭 고정 Attn) 으로 바꾸거나 다른 쪽을 끄세요.")
+STEPS_REFUSED = "LoRA 스텝 구간 은 {what} 과 같이 못 씁니다: 둘 중 하나를 끄세요 (LoRA Mix 카드의 스텝 구간)."
 
 
 def _wrapper_types():
@@ -102,7 +108,9 @@ class AIStudioLoraControl:
         if cross_attn not in CROSS_ATTN_MODES:
             raise ValueError(f"cross_attn must be one of {', '.join(CROSS_ATTN_MODES)}: {cross_attn!r}")
         percent = int(base_percent)
-        if percent <= 0 and cross_attn == CROSS_ATTN_OFF:
+        steps = lora_steps(model)
+        ranged = steps is not None and bool(steps.get("raw"))      # 1.30.0: the stack left LoRA step ranges
+        if percent <= 0 and cross_attn == CROSS_ATTN_OFF and not ranged:
             return (model,)
         patched = clone_model(model, "LoRA control")
         # positions with the DoRA node's order-free groups taken apart (1.24.0: a group is several LoRA entries)
@@ -116,7 +124,22 @@ class AIStudioLoraControl:
                 patched.patches.clear()
                 patched.patches.update(patches)
                 patched.patches_uuid = uuid.uuid4()  # ComfyUI re-merges only when this changes
+                existing_sched = (getattr(patched, "model_options", None) or {}).get(LORA_SCHEDULE_KEY)
+                if percent <= 0 and isinstance(existing_sched, dict) and existing_sched.get("spans"):
+                    kept_spans = {k: v for k, v in existing_sched["spans"].items() if k not in dropped}
+                    options = dict(patched.model_options)
+                    if kept_spans:
+                        options[LORA_SCHEDULE_KEY] = {**existing_sched, "spans": kept_spans}
+                    else:
+                        options.pop(LORA_SCHEDULE_KEY, None)
+                    patched.model_options = options
             LOGGER.info("%s LoRA 교차 어텐션 제외 (%s): %d keys keep the base weights", LOG_PREFIX, cross_attn, keys)
+        if ranged:
+            # the segments' patch lists, and Base 먼저 with them: the MODEL leaves with the last segment's LoRAs
+            patched = resolve_lora_steps(patched, base_spans=spans, base_percent=percent)
+            LOGGER.info("%s %s: %d 구간%s", LOG_PREFIX, STEPS_FEATURE, len(lora_steps(patched)["segments"]),
+                        f", Base 먼저 {percent} %" if percent > 0 and spans else "")
+            return (patched,)
         if percent > 0:
             if spans:
                 options = dict(patched.model_options)
@@ -132,6 +155,11 @@ def lora_schedule(model: Any) -> dict | None:
     """The split the LoRA control node left on ``model`` (``LORA_SCHEDULE_KEY``), or None."""
     schedule = (getattr(model, "model_options", None) or {}).get(LORA_SCHEDULE_KEY)
     return schedule if isinstance(schedule, dict) and schedule.get("spans") else None
+
+
+def split_refusal(schedule: dict | None) -> str:
+    """The refusal text of a split run: the stack's late block role by its name, else Base 먼저."""
+    return LATE_ROLE_REFUSED if (schedule or {}).get("late_role") else SPLIT_REFUSED
 
 
 def planned_split(model: Any, steps, latent: dict, *, warn: bool = True) -> tuple[dict | None, int]:
@@ -194,69 +222,101 @@ def _run_noise_sampler(function, x, sigmas, extra_args) -> Any:
     return kd.default_noise_sampler(x, seed=seed)
 
 
-def split_sampler_functions(function, split: int, total: int):
-    """(first, second) stand-ins for the KSAMPLER's ``sampler_function`` of a split run.
+BASE_FIRST = "LoRA Base 먼저"
 
-    Both are called with the whole schedule (wrappers outside them, Detail Daemon and CNS, see one run). ``first``
-    samples ``sigmas[:split + 1]`` and keeps the latent and the noise sampler; ``second`` ignores the ``x`` it is given,
-    samples ``sigmas[split:]`` from the kept latent with the kept noise sampler, the step offset (when ``function``
-    takes it) and the preview steps counted from ``split``."""
+
+def phase_sampler_functions(function, cuts, total: int, *, label: str = BASE_FIRST) -> list:
+    """Stand-ins for the KSAMPLER's ``sampler_function``, one per phase of a run cut at ``cuts`` (the end step of
+    each phase: rising, the last one ``total``).
+
+    Each is called with the whole schedule (wrappers outside them, Detail Daemon and CNS, see one run). The first
+    samples ``sigmas[:cuts[0] + 1]`` and keeps the latent and the noise sampler; every later one ignores the ``x`` it
+    is given, samples its own stretch from the kept latent with the kept noise sampler, the step offset (when
+    ``function`` takes it) and the preview steps counted from its first step."""
+    cuts = [int(cut) for cut in cuts]
+    total = int(total)
+    if not cuts or cuts[-1] != total or any(end <= start for start, end in zip([0, *cuts], cuts)):
+        raise ValueError(f"{label}: phase ends {cuts} must rise to the last step {total}")
     state: dict[str, Any] = {}
 
-    def _check(sigmas):
-        if len(sigmas) - 1 != total:
-            raise RuntimeError(f"LoRA Base 먼저: the sampler got {len(sigmas) - 1} steps where the split planned {total}")
+    def phase(index: int):
+        start, end = (cuts[index - 1] if index else 0), cuts[index]
 
-    def first(model, x, sigmas, *args, **kwargs):
-        _check(sigmas)
-        live = _live(function)
-        if kwargs.get("noise_sampler") is None and declares_keyword(live, "noise_sampler"):
-            kwargs["noise_sampler"] = _run_noise_sampler(live, x, sigmas, kwargs.get("extra_args"))
-        state["noise_sampler"] = kwargs.get("noise_sampler")
-        state["x"] = live(model, x, sigmas[:split + 1], *args, **kwargs)
-        return state["x"]
+        def run(model, x, sigmas, *args, **kwargs):
+            if len(sigmas) - 1 != total:
+                raise RuntimeError(f"{label}: the sampler got {len(sigmas) - 1} steps where the split planned {total}")
+            live = _live(function)
+            if index == 0:
+                if kwargs.get("noise_sampler") is None and declares_keyword(live, "noise_sampler"):
+                    kwargs["noise_sampler"] = _run_noise_sampler(live, x, sigmas, kwargs.get("extra_args"))
+                state["noise_sampler"] = kwargs.get("noise_sampler")
+            else:
+                if state.get("done") != index:
+                    raise RuntimeError(f"{label}: the run before step {start + 1} left no latent")
+                x = state["x"]
+                if state.get("noise_sampler") is not None:
+                    kwargs["noise_sampler"] = state["noise_sampler"]
+                if declares_keyword(live, STEP_OFFSET_KWARG):
+                    kwargs[STEP_OFFSET_KWARG] = start
+                callback = kwargs.get("callback")
+                if callback is not None:
+                    kwargs["callback"] = lambda info: callback({**info, "i": info["i"] + start})
+            state["x"] = live(model, x, sigmas[start:end + 1], *args, **kwargs)
+            state["done"] = index + 1
+            return state["x"]
 
-    def second(model, x, sigmas, *args, **kwargs):
-        _check(sigmas)
-        if "x" not in state:
-            raise RuntimeError("LoRA Base 먼저: the base run left no latent")
-        live = _live(function)
-        if state.get("noise_sampler") is not None:
-            kwargs["noise_sampler"] = state["noise_sampler"]
-        if declares_keyword(live, STEP_OFFSET_KWARG):
-            kwargs[STEP_OFFSET_KWARG] = split
-        callback = kwargs.get("callback")
-        if callback is not None:
-            kwargs["callback"] = lambda info: callback({**info, "i": info["i"] + split})
-        return live(model, state["x"], sigmas[split:], *args, **kwargs)
+        return run
 
+    return [phase(index) for index in range(len(cuts))]
+
+
+def split_sampler_functions(function, split: int, total: int):
+    """(first, second) of a run cut once at ``split`` (``phase_sampler_functions``): Base 먼저."""
+    first, second = phase_sampler_functions(function, [split, total], total)
     return first, second
 
 
-def split_lora_sample(model, schedule, split, noise, steps, cfg, sampler_name, scheduler, positive, negative,
-                      latent_image, denoise, *, callback=None, disable_pbar=False, seed=None):
-    """``split`` steps with the base MODEL, then the rest with the LoRAs (see the module docstring)."""
+def phased_lora_sample(phases, noise, steps, cfg, sampler_name, scheduler, positive, negative, latent_image, denoise,
+                       *, callback=None, disable_pbar=False, seed=None, label: str = STEPS_FEATURE,
+                       refused: str = STEPS_REFUSED):
+    """One sampling run cut into ``phases`` (``[(MODEL, end step)]``, the last one ending at ``steps``): a ComfyUI
+    sampling run per phase, each with its MODEL (see the module docstring)."""
     from .speed_nodes import UNSUPPORTED_SAMPLERS
 
     samplers = importlib.import_module("comfy.samplers")
     sample = importlib.import_module("comfy.sample")
     torch = require_torch()
-    total, split = int(steps), int(split)
+    total = int(steps)
     inner = samplers.sampler_object(sampler_name)
     function = getattr(inner, "sampler_function", None)
     reason = UNSUPPORTED_SAMPLERS.get(getattr(sampler_base(function), "__name__", "")) if function else "no sampler function"
     if reason:
-        raise RuntimeError(SPLIT_REFUSED.format(what=f"{sampler_name} ({reason})"))
-    sigmas = samplers.KSampler(model, steps=total, device=model.load_device, sampler=sampler_name, scheduler=scheduler,
-                               denoise=denoise, model_options=model.model_options).sigmas
-    first, second = split_sampler_functions(function, split, total)
+        raise RuntimeError(refused.format(what=f"{sampler_name} ({reason})"))
+    last = phases[-1][0]
+    sigmas = samplers.KSampler(last, steps=total, device=last.load_device, sampler=sampler_name, scheduler=scheduler,
+                               denoise=denoise, model_options=last.model_options).sigmas
+    planned = len(sigmas) - 1
+    if planned != total:                              # e.g. ddim_uniform: the ends were worked out for ``total``
+        raise RuntimeError(refused.format(what=f"{scheduler} 스케줄러 ({total}스텝을 {planned}스텝으로 만듦)"))
+    runs = phase_sampler_functions(function, [end for _model, end in phases], total, label=label)
     options = dict(getattr(inner, "extra_options", None) or {})
     inpaint = dict(getattr(inner, "inpaint_options", None) or {})
-    LOGGER.info("%s LoRA Base 먼저: steps 1-%d base, %d-%d with the LoRAs", LOG_PREFIX, split, split + 1, total)
-    sample.sample_custom(base_model_of(model, schedule), noise, cfg, samplers.KSAMPLER(first, options, inpaint), sigmas,
-                         positive, negative, latent_image, callback=callback, disable_pbar=disable_pbar, seed=seed)
-    return sample.sample_custom(model, torch.zeros_like(noise), cfg, samplers.KSAMPLER(second, options, inpaint), sigmas,
-                                positive, negative, latent_image, callback=callback, disable_pbar=disable_pbar, seed=seed)
+    LOGGER.info("%s %s: steps %s", LOG_PREFIX, label, phase_lines(phases))
+    samples = None
+    for index, ((model, _end), run) in enumerate(zip(phases, runs)):
+        samples = sample.sample_custom(model, noise if index == 0 else torch.zeros_like(noise), cfg,
+                                       samplers.KSAMPLER(run, options, inpaint), sigmas, positive, negative,
+                                       latent_image, callback=callback, disable_pbar=disable_pbar, seed=seed)
+    return samples
+
+
+def split_lora_sample(model, schedule, split, noise, steps, cfg, sampler_name, scheduler, positive, negative,
+                      latent_image, denoise, *, callback=None, disable_pbar=False, seed=None):
+    """``split`` steps with the base MODEL, then the rest with the LoRAs (see the module docstring)."""
+    return phased_lora_sample([(base_model_of(model, schedule), int(split)), (model, int(steps))], noise, steps, cfg,
+                              sampler_name, scheduler, positive, negative, latent_image, denoise, callback=callback,
+                              disable_pbar=disable_pbar, seed=seed, label=BASE_FIRST,
+                              refused=split_refusal(schedule))
 
 
 # ---------------------------------------------------------------------------------------------- CFG schedule

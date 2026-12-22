@@ -55,6 +55,8 @@ const FORGE_AXES = Object.freeze([
   ["lora_mix_emphasis", "[LoRA Mix] 프롬프트 강조 → 비중", "bool", null],
   ["lora_mix_fit", "[LoRA Mix] 항상 상한 맞춤 (fit)", "bool", null],
   ["lora_mix_dora", "[DoRA] 순서 무관 합산", "bool", null],
+  // pack 1.30.0: per-LoRA step ranges of the main sampler per column (xyz_lora_mix.py)
+  ["lora_mix_steps", "[LoRA Mix] 스텝 구간", "str", null],
 ].map(([id, label, kind, choices, values = []]) => Object.freeze({ id, label, kind, choices, values: [...values], group: "" })));
 
 export const XYZ_AXES = Object.freeze([...FORGE_AXES, ...extAxes().map(Object.freeze)]);
@@ -80,6 +82,7 @@ const TYPED_PLACEHOLDERS = {
   routed_artist: "ena, oro9, ena+oro9, 없음\n세기: ena:0.5 (적지 않은 작가·그 칸에 작가가 없는 파일은 끔)",
   lora_mix_shares: "순서대로 비율: 1:0, 1:0.5, 1:1, 0.5:1, 0:1\n이름으로 지정: 작가A:1.5+작가B:0.5, 없음",
   lora_mix_blocks: "5구간 빠른 탐색: all, b1, b2, b3, b4, b5\n역할 조합: #1=surface+#2=face 또는 illus=surface+묵밥=face",
+  lora_mix_steps: "이름=시작-끝 (스텝 %): all, 묵밥=0-40, 묵밥=0-40+illus=60-100, #3=60-100\n순서대로: 0-100:0-100:0-40 (적지 않은 LoRA 는 카드의 구간 그대로)",
 };
 const TYPED_TITLE = "블록 대신 글자로 고치기 (한 줄에 하나, 쉼표로도 나눔)";
 const ESTIMATE_DELAY_MS = 400;
@@ -400,6 +403,7 @@ export class XyzView {
       spec.kind === "lora" ? this.loraBody(index)
         : spec.id === "lora_mix_shares" ? this.mixSharesBody(index, spec)
           : spec.id === "lora_mix_blocks" ? this.mixBlocksBody(index, spec)
+            : spec.id === "lora_mix_steps" ? this.mixStepsBody(index, spec)
             : listed && !typed ? this.chipBody(index, spec)
               : blocks && !typed ? this.blockBody(index, spec, blocks)
                 : this.textBody(index, spec));
@@ -479,6 +483,44 @@ export class XyzView {
           this.set((s) => { s.axes[index].text = val; });
         },
       }, label)));
+    return h("div", { class: "ais-xyz-mix-wrap" },
+      h("div", { class: "ais-note ais-xyz-mix-order" }, orderText),
+      presetRow,
+      box);
+  }
+
+  /** Helper bar + 1-click sweeps for `[LoRA Mix] 스텝 구간` (pack 1.30.0): every enabled list LoRA, also one outside the cap. */
+  mixStepsBody(index, spec) {
+    const state = this.ctx.getState?.() || {};
+    const names = [];
+    for (const item of state.loras || []) {
+      const name = item?.on && typeof item.name === "string" ? item.name.trim() : "";
+      if (name && !names.includes(name)) names.push(name);
+    }
+    const n = names.length;
+    const orderText = n
+      ? `대상: ${names.map((name, i) => `#${i + 1} ${rowFace(name, this.choices.loras).text}`).join("  ·  ")}`
+      : "LoRA 카드에서 LoRA를 먼저 켜 주세요";
+    const presets = [];
+    if (n) {
+      presets.push([`#${n} 앞·중간·뒤`, `all, #${n}=0-40, #${n}=30-70, #${n}=60-100`]);
+      presets.push([`#${n} 끝나는 지점`, `all, #${n}=0-20, #${n}=0-40, #${n}=0-60, #${n}=0-80`]);
+      presets.push([`#${n} 시작하는 지점`, `all, #${n}=20-100, #${n}=40-100, #${n}=60-100, #${n}=80-100`]);
+    }
+    if (n >= 2) presets.push([`#${n - 1} 앞 ↔ #${n} 뒤`, `all, #${n - 1}=0-40+#${n}=60-100, #${n - 1}=60-100+#${n}=0-40`]);
+    const box = this.textBody(index, spec);
+    const presetRow = presets.length
+      ? h("div", { class: "ais-xyz-mix-presets" }, presets.map(([label, val]) =>
+          h("button", {
+            type: "button",
+            class: "ais-mini",
+            title: val,
+            onClick: () => {
+              box.value = val;
+              this.set((s) => { s.axes[index].text = val; });
+            },
+          }, label)))
+      : null;
     return h("div", { class: "ais-xyz-mix-wrap" },
       h("div", { class: "ais-note ais-xyz-mix-order" }, orderText),
       presetRow,

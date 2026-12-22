@@ -1043,3 +1043,40 @@ button.ais-lb-node:hover { background: #242424; }
   word-break: break-word;
 }
 .ais-mix-notes { display: flex; flex-direction: column; gap: 2px; }
+/* LoRA step ranges (pack 1.30.0): a "스텝" line under each LoRA row, the segment strip, one preview line per segment */
+.ais-mix-lora-item { display: flex; flex-direction: column; gap: 4px; padding-bottom: 5px; border-bottom: 1px solid #2a2a2a; }
+.ais-mix-lora-item:last-child { padding-bottom: 0; border-bottom: 0; }
+.ais-mix-step-row {
+  display: grid;
+  grid-template-columns: 30px 108px minmax(0, 1fr) 42px 8px 42px 10px;
+  gap: 5px;
+  align-items: center;
+  font-size: 11px;
+  color: #9a9a9a;
+}
+.ais-mix-step-row .ais-num { width: 42px; }
+.ais-mix-step-row.bad .ais-num { border-color: #f87171; }
+.ais-mix-step-sep { text-align: center; }
+.ais-mix-step-bar { height: 8px; border-radius: 4px; background: #333; position: relative; }
+.ais-mix-step-fill { position: absolute; top: 0; bottom: 0; border-radius: 4px; background: #60a5fa; }
+.ais-mix-step-row.whole .ais-mix-step-fill { background: #4b6f93; }
+.ais-mix-strip-wrap { display: flex; flex-direction: column; gap: 3px; }
+.ais-mix-strip-wrap[hidden] { display: none; }
+.ais-mix-strip-label { font-size: 10.5px; color: #9a9a9a; }
+.ais-mix-strip { display: flex; gap: 2px; }
+.ais-mix-seg {
+  flex: 1 1 0;
+  min-width: 0;
+  background: #1d3a52;
+  border: 1px solid #2f5f86;
+  border-radius: 4px;
+  padding: 2px 4px;
+  font-size: 10.5px;
+  color: #dbeafe;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+.ais-mix-seg-line + .ais-mix-seg-line { margin-top: 2px; }
+.ais-mix-seg-head { color: #93c5fd; font-variant-numeric: tabular-nums; }

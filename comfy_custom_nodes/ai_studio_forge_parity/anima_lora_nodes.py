@@ -272,6 +272,8 @@ def _load_anima_lora_block_weight(
     a_value: float,
     b_value: float,
     block_vector: str,
+    *,
+    module_role: str = "",
 ) -> tuple[Any, Any, str]:
     block_count = prepared.report.target_blocks
     if block_count is None:
@@ -343,6 +345,8 @@ def _load_anima_lora_block_weight(
                 f"{key_name}"
             )
 
+    from .lora_block_roles import module_role_ratio
+
     for key, weights in loaded.items():
         key_name = str(key[0] if isinstance(key, tuple) else key)
         match = _ANIMA_PATCH_BLOCK_RE.match(key_name)
@@ -352,9 +356,17 @@ def _load_anima_lora_block_weight(
                 raise RuntimeError(
                     f"ANIMA LoRA patch targets out-of-range block {block_index}"
                 )
-            ratio = vector.blocks[block_index]
+            ratio = (
+                module_role_ratio(module_role, block_index, key_name, block_count)
+                if module_role
+                else vector.blocks[block_index]
+            )
         else:
-            ratio = vector.base
+            ratio = (
+                module_role_ratio(module_role, None, key_name, block_count)
+                if module_role
+                else vector.base
+            )
         if ratio == 0.0:
             continue
         if owner_key(key_name, model_targets) is not None:
@@ -582,7 +594,11 @@ class ForgeNeoAnimaLoraLoader:
         strength_clip,
         role,
     ):
-        from .lora_block_roles import block_vector_for_role, sanitize_block_role
+        from .lora_block_roles import (
+            block_vector_for_role,
+            is_module_aware_role,
+            sanitize_block_role,
+        )
 
         clean_role = sanitize_block_role(role)
         if not clean_role:
@@ -604,6 +620,7 @@ class ForgeNeoAnimaLoraLoader:
                 4.0,
                 1.0,
                 vec,
+                module_role=clean_role if is_module_aware_role(clean_role) else "",
             )
             _attach_lora_metadata(out_model, out_clip, metadata)
             return out_model, out_clip

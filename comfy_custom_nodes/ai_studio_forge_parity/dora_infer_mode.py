@@ -592,6 +592,38 @@ def regroup_without(items: list, removed) -> list:
     return out
 
 
+def regroup_edited(items: list, removed, scaled: Mapping[int, float]) -> list:
+    """``regroup_without`` that also multiplies the ``strength_patch`` of the entries at ``scaled`` positions (of the
+    flattened list) by their factor: the entry a load at that other strength would have left (pack 1.30.0 LoRA step
+    ranges). Untouched entries, and a group none of whose members changes, stay the same objects."""
+    removed = set(removed)
+    out: list = []
+    position = 0
+
+    def edited(patch, at):
+        factor = scaled.get(at)
+        if factor is None or factor == 1.0 or not isinstance(patch, tuple) or not patch:
+            return patch
+        return (patch[0] * factor, *patch[1:])
+
+    for patch in items:
+        if is_group_patch(patch):
+            members = tuple(patch[1].weights)
+            kept = tuple(edited(m, position + i) for i, m in enumerate(members) if position + i not in removed)
+            position += len(members)
+            if len(kept) == len(members) and all(new is old for new, old in zip(kept, members)):
+                out.append(patch)
+            elif len(kept) >= 2 and any(_is_dora_member(m) for m in kept):
+                out.append(_group_patch(kept))
+            else:
+                out.extend(kept)
+        else:
+            if position not in removed:
+                out.append(edited(patch, position))
+            position += 1
+    return out
+
+
 def remove_spans(patches: Mapping[str, Any], spans: Mapping[str, tuple[int, int]]) -> dict:
     """``patches`` without the ``spans`` entries (positions in the flattened lists, ``flat_patches``), groups kept
     for the rest; a key left with nothing is dropped (``studio_adherence.without_spans`` with groups)."""
@@ -1057,6 +1089,7 @@ __all__ = [
     "mode_class",
     "mode_key",
     "multi_key",
+    "regroup_edited",
     "regroup_without",
     "remove_spans",
     "rewrite_patches",

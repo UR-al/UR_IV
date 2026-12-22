@@ -11,11 +11,32 @@ from pathlib import Path
 from comfy_custom_nodes.ai_studio_forge_parity.studio_choices import unet_family
 from comfy_custom_nodes.ai_studio_forge_parity.studio_infotext import build_infotext
 from comfy_custom_nodes.ai_studio_forge_parity.studio_state import (DEFAULT_STATE, effective_negative, effective_prompt,
-                                                                    normalize_state)
+                                                                    normalize_lora_mix, normalize_state)
+from comfy_custom_nodes.ai_studio_forge_parity.studio_lora_steps import (StepSegment, plan_step_segments, step_cut,
+                                                                         tag_steps)
+from comfy_custom_nodes.ai_studio_forge_parity.studio_lora_tags import cap_mix_groups, parse_lora_tags
 from comfy_custom_nodes.ai_studio_forge_parity.xyz_plan import missing_loras
 
 FIXTURE = (Path(__file__).resolve().parent.parent / "comfy_custom_nodes" / "ai_studio_forge_parity"
            / "js_tests" / "fixtures" / "studio_logic_golden.json")
+
+
+def step_segments(raw_state: dict, steps: int) -> list:
+    """What the LoRA stack plans for a panel state (pack 1.30.0 step ranges, no size matching or emphasis): per
+    segment its percent range, its first and last step of a ``steps``-step run, and each LoRA's UNet strength."""
+    state = normalize_state(raw_state)
+    mix = state["lora_mix"]
+    tags, _texts = parse_lora_tags(effective_prompt(state))
+    plan = plan_step_segments(tags, [tag_steps(tag) for tag in tags], norm=mix["norm"], limit=mix["limit"],
+                              fit=mix["fit"])
+    if not plan:                                       # no range: one segment, the whole run
+        capped, _notes = cap_mix_groups(tags, mix["norm"], mix["limit"], fit=mix["fit"])
+        plan = [StepSegment(0.0, 100.0, tuple(tag.strength_model for tag in capped))]
+    return [{"start": int(segment.start), "end": int(segment.end), "first": step_cut(segment.start, steps) + 1,
+             "last": step_cut(segment.end, steps),
+             "members": {tag.name: round(strength, 6) for tag, strength in zip(tags, segment.strengths)
+                         if strength is not None}}
+            for segment in plan]
 
 
 class StudioLogicGoldenTests(unittest.TestCase):
@@ -30,6 +51,19 @@ class StudioLogicGoldenTests(unittest.TestCase):
         for case in self.golden["effective_prompt"]:
             with self.subTest(state=case["state"]):
                 self.assertEqual(effective_prompt(normalize_state(case["state"])), case["expected"])
+
+    def test_lora_mix_steps_normalize_cases(self):
+        self.assertGreaterEqual(len(self.golden["lora_mix_steps_normalize"]), 5)
+        for case in self.golden["lora_mix_steps_normalize"]:
+            with self.subTest(raw=case["raw"]):
+                mix = normalize_lora_mix(case["raw"])
+                self.assertEqual((mix["steps_on"], mix["steps"]), (case["steps_on"], case["steps"]))
+
+    def test_lora_mix_segments_cases(self):
+        self.assertGreaterEqual(len(self.golden["lora_mix_segments"]), 8)
+        for case in self.golden["lora_mix_segments"]:
+            with self.subTest(case=case["name"]):
+                self.assertEqual(step_segments(case["state"], case["steps"]), case["expected"])
 
     def test_reference_normalize_cases(self):
         # 1.23.0 review: the JS twin cleans the reference keys a run's plan reads the same way
