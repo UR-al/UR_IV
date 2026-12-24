@@ -56,7 +56,7 @@ App.vue
 | `core/tag_database.py` | 태그 데이터 로더 — 경로·형식·필수 컬럼은 `tags_db/manifest.json` |
 | `core/sam_refiner.py` · `core/edge_refiner.py` | YOLO+SAM 정밀 마스킹 · 배경 제거 알파 매팅 |
 
-App.vue 에서 이미 떼어낸 것(거기서 찾지 말 것):
+App.vue 밖에 있는 것(App.vue 에서 찾지 말 것):
 - 파라미터 열 카드 `components/params/*`(ADetailer 슬롯은 `AdSlotFields.vue`)
 - 매니저 모달 `components/managers/*` — 표시만; 상태·백엔드 리스너는 `usePresetManager`·`useWildcardManager`·
   `useGlobalWeights` 같은 모듈 싱글턴 composable
@@ -80,7 +80,7 @@ App.vue 에서 이미 떼어낸 것(거기서 찾지 말 것):
 - 액션: Vue `requestAction(name, payload)` / `action(name)` → `_handle_vue_action` 의 `action == 'name'` 비교.
 - 이벤트: Python `vue_bridge.<signal>.emit(json)` → Vue `onBackendEvent(name, cb)`, 받는 쪽은 `JSON.parse(json) as XxxEvent`.
 - 새 액션은 Python 핸들러 + `bridge.d.ts`(ActionName, 필요하면 ActionPayloads) + 호출부를 같이. 페이로드 모양은 양쪽이
-  똑같아야 한다(예전 버그: `target` 문자열 vs `tags` 리스트).
+  똑같아야 한다.
 - 이름은 `tests/test_bridge_contract.py` 가 양방향으로 검사한다. 예외 목록(`PYTHON_INTERNAL`·`PENDING`) 쓰는 법은 그 파일 머리말.
   웹 모드 공개 목록(`web_main_ui._WEB_METHODS/_WEB_SIGNALS`)은 `tests/test_web_mode_security.py` 도 본다.
 

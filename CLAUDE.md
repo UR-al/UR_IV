@@ -7,8 +7,7 @@
 ## 검증 / 배포
 - `/verify` — venv 테스트(전체) + py_compile + (프론트 수정 시) vitest · node --test · type-check · 빌드. **커밋 안 함**.
   `.claude/commands/` 와 Codex 용 `.agents/skills/source-command-*` 는 로컬 전용 사본이라 둘을 같이 고친다.
-- `/ship` — 지금은 Claude Code **내장 명령**이 돈다: 커밋·푸시하고 PR 이 없으면 열며, 병합될 때까지 최대 7일 지켜본다.
-  사용자가 직접 칠 때만 돈다. 옛 저장소용(검증→빌드→커밋→푸시)은 `.claude/_hold/commands/ship.md` 에 보관돼 있고 돌지 않는다.
+- `/ship` — Claude Code 내장 명령, 사용자가 직접 칠 때만 돈다: 커밋·푸시하고 PR 이 없으면 열며, 병합될 때까지 최대 7일 지켜본다.
 - 커밋 메시지 끝에 `Co-Authored-By: Claude ...` 트레일러.
 
 ## 테스트
