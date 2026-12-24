@@ -620,7 +620,7 @@ danbooru_optimized/
 
 ## 🔧 개발
 
-작업 지침은 [`CLAUDE.md`](CLAUDE.md)에 있습니다. [`AGENTS.md`](AGENTS.md)는 같은 필수 규칙에 핵심 파일 표를 더한 문서이므로, 한쪽을 고치면 다른 쪽도 맞춰 주세요.
+작업 지침은 [`AGENTS.md`](AGENTS.md)에 있습니다. [`CLAUDE.md`](CLAUDE.md)는 이 파일을 불러오고 Claude Code 전용 내용만 더하므로, 공통 규칙은 `AGENTS.md`만 고치면 됩니다.
 git과 빌드 명령은 모두 저장소 루트에서 실행하세요.
 
 ### 검증 명령
