@@ -110,6 +110,18 @@ model chain as they are (they already handle the 28/40/52-block layouts) and
 remaps only a core `LoraLoader` to `ForgeNeoAnimaLoraLoader`. Other LoRA nodes
 (including core `LoraLoaderModelOnly`) are rejected before queueing.
 
+## 1.30.1 changes
+
+- 스튜디오에서 MOSS **fp32 stream**(`AIStudioMossStream`)과 SageAttention(`--use-sage-attention`)·Flash 를 같이 쓸 때 콘솔에 반복되던
+  `Error running sage attention: Input tensors must be in dtype of torch.float16 or torch.bfloat16` 줄이 나오지 않는다
+  (50스텝 한 장에 200줄이었다). 스트림은 텍스트 임베더의 블록 두 개를 fp32 로 돌리는데 Sage·Flash 는 fp32 를 받지
+  않아서, ComfyUI 가 오류를 적고 그 블록만 PyTorch 어텐션으로 다시 계산했다. 이제 `AIStudioMossStream` 이 그 두 블록을
+  처음부터 PyTorch 로 보낸다. 계산하는 함수가 같아 그림은 그대로이고, 이미지 블록은 원래 어텐션을 쓴다.
+  - 스튜디오의 어텐션 칸에서 Sage·Flash 를 고른 경우(`AIStudioAttention`)와 NegPiP 를 켠 경우도 같다.
+  - ComfyUI 를 다른 어텐션(PyTorch, Comfy Kitchen 등)으로 켰으면 아무것도 바꾸지 않는다.
+  - ComfyUI-MOSS-Toolkit 의 `MOSSStreamFP32` 를 바로 쓰는 그래프(앱의 MOSS 워크플로 포함)는 그대로라 Sage 로 켜면 줄이
+    남는다. 그림에는 영향이 없다.
+
 ## 1.30.0 changes
 
 - **LoRA 스텝 구간** (스튜디오 LoRA Mix 카드의 "스텝 구간 (순차 적용)" 옵션, 기본 끔). LoRA마다 메인 샘플러 스텝의
@@ -767,7 +779,8 @@ The studio now runs three model families on one workflow, picked by the checkpoi
 - The extensions that reach into Anima's blocks are greyed out on the other families; X/Y/Z refuses to mix families in one
   grid. NegPiP stayed Anima-only here until 1.15.0.
 - `AIStudioMossStream`: MOSS-Image's fp32 residual stream, from the separate
-  [ComfyUI-MOSS-Toolkit](https://github.com/sorryhyun/ComfyUI-MOSS-Toolkit) pack (Apache-2.0, not bundled).
+  [ComfyUI-MOSS-Toolkit](https://github.com/sorryhyun/ComfyUI-MOSS-Toolkit) pack (Apache-2.0, not bundled). On
+  SageAttention or Flash its fp32 text blocks attend through PyTorch (1.30.1).
 - `AIStudioTextEncoderLoader`: core `CLIPLoader`, plus MOSS text encoders saved with bare key prefixes, which core's
   detection reads as an empty SD1 CLIP.
 - `AIStudioAnimaReference`: character / style reference, either SnapRef (`SnapRef` node from

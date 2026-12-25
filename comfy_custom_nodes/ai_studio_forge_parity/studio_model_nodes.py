@@ -4,7 +4,8 @@ The packs stay separate installs with their own licences and updates, and their 
 only dispatches: a missing pack stops the run that needed it with ``compat.MissingComfyProvider``'s message, and the
 panel greys the switch (``web/ai_studio/reference_view.js``). Off, each of these is bypassed in the graph (R7).
 
-The MOSS node also carries MOSS-Image's layer skip (pack 1.20.0), which needs no other pack: ``moss_layer_skip``.
+The MOSS node also carries MOSS-Image's layer skip (pack 1.20.0), which needs no other pack: ``moss_layer_skip``, and
+keeps the stream's fp32 text blocks away from backends that refuse fp32 (1.30.1): ``moss_fp32_text_attention``.
 """
 from __future__ import annotations
 
@@ -24,6 +25,11 @@ from .studio_state import (ATTENTION_MODES, KREA2_POSITIONS, MOSS_SKIP_LAYER, RE
 CATEGORY = "AI Studio/모델"
 TE_TYPES = ("stable_diffusion", "moss_image", "krea2")
 SPLIT_WRAPPER_KEY = "ai_studio_snapref_split"
+TEXT_ATTENTION_WRAPPER_KEY = "ai_studio_moss_fp32_text"
+APPLY_MODEL_WRAPPERS = "apply_model"  # comfy.patcher_extension.WrappersMP.APPLY_MODEL
+ATTENTION_MODULE = "comfy.ldm.modules.attention"
+ATTENTION_OVERRIDE = "optimized_attention_override"  # transformer_options: the attention of a call (``wrap_attn``)
+HALF_ONLY_ATTENTION = ("sage", "flash")  # take fp16 / bf16 alone: an fp32 call logs an error, then runs PyTorch's
 DIFFUSION_MODEL_WRAPPERS = "diffusion_model"  # comfy.patcher_extension.WrappersMP.DIFFUSION_MODEL
 KREA2_LATENT_CHANNELS = 16
 KREA2_LATENT_SCALE = 8
@@ -73,6 +79,16 @@ class AIStudioTextEncoderLoader:
         return (load_moss_te(folder_paths_module().get_full_path_or_raise("text_encoders", clip_name)),)
 
 
+def _fp32_to_pytorch(function, pytorch):
+    """``function`` for the dtypes it takes; an fp32 call (MOSS's text blocks under the stream) is ``pytorch``'s."""
+    fp32 = require_torch().float32
+
+    def attention(q, *args, **kwargs):
+        return (pytorch if q.dtype == fp32 else function)(q, *args, **kwargs)
+
+    return attention
+
+
 class AIStudioAttention:
     """The attention function of this MODEL, for every pass after it; ``launch`` keeps what ComfyUI was started with."""
 
@@ -88,9 +104,12 @@ class AIStudioAttention:
     def patch(self, model, mode):
         if mode == "launch":
             return (model,)
-        function = importlib.import_module("comfy.ldm.modules.attention").get_attention_function(mode, None)
+        known = importlib.import_module(ATTENTION_MODULE).get_attention_function
+        function = known(mode, None)
         if function is None:
             raise ValueError(f"Attention backend {mode} is not available in this ComfyUI.")
+        if mode in HALF_ONLY_ATTENTION:
+            function = _fp32_to_pytorch(function, known("pytorch"))
         patched = model.clone()
         patched.set_model_optimized_attention(function)
         return (patched,)
@@ -182,6 +201,50 @@ def moss_layer_skip(model, layer=MOSS_SKIP_LAYER):
     return patched
 
 
+def moss_fp32_text_attention(model):
+    """A clone of a MOSS-Image MODEL whose text blocks attend through PyTorch while they run in fp32, for a ComfyUI
+    started on SageAttention or Flash; any other MODEL as it is.
+
+    The fp32 stream casts the image blocks' attention back to the compute dtype, but the two blocks of the text embedder
+    run in fp32 throughout. SageAttention refuses fp32: ComfyUI logs an error per block and model call and then runs
+    PyTorch's attention, so naming that one from the start gives the same picture without the lines. The options are
+    changed for the text embedder's call alone (a pre-hook, there only while the model runs): the image blocks keep their
+    backend. An override already on the MODEL (NegPiP's) still runs, over PyTorch's; a file that names the attention of
+    these blocks itself keeps it. A ComfyUI started on a backend that takes fp32 needs none of this and gets its MODEL
+    back as it is; a backend picked in the panel is ``AIStudioAttention``'s (``_fp32_to_pytorch``).
+    """
+    if not is_moss_model(model):
+        return model
+    known = importlib.import_module(ATTENTION_MODULE).get_attention_function
+    if known("optimized") not in [known(name, None) for name in HALF_ONLY_ATTENTION]:
+        return model
+    pytorch = known("pytorch")
+    fp32 = require_torch().float32
+
+    def on_text(embedder, inputs):
+        if len(inputs) < 3 or inputs[0].dtype != fp32 or any(block.comfy_attention.function for block in embedder.blocks):
+            return None
+        x, pe, options, *rest = inputs
+        previous = options.get(ATTENTION_OVERRIDE)
+
+        def override(_backend, *args, **kwargs):
+            return previous(pytorch, *args, **kwargs) if previous is not None else pytorch(*args, **kwargs)
+
+        return (x, pe, {**options, ATTENTION_OVERRIDE: override}, *rest)
+
+    def text_attention(executor, *args, **kwargs):
+        hook = executor.class_obj.diffusion_model.text_embedder.register_forward_pre_hook(on_text)
+        try:
+            return executor(*args, **kwargs)
+        finally:
+            hook.remove()
+
+    patched = clone_model(model, "MOSS fp32 stream")
+    patched.remove_wrappers_with_key(APPLY_MODEL_WRAPPERS, TEXT_ATTENTION_WRAPPER_KEY)
+    patched.add_wrapper_with_key(APPLY_MODEL_WRAPPERS, TEXT_ATTENTION_WRAPPER_KEY, text_attention)
+    return patched
+
+
 class AIStudioMossStream:
     """MOSS-Image's own two switches for a core-loaded MODEL: the fp32 residual stream (ComfyUI-MOSS-Toolkit
     ``MOSSStreamFP32``) and the layer skip of its official sampling (``moss_layer_skip``)."""
@@ -206,6 +269,7 @@ class AIStudioMossStream:
     def patch(self, model, stream=True, layer_skip=False):
         if stream:
             model = invoke_provider("MOSSStreamFP32", method="patch", feature="MOSS fp32 stream", args=(model,))[0]
+            model = moss_fp32_text_attention(model)
         if layer_skip:
             model = moss_layer_skip(model)
         return (model,)

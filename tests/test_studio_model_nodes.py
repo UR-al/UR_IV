@@ -117,7 +117,8 @@ class MossStreamTests(unittest.TestCase):
     def test_the_layer_skip_goes_on_after_the_stream(self):
         streamed = FakeMossModel()
         calls = ProviderCalls(MOSSStreamFP32=(streamed,))
-        with mock.patch.object(nodes, "invoke_provider", calls):
+        with mock.patch.object(nodes, "invoke_provider", calls), \
+                mock.patch.object(nodes, "moss_fp32_text_attention", side_effect=lambda model: model):
             (result,) = nodes.AIStudioMossStream().patch("model", stream=True, layer_skip=True)
         self.assertEqual(calls.calls[0]["args"], ("model",))
         self.assertIsNot(result, streamed)
@@ -137,18 +138,26 @@ SKIP_KEY = ("single_block", 22)
 
 
 class FakeMossModel:
-    """A MODEL as far as the layer skip reads it: the inner model's class name, ``model_options`` and ComfyUI's
-    copy-on-write ``set_model_patch_replace``."""
+    """A MODEL as far as the MOSS node reads it: the inner model's class name, ``model_options``, ComfyUI's
+    copy-on-write ``set_model_patch_replace`` and its wrappers by type and key."""
 
     def __init__(self, kind="MOSSImage", options=None):
         self.model = type(kind, (), {})()
         self.model_options = options if options is not None else {"transformer_options": {}}
+        self.wrappers = {}
 
     def clone(self):
         clone = FakeMossModel.__new__(FakeMossModel)
         clone.model = self.model
         clone.model_options = dict(self.model_options)
+        clone.wrappers = {kind: {key: list(items) for key, items in keys.items()} for kind, keys in self.wrappers.items()}
         return clone
+
+    def add_wrapper_with_key(self, kind, key, wrapper):
+        self.wrappers.setdefault(kind, {}).setdefault(key, []).append(wrapper)
+
+    def remove_wrappers_with_key(self, kind, key):
+        self.wrappers.get(kind, {}).pop(key, None)
 
     def set_model_patch_replace(self, patch, name, block_name, number):
         options = dict(self.model_options)
@@ -158,6 +167,136 @@ class FakeMossModel:
         transformer["patches_replace"] = replace
         options["transformer_options"] = transformer
         self.model_options = options
+
+
+class FakeTensor:
+    def __init__(self, dtype):
+        self.dtype = dtype
+
+
+class FakeTextEmbedder:
+    """MOSS-Image's ``text_embedder`` as torch calls it: the pre-hooks may replace the inputs of the forward, whose
+    blocks hand their attention to the backend ComfyUI was started with, or to the override in the options."""
+
+    def __init__(self, configured=None):
+        self.hooks = []
+        self.blocks = [mock.Mock(comfy_attention=mock.Mock(function=None)),
+                       mock.Mock(comfy_attention=mock.Mock(function=configured))]
+        self.log = []
+
+    def register_forward_pre_hook(self, hook):
+        self.hooks.append(hook)
+        return mock.Mock(remove=lambda: self.hooks.remove(hook))
+
+    def __call__(self, *inputs):
+        for hook in list(self.hooks):
+            inputs = hook(self, inputs) or inputs
+        x, _pe, options, *_mask = inputs
+        for _block in self.blocks:
+            override = options.get("optimized_attention_override")
+            launch = lambda q, **kwargs: self.log.append("launch")
+            override(launch, x, transformer_options=options) if override else launch(x)
+        return inputs
+
+
+class MossTextAttentionTests(unittest.TestCase):
+    """The fp32 stream runs the two text blocks in fp32, which SageAttention refuses: an error line per block and model
+    call (200 a picture) before ComfyUI falls back to PyTorch. The node hands those calls to PyTorch itself."""
+
+    def setUp(self):
+        self.embedder = FakeTextEmbedder()
+        self.known = {name: lambda q, _name=name, **kwargs: self.embedder.log.append(_name)
+                      for name in ("pytorch", "sage", "comfy_kitchen_int8")}
+        self.known["optimized"] = self.known["sage"]  # what ComfyUI was started with
+        for patch in (mock.patch.object(nodes, "require_torch", return_value=mock.Mock(float32="fp32")),
+                      mock.patch.object(nodes.importlib, "import_module", return_value=mock.Mock(
+                          get_attention_function=lambda name, default=None: self.known.get(name, default)))):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def streamed(self, model=None, **switches):
+        calls = ProviderCalls(MOSSStreamFP32=(model or FakeMossModel(),))
+        with mock.patch.object(nodes, "invoke_provider", calls):
+            return nodes.AIStudioMossStream().patch("model", **switches)[0]
+
+    def call(self, model, dtype="fp32", options=None, fail=False):
+        """One ``apply_model`` through the node's wrappers; the options the text embedder's caller still holds."""
+        options = {} if options is None else options
+        wrappers = [w for items in model.wrappers.get("apply_model", {}).values() for w in items]
+
+        def forward(*_args, **_kwargs):
+            self.embedder(FakeTensor(dtype), "pe", options, "mask")
+            if fail:
+                raise RuntimeError("stopped")
+            return "out"
+
+        class Executor:
+            class_obj = mock.Mock(diffusion_model=mock.Mock(text_embedder=self.embedder))
+
+            def __init__(self, index):
+                self.index = index
+
+            def __call__(self, *args, **kwargs):
+                if self.index == len(wrappers):
+                    return forward(*args, **kwargs)
+                return wrappers[self.index](Executor(self.index + 1), *args, **kwargs)
+
+        return Executor(0)("x", "t", None, transformer_options=options)
+
+    def test_fp32_text_goes_to_pytorch(self):
+        options = {"block_type": "single"}
+        self.assertEqual(self.call(self.streamed(), options=options), "out")
+        self.assertEqual(self.embedder.log, ["pytorch", "pytorch"])
+        self.assertEqual(options, {"block_type": "single"})  # the image blocks keep the backend of the run
+        self.assertEqual(self.embedder.hooks, [])
+
+    def test_half_precision_text_keeps_the_backend(self):
+        self.call(self.streamed(), dtype="bf16")
+        self.assertEqual(self.embedder.log, ["launch", "launch"])
+
+    def test_a_launch_backend_that_takes_fp32_is_left_alone(self):
+        for launch in ("pytorch", "comfy_kitchen_int8"):  # the kitchen's text attention would change the picture
+            with self.subTest(launch=launch):
+                self.known["optimized"] = self.known[launch]
+                model = FakeMossModel()
+                self.assertIs(self.streamed(model), model)
+                self.assertEqual(model.wrappers, {})
+
+    def test_without_the_stream_nothing_is_added(self):
+        model = FakeMossModel()
+        (result,) = nodes.AIStudioMossStream().patch(model, stream=False)
+        self.assertIs(result, model)
+        self.assertEqual(model.wrappers, {})
+
+    def test_an_override_on_the_model_still_runs_over_pytorch(self):
+        def negpip(attention, q, **kwargs):  # ComfyUI-ppm's: its own work, then the attention it is handed
+            self.embedder.log.append("negpip")
+            return attention(q, **kwargs)
+
+        self.call(self.streamed(), options={"optimized_attention_override": negpip})
+        self.assertEqual(self.embedder.log, ["negpip", "pytorch"] * 2)
+
+    def test_a_file_that_names_its_attention_keeps_it(self):
+        self.embedder = FakeTextEmbedder(configured="int8")
+        self.call(self.streamed())
+        self.assertEqual(self.embedder.log, ["launch", "launch"])
+
+    def test_the_hook_goes_away_when_the_run_stops(self):
+        with self.assertRaisesRegex(RuntimeError, "stopped"):
+            self.call(self.streamed(), fail=True)
+        self.assertEqual(self.embedder.hooks, [])
+
+    def test_the_node_twice_adds_one_wrapper_and_leaves_its_input_alone(self):
+        streamed = FakeMossModel()
+        once = self.streamed(streamed)
+        self.assertEqual(streamed.wrappers, {})
+        twice = self.streamed(once)
+        self.assertEqual([len(items) for items in twice.wrappers["apply_model"].values()], [1])
+
+    def test_the_layer_skip_comes_on_top(self):
+        result = self.streamed(layer_skip=True)
+        self.assertIn(SKIP_KEY, _dit_patches(result))
+        self.assertEqual(len(result.wrappers["apply_model"]), 1)
 
 
 def _dit_patches(model):
@@ -973,6 +1112,15 @@ class AttentionNodeTests(unittest.TestCase):
         loader.assert_called_once_with("comfy.ldm.modules.attention")
         self.assertIsNot(patched, model)
         self.assertEqual((patched.attention, model.attention), ("function", None))
+
+    def test_backends_without_fp32_leave_those_calls_to_pytorch(self):
+        known = {name: (lambda q, *args, _name=name, **kwargs: (_name, args, kwargs)) for name in ("pytorch", "sage", "flash")}
+        for mode in ("sage", "flash"):
+            with self.subTest(mode=mode), mock.patch.object(nodes.importlib, "import_module", return_value=self.module(known)), \
+                    mock.patch.object(nodes, "require_torch", return_value=mock.Mock(float32="fp32")):
+                attention = nodes.AIStudioAttention().patch(self.Model(), mode)[0].attention
+                self.assertEqual(attention(FakeTensor("bf16"), "k", heads=4), (mode, ("k",), {"heads": 4}))
+                self.assertEqual(attention(FakeTensor("fp32"), "k", heads=4), ("pytorch", ("k",), {"heads": 4}))
 
     def test_a_backend_this_comfyui_lacks_stops_the_run(self):
         with mock.patch.object(nodes.importlib, "import_module", return_value=self.module({})):

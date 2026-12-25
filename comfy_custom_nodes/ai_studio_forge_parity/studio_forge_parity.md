@@ -135,7 +135,8 @@ xformers > PyTorch 순, 실행 옵션으로 정함). 위 비교의 ComfyUI는 Sa
 ## 모델 계열과 외부 팩 (1.11.0)
 
 - 계열은 체크포인트 이름으로 정한다: `moss` → MOSS-Image, `krea` → Krea2, 나머지 → Anima. Forge 대응이 없는 항목이다.
-- MOSS fp32: ComfyUI-MOSS-Toolkit `MOSSStreamFP32`. 코어 로더로 읽은 모델에서만 된다.
+- MOSS fp32: ComfyUI-MOSS-Toolkit `MOSSStreamFP32`. 코어 로더로 읽은 모델에서만 된다. Sage·Flash 로 켠 ComfyUI 에서는 fp32 로
+  도는 텍스트 블록 두 개만 PyTorch 어텐션으로 보낸다(1.30.1, `moss_fp32_text_attention`).
 - MOSS 레이어 스킵(1.20.0): 아래 "스텝 줄 스위치". 같은 노드(`AIStudioMossStream`)가 맡고 외부 팩은 필요 없다.
 - Anima 레퍼런스: SnapRef 또는 ComfyUI-Anima-Ref-Adapter. 가중치는 Anima base(28블록) 기준이고, 2.9B·3.8B 는 일반 LoRA 와
   같은 블록 계보 표로 변환한 사본을 쓴다(실측 확인). 변환 없이 쓰면 SnapRef 는 참조 그림을 베끼고 Ref Adapter 는 노이즈가

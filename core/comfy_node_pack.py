@@ -164,7 +164,9 @@ PACK_ID = "ai_studio_forge_parity"
 # (<lora:name:w:st=0-40>): the stack plans the segments (the cap again per segment), AIStudioLoraControl builds each
 # segment's patch lists and hands the later passes the LoRAs that reach the end, the main sampler runs one phase per
 # segment. X/Y/Z axis "[LoRA Mix] 스텝 구간".
-PACK_VERSION = "1.30.0"
+# 1.30.1: MOSS's fp32 stream on SageAttention / Flash: its two fp32 text blocks, which those backends refuse with an
+# error line per model call, attend through PyTorch from the start (AIStudioMossStream, AIStudioAttention); same picture.
+PACK_VERSION = "1.30.1"
 OWNER_ID = "ai-studio-pro.bundled-comfy-nodes"
 OWNER_MARKER = ".aistudio-owned.json"
 
