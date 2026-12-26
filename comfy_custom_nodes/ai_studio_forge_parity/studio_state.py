@@ -15,6 +15,7 @@ from .studio_adherence import CROSS_ATTN_MODES, CROSS_ATTN_OFF, LORA_BASE_MAX, b
 from .lora_block_roles import sanitize_block_role
 from .studio_camera import CAMERA_DEFAULT, camera_lora_tag, normalize_camera, with_camera
 from .studio_lora_tags import MIX_NORMS
+from .studio_moss_reference import MOSS_BACKGROUNDS, MOSS_REFERENCE_DEFAULT, MOSS_REFERENCE_MODES
 from .studio_moss_slg import MOSS_SLG_DEFAULT, normalize_moss_slg
 from .studio_routed import (ROUTED_DEFAULT, card_runs_for, normalize_routed, packed_triggers, routed_lora_tag, routed_plan,
                             run_key, run_of)
@@ -140,6 +141,7 @@ DEFAULT_STATE: dict = {
         "ref_adapter": {"file": "", "strength": 1.0, "guidance": 4.5, "correction": REFERENCE_CORRECTIONS[0],
                         "ref_end": 1.0},
         "krea2": {"file": "", "strength": 1.0, "grounding_px": 768, "boost": 1.0, "position": KREA2_POSITIONS[0]},
+        "moss": dict(MOSS_REFERENCE_DEFAULT),  # pack 1.32.0, SnapRef Moss: linear numbers, 1 = as trained
     },
     # pack 1.27.0 camera card (studio_camera.py): off by default, so a panel saved before it runs as it did
     "camera": {**CAMERA_DEFAULT, "lora": dict(CAMERA_DEFAULT["lora"])},
@@ -167,6 +169,8 @@ _ENUMS = {
     "correction": REFERENCE_CORRECTIONS,
     "multi_layout": REFERENCE_LAYOUTS,
     "position": KREA2_POSITIONS,
+    "moss_mode": MOSS_REFERENCE_MODES,
+    "moss_background": MOSS_BACKGROUNDS,
 }
 _PROMPT_EDGE = " \t\r\n,"  # what a joined prompt box loses at its ends
 _LORA_TAG = re.compile(r"<lora:([^:>]*)[:>]")
@@ -464,6 +468,17 @@ def _reference(raw) -> dict:
             "grounding_px": lambda v, df: _int(v, df, 0, 4096),
             "boost": lambda v, df: _float(v, df, 0.0, 1000.0),
             "position": enum("position"),
+        }),
+        "moss": _section(raw.get("moss"), d["moss"], {
+            "file": _str,
+            "mode": enum("moss_mode"),
+            "strength": weight,
+            "fidelity": unit,
+            "weight_1": weight,
+            "weight_2": weight,
+            "weight_3": weight,
+            "style_share": unit,
+            "background": enum("moss_background"),
         }),
     }
 

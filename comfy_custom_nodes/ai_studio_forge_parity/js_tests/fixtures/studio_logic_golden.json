@@ -242,6 +242,17 @@
         "grounding_px": 768,
         "boost": 1.0,
         "position": "aligned (trained)"
+      },
+      "moss": {
+        "file": "",
+        "mode": "char",
+        "strength": 1.0,
+        "fidelity": 1.0,
+        "weight_1": 1.0,
+        "weight_2": 1.0,
+        "weight_3": 1.0,
+        "style_share": 0.5,
+        "background": "auto"
       }
     },
     "camera": {
@@ -1065,6 +1076,54 @@
     {
       "state": {
         "prompt": "smile, park",
+        "unet": "moss_image_sft_bf16.safetensors",
+        "reference": {
+          "on": true,
+          "characters": "two",
+          "image": "left.png",
+          "image_right": "right.png",
+          "moss": {
+            "mode": "char"
+          },
+          "method": "ref_adapter",
+          "snapref": {
+            "mode": "style_only"
+          },
+          "pair": {
+            "left_text": "a witch girl",
+            "right_text": "a knight",
+            "count_tag": true,
+            "right_kind": "boy"
+          }
+        }
+      },
+      "expected": "1boy, 1girl, the girl on the left is a witch girl, the boy on the right is a knight, smile, park"
+    },
+    {
+      "state": {
+        "prompt": "smile, park",
+        "unet": "moss_image_sft_bf16.safetensors",
+        "reference": {
+          "on": true,
+          "characters": "two",
+          "image": "left.png",
+          "image_right": "right.png",
+          "moss": {
+            "mode": "style_only"
+          },
+          "pair": {
+            "left_text": "a witch girl",
+            "right_text": "a knight",
+            "count_tag": true,
+            "right_kind": "boy"
+          }
+        }
+      },
+      "expected": "smile, park"
+    },
+    {
+      "state": {
+        "prompt": "smile, park",
         "unet": "anima-2.9b.safetensors",
         "reference": {
           "on": true,
@@ -1297,7 +1356,7 @@
     {
       "state": {
         "prompt": "smile, park",
-        "unet": "moss_image_sft.safetensors",
+        "unet": "krea2_raw_bf16.safetensors",
         "reference": {
           "on": true,
           "characters": "two",
@@ -5658,6 +5717,156 @@
   "reference_normalize": [
     {
       "reference": {
+        "moss": {
+          "file": 3,
+          "mode": "mix",
+          "strength": 9,
+          "fidelity": -1,
+          "weight_1": "0.5",
+          "weight_2": 5,
+          "weight_3": true,
+          "style_share": " .25 ",
+          "background": "blur",
+          "junk": 1
+        }
+      },
+      "expected": {
+        "on": false,
+        "image": "",
+        "image_2": "",
+        "image_3": "",
+        "characters": "one",
+        "image_right": "",
+        "pair": {
+          "left_text": "",
+          "right_text": "",
+          "left_kind": "girl",
+          "right_kind": "girl",
+          "count_tag": false
+        },
+        "style_image_1": "",
+        "style_image_2": "",
+        "style_image_3": "",
+        "style_weight_1": 1.0,
+        "style_weight_2": 1.0,
+        "style_weight_3": 1.0,
+        "method": "snapref",
+        "megapixels": 1.0,
+        "snapref": {
+          "file": "",
+          "mode": "cs",
+          "strength": 0.0,
+          "fidelity": 1.0,
+          "weight_1": 1.0,
+          "weight_2": 1.0,
+          "weight_3": 1.0,
+          "multi_layout": "separate",
+          "guidance_on": true,
+          "guidance": 4.5,
+          "correction": "apg",
+          "ref_end": 1.0,
+          "caption": ""
+        },
+        "ref_adapter": {
+          "file": "",
+          "strength": 1.0,
+          "guidance": 4.5,
+          "correction": "apg",
+          "ref_end": 1.0
+        },
+        "krea2": {
+          "file": "",
+          "strength": 1.0,
+          "grounding_px": 768,
+          "boost": 1.0,
+          "position": "aligned (trained)"
+        },
+        "moss": {
+          "file": "",
+          "mode": "mix",
+          "strength": 2.0,
+          "fidelity": 0.0,
+          "weight_1": 0.5,
+          "weight_2": 2.0,
+          "weight_3": 1.0,
+          "style_share": 0.25,
+          "background": "auto"
+        }
+      }
+    },
+    {
+      "reference": {
+        "moss": {
+          "mode": "mix_cs",
+          "background": "keep"
+        }
+      },
+      "expected": {
+        "on": false,
+        "image": "",
+        "image_2": "",
+        "image_3": "",
+        "characters": "one",
+        "image_right": "",
+        "pair": {
+          "left_text": "",
+          "right_text": "",
+          "left_kind": "girl",
+          "right_kind": "girl",
+          "count_tag": false
+        },
+        "style_image_1": "",
+        "style_image_2": "",
+        "style_image_3": "",
+        "style_weight_1": 1.0,
+        "style_weight_2": 1.0,
+        "style_weight_3": 1.0,
+        "method": "snapref",
+        "megapixels": 1.0,
+        "snapref": {
+          "file": "",
+          "mode": "cs",
+          "strength": 0.0,
+          "fidelity": 1.0,
+          "weight_1": 1.0,
+          "weight_2": 1.0,
+          "weight_3": 1.0,
+          "multi_layout": "separate",
+          "guidance_on": true,
+          "guidance": 4.5,
+          "correction": "apg",
+          "ref_end": 1.0,
+          "caption": ""
+        },
+        "ref_adapter": {
+          "file": "",
+          "strength": 1.0,
+          "guidance": 4.5,
+          "correction": "apg",
+          "ref_end": 1.0
+        },
+        "krea2": {
+          "file": "",
+          "strength": 1.0,
+          "grounding_px": 768,
+          "boost": 1.0,
+          "position": "aligned (trained)"
+        },
+        "moss": {
+          "file": "",
+          "mode": "char",
+          "strength": 1.0,
+          "fidelity": 1.0,
+          "weight_1": 1.0,
+          "weight_2": 1.0,
+          "weight_3": 1.0,
+          "style_share": 0.5,
+          "background": "keep"
+        }
+      }
+    },
+    {
+      "reference": {
         "characters": "three",
         "image_right": 5,
         "pair": "nope",
@@ -5718,6 +5927,17 @@
           "grounding_px": 768,
           "boost": 1.0,
           "position": "aligned (trained)"
+        },
+        "moss": {
+          "file": "",
+          "mode": "char",
+          "strength": 1.0,
+          "fidelity": 1.0,
+          "weight_1": 1.0,
+          "weight_2": 1.0,
+          "weight_3": 1.0,
+          "style_share": 0.5,
+          "background": "auto"
         }
       }
     },
@@ -5783,6 +6003,17 @@
           "grounding_px": 768,
           "boost": 1.0,
           "position": "aligned (trained)"
+        },
+        "moss": {
+          "file": "",
+          "mode": "char",
+          "strength": 1.0,
+          "fidelity": 1.0,
+          "weight_1": 1.0,
+          "weight_2": 1.0,
+          "weight_3": 1.0,
+          "style_share": 0.5,
+          "background": "auto"
         }
       }
     },
@@ -5846,6 +6077,17 @@
           "grounding_px": 768,
           "boost": 1.0,
           "position": "aligned (trained)"
+        },
+        "moss": {
+          "file": "",
+          "mode": "char",
+          "strength": 1.0,
+          "fidelity": 1.0,
+          "weight_1": 1.0,
+          "weight_2": 1.0,
+          "weight_3": 1.0,
+          "style_share": 0.5,
+          "background": "auto"
         }
       }
     }

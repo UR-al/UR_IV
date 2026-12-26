@@ -66,12 +66,13 @@ def missing_count_tag(prompt: str, left_kind: str, right_kind: str) -> str:
 
 
 def pair_runs(reference, family: str) -> bool:
-    """Does a run send two characters? Anima's SnapRef in 2인 with at least one side's picture. With one side's picture
-    alone the run feeds that one picture and the prompt still describes both people, on purpose: the other one comes
-    from the words (the card's empty-side notice says so)."""
-    return (isinstance(reference, dict) and reference.get("on") is True and family == "anima"
-            and reference.get("method") == "snapref" and reference.get("characters") == "two"
-            and (reference.get("snapref") or {}).get("mode") != "style_only"
+    """Does a run send two characters? Anima's SnapRef or MOSS's (by its own mode, pack 1.32.0) in 2인 with at least one
+    side's picture. With one side's picture alone the run feeds that one picture and the prompt still describes both
+    people, on purpose: the other one comes from the words (the card's empty-side notice says so)."""
+    if not isinstance(reference, dict) or not (family == "moss" or (family == "anima" and reference.get("method") == "snapref")):
+        return False
+    settings = reference.get("moss" if family == "moss" else "snapref") or {}
+    return (reference.get("on") is True and reference.get("characters") == "two" and settings.get("mode") != "style_only"
             and bool(reference.get("image") or reference.get("image_right")))
 
 

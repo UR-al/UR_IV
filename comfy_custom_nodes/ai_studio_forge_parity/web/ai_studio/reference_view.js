@@ -1,10 +1,13 @@
 // Anima studio: the "레퍼런스" card, first in the 확장기능 group, one extension-shaped row.
-// Anima picks SnapRef or Anima Ref Adapter; Krea2 uses comfyui-krea2edit with an edit LoRA; MOSS has none.
+// Anima picks SnapRef or Anima Ref Adapter; Krea2 uses comfyui-krea2edit with an edit LoRA; MOSS uses SnapRef Moss
+// (its settings: moss_reference_view.js).
 // Pure ES module: nothing runs at import (ComfyUI also loads this file as an extension).
 import { extLine } from "./ext_view.js";
+import { mossReferencePlan } from "./moss_reference_plan.js";
+import { mossReferenceFields } from "./moss_reference_view.js";
 import { imageBox } from "./reference_image_box.js";
 import { characterPills, pairPictures } from "./reference_pair_view.js";
-import { defaultSnaprefFile, isAnimaSnapref, isMix, snaprefPlan, styleOnly } from "./reference_plan.js";
+import { defaultSnaprefFile, isAnimaSnapref, isMix, snaprefPlan, styleOnly, usesSnapref } from "./reference_plan.js";
 import { styleBlock } from "./reference_style_view.js";
 import { h, numberBox, optionItems, pill, select } from "./studio_dom.js";
 import { FAMILY_LABELS } from "./studio_ext.js";
@@ -20,6 +23,7 @@ const LAYOUT_LABELS = Object.freeze({ separate: "따로 (선명, 느림)", stitc
 const LAYOUT_ITEMS = REFERENCE_LAYOUTS.map((value) => ({ value, label: LAYOUT_LABELS[value] }));
 const POSITION_LABELS = Object.freeze({ "aligned (trained)": "맞춤 (학습 방식)", "beside (right of target)": "옆에 (자세 자유)" });
 const NODE_OF_METHOD = Object.freeze({ snapref: "SnapRef", ref_adapter: "AnimaRefAdapter" });
+const NODE_OF_FAMILY = Object.freeze({ krea2: "Krea2EditModelPatch", moss: "SnapRefMossAdvanced" }); // one node each
 const FILE_PATTERNS = Object.freeze({
   ref_adapter: /anima_ref_adapter/i,
   krea2: /krea2_(identity|general)_edit|(quadview|dynamiccharactersheet)_krea2/i,
@@ -30,7 +34,6 @@ const QUADVIEW_CAPTION = "Convert the character in the image to a Character Shee
 const DEFAULT_GROUNDING = 768;
 const SHEET_GROUNDING = 1024; // the CharacterSheet workflows feed the text encoder a 1024 px reference
 const CARD_KEY = "reference";
-const MOSS_NONE = "불가: MOSS 에는 레퍼런스가 없음";
 const OLD_GRAPH = "불가: 이 워크플로에는 레퍼런스 노드가 없음. AI Studio Anima.json 을 새로 여세요";
 
 const fileName = (entry) => entry.replace(/\\/g, "/").split("/").pop();
@@ -46,8 +49,7 @@ const packMissing = (name) => `불가: ${name} 노드 팩이 설치돼 있지 �
 
 /** Why a reference cannot run for `family` with Anima's `method` ("" = it can). */
 export function referenceBlock(family, method, hasRole) {
-  if (family === "moss") return MOSS_NONE;
-  const node = family === "krea2" ? "Krea2EditModelPatch" : NODE_OF_METHOD[method];
+  const node = NODE_OF_FAMILY[family] || NODE_OF_METHOD[method];
   if (!nodeInstalled(node)) return packMissing(node);
   const role = family === "krea2" ? "krea2_ref" : "anima_ref";
   return hasRole && !hasRole(role) ? OLD_GRAPH : "";
@@ -55,7 +57,7 @@ export function referenceBlock(family, method, hasRole) {
 
 /** SnapRef reads a second picture of the same character; a workflow from before 1.12.0 has no node for it. */
 const hasSecondImage = (reference, view) =>
-  view.family === "anima" && reference.method === "snapref" && (!view.hasRole || view.hasRole("reference_image_2"));
+  usesSnapref(reference, view.family) && (!view.hasRole || view.hasRole("reference_image_2"));
 
 /** SnapRef v2a reads a third one (1.18.0's node); its box opens once the second picture is there. */
 const hasThirdImage = (reference, view) =>
@@ -63,10 +65,13 @@ const hasThirdImage = (reference, view) =>
   && Boolean(reference.image_2 || reference.image_3);
 
 /** Both V3 and the legacy pair recipe use the first two image roles. */
-const twoCharacters = (reference, view) => !styleOnly(reference) && reference.characters === "two" && hasSecondImage(reference, view);
+const twoCharacters = (reference, view) => !styleOnly(reference, view.family) && reference.characters === "two" && hasSecondImage(reference, view);
 
-/** What a SnapRef run on Anima feeds (reference_plan.snaprefPlan), null for the other references. */
-const planOf = (reference, view) => (view.family === "anima" && reference.method === "snapref" ? snaprefPlan(reference, view.loras) : null);
+/** What a SnapRef run feeds (reference_plan.snaprefPlan, MOSS's own), null for the other references. */
+function planOf(reference, view) {
+  if (view.family === "moss") return mossReferencePlan(reference);
+  return usesSnapref(reference, view.family) ? snaprefPlan(reference, view.loras) : null;
+}
 
 const field = (label, control) =>
   h("div", { class: "ais-row" }, h("span", { class: "ais-label" }, label), h("span", { class: "ais-ctl" }, control));
@@ -175,11 +180,22 @@ function animaFields(reference, view) {
   ];
 }
 
+function mossFields(reference, view) {
+  const blocked = referenceBlock("moss", reference.method, view.hasRole);
+  return [
+    blocked ? h("div", { class: "ais-note" }, blocked) : null,
+    hasSecondImage(reference, view) && !styleOnly(reference, "moss") ? field("인원", characterPills(reference, view)) : null,
+    ...mossReferenceFields(reference, view, field),
+  ];
+}
+
+const FAMILY_FIELDS = Object.freeze({ anima: animaFields, moss: mossFields, krea2: (reference, view) => krea2Fields(reference.krea2, view) });
+
 function fields(state, view) {
   const { reference } = state;
   const plan = planOf(reference, view);
   const two = Boolean(plan) && twoCharacters(reference, view);
-  const onlyStyle = plan && styleOnly(reference);
+  const onlyStyle = plan && styleOnly(reference, view.family);
   const pictures = onlyStyle ? [] : two ? pairPictures(state, view, plan) :
     [imageBox(reference, view, { key: "image", node: view.image, label: plan?.path === "mix" ? "캐릭터" : "레퍼런스 이미지", clear: Boolean(plan) })];
   const extraViews = !two && !onlyStyle && plan?.path !== "mix";
@@ -191,18 +207,18 @@ function fields(state, view) {
   }
   if (plan) pictures.push(styleBlock(reference, view, plan));
   return h("div", { class: `ais-ext-body ais-ref-body${two ? " ais-ref-two" : ""}` }, h("div", { class: "ais-ref-images" }, pictures),
-    h("div", { class: "ais-ext-fields" }, view.family === "krea2" ? krea2Fields(reference.krea2, view) : animaFields(reference, view)));
+    h("div", { class: "ais-ext-fields" }, FAMILY_FIELDS[view.family](reference, view)));
 }
 
 /**
  * The card. `view`: `set(mutate, rerender)`, `hasRole(role)` (optional), `family`, `memory` (extMemory()),
- * `rerender()`, `loras` (file names), `refreshLoras()` (optional), `image`, `image2` and `image3` {url(value), upload(file) -> {name}}:
+ * `rerender()`, `loras` (file names), `mossRefs` (SnapRef Moss's), `refreshLoras()` (optional), `image`, `image2` and `image3` {url(value), upload(file) -> {name}}:
  * the picture roles' nodes, also for SnapRef's 2인 right picture (image2) and its art style pictures (image, image2, image3).
  */
 export function renderReference(state, view) {
   const { reference } = state;
   const reason = referenceBlock(view.family, reference.method, view.hasRole); // the caret still opens: the other method may run
-  const open = view.memory.open.has(CARD_KEY) && view.family !== "moss";
+  const open = view.memory.open.has(CARD_KEY);
   const flipOpen = () => {
     if (!view.memory.open.delete(CARD_KEY)) {
       view.memory.open.add(CARD_KEY);
@@ -218,7 +234,8 @@ export function renderReference(state, view) {
     view.refreshLoras?.();
   };
   const plan = planOf(reference, view);
-  const ready = plan ? plan.images[0] && plan.file : reference.image && referenceFile(state, view.family);
+  const file = plan?.file || (view.family === "moss" ? view.mossRefs?.[0] : "");
+  const ready = plan ? plan.images[0] && file : reference.image && referenceFile(state, view.family);
   const title = `레퍼런스 (${FAMILY_LABELS[view.family]})`;
   return h("div", { class: "ais-node ais-ext-group" },
     h("div", { class: "ais-nt" }, h("span", {}, "레퍼런스")),

@@ -1,4 +1,4 @@
-// Anima studio: the "레퍼런스" card's 2인 part (pack 1.23.0, SnapRef only): the 1인 / 2인 switch, the left and right
+// Anima studio: the "레퍼런스" card's 2인 part (pack 1.23.0, SnapRef only; MOSS's too since 1.32.0): the 1인 / 2인 switch, the left and right
 // pictures side by side with their descriptions, 좌우 바꾸기 and the count tag box. What a run makes of it is
 // reference_plan.js. Pure ES module: nothing runs at import.
 import { imageBox } from "./reference_image_box.js";
@@ -53,8 +53,10 @@ function side(reference, view, { side: name, key, node, label, placeholder }) {
 export function pairPictures(state, view, plan) {
   const { reference } = state;
   const size = generationSize(state);
-  const native = supportsDuo(plan?.file);
-  const advice = native ? "V3 · 인물별로 한 장씩 사용합니다. 좌우 위치는 고정되지 않습니다. 2girls 같은 인원 태그와 장면을 적으세요."
+  const moss = view.family === "moss";
+  const native = moss || supportsDuo(plan?.file);
+  const advice = moss ? "인물별로 한 장씩 사용합니다. 좌우 위치는 고정되지 않으니 인원과 각자의 자리·동작을 프롬프트에 적으세요."
+    : native ? "V3 · 인물별로 한 장씩 사용합니다. 좌우 위치는 고정되지 않습니다. 2girls 같은 인원 태그와 장면을 적으세요."
     : plan?.file ? "이전 버전은 두 그림을 나란히 붙입니다. 인물을 따로 참조하려면 V3 파일을 고르세요." : "";
   const notes = [advice, !native && size.height > size.width ? PAIR_NOTICES.portrait : "",
     plan?.emptySide ? (native ? "한 장만 넣은 경우 다른 인물의 특징을 프롬프트에 적으세요." : PAIR_NOTICES[plan.emptySide]) : "",

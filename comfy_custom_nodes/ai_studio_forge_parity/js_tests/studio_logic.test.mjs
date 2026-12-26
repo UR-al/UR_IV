@@ -761,7 +761,7 @@ test("the reference runs its family's node only", () => {
   };
   assert.deepEqual(modes("anima.safetensors"), [0, 4, 0]);
   assert.deepEqual(modes("krea2.safetensors"), [4, 0, 0]);
-  assert.deepEqual(modes("moss.safetensors"), [4, 4, 4]);
+  assert.deepEqual(modes("moss.safetensors"), [0, 4, 0]); // Anima's node, by the method snapref_moss (moss_reference.test.mjs)
   assert.deepEqual(modes("anima.safetensors", false), [4, 4, 4]);
 });
 
@@ -790,7 +790,7 @@ test("the reference nodes get their method's settings and the tab's size", () =>
   assert.deepEqual([krea2.file, krea2.grounding_px, krea2.width, krea2.height], ["QuadView_krea2_v1.safetensors", 1024, 512, 640]);
 });
 
-test("the second reference runs only on Anima's SnapRef, with its own picture", () => {
+test("the second reference runs only on a SnapRef, with its own picture", () => {
   const reference = { ...structuredClone(DEFAULT_STATE.reference), on: true, image: "ref.png", image_2: "two.png" };
   const mode = (unet, changes = {}) => stageModes(state({ unet, reference: { ...reference, ...changes } })).reference_image_2;
   assert.equal(mode("anima.safetensors"), 0);
@@ -798,7 +798,7 @@ test("the second reference runs only on Anima's SnapRef, with its own picture", 
   assert.equal(mode("anima.safetensors", { method: "ref_adapter" }), 4);
   assert.equal(mode("anima.safetensors", { on: false }), 4);
   assert.equal(mode("krea2.safetensors"), 4);
-  assert.equal(mode("moss.safetensors"), 4);
+  assert.equal(mode("moss.safetensors"), 0); // SnapRef Moss reads several too
 });
 
 test("the second picture, Fidelity and the weights reach their nodes", () => {
@@ -849,7 +849,8 @@ test("a reference run needs its image and file", () => {
   assert.equal(referenceFile({ reference: snapref }, "anima"), "s.safetensors");
   assert.equal(picks("anima.safetensors", { ...snapref, method: "ref_adapter" }), PICK_NOTICES.referenceFile); // each method has its own file
   assert.equal(picks("krea2.safetensors", snapref), PICK_NOTICES.referenceFile);
-  assert.equal(picks("moss.safetensors", reference({})), ""); // MOSS has no reference: the switch does nothing
+  assert.equal(picks("moss.safetensors", reference({})), PICK_NOTICES.referenceImage);
+  assert.equal(picks("moss.safetensors", reference({ image: "a.png" })), ""); // no file needed: the node takes the newest one
   assert.equal(missingPicks(ready({ unet: "anima.safetensors", reference: reference({}), upscale: { ...DEFAULT_STATE.upscale, model: "x" } }), "upscale"), "");
 });
 

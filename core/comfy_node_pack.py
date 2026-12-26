@@ -170,7 +170,10 @@ PACK_ID = "ai_studio_forge_parity"
 # as the alternative to the uncond skip. AIStudioMossStream gets skip_layers, slg_mode, slg_scale, slg_start, slg_end; the
 # default is the uncond skip of 22 as before. MOSS Spectrum forecasts standard SLG's pass as a branch of its own.
 # X/Y/Z axes "[MOSS] 레이어 스킵", "[MOSS] 스킵 방식", "[MOSS] SLG 세기".
-PACK_VERSION = "1.31.0"
+# 1.32.0: the studio's 레퍼런스 card runs on MOSS-Image through ArcAnima's SnapRef Moss (custom_nodes/snapref_moss 4.0+, not
+# bundled): AIStudioAnimaReference gets the method snapref_moss and the inputs mask_1..3, background and style_share.
+# AIStudioMossReferenceStream lets a SnapRef Moss node run beside the fp32 stream; the app's MOSS workspace graph uses it.
+PACK_VERSION = "1.32.0"
 OWNER_ID = "ai-studio-pro.bundled-comfy-nodes"
 OWNER_MARKER = ".aistudio-owned.json"
 

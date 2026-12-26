@@ -96,7 +96,8 @@ def build(mode, params, object_info=None):
     vae = linked(graph, "VAELoader", vae_name=asset("moss_vae", "moss_image_vae_fp32.safetensors",
                  ("moss*vae*.safetensors",), "VAELoader", "vae_name"))
     vae = apply_vae_compile(graph, vae, params, object_info)
-    if flag(params, "fp32_stream", True):
+    fp32_stream = flag(params, "fp32_stream", True)
+    if fp32_stream:
         model = linked(graph, "MOSSStreamFP32", model=model)
     model = apply_attention(graph, model, params, object_info)
 
@@ -109,6 +110,8 @@ def build(mode, params, object_info=None):
     filenames = references(params, mode)
     if filenames:
         model = _snapref(graph, params, models, model, vae, filenames, object_info)
+        if fp32_stream:  # SnapRef Moss alone would meet the stream's fp32 latent and stop on a dtype mismatch
+            model = linked(graph, "AIStudioMossReferenceStream", model=model)
 
     adapter_edit = flag(params, "use_i2i_reference") or bool(
         params.get("moss_i2i_lora") or (params.get("model_preset") or {}).get("moss_i2i_lora"))
@@ -186,7 +189,7 @@ def build(mode, params, object_info=None):
     metadata = dict(controls, **dimension_metadata(params, dims, source, mask),
                     uses_reference_image=bool(filenames), i2i_reference=adapter_edit)
     custom = ("AIStudioTextEncoderLoader", "MOSSStreamFP32", "MOSSi2iReference", "MOSSi2iTextEncode", "MOSSCaptionHelper",
-              "SnapRefMossAdvanced", "MOSSImageLayoutStudio", "MossSpectrumKSampler",
+              "SnapRefMossAdvanced", "AIStudioMossReferenceStream", "MOSSImageLayoutStudio", "MossSpectrumKSampler",
               "PathchSageAttentionKJ", "TorchCompileModelAdvanced", "TorchCompileVAE",
               "LanPaint_KSampler", "URIVClothingComposite", "GemmaMossClothingComposite")
     return workflow_result("moss_" + mode, graph.to_prompt(), [output], metadata, models=models,

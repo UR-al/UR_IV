@@ -1,4 +1,5 @@
-// Shared by the Anima reference card and the queued prompt. Pair prompt rules mirror studio_reference_pair.py.
+// Shared by the reference card and the queued prompt. Pair prompt rules mirror studio_reference_pair.py. The plan here is
+// Anima's SnapRef; MOSS's is moss_reference_plan.js, with the same pictures.
 // V3 reads one picture per character. Keep the stitched recipe for workflows that select a pre-V3 adapter.
 
 export const REFERENCE_CHARACTERS = Object.freeze(["one", "two"]); // 1인 / 2인
@@ -72,8 +73,10 @@ export function missingCountTag(prompt, leftKind, rightKind) {
 export const hasSoloTag = (prompt) => promptTags(prompt).has(SOLO_TAG);
 
 const twoCharacters = (reference) => reference.characters === "two";
-export const isMix = (reference) => ["mix", "mix_cs"].includes(reference.snapref?.mode);
-export const styleOnly = (reference) => reference.snapref?.mode === "style_only";
+/** The SnapRef mode a run of `family` has: MOSS keeps its own (pack 1.32.0). */
+const modeOf = (reference, family) => (family === "moss" ? reference.moss : reference.snapref)?.mode;
+export const isMix = (reference, family = "anima") => ["mix", "mix_cs"].includes(modeOf(reference, family));
+export const styleOnly = (reference, family = "anima") => modeOf(reference, family) === "style_only";
 
 /** The character pictures of the mode: 2인 = [left, right], 1인 = image, image_2, image_3. */
 export const characterPictures = (reference) =>
@@ -146,9 +149,12 @@ export function snaprefPlan(reference, loras) {
   return { path: "style", images: STYLE_SLOTS.map((_, index) => styles[index]?.image || ""), inputs, file, emptySide: "", fileSwapped: Boolean(file) && file !== picked };
 }
 
-/** studio_reference_pair.pair_runs: Anima's SnapRef in 2인 with at least one side's picture (one alone: the prompt still says two). */
-export const pairRuns = (reference, family) => isObject(reference) && reference.on === true && family === "anima"
-  && reference.method === "snapref" && !styleOnly(reference) && twoCharacters(reference) && Boolean(reference.image || reference.image_right);
+/** Does `family` run a SnapRef: MOSS always, Anima by its method. */
+export const usesSnapref = (reference, family) => family === "moss" || (family === "anima" && reference.method === "snapref");
+
+/** studio_reference_pair.pair_runs: a SnapRef in 2인 with at least one side's picture (one alone: the prompt still says two). */
+export const pairRuns = (reference, family) => isObject(reference) && reference.on === true && usesSnapref(reference, family)
+  && !styleOnly(reference, family) && twoCharacters(reference) && Boolean(reference.image || reference.image_right);
 
 /**
  * studio_reference_pair.with_pair: `prompt` with the pair's count tag parts it lacks (when asked for) and one clause per

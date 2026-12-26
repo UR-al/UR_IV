@@ -19,11 +19,12 @@ from .dora_infer_mode import MODE_CHOICES
 from .sam3_face_detect import model_dirs as face_model_dirs, scan_models as scan_face_models
 from .sam3_files import is_transformers_layout
 from .studio_choices_order import group_similar
+from .studio_moss_reference import moss_adapters
 from .studio_state import ATTENTION_MODES
 from .studio_wildcards import FILES as WILDCARD_FILES
 
 KINDS = ("samplers", "schedulers", "unets", "vaes", "tes", "loras", "upscalers", "sam3", "dora_modes", "controlnets", "face_models",
-         "attentions", "wildcards")
+         "attentions", "wildcards", "moss_refs")
 SAM3_PREFIX = "sam3"
 SAM3_SUFFIXES = (".pt", ".safetensors")  # what sam-extra's find_checkpoint_options accepts
 EXTRA_PATHS_FILE = "extra_model_paths.yaml"
@@ -303,4 +304,6 @@ def choices(kind: str) -> dict:
         return attention_choices()
     if kind == "wildcards":
         return {"items": WILDCARD_FILES.names()}
+    if kind == "moss_refs":  # SnapRef Moss's adapters; the first is what an empty pick runs with
+        return {"items": moss_adapters()}
     return {"items": list(MODE_CHOICES)}

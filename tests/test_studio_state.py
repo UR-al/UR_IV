@@ -167,7 +167,7 @@ class StudioStateTests(unittest.TestCase):
                          "1girl, 1other, smile, park")
         for off in ({"characters": "one"}, {"on": False}, {"method": "ref_adapter"}, {"image": "", "image_right": ""}):
             self.assertEqual(prompt(**off), "smile, park")
-        self.assertEqual(prompt(unet="moss_image.safetensors"), "smile, park")
+        self.assertEqual(prompt(unet="krea2.safetensors"), "smile, park")  # MOSS has its own (test_studio_moss_reference)
         self.assertEqual(prompt({"left_text": "", "right_text": ""}), "smile, park")
         self.assertEqual(prompt(image=""), f"{sides}, smile, park")  # one side still runs (as a single picture)
 

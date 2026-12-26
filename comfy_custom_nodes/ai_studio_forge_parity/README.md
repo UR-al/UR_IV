@@ -94,8 +94,11 @@ inspector recognises them.
 - `AIStudioInpaintDetailer` (Anima studio: `ForgeNeoSAM3Detailer` for the mask editor's mask, with `mask_blur`, `batch_size` and
   `tell_empty_mask`)
 - `AIStudioMossStream`, `AIStudioAnimaReference`, `AIStudioKrea2Reference` (Anima studio: thin nodes over the optional
-  ComfyUI-MOSS-Toolkit, SnapRef, ComfyUI-Anima-Ref-Adapter and comfyui-krea2edit packs; bypassed unless the panel uses them.
+  ComfyUI-MOSS-Toolkit, SnapRef, SnapRef Moss, ComfyUI-Anima-Ref-Adapter and comfyui-krea2edit packs; bypassed unless the
+  panel uses them. `AIStudioAnimaReference` is MOSS-Image's reference too, see "1.32.0 changes".
   `AIStudioMossStream` also carries MOSS-Image's layer skip, which needs no other pack; see "1.20.0 changes")
+- `AIStudioMossReferenceStream` (MODEL -> MODEL, pack 1.32.0+: right after a SnapRef Moss node, so its read works beside the
+  fp32 stream; the app's MOSS workspace graph (`core/comfy_workflows/families/moss.py`) puts it there)
 - `AIStudioLoraControl`, `AIStudioCFGSchedule`, `AIStudioWordEmphasis` (Anima studio, 1.17.0: LoRA Base 먼저 / 교차 어텐션 제외,
   a CFG per step and cross-attention emphasis of listed words; see "1.17.0 changes")
 
@@ -109,6 +112,29 @@ When the app generates from an ANIMA custom workflow it keeps
 model chain as they are (they already handle the 28/40/52-block layouts) and
 remaps only a core `LoraLoader` to `ForgeNeoAnimaLoraLoader`. Other LoRA nodes
 (including core `LoraLoaderModelOnly`) are rejected before queueing.
+
+## 1.32.0 changes
+
+- **MOSS 레퍼런스** (스튜디오 확장기능 묶음의 레퍼런스 카드). 지금까지 MOSS 에서는 카드가 잠겨 있었다. ArcAnima 의
+  [SnapRef Moss](https://github.com/ArcAnima/SnapRef) 노드(`custom_nodes/snapref_moss`, 4.0 이상)와
+  `models/snapref_moss` 의 가중치를 쓴다. 노드와 가중치는 팩에 들어 있지 않다.
+  - 그림 칸은 Anima 와 같이 쓴다: 같은 캐릭터 최대 3장, 2인이면 한 사람에 한 장, 그림체 최대 3장(Mix 는 2장, 2인 Mix 는 1장).
+  - 모드: 캐릭터만(기본), 캐릭터+그림체, 그림체만, Mix. 모드 이름을 항상 노드에 적어 보낸다. 노드의 `Auto` 는 v4 파일을
+    그림체로 읽어서 인물이 사라진다.
+  - 세기·비중·충실도·그림체 비율은 Anima 와 따로 저장하고 눈금도 다르다(직선, 1 = 학습값). 그림이 한 장이면 비중 칸은 없고
+    세기만 듣는다. 파일을 고르지 않으면 목록 맨 앞(가장 새 버전, FP8 보다 원본 먼저)을 쓴다.
+  - 배경: 자동은 캐릭터 그림에서 인물만 읽는다. 투명 PNG 는 투명한 곳을 뺀다. 그 밖의 그림은 SnapRef Moss 가 isnetis 로 배경을
+    빼는데, 모델 파일(약 170MB)이 없으면 처음 쓸 때 Hugging Face 에서 받는다. `그대로` 면 받지 않고 배경까지 읽는다.
+  - 2인은 Anima 처럼 인원 태그와 각자의 설명을 프롬프트 앞에 넣는다. 좌우 위치는 고정되지 않는다.
+  - fp32 stream 과 같이 쓸 수 있다. SnapRef Moss 만 이어 붙이면 stream 의 fp32 잠재와 bf16 어텐션이 부딪혀
+    `Expected query, key, and value to have the same dtype` 로 멈춘다. `studio_moss_reference.read_in_compute_dtype` 이
+    SnapRef Moss 의 계산만 모델의 dtype 으로 돌리고 stream 은 fp32 그대로 둔다. 노드 원본은 고치지 않는다.
+  - 앱의 MOSS 레퍼런스 생성도 두 노드를 바로 이어서 같은 오류로 멈췄다. 새 노드 `AIStudioMossReferenceStream` 을 SnapRef Moss
+    뒤에 넣어 고쳤다(FP32 Stream 과 레퍼런스를 같이 쓸 때만). 직접 만든 워크플로에도 쓸 수 있다.
+  - 레이어 스킵과 표준 SLG 도 같이 쓸 수 있다.
+  - 노드: `AIStudioAnimaReference` 의 `method` 에 `snapref_moss`, 뒤쪽 선택 입력에 `mask_1`~`mask_3`, `background`,
+    `style_share` 가 붙었다. 그래프의 같은 노드를 쓰므로 전에 열어 둔 워크플로에서도 된다(투명도 연결은 실행할 때 넣는다).
+  - 그림체나 2인에 필요한 부분이 없는 파일(v1 등), 모드가 없는 옛 노드, 비중이 모두 0 인 경우는 한국어로 알리고 멈춘다.
 
 ## 1.31.0 changes
 

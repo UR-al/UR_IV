@@ -4,10 +4,11 @@
 // studio_infotext.py's text; js_tests/fixtures/studio_logic_golden.json pins both sides.
 import { EXT_DEFAULTS, EXT_ROLES, extCnsInputs, extInputs, extModes, extNeedsSam3Mask, normalizeExt, sam3MaskOnly, sam3PassInputs } from "./studio_ext.js";
 import { postDefaults, postInputs } from "./studio_post.js";
-import { DEFAULT_PAIR, REFERENCE_CHARACTERS, STYLE_SLOTS, isLegacySnapref, normalizePair, snaprefPlan, supportsStyle, withPair } from "./reference_plan.js";
+import { DEFAULT_PAIR, REFERENCE_CHARACTERS, STYLE_SLOTS, isLegacySnapref, normalizePair, snaprefPlan, supportsStyle, usesSnapref, withPair } from "./reference_plan.js";
 import { ROLES } from "./studio_roles.js";
 import { CAMERA_DEFAULT, cameraLora, normalizeCamera, withCamera } from "./camera_plan.js";
 import { LORA_MIX_DEFAULT, effectiveMixBlock, effectiveMixGroup, effectiveMixSteps, effectiveMixWeight, loraMixDoraInputs, loraMixNodeInputs, normalizeLoraMix } from "./lora_mix_plan.js";
+import { MOSS_BACKGROUNDS, MOSS_REFERENCE_DEFAULT, MOSS_REFERENCE_MODES, linkReferenceMasks, mossReferencePlan } from "./moss_reference_plan.js";
 import { MOSS_SLG_DEFAULT, mossSlgInputs, normalizeMossSlg } from "./moss_slg_plan.js";
 import { ROUTED_DEFAULT, cardRunsFor, normalizeRouted, packedTriggers, routedLoraTag, routedPlan, runOf, withPackedTriggers, withoutCardRunTags } from "./routed_plan.js";
 
@@ -128,6 +129,7 @@ export const DEFAULT_STATE = deepFreeze({
     snapref: { file: "", mode: "cs", strength: 0.0, fidelity: 1.0, weight_1: 1.0, weight_2: 1.0, weight_3: 1.0, multi_layout: REFERENCE_LAYOUTS[0], guidance_on: true, guidance: 4.5, correction: "apg", ref_end: 1.0, caption: "" },
     ref_adapter: { file: "", strength: 1.0, guidance: 4.5, correction: "apg", ref_end: 1.0 },
     krea2: { file: "", strength: 1.0, grounding_px: 768, boost: 1.0, position: KREA2_POSITIONS[0] },
+    moss: MOSS_REFERENCE_DEFAULT, // pack 1.32.0, SnapRef Moss: linear numbers, 1 = as trained
   },
   camera: CAMERA_DEFAULT, // pack 1.27.0 camera card (camera_plan.js): off by default, an older panel runs as it did
   routed: ROUTED_DEFAULT, // pack 1.28.0 Routed LoRA card (routed_plan.js): off by default
@@ -170,6 +172,24 @@ function floatIn(value, fallback, lo, hi) {
 const known = (value, defaults) => Object.fromEntries(Object.keys(defaults).filter((key) => key in value).map((key) => [key, value[key]]));
 const PICTURE_KEYS = ["image", "image_2", "image_3", "image_right", ...STYLE_SLOTS.map((slot) => `style_image_${slot}`)];
 
+/** studio_state._reference's `moss` section, the whole of it. */
+function normalizeMossReference(raw) {
+  const value = isObject(raw) ? raw : {};
+  const defaults = MOSS_REFERENCE_DEFAULT;
+  const number = (key, high) => floatIn(value[key], defaults[key], 0, high);
+  return {
+    file: typeof value.file === "string" ? value.file : defaults.file,
+    mode: MOSS_REFERENCE_MODES.includes(value.mode) ? value.mode : defaults.mode,
+    strength: number("strength", 2),
+    fidelity: number("fidelity", 1),
+    weight_1: number("weight_1", 2),
+    weight_2: number("weight_2", 2),
+    weight_3: number("weight_3", 2),
+    style_share: number("style_share", 1),
+    background: MOSS_BACKGROUNDS.includes(value.background) ? value.background : defaults.background,
+  };
+}
+
 /**
  * studio_state._reference for the keys a run's plan reads (pack 1.23.0 review): unknown keys dropped, picture names
  * strings only, art style weights 0..2, and only panel modes ("style" is a run-only value).
@@ -187,6 +207,7 @@ function normalizeReference(raw) {
   }
   if (!PANEL_REFERENCE_MODES.includes(out.snapref.mode)) out.snapref.mode = defaults.snapref.mode;
   out.pair = normalizePair(value.pair);
+  out.moss = normalizeMossReference(value.moss);
   return out;
 }
 
@@ -400,17 +421,17 @@ export function defaultModel(kind, items, families, family = "anima") {
   return "";
 }
 
-/** The adapter or edit-LoRA file a reference run of `family` reads, "" where the family has no reference. */
+/** The adapter or edit-LoRA file a reference run of `family` reads. */
 export function referenceFile(state, family) {
   const { reference } = state;
-  if (family === "krea2") return reference.krea2.file;
-  return family === "anima" ? reference[reference.method].file : "";
+  return reference[family === "anima" ? reference.method : family].file;
 }
 
-const referenceRuns = (s, family) => s.reference.on && family !== "moss";
-
-/** Anima's SnapRef reads reference_plan.snaprefPlan (1인 / 2인 / art style); null for every other reference. */
-const snaprefRun = (s, family, loras) => (family === "anima" && s.reference.method === "snapref" ? snaprefPlan(s.reference, loras) : null);
+/** A SnapRef run's plan (1인 / 2인 / art style): Anima's reference_plan.snaprefPlan, MOSS's own; null for the other references. */
+function snaprefRun(s, family, loras) {
+  if (family === "moss") return mossReferencePlan(s.reference);
+  return usesSnapref(s.reference, family) ? snaprefPlan(s.reference, loras) : null;
+}
 
 /** The guidance suite when its row is on, else null. */
 const guidanceOn = (s) => (s.ext.guidance.on ? s.ext.guidance : null);
@@ -442,6 +463,7 @@ export const PICK_NOTICES = Object.freeze({
   referenceMixDuo: "2인 Mix에는 SnapRef V3 파일이 필요합니다.",
   referenceMixWeight: "연결된 캐릭터나 그림체 중 하나 이상의 세기를 0보다 높이세요.",
   referenceStyleWeight: "그림체 세기가 모두 0: 하나 이상 0 보다 크게",
+  referenceWeight: "레퍼런스 그림의 비중이 모두 0: 하나 이상 0 보다 크게",
   snaprefPag: "SnapRef 는 PAG 와 같이 못 씀: Ref Adapter 로 바꾸거나 PAG 끄기",
 });
 
@@ -462,6 +484,13 @@ export function missingSam3Picks(state, action = null) {
   return detailer && !sam3MaskOnly(s) && s.sam3.cn_enable && !s.sam3.cn_model ? PICK_NOTICES.controlnet : "";
 }
 
+/** What a MOSS reference run lacks, else "". No file pick is needed: the node takes the newest adapter, or says there is none. */
+function missingMossReference(plan) {
+  if (!plan.images[0]) return PICK_NOTICES.referenceImage;
+  if (plan.hasWeight) return "";
+  return plan.path === "style" ? PICK_NOTICES.referenceStyleWeight : PICK_NOTICES.referenceWeight;
+}
+
 /**
  * Why a run of `state` must not start (an empty pick would run the loader's first file), else "". `action` is a
  * gallery post-processing run ("upscale" needs only the upscale model), null for a generation. `sam3: false` leaves the
@@ -477,8 +506,9 @@ export function missingPicks(state, action = null, { sam3 = true, loras } = {}) 
   const sam3Pick = sam3 ? missingSam3Picks(s, action) : "";
   if (sam3Pick) return sam3Pick;
   const family = modelFamily(s.unet);
-  if (draws && referenceRuns(s, family)) {
+  if (draws && s.reference.on) {
     const plan = snaprefRun(s, family, loras);
+    if (family === "moss") return missingMossReference(plan);
     if (!(plan ? plan.images[0] : s.reference.image)) return PICK_NOTICES.referenceImage;
     if (plan?.path === "style" && !plan.file) return PICK_NOTICES.referenceStyleFile;
     if (plan?.path === "style" && plan.images.every((image, index) => !image || !(plan.inputs[`weight_${index + 1}`] > 0))) {
@@ -769,7 +799,7 @@ function mainInputs(s, options) {
     reference_image: { image: choice(pictures[0]) },
     reference_image_2: { image: choice(pictures[1]) },
     reference_image_3: { image: choice(pictures[2]) },
-    anima_ref: { ...animaRefInputs(s.reference), ...plan?.inputs },
+    anima_ref: { ...(family === "moss" ? {} : animaRefInputs(s.reference)), ...plan?.inputs }, // Anima's, and MOSS's by its method
     krea2_ref: { ...s.reference.krea2, width: size.width, height: size.height, ...encode },
     latent: {
       mode: !isI2i ? "txt2img" : s.i2i_mode === "inpaint" ? "inpaint" : "img2img",
@@ -837,6 +867,7 @@ export function applyStateToPrompt(apiPrompt, roleIds, state, options = {}) {
   const s = prepared(state, options.rng);
   const out = structuredClone(apiPrompt);
   writeRoles(out, roleIds, mainInputs(s, options));
+  linkReferenceMasks(out, roleIds.anima_ref);
   if (sam3MaskRuns(s)) relink(out, roleIds.sam3_detailer, roleIds.sam3_mask, MASK_OVERLAY_SLOT);
   return out;
 }
@@ -856,12 +887,12 @@ export function stageModes(state, postAction = null, options = {}) {
   if (family !== "moss" || (!s.moss_stream && !layerSkipOn(s))) bypass.add("moss_stream"); // one node carries both MOSS switches
   // LoRA step ranges resolve in the LoRA control node (it hands every later pass the LoRAs that reach the end)
   if (!effectiveLoraBase(s) && effectiveCrossAttn(s) === CROSS_ATTN_MODES[0] && !loraStepRanges(s)) bypass.add("lora_ctl");
-  const reference = referenceRuns(s, family);
+  const reference = s.reference.on;
   const plan = reference ? snaprefRun(s, family, options.loras) : null; // only SnapRef reads a second or third picture
   if (!reference) bypass.add("reference_image");
   if (!plan?.images[1]) bypass.add("reference_image_2");
   if (!plan?.images[2]) bypass.add("reference_image_3");
-  if (!reference || family !== "anima") bypass.add("anima_ref");
+  if (!reference || family === "krea2") bypass.add("anima_ref"); // Anima's and MOSS's
   if (!reference || family !== "krea2") bypass.add("krea2_ref");
   if (s.tab === "t2i") bypass.add("i2i_image");
   if (postAction || !inpaintByDetailer(s)) bypass.add("inpaint_detailer");
@@ -918,6 +949,7 @@ export function postPrompt(apiPrompt, roleIds, record, action, currentState = re
   const s = prepared(postRunState(record, currentState, action), options.rng);
   const out = structuredClone(apiPrompt);
   writeRoles(out, roleIds, mainInputs(s, { ...options, postAction: action }));
+  linkReferenceMasks(out, roleIds.anima_ref);
   writeRoles(out, roleIds, {
     post_image: { image },
     post_upscale: upscaleInputs(s, action === "upscale"),

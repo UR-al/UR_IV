@@ -1044,10 +1044,8 @@ test("Anima reference files split into base originals and 2.9B conversions, the 
   ]);
 });
 
-test("a reference runs on Anima and Krea2, MOSS has none", () => {
-  assert.equal(referenceBlock("anima", "snapref", null), "");
-  assert.equal(referenceBlock("krea2", "snapref", null), "");
-  assert.match(referenceBlock("moss", "snapref", null), /MOSS/);
+test("a reference runs on every family", () => {
+  for (const family of ["anima", "krea2", "moss"]) assert.equal(referenceBlock(family, "snapref", null), "");
 });
 
 function pressQuadviewTrigger(changes) {

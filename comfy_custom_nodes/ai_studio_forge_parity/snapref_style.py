@@ -17,9 +17,8 @@ SIDE_STEP = 16  # SnapRef rounds a reference's sides down to this
 BRANCH_MODES = ("style", "duo")  # char_duo uses the char embedding and the duo branches
 
 
-def adapter_modes(path) -> tuple | None:
-    """The modes an adapter file lists, or None when its header cannot be read or carries no SnapRef metadata. A
-    SnapRef metadata block without ``modes`` is a cs-only adapter (as SnapRef reads it)."""
+def adapter_info(path) -> dict | None:
+    """The SnapRef metadata block of an adapter file's header, or None when it cannot be read or has none."""
     try:
         with open(path, "rb") as handle:
             head = handle.read(8)
@@ -33,7 +32,14 @@ def adapter_modes(path) -> tuple | None:
         info = json.loads(text) if text else None
     except (OSError, TypeError, ValueError, struct.error):
         return None
-    if not isinstance(info, dict):
+    return info if isinstance(info, dict) else None
+
+
+def adapter_modes(path) -> tuple | None:
+    """The modes an adapter file lists, or None when its header cannot be read or carries no SnapRef metadata. A
+    SnapRef metadata block without ``modes`` is a cs-only adapter (as SnapRef reads it)."""
+    info = adapter_info(path)
+    if info is None:
         return None
     modes = info.get("modes", ["cs"])
     return tuple(str(mode) for mode in modes) if isinstance(modes, list) else None

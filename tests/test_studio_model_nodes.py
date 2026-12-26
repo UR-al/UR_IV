@@ -541,7 +541,8 @@ class AnimaReferenceTests(unittest.TestCase):
         self.assertEqual(spec["optional"]["weight_3"][0], "FLOAT")
         self.assertEqual(list(spec["optional"]["multi_layout"][0]), ["separate", "stitch"])
         # new inputs go after the old ones, so a saved workflow's widget values keep their places
-        self.assertEqual(list(spec["optional"])[-4:], ["image_3", "weight_3", "multi_layout", "two_characters"])
+        names = list(spec["optional"])
+        self.assertEqual(names[names.index("fidelity") + 1:][:4], ["image_3", "weight_3", "multi_layout", "two_characters"])
 
     def test_snapref_hands_its_node_the_layouts_it_maps_itself(self):
         _, calls = self._apply("snapref", remap={"sub/ref.safetensors": "sub/ref__40b.safetensors"},
@@ -632,7 +633,7 @@ class AnimaReferenceTests(unittest.TestCase):
 
     def test_v3_two_characters_reaches_snapref_as_separate_images_and_requires_duo(self):
         options = nodes.AIStudioAnimaReference.INPUT_TYPES()["optional"]
-        self.assertEqual(list(options)[-1], "two_characters")
+        self.assertEqual(list(options)[list(options).index("multi_layout") + 1], "two_characters")
         self.assertFalse(options["two_characters"][1]["default"])
         values = {**self.values, "two_characters": True, "image_2": "second", "multi_layout": "stitch"}
         for mode in ("cs", "char"):

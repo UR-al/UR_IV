@@ -16,7 +16,7 @@ import { BOX_LABELS, BOX_SWITCHES, CROSS_ATTN_MODES, DORA_MODES, INPAINT_FILLS, 
 import { pulledState } from "./studio_settings.js";
 import { autoGrow, card, guardCanvasKeys, h, numberBox, optionItems, pill, row, select } from "./studio_dom.js";
 
-const CHOICE_KINDS = ["unets", "tes", "vaes", "samplers", "schedulers", "loras", "upscalers", "sam3", "controlnets", "face_models", "attentions", "wildcards"];
+const CHOICE_KINDS = ["unets", "tes", "vaes", "samplers", "schedulers", "loras", "upscalers", "sam3", "controlnets", "face_models", "attentions", "wildcards", "moss_refs"];
 // Model picks filled with an Anima default when their list arrives empty-handed (an empty pick would run the
 // loader's first file; the run controller refuses a run while one is still empty).
 const MODEL_KEYS = { unets: "unet", tes: "te", vaes: "vae" };
@@ -166,11 +166,16 @@ export class PanelView {
 
   /** The LoRA list without its cache: an adapter file may have arrived since. */
   refreshLoras() {
-    return Promise.resolve(this.ctx.choices("loras", true)).then((data) => {
+    return this.refreshFiles("loras");
+  }
+
+  /** One file list (a CHOICE_KINDS name) without its cache. */
+  refreshFiles(kind) {
+    return Promise.resolve(this.ctx.choices(kind, true)).then((data) => {
       const items = data?.items || [];
-      if (!items.length && this.choices.loras?.length) return; // a failed request answers []: keep the list we have
-      if (JSON.stringify(items) === JSON.stringify(this.choices.loras)) return;
-      this.choices.loras = items;
+      if (!items.length && this.choices[kind]?.length) return; // a failed request answers []: keep the list we have
+      if (JSON.stringify(items) === JSON.stringify(this.choices[kind])) return;
+      this.choices[kind] = items;
       this.scheduleRender();
     });
   }
@@ -638,7 +643,8 @@ export class PanelView {
         memory: this.extMemory,
         rerender: () => this.scheduleRender(),
         loras: this.choices.loras || [],
-        refreshLoras: () => this.refreshLoras(),
+        mossRefs: this.choices.moss_refs || [],
+        refreshLoras: () => this.refreshFiles(this.family === "moss" ? "moss_refs" : "loras"),
         image: this.ctx.reference,
         image2: this.ctx.reference2,
         image3: this.ctx.reference3,

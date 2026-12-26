@@ -1,4 +1,4 @@
-"""Studio nodes over optional third-party packs: MOSS-Image's fp32 stream, Anima's two references, Krea2's reference.
+"""Studio nodes over optional third-party packs: MOSS-Image's fp32 stream, the references of Anima (two), MOSS and Krea2.
 
 The packs stay separate installs with their own licences and updates, and their weights are never bundled. A node here
 only dispatches: a missing pack stops the run that needed it with ``compat.MissingComfyProvider``'s message, and the
@@ -20,6 +20,8 @@ from .moss_lora_layout import is_moss_model
 from .reference_layout import adapter_for_model
 from .snapref_style import BRANCH_MODES as SNAPREF_BRANCH_MODES, adapter_modes, balance_images, mode_error
 from .studio_nodes import scheduled_encode
+from .studio_moss_reference import (MOSS_BACKGROUNDS, MOSS_REFERENCE_DEFAULT, MOSS_REFERENCE_METHOD, moss_reference,
+                                    read_in_compute_dtype)
 from .studio_moss_slg import (MOSS_SKIP_LAYER, MOSS_SLG_DEFAULT, MOSS_SLG_MODES, MOSS_SLG_SCALE_MAX, SLG_PASS_KEY, layers_text,
                               parse_layers)
 from .studio_state import (ATTENTION_MODES, KREA2_POSITIONS, REFERENCE_CORRECTIONS, REFERENCE_LAYOUTS,
@@ -408,7 +410,9 @@ def _check_snapref_weights(weights) -> None:
 
 
 class AIStudioAnimaReference:
-    """One Anima reference: SnapRef or ElectronGirl's Anima Ref Adapter, picked by ``method``."""
+    """One Anima reference: SnapRef or ElectronGirl's Anima Ref Adapter, picked by ``method``. On MOSS-Image the panel
+    writes the method ``snapref_moss`` (pack 1.32.0, ``studio_moss_reference``): the same place in the graph, so a
+    workflow opened before it needs no new node."""
 
     @classmethod
     def INPUT_TYPES(cls):
@@ -417,7 +421,7 @@ class AIStudioAnimaReference:
             "clip": ("CLIP",),
             "vae": ("VAE",),
             "image": ("IMAGE",),
-            "method": (list(REFERENCE_METHODS),),
+            "method": ([*REFERENCE_METHODS, MOSS_REFERENCE_METHOD],),
             "file": ("STRING", {"default": "", "tooltip": "the adapter's file in the LoRA folders"}),
             "mode": (list(REFERENCE_MODES), {"tooltip": "SnapRef: cs = character and style, char = character only, "
                                                         "style = art style only. Mix: character(s) first, then style. "
@@ -443,16 +447,29 @@ class AIStudioAnimaReference:
                                                                   "(sharper, slower); stitch = side by side in one picture"}),
             "two_characters": ("BOOLEAN", {"default": False, "tooltip": "SnapRef V3: one image per character. "
                                                                          "With one image, describe the other person in the prompt."}),
+            # SnapRef Moss (1.32.0): what LoadImage says is transparent, per picture
+            **{f"mask_{slot}": ("MASK", {"tooltip": f"SnapRef Moss: the transparent part of picture {slot}, not read"})
+               for slot in (1, 2, 3)},
+            "background": (list(MOSS_BACKGROUNDS), {"tooltip": "SnapRef Moss, character pictures: auto = the person only where "
+                                                               "it can be cut out, remove = stop when it cannot, keep = whole"}),
+            "style_share": ("FLOAT", {"default": MOSS_REFERENCE_DEFAULT["style_share"], "min": 0.0, "max": 1.0, "step": 0.05,
+                                      "tooltip": "SnapRef Moss, character and style together: 0 = character, 1 = style"}),
         }}
 
     RETURN_TYPES = ("MODEL",)
     FUNCTION = "apply"
     CATEGORY = CATEGORY
-    DESCRIPTION = "Character / style reference for Anima through SnapRef or Anima Ref Adapter."
+    DESCRIPTION = "Character / style reference for Anima (SnapRef or Anima Ref Adapter) and MOSS-Image (SnapRef Moss)."
 
     def apply(self, model, clip, vae, image, method, file, mode, strength, guidance_on, guidance, correction, ref_end,
               megapixels, caption, image_2=None, weight_1=1.0, weight_2=1.0, fidelity=1.0, image_3=None, weight_3=1.0,
-              multi_layout=REFERENCE_LAYOUTS[0], two_characters=False):
+              multi_layout=REFERENCE_LAYOUTS[0], two_characters=False, mask_1=None, mask_2=None, mask_3=None,
+              background=MOSS_REFERENCE_DEFAULT["background"], style_share=MOSS_REFERENCE_DEFAULT["style_share"]):
+        if method == MOSS_REFERENCE_METHOD:
+            return (moss_reference(
+                model, vae, file, mode, (image, image_2, image_3), (mask_1, mask_2, mask_3), (weight_1, weight_2, weight_3),
+                strength=strength, fidelity=fidelity, background=background, style_share=style_share,
+                two_characters=two_characters),)
         if not file:
             raise ValueError("레퍼런스 파일이 비어 있음")
         file = adapter_for_model(model, file, native=_snapref_native_layouts() if method == "snapref" else frozenset())
@@ -514,6 +531,24 @@ class AIStudioAnimaReference:
             patched = patched.clone()
             patched.model_options["transformer_options"][ASYM_REFERENCE_KEY] = True  # read by the guidance suite
         return (patched,)
+
+
+class AIStudioMossReferenceStream:
+    """For a graph with its own SnapRef Moss node: right after it, the read runs beside the fp32 stream (the app's MOSS
+    workspace graph). ``AIStudioAnimaReference`` does the same for the studio's."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {"model": ("MODEL",)}}
+
+    RETURN_TYPES = ("MODEL",)
+    FUNCTION = "patch"
+    CATEGORY = CATEGORY
+    DESCRIPTION = ("Put it after a SnapRef Moss node when MOSS-Image fp32 Stream is on: it keeps the reference in the "
+                   "model's own dtype. Without it the run stops on a query / key dtype mismatch.")
+
+    def patch(self, model):
+        return (read_in_compute_dtype(model),)
 
 
 class AIStudioKrea2Reference:
@@ -586,6 +621,7 @@ NODE_CLASS_MAPPINGS = {
     "AIStudioAttention": AIStudioAttention,
     "AIStudioMossStream": AIStudioMossStream,
     "AIStudioAnimaReference": AIStudioAnimaReference,
+    "AIStudioMossReferenceStream": AIStudioMossReferenceStream,
     "AIStudioKrea2Reference": AIStudioKrea2Reference,
 }
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -593,5 +629,6 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "AIStudioAttention": "AI Studio Attention",
     "AIStudioMossStream": "AI Studio MOSS fp32 Stream",
     "AIStudioAnimaReference": "AI Studio Anima Reference",
+    "AIStudioMossReferenceStream": "AI Studio MOSS Reference + fp32 Stream",
     "AIStudioKrea2Reference": "AI Studio Krea2 Reference",
 }
