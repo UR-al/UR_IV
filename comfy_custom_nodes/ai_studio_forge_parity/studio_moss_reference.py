@@ -93,26 +93,50 @@ def moss_reference(model, vae, file, mode, images, masks, weights, *, strength, 
         # as in the node's own panel; without them it only counts against the other pictures
         "mix_roles": ",".join(roles), **pictures,
     })[0]
-    return read_in_compute_dtype(patched)
+    return guard_moss_read(patched)
 
 
-def read_in_compute_dtype(model):
-    """A clone whose SnapRef Moss read runs in the blocks' own dtype; a MODEL it left alone (strength 0) as it is.
+def _plain_blocks(dit) -> dict:
+    """Puts the blocks behind torch.compile's modules back into ``dit.layers``; ``{index: compiled module}``."""
+    compiled = {}
+    for index, layer in enumerate(dit.layers):
+        block = getattr(layer, "_modules", {}).get("_orig_mod")
+        if block is not None:
+            compiled[index] = layer
+            dit.layers[index] = block
+    return compiled
+
+
+def guard_moss_read(model):
+    """A clone whose SnapRef Moss read runs beside the fp32 stream and torch.compile; a MODEL it left alone (strength 0) as
+    it is. The node itself stays as its author wrote it: two wrappers go around its own.
 
     The fp32 stream (``AIStudioMossStream``) gives the DiT an fp32 latent and casts what the blocks attend with back to
     the compute dtype. SnapRef Moss keeps its pictures' keys and values in the latent's dtype, so its attention met bf16
     queries with fp32 keys and stopped. Around its wrapper the latent is therefore a compute-dtype copy, which it only
     asks for shape, device and dtype; the DiT gets the fp32 one. That is also how the toolkit treats a separate
     reference: from a stream in the compute dtype. Without the stream both dtypes are the same and nothing is done.
+
+    torch.compile's wrapper (core's and KJNodes') puts compiled modules into ``dm.layers`` for each call. SnapRef Moss
+    patched those as if they were blocks: the run stopped ("missing the required forward function"), and as the compiled
+    module hands attributes on to its block, every later run of the model recursed. A call of a reference run therefore
+    gets the plain blocks (1.32.1): it runs without the compile speed-up, the runs without a reference keep it.
     """
     if READ_KEY not in (getattr(model, "wrappers", None) or {}).get(DIFFUSION_MODEL_WRAPPERS, {}):
         return model
     compute = model.model.get_dtype_inference()
 
     def enter(executor, x, timestep, context, transformer_options={}, **kwargs):
-        if x.dtype == compute:
+        if x.dtype != compute:
+            transformer_options = {**transformer_options, STREAM_KEY: x}
+            x = x.to(compute)
+        dit = executor.class_obj
+        compiled = _plain_blocks(dit)
+        try:
             return executor(x, timestep, context, transformer_options, **kwargs)
-        return executor(x.to(compute), timestep, context, {**transformer_options, STREAM_KEY: x}, **kwargs)
+        finally:
+            for index, layer in compiled.items():
+                dit.layers[index] = layer
 
     def leave(executor, x, timestep, context, transformer_options={}, **kwargs):
         if STREAM_KEY not in transformer_options:

@@ -153,7 +153,7 @@ xformers > PyTorch 순, 실행 옵션으로 정함). 위 비교의 ComfyUI는 Sa
   노드의 `method=snapref_moss` 다. 모드 이름을 항상 보내고(`Auto` 는 v4 를 그림체로 읽는다), Mix 는 `mix_roles` 로 캐릭터를 앞에,
   그림체를 뒤에 둔다. 비중은 그림마다 절대값으로 듣게 보낸다(노드 자체 패널과 같다). fp32 stream 을 켜면 SnapRef Moss 의 계산만
   모델의 dtype(bf16)으로 돌린다: 그러지 않으면 어텐션이 dtype 오류로 멈춘다. SnapRef Moss 노드를 따로 두는 그래프(앱의 MOSS
-  워크플로)는 그 뒤에 `AIStudioMossReferenceStream` 을 둔다.
+  워크플로)는 그 뒤에 `AIStudioMossReferenceStream` 을 둔다. torch.compile 이 있어도 레퍼런스 실행은 컴파일하지 않은 블록으로 돈다(1.32.1).
 - Krea2 레퍼런스: comfyui-krea2edit 노드 + 편집 LoRA(identity, general, QuadView 등).
 
 ## 결과 쪽 도구 (1.12.0)

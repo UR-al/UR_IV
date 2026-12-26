@@ -580,9 +580,9 @@ class FamilyContractsTests(unittest.TestCase):
         offline = one(build("moss", "reference", reference_images=["id.jpg"]).workflow, "SnapRefMossAdvanced")[1]
         self.assertEqual((offline["adapter"], offline["mode"]), (v4, "Character"))
 
-    def test_moss_reference_beside_the_fp32_stream_reads_in_the_models_dtype(self):
-        """The stream's fp32 latent and SnapRef Moss's attention stopped a run on a dtype mismatch: the pack's node after
-        SnapRef Moss (1.32.0) keeps the read in the model's dtype. It is only needed where both are in the graph."""
+    def test_moss_reference_is_followed_by_the_packs_guard(self):
+        """SnapRef Moss stopped a run beside the fp32 stream (dtype mismatch) and beside torch.compile (it patched the
+        compiled blocks): the pack's node after it takes care of both (1.32.0, 1.32.1)."""
         bridge = "AIStudioMossReferenceStream"
         result = build("moss", "reference", reference_images=FOUR_IMAGES)
         graph = result.workflow
@@ -591,7 +591,7 @@ class FamilyContractsTests(unittest.TestCase):
         self.assertIn(one(graph, "MOSSStreamFP32")[0], ancestors(graph, key))
         self.assertIn(key, ancestors(graph, one(graph, "KSampler")[0]))
         self.assertIn(bridge, result.required_node_types)
-        self.assertFalse(nodes(build("moss", "reference", reference_images=["id.jpg"], fp32_stream=False).workflow, bridge))
+        self.assertTrue(nodes(build("moss", "reference", reference_images=["id.jpg"], fp32_stream=False).workflow, bridge))
         self.assertFalse(nodes(build("moss").workflow, bridge))
 
     def test_moss_works_without_optional_caption_helper_and_uses_aistudio_te_loader(self):

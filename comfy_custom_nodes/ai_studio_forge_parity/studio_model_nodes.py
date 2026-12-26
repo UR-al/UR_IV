@@ -20,8 +20,8 @@ from .moss_lora_layout import is_moss_model
 from .reference_layout import adapter_for_model
 from .snapref_style import BRANCH_MODES as SNAPREF_BRANCH_MODES, adapter_modes, balance_images, mode_error
 from .studio_nodes import scheduled_encode
-from .studio_moss_reference import (MOSS_BACKGROUNDS, MOSS_REFERENCE_DEFAULT, MOSS_REFERENCE_METHOD, moss_reference,
-                                    read_in_compute_dtype)
+from .studio_moss_reference import (MOSS_BACKGROUNDS, MOSS_REFERENCE_DEFAULT, MOSS_REFERENCE_METHOD, guard_moss_read,
+                                    moss_reference)
 from .studio_moss_slg import (MOSS_SKIP_LAYER, MOSS_SLG_DEFAULT, MOSS_SLG_MODES, MOSS_SLG_SCALE_MAX, SLG_PASS_KEY, layers_text,
                               parse_layers)
 from .studio_state import (ATTENTION_MODES, KREA2_POSITIONS, REFERENCE_CORRECTIONS, REFERENCE_LAYOUTS,
@@ -534,8 +534,8 @@ class AIStudioAnimaReference:
 
 
 class AIStudioMossReferenceStream:
-    """For a graph with its own SnapRef Moss node: right after it, the read runs beside the fp32 stream (the app's MOSS
-    workspace graph). ``AIStudioAnimaReference`` does the same for the studio's."""
+    """For a graph with its own SnapRef Moss node: right after it, the read runs beside the fp32 stream and torch.compile
+    (the app's MOSS workspace graph). ``AIStudioAnimaReference`` does the same for the studio's."""
 
     @classmethod
     def INPUT_TYPES(cls):
@@ -544,11 +544,11 @@ class AIStudioMossReferenceStream:
     RETURN_TYPES = ("MODEL",)
     FUNCTION = "patch"
     CATEGORY = CATEGORY
-    DESCRIPTION = ("Put it after a SnapRef Moss node when MOSS-Image fp32 Stream is on: it keeps the reference in the "
-                   "model's own dtype. Without it the run stops on a query / key dtype mismatch.")
+    DESCRIPTION = ("Put it right after a SnapRef Moss node. With MOSS-Image fp32 Stream it keeps the reference in the "
+                   "model's own dtype, with torch.compile the reference run uses the plain blocks; without it both stop the run.")
 
     def patch(self, model):
-        return (read_in_compute_dtype(model),)
+        return (guard_moss_read(model),)
 
 
 class AIStudioKrea2Reference:

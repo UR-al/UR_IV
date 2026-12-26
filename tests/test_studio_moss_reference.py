@@ -107,7 +107,7 @@ class MossReferenceNodeTests(unittest.TestCase):
                     mock.patch.object(moss, "invoke_provider",
                                       side_effect=lambda name, method, feature, kwargs: getattr(node(), method)(**kwargs)), \
                     mock.patch.object(moss, "folder_paths_module", return_value=paths), \
-                    mock.patch.object(moss, "read_in_compute_dtype", side_effect=lambda model: f"{model}!"), \
+                    mock.patch.object(moss, "guard_moss_read", side_effect=lambda model: f"{model}!"), \
                     mock.patch.object(nodes, "adapter_for_model", side_effect=AssertionError("Anima's block copies")):
                 result = nodes.AIStudioAnimaReference().apply(**{**self.values, **changes})
         return result, sent
@@ -200,25 +200,32 @@ class ComputeDtypeTests(unittest.TestCase):
             return executor(x, timestep, context, {**transformer_options, "run": 1}, **kwargs)
         return Patcher({"diffusion_model": {key: [read if key == "snapref_moss" else None] for key in keys}}), seen
 
-    def call(self, wrappers, x):
+    def call(self, wrappers, x, dit_module=None):
         got = {}
+        dit_module = dit_module or mock.Mock(layers=[])
 
         def dit(latent, timestep, context, transformer_options={}, **kwargs):
-            got.update(latent=latent, options=transformer_options, kwargs=kwargs)
+            got.update(latent=latent, options=transformer_options, kwargs=kwargs, layers=list(dit_module.layers))
             return latent
         chain = [found[0] for found in wrappers.values() if found[0]]
 
         def step(index):
             if index == len(chain):
                 return dit
-            return lambda *args, **kwargs: chain[index](step(index + 1), *args, **kwargs)
+
+            class Executor:  # comfy.patcher_extension.WrapperExecutor as the wrappers see it
+                class_obj = dit_module
+
+                def __call__(self, *args, **kwargs):
+                    return chain[index](step(index + 1), *args, **kwargs)
+            return Executor()
         step(0)(x, "t", "text", {"cond_or_uncond": [0]}, extra=1)
         return got
 
     def test_the_read_sees_the_compute_dtype_and_the_model_its_fp32_latent(self):
         torch = load_torch()
         model, seen = self.patcher(torch.bfloat16)
-        patched = moss.read_in_compute_dtype(model)
+        patched = moss.guard_moss_read(model)
         self.assertEqual(list(model.wrappers["diffusion_model"]), ["snapref_moss", "negpip"])  # the input MODEL is untouched
         x = torch.tensor([1.0000001], dtype=torch.float32)
         got = self.call(patched.wrappers["diffusion_model"], x)
@@ -230,7 +237,7 @@ class ComputeDtypeTests(unittest.TestCase):
         torch = load_torch()
         model, seen = self.patcher(torch.bfloat16)
         x = torch.ones(1, dtype=torch.bfloat16)
-        got = self.call(moss.read_in_compute_dtype(model).wrappers["diffusion_model"], x)
+        got = self.call(moss.guard_moss_read(model).wrappers["diffusion_model"], x)
         self.assertEqual(seen, [torch.bfloat16])
         self.assertIs(got["latent"], x)
         self.assertEqual(got["options"], {"cond_or_uncond": [0], "run": 1})
@@ -248,16 +255,40 @@ class ComputeDtypeTests(unittest.TestCase):
     def test_twice_is_the_same_as_once(self):
         torch = load_torch()
         model, seen = self.patcher(torch.bfloat16)
-        twice = moss.read_in_compute_dtype(moss.read_in_compute_dtype(model))
+        twice = moss.guard_moss_read(moss.guard_moss_read(model))
         x = torch.ones(1, dtype=torch.float32)
         got = self.call(twice.wrappers["diffusion_model"], x)
         self.assertEqual((seen, got["options"]), ([torch.bfloat16], {"cond_or_uncond": [0], "run": 1}))
         self.assertIs(got["latent"], x)
 
+    def test_compiled_blocks_step_aside_for_the_read_and_come_back(self):
+        """torch.compile's wrapper puts OptimizedModules in dm.layers for the call. SnapRef Moss patched those as blocks:
+        "missing the required forward function", and every later run of the model recursed until ComfyUI restarted."""
+        torch = load_torch()
+
+        class Compiled(torch.nn.Module):
+            def __init__(self, block):
+                super().__init__()
+                self._orig_mod = block
+        plain = [torch.nn.Identity() for _ in range(3)]
+        compiled = [Compiled(plain[0]), plain[1], Compiled(plain[2])]
+        dit = torch.nn.Module()
+        dit.layers = torch.nn.ModuleList(compiled)
+        model, _ = self.patcher(torch.bfloat16)
+        wrappers = moss.guard_moss_read(model).wrappers["diffusion_model"]
+        for dtype in (torch.float32, torch.bfloat16):  # with the stream and without it
+            got = self.call(wrappers, torch.ones(1, dtype=dtype), dit)
+            self.assertTrue(all(a is b for a, b in zip(got["layers"], plain)))
+            self.assertTrue(all(a is b for a, b in zip(dit.layers, compiled)))
+        wrappers["snapref_moss"] = [mock.Mock(side_effect=RuntimeError("stopped"))]
+        with self.assertRaisesRegex(RuntimeError, "stopped"):
+            self.call(wrappers, torch.ones(1), dit)
+        self.assertTrue(all(a is b for a, b in zip(dit.layers, compiled)))
+
     def test_a_model_snapref_left_alone_comes_back_as_it_is(self):
         torch = load_torch()
         model, _ = self.patcher(torch.bfloat16, keys=("negpip",))  # strength 0
-        self.assertIs(moss.read_in_compute_dtype(model), model)
+        self.assertIs(moss.guard_moss_read(model), model)
 
 
 if __name__ == "__main__":

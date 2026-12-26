@@ -173,7 +173,9 @@ PACK_ID = "ai_studio_forge_parity"
 # 1.32.0: the studio's 레퍼런스 card runs on MOSS-Image through ArcAnima's SnapRef Moss (custom_nodes/snapref_moss 4.0+, not
 # bundled): AIStudioAnimaReference gets the method snapref_moss and the inputs mask_1..3, background and style_share.
 # AIStudioMossReferenceStream lets a SnapRef Moss node run beside the fp32 stream; the app's MOSS workspace graph uses it.
-PACK_VERSION = "1.32.0"
+# 1.32.1: a MOSS reference beside torch.compile (KJNodes TorchCompileModelAdvanced): SnapRef Moss patched the compiled modules
+# and broke the model until a restart. A reference run now gets the plain blocks; runs without one stay compiled.
+PACK_VERSION = "1.32.1"
 OWNER_ID = "ai-studio-pro.bundled-comfy-nodes"
 OWNER_MARKER = ".aistudio-owned.json"
 

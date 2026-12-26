@@ -96,8 +96,7 @@ def build(mode, params, object_info=None):
     vae = linked(graph, "VAELoader", vae_name=asset("moss_vae", "moss_image_vae_fp32.safetensors",
                  ("moss*vae*.safetensors",), "VAELoader", "vae_name"))
     vae = apply_vae_compile(graph, vae, params, object_info)
-    fp32_stream = flag(params, "fp32_stream", True)
-    if fp32_stream:
+    if flag(params, "fp32_stream", True):
         model = linked(graph, "MOSSStreamFP32", model=model)
     model = apply_attention(graph, model, params, object_info)
 
@@ -110,8 +109,8 @@ def build(mode, params, object_info=None):
     filenames = references(params, mode)
     if filenames:
         model = _snapref(graph, params, models, model, vae, filenames, object_info)
-        if fp32_stream:  # SnapRef Moss alone would meet the stream's fp32 latent and stop on a dtype mismatch
-            model = linked(graph, "AIStudioMossReferenceStream", model=model)
+        # SnapRef Moss alone stops beside the fp32 stream (a dtype mismatch) and beside torch.compile's blocks
+        model = linked(graph, "AIStudioMossReferenceStream", model=model)
 
     adapter_edit = flag(params, "use_i2i_reference") or bool(
         params.get("moss_i2i_lora") or (params.get("model_preset") or {}).get("moss_i2i_lora"))

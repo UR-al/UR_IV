@@ -98,7 +98,7 @@ inspector recognises them.
   panel uses them. `AIStudioAnimaReference` is MOSS-Image's reference too, see "1.32.0 changes".
   `AIStudioMossStream` also carries MOSS-Image's layer skip, which needs no other pack; see "1.20.0 changes")
 - `AIStudioMossReferenceStream` (MODEL -> MODEL, pack 1.32.0+: right after a SnapRef Moss node, so its read works beside the
-  fp32 stream; the app's MOSS workspace graph (`core/comfy_workflows/families/moss.py`) puts it there)
+  fp32 stream and torch.compile (1.32.1); the app's MOSS workspace graph (`core/comfy_workflows/families/moss.py`) puts it there)
 - `AIStudioLoraControl`, `AIStudioCFGSchedule`, `AIStudioWordEmphasis` (Anima studio, 1.17.0: LoRA Base 먼저 / 교차 어텐션 제외,
   a CFG per step and cross-attention emphasis of listed words; see "1.17.0 changes")
 
@@ -112,6 +112,14 @@ When the app generates from an ANIMA custom workflow it keeps
 model chain as they are (they already handle the 28/40/52-block layouts) and
 remaps only a core `LoraLoader` to `ForgeNeoAnimaLoraLoader`. Other LoRA nodes
 (including core `LoraLoaderModelOnly`) are rejected before queueing.
+
+## 1.32.1 changes
+
+- **torch.compile 과 MOSS 레퍼런스를 같이 쓸 때의 오류**: 그래프에 `TorchCompileModelAdvanced`(KJNodes)나 앱의 torch.compile 이 있으면
+  SnapRef Moss 가 컴파일된 블록을 고치려다 `Module [OptimizedModule] is missing the required "forward" function` 으로 멈췄고, 그 뒤엔
+  레퍼런스를 꺼도 `RecursionError` 가 나서 ComfyUI 를 다시 켜야 했다. 이제 레퍼런스를 쓰는 실행만 컴파일하지 않은 블록으로 돈다
+  (`studio_moss_reference.guard_moss_read`). 컴파일로 빨라지는 만큼은 그 실행에서 빠지고, 레퍼런스가 없는 실행은 그대로 컴파일해서 돈다.
+- `AIStudioMossReferenceStream` 이 두 가지를 다 맡는다. 앱의 MOSS 그래프는 레퍼런스가 있으면 FP32 Stream 과 상관없이 이 노드를 넣는다.
 
 ## 1.32.0 changes
 
@@ -127,7 +135,7 @@ remaps only a core `LoraLoader` to `ForgeNeoAnimaLoraLoader`. Other LoRA nodes
     빼는데, 모델 파일(약 170MB)이 없으면 처음 쓸 때 Hugging Face 에서 받는다. `그대로` 면 받지 않고 배경까지 읽는다.
   - 2인은 Anima 처럼 인원 태그와 각자의 설명을 프롬프트 앞에 넣는다. 좌우 위치는 고정되지 않는다.
   - fp32 stream 과 같이 쓸 수 있다. SnapRef Moss 만 이어 붙이면 stream 의 fp32 잠재와 bf16 어텐션이 부딪혀
-    `Expected query, key, and value to have the same dtype` 로 멈춘다. `studio_moss_reference.read_in_compute_dtype` 이
+    `Expected query, key, and value to have the same dtype` 로 멈춘다. `studio_moss_reference.guard_moss_read` 가
     SnapRef Moss 의 계산만 모델의 dtype 으로 돌리고 stream 은 fp32 그대로 둔다. 노드 원본은 고치지 않는다.
   - 앱의 MOSS 레퍼런스 생성도 두 노드를 바로 이어서 같은 오류로 멈췄다. 새 노드 `AIStudioMossReferenceStream` 을 SnapRef Moss
     뒤에 넣어 고쳤다(FP32 Stream 과 레퍼런스를 같이 쓸 때만). 직접 만든 워크플로에도 쓸 수 있다.
