@@ -34,7 +34,8 @@ export const EDITOR_TOOLS: EditorTool[] = [
   { id: 'stamp', label: '스탬프', icon: 'circle', shortcut: 'S', kind: 'mask', hint: '같은 모양을 반복해 찍는다' },
 
   // ── 그리기 (드로잉 레이어) ──
-  { id: 'pen', label: '펜', icon: 'pencil', shortcut: 'P', kind: 'draw', hint: '자유 곡선' },
+  { id: 'pen', label: '펜', icon: 'pencil', shortcut: 'P', kind: 'draw', hint: '자유 곡선 · 부드러운 브러시' },
+  { id: 'draw_eraser', label: '그리기 지우개', icon: 'eraser', shortcut: 'X', kind: 'draw', hint: '드로잉 레이어만 부분 지우기' },
   { id: 'line', label: '직선', icon: 'minus', shortcut: 'N', kind: 'draw' },
   { id: 'rect', label: '사각형', icon: 'square', shortcut: 'R', kind: 'draw' },
   { id: 'ellipse', label: '원 · 타원', icon: 'circle', shortcut: 'O', kind: 'draw' },

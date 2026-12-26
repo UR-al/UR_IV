@@ -1,11 +1,18 @@
+export interface XYZAxisPreset {
+  label: string
+  values: string
+}
+
 export interface XYZAxisDefinition {
   id: string
   label: string
-  type: 'integer' | 'number' | 'choice' | 'replace'
+  type: 'integer' | 'number' | 'choice' | 'replace' | 'text'
   min?: number
   max?: number
   step?: number
   choices?: string[]
+  placeholder?: string
+  presets?: XYZAxisPreset[]
 }
 
 export function acceptCapabilityEvent(requestId: string, event: any): boolean {
@@ -42,5 +49,37 @@ export function parseAxisValues(text: string, type: string): string[] {
 }
 
 export function quoteAxisValue(value: string): string {
-  return /[,"\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
+  return /[,"\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
+}
+
+export interface XYZResultImage {
+  path: string
+  label: string
+  axes?: Record<string, unknown>
+}
+
+function resultAxes(image: XYZResultImage) {
+  const values = new Map(Object.entries(image.axes ?? {}))
+  if (values.size) return values
+
+  // 축 정보 없이 "축=값, ..." 라벨만 있는 이전 결과도 지원한다.
+  for (const part of image.label.split(/[,;]/)) {
+    const index = part.indexOf('=')
+    if (index < 1) continue
+    const key = part.slice(0, index).trim()
+    if (key) values.set(key, part.slice(index + 1).trim())
+  }
+  return values
+}
+
+export function buildXYZCsv(images: readonly XYZResultImage[]): string {
+  // 편집 중인 다음 실험과 무관하게 결과에 기록된 축 순서로 열을 고정한다.
+  const rows = images.map(resultAxes)
+  const headers = [...new Set(rows.flatMap(row => [...row.keys()]))]
+  const lines = [['index', 'path', 'label', ...headers].map(quoteAxisValue).join(',')]
+  images.forEach((image, i) => {
+    const values = headers.map(key => String(rows[i].get(key) ?? ''))
+    lines.push([String(i + 1), image.path, image.label, ...values].map(quoteAxisValue).join(','))
+  })
+  return lines.join('\n')
 }

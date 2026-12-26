@@ -72,6 +72,7 @@ from .guidance_common import (
     PRE_DD_SIGMAS_KEY,
     SUBSTEP_MARKER,
 )
+from .studio_moss_slg import SLG_PASS_KEY
 
 __all__ = [
     "ACTUAL",
@@ -544,6 +545,8 @@ class SpectrumRun:
 
         cond_or_uncond, valid = normalize_cond_or_uncond(options.get("cond_or_uncond"), int(x.shape[0]))
         keys = batch_keys(options.get("uuids"), cond_or_uncond)
+        if options.get(SLG_PASS_KEY):  # pack 1.31.0: standard SLG's pass has the positive's flags, not its features
+            keys = [(SLG_PASS_KEY, key) for key in keys]
         if index > schedule.step_idx:
             # origin: moss.py:327, :336-337 — a new step decides its mode once.
             schedule.advance(index)
@@ -563,9 +566,12 @@ class SpectrumRun:
             report.forecast += 1
             report.step_modes[schedule.step_idx] = CACHED
             return result
-        # origin: moss.py:356-374 — an actual forward (also a cached step's call that cannot be forecast).
-        schedule.mode = ACTUAL
-        report.step_modes[schedule.step_idx] = ACTUAL
+        # origin: moss.py:356-374 — an actual forward (also a cached step's call that cannot be forecast). Standard SLG's
+        # pass follows the step, it does not decide it: a window that opens after the warmup runs the model until this
+        # branch has its history, and the positive and negative were still forecast on those steps.
+        if not (options.get(SLG_PASS_KEY) and schedule.mode == CACHED):
+            schedule.mode = ACTUAL
+            report.step_modes[schedule.step_idx] = ACTUAL
         report.model += 1
         return self._actual(executor, args, kwargs, x, keys, valid)
 

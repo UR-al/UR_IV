@@ -17,6 +17,10 @@ import re
 from pathlib import Path
 from typing import Any
 
+from core.chat_generation import (
+    MAX_REFERENCE_IMAGES, SUPPORTED_CHAT_MODES, SUPPORTED_EXTRACT_FAMILIES,
+    SUPPORTED_EXTRACT_MODES, SUPPORTED_TAGGERS,
+)
 from utils.atomic_json import atomic_write_json, load_json_safe
 
 #: 스레드 수 상한 — GemmaStudio 와 같은 100. 그 위는 오래된 것부터 버린다.
@@ -85,9 +89,16 @@ def _clean_message(raw: Any) -> dict[str, Any] | None:
     if artifacts:
         out['artifacts'] = artifacts
     request = raw.get('generationRequest')
-    if isinstance(request, dict) and request.get('mode') in {'auto', 'chat', 'image', 'video'}:
-        cleaned = {'mode': request['mode'], 'family': 'krea2' if request.get('family') == 'krea2' else 'current',
+    if isinstance(request, dict) and request.get('mode') in SUPPORTED_CHAT_MODES:
+        family = request.get('family')
+        cleaned = {'mode': request['mode'], 'family': family if family in SUPPORTED_EXTRACT_FAMILIES else 'current',
                    'hadImage': bool(request.get('hadImage'))}
+        if request.get('tagger') in SUPPORTED_TAGGERS:
+            cleaned['tagger'] = request['tagger']
+        if request.get('extractMode') in SUPPORTED_EXTRACT_MODES:
+            cleaned['extractMode'] = request['extractMode']
+        if isinstance(request.get('negativePrompt'), str):
+            cleaned['negativePrompt'] = request['negativePrompt'][:MAX_CONTENT_CHARS]
         for key, default, low, high in [('duration', 5, 1, 15), ('denoise', .65, .01, 1)]:
             try:
                 value = float(request.get(key, default))
@@ -96,9 +107,39 @@ def _clean_message(raw: Any) -> dict[str, Any] | None:
                 cleaned[key] = default
         out['generationRequest'] = cleaned
     generation = raw.get('generation')
-    if isinstance(generation, dict) and generation.get('kind') in {'image', 'video'}:
+    if isinstance(generation, dict) and generation.get('kind') in {'image', 'video', 'extract_prompt'}:
         out['generation'] = {'kind': generation['kind'], 'phase': str(generation.get('phase') or '')[:40],
                              'message': str(generation.get('message') or '')[:1000]}
+        for key in ('progress', 'elapsedMs'):
+            value = generation.get(key)
+            if isinstance(value, (int, float)) and 0 <= value <= 2**53:
+                out['generation'][key] = value
+    if isinstance(raw.get('extractions'), list):
+        from core.llm_providers.registry import PROMPT_EXTRACTION_SCHEMAS
+        results = []
+        for item in raw['extractions'][:MAX_REFERENCE_IMAGES]:
+            if not isinstance(item, dict) or item.get('family') not in PROMPT_EXTRACTION_SCHEMAS:
+                continue
+            family = item['family']
+            prompt = item.get('prompt')
+            if not isinstance(prompt, str) or not prompt.strip():
+                continue
+            fields = item.get('structured')
+            structured = {}
+            if isinstance(fields, dict):
+                for name in PROMPT_EXTRACTION_SCHEMAS[family]['properties']:
+                    value = fields.get(name)
+                    if isinstance(value, str):
+                        structured[name] = value[:MAX_CONTENT_CHARS]
+                    elif isinstance(value, list):
+                        structured[name] = [s[:500] for s in value[:256] if isinstance(s, str)]
+                    elif isinstance(value, (int, float)) and 0 <= value <= 15:
+                        structured[name] = value
+            results.append({'family': family, 'prompt': prompt[:MAX_CONTENT_CHARS], 'structured': structured,
+                            'negativePrompt': str(item.get('negativePrompt') or '')[:MAX_CONTENT_CHARS],
+                            'tagText': str(item.get('tagText') or '')[:MAX_CONTENT_CHARS]})
+        if results:
+            out['extractions'] = results
     return out
 
 

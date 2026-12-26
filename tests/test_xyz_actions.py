@@ -2,6 +2,8 @@ import json
 import threading
 import time
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest import mock
 
@@ -28,6 +30,54 @@ class Signal:
         while len(self.values) < count and time.monotonic() < deadline:
             time.sleep(0.01)
         return len(self.values) >= count
+
+
+class XYZCSVTests(unittest.TestCase):
+    def setUp(self):
+        self.actions = XYZActionsMixin()
+        self.notice = mock.Mock()
+        self.actions.vue_bridge = SimpleNamespace(showNotification=SimpleNamespace(emit=self.notice))
+        self.csv = 'index,path,label,Seed\n1,"테스트,1.png",Seed=0,0'
+        self.dialog = self.enterContext(mock.patch("PyQt6.QtWidgets.QFileDialog.getSaveFileName"))
+
+    def test_export_only_writes_the_chosen_csv_with_one_utf8_bom(self):
+        folder = Path(self.enterContext(TemporaryDirectory()))
+        chosen, other = folder / "축 비교.csv", folder / "other.csv"
+        self.dialog.return_value = (str(chosen), "CSV (*.csv)")
+        self.assertTrue(self.actions._handle_xyz_action("export_xyz_csv", {"csv": self.csv, "path": str(other)}))
+        self.assertEqual(chosen.read_bytes(), self.csv.encode("utf-8-sig"))
+        self.assertFalse(other.exists())
+        self.assertEqual(self.notice.call_args.args[0], "success")
+
+    def test_cancel_does_not_report_success(self):
+        self.dialog.return_value = ("", "")
+        self.assertTrue(self.actions._handle_xyz_action("export_xyz_csv", {"csv": self.csv}))
+        self.dialog.assert_called_once()
+        self.notice.assert_not_called()
+
+    def test_missing_csv_does_not_open_dialog(self):
+        self.actions._handle_xyz_action("export_xyz_csv", {})
+        self.dialog.assert_not_called()
+        self.assertEqual(self.notice.call_args.args[0], "error")
+
+    def test_refuses_non_csv_destination(self):
+        chosen = Path(self.enterContext(TemporaryDirectory())) / "existing.png"
+        chosen.write_bytes(b"original")
+        self.dialog.return_value = (str(chosen), "CSV (*.csv)")
+        self.actions._handle_xyz_action("export_xyz_csv", {"csv": self.csv})
+        self.assertEqual(chosen.read_bytes(), b"original")
+        self.assertEqual(self.notice.call_args.args[0], "error")
+
+    def test_failed_export_preserves_previous_file_and_reports_failure(self):
+        folder = Path(self.enterContext(TemporaryDirectory()))
+        chosen = folder / "previous.csv"
+        chosen.write_bytes(b"previous")
+        self.dialog.return_value = (str(chosen), "CSV (*.csv)")
+        with mock.patch("utils.atomic_json.os.replace", side_effect=PermissionError("file in use")):
+            self.assertTrue(self.actions._handle_xyz_action("export_xyz_csv", {"csv": self.csv}))
+        self.assertEqual(chosen.read_bytes(), b"previous")
+        self.assertEqual(list(folder.iterdir()), [chosen])
+        self.assertEqual(self.notice.call_args.args[0], "error")
 
 
 class XYZActionTests(unittest.TestCase):

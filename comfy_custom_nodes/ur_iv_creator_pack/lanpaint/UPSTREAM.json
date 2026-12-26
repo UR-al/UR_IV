@@ -1,0 +1,6 @@
+{
+  "repository": "https://github.com/scraed/LanPaint",
+  "commit": "32cf848e93971da380d868936e007f5611218bee",
+  "license": "GPL-3.0",
+  "changes": "Unmodified runtime source; documentation examples and tests omitted from runtime bundle."
+}

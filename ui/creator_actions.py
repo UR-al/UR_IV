@@ -41,6 +41,10 @@ class CreatorActionsMixin:
             "creator_cancel": self._creator_cancel,
             "creator_h3_cache_status": self._creator_cache_status,
             "creator_h3_cache_clear": self._creator_cache_clear,
+            "creator_pack_status": self._creator_pack_status,
+            "creator_pack_sync": self._creator_pack_sync,
+            "workspace_capabilities": self._workspace_capabilities,
+            "qwen_clothing_swap_prompt": self._qwen_clothing_swap_prompt,
             "comic_plan": self._comic_start_plan,
             "comic_save": self._comic_save,
             "comic_generate_all": self._comic_start_generate_all,
@@ -60,12 +64,135 @@ class CreatorActionsMixin:
     def _creator_cache_clear(self, payload: dict) -> None:
         self._creator_cache_request("clear", payload)
 
+    @staticmethod
+    def _creator_cached_schema(refresh=False):
+        from backends import BackendType, get_backend, get_backend_type
+
+        if get_backend_type() != BackendType.COMFYUI:
+            return None
+        backend = get_backend()
+        if refresh:
+            return CreatorActionsMixin._creator_object_info(backend)
+        cache = getattr(backend, "_object_info_cache", None)
+        return cache.peek(backend.api_url) if cache is not None else None
+
+    def _workspace_capabilities(self, payload: dict) -> None:
+        from dataclasses import asdict
+        from core.comfy_workflows.graph import choices_for
+        from core.model_capabilities import check_family_availability, get_family_capabilities, list_workspace_families
+
+        def work():
+            event = {"requestId": str(payload.get("requestId", ""))[:100]}
+            try:
+                schema = self._creator_cached_schema(refresh=payload.get("refresh") is True)
+            except Exception:
+                schema = None
+                event["error"] = "ComfyUI 노드 정보를 받지 못했습니다."
+            event["families"] = []
+            for family in list_workspace_families():
+                try:
+                    availability = check_family_availability(family, schema)
+                except (AttributeError, KeyError, TypeError, IndexError):
+                    availability = check_family_availability(family, None)
+                    availability["reason"] = "ComfyUI 노드의 입력 형식을 해석할 수 없습니다."
+                event["families"].append({**asdict(get_family_capabilities(family)), **availability})
+            def _merged_choices(*loader_specs):
+                seen = set()
+                merged = []
+                for cls_name, field_name in loader_specs:
+                    try:
+                        options = choices_for(schema, cls_name, field_name) or []
+                    except (AttributeError, KeyError, TypeError, IndexError):
+                        options = []
+                    for name in options:
+                        if isinstance(name, str) and name not in seen:
+                            seen.add(name)
+                            merged.append(name)
+                return merged
+
+            event["modelChoices"] = {
+                "checkpoint": _merged_choices(("CheckpointLoaderSimple", "ckpt_name")),
+                "unet": _merged_choices(
+                    ("UNETLoader", "unet_name"),
+                    ("ForgeNeoAnima38V2Loader", "model_name"),
+                ),
+                "clip": _merged_choices(
+                    ("CLIPLoader", "clip_name"),
+                    ("AIStudioTextEncoderLoader", "clip_name"),
+                ),
+                "qwen35": _merged_choices(("ForgeNeoAnimaQwen35Loader", "qwen35_model")),
+                "vae": _merged_choices(("VAELoader", "vae_name")),
+                "lora": _merged_choices(("LoraLoaderModelOnly", "lora_name")),
+                "upscaler": _merged_choices(("UpscaleModelLoader", "model_name")),
+            }
+            self._creator_emit("workspaceCapabilities", event)
+
+        threading.Thread(target=work, daemon=True, name="workspace-capabilities").start()
+
+    def _creator_pack_status(self, payload: dict) -> None:
+        self._creator_pack_request(payload, sync=False)
+
+    def _creator_pack_sync(self, payload: dict) -> None:
+        self._creator_pack_request(payload, sync=True)
+
+    def _creator_pack_request(self, payload: dict, *, sync: bool) -> None:
+        from core.backend_runtime import get_backend_runtime_manager
+        from core.creator_node_pack import inspect_creator_pack_status, sync_creator_node_pack
+        from core.error_handler import sanitize_for_ui
+
+        def work():
+            event = {"requestId": str(payload.get("requestId", ""))[:100], "operation": "sync" if sync else "status"}
+            try:
+                with self._creator_pack_lock:
+                    engine = get_backend_runtime_manager().snapshot()["engines"]["comfyui"]
+                    root = engine.get("extensionDir")
+                    # 사용자 지정 확장 폴더의 이름은 custom_nodes가 아닐 수도 있다.
+                    # 런타임이 실제 해당 폴더를 마운트한 경우에만 그 이름을 따라간다.
+                    if root and engine.get("dataRoot"):
+                        data_root = Path(engine["dataRoot"])
+                        mount = data_root / "custom_nodes"
+                        if mount.is_dir() and mount.resolve() == Path(root).resolve():
+                            root = data_root
+                    result = None
+                    if sync:
+                        if getattr(self, "web_mode", False):
+                            raise ValueError("Creator 팩 동기화는 데스크톱 앱에서 사용할 수 있습니다.")
+                        if not root or not engine.get("extensionWritable"):
+                            raise ValueError("백엔드 설정에서 ComfyUI 확장 폴더와 쓰기 권한을 확인하세요.")
+                        result = sync_creator_node_pack(root)
+                    status = inspect_creator_pack_status(root, self._creator_cached_schema())
+                    if getattr(self, "web_mode", False):
+                        status.pop("source", None)
+                        status.pop("target", None)
+                    event.update(status, ok=True, canSync=bool(
+                        not getattr(self, "web_mode", False) and engine.get("extensionWritable")
+                        and status.get("status") not in {"no_comfy_root", "unowned_conflict"}))
+                    if result:
+                        event.update(changed=result.changed, restartRequired=result.restart_required)
+            except Exception as exc:
+                event.update(ok=False, error=sanitize_for_ui(str(exc)))
+            self._creator_emit("creatorPackStatus", event)
+
+        threading.Thread(target=work, daemon=True, name="creator-pack").start()
+
+    def _qwen_clothing_swap_prompt(self, payload: dict) -> None:
+        from core.comfy_workflows.shared_edits import build_qwen_clothing_swap_prompt
+
+        scope = str(payload.get("scope", "full"))
+        event = {"scope": scope, "requestId": str(payload.get("requestId", ""))[:100]}
+        try:
+            event["prompt"] = build_qwen_clothing_swap_prompt(scope, payload.get("custom_note", ""))
+        except ValueError as exc:
+            event["error"] = str(exc)
+        self._creator_emit("qwenClothingSwapPrompt", event)
+
     def _ensure_creator_runtime(self) -> None:
         if hasattr(self, "_creator_coordinator"):
             return
         from core.resource_coordinator import get_generation_coordinator
 
         self._creator_cancel_event = threading.Event()
+        self._creator_pack_lock = threading.Lock()
         self._creator_state_lock = threading.RLock()
         self._creator_running = False
         self._creator_mode = ""
@@ -208,10 +335,14 @@ class CreatorActionsMixin:
         from PyQt6.QtWidgets import QFileDialog
 
         slot = str(payload.get("slot", "source"))[:50]
-        file_filter = (
-            "Creator Media (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff "
-            "*.mp4 *.webm *.mov *.mkv *.avi *.m4v);;All Files (*)"
-        )
+        images = "*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff"
+        videos = "*.mp4 *.webm *.mov *.mkv *.avi *.m4v"
+        if slot == "video_motion":
+            file_filter = f"영상 ({videos})"
+        elif slot in {"video_frame", "video_identity", "krea_source", "krea_reference"} or slot.startswith("comic_panel_"):
+            file_filter = f"이미지 ({images})"
+        else:
+            file_filter = f"Creator Media ({images} {videos});;All Files (*)"
         path, _ = QFileDialog.getOpenFileName(self, "Creator 입력 파일 선택", "", file_filter)
         if path:
             self._creator_emit(
@@ -246,7 +377,7 @@ class CreatorActionsMixin:
         object_info = self._creator_object_info(backend, self._creator_cancel_event.is_set)
         available = set(object_info.keys())
         self._creator_configure_h3_cache(canonical_mode, params, available)
-        built = build(canonical_mode, params)
+        built = build(canonical_mode, params, object_info)
         self._creator_check_nodes(built, available)
         self._creator_resolve_comfy_choices(built, object_info)
 
@@ -275,6 +406,12 @@ class CreatorActionsMixin:
                     primary.mime or "image/png",
                 )
                 hires_params = {
+                    **{key: params[key] for key in ("model_preset", "modelPreset", "sampler", "steps",
+                                                    "cfg", "textfusion_strength", "textFusionStrength",
+                                                    "attention_mode", "torch_compile", "compile_vae",
+                                                    "fast_png_transfer", "disable_live_preview",
+                                                    "acceleration") if key in params},
+                    "use_textfusion": params.get("use_textfusion", params.get("useTextFusion", params.get("useTextFusionLora", False))),
                     "input_image": hires_name,
                     "source_size": self._creator_image_size(primary.data),
                     "prompt": params.get("prompt", ""),
@@ -282,7 +419,7 @@ class CreatorActionsMixin:
                     "scale": params.get("hiresScale", params.get("hires_scale", 2)),
                     "denoise": params.get("hiresDenoise", params.get("hires_denoise", 0.45)),
                 }
-                hires_built = build("krea2_hires", hires_params)
+                hires_built = build("krea2_hires", hires_params, object_info)
                 self._creator_check_nodes(hires_built, available)
                 self._creator_resolve_comfy_choices(hires_built, object_info)
                 self._creator_check_cancelled()
@@ -340,8 +477,9 @@ class CreatorActionsMixin:
         if job is not None and job["cancel"].is_set():
             raise RuntimeError("생성이 취소되었습니다")
 
-    def _creator_cache_preferences(self):
-        prefs = self._creator_prefs()
+    def _creator_cache_preferences(self, prefs=None):
+        if prefs is None:
+            prefs = self._creator_prefs()
         enabled = prefs.get("h3ConditioningCacheEnabled", True) is True
         try:
             gb = max(1, min(64, int(prefs.get("h3ConditioningCacheMaxGB", 8))))
@@ -353,21 +491,32 @@ class CreatorActionsMixin:
     def _creator_configure_h3_cache(self, mode, params, available):
         """H3 실행 전 서버 능력에 맞춘 캐시 설정 — Creator 생성과 Living Comic 이 같이 쓴다.
 
-        - turbo T2V/I2V 는 사용자가 따로 정하지 않았으면 서버에 MiniMaxH3BlockCacheT8 가
-          있을 때 block cache 를 켠다(예전엔 _creator_generate 에만 있어 Living Comic 이 못 썼다).
+        - 기본 FirstBlockCache는 서버에 등록된 노드로 결정하고 명시적 선택은 보존한다.
         - 조건부 인코딩 캐시(conditioning_cache)는 설정·노드 지원 여부로 정한다.
         """
         if not mode.startswith("h3_"):
             return
-        if (
-            mode in {"h3_t2v", "h3_i2v"}
-            and str(params.get("quality", "turbo")).strip().lower() == "turbo"
-            and "block_cache" not in params
-            and "blockCache" not in params
-        ):
-            params["block_cache"] = "MiniMaxH3BlockCacheT8" in available
+        prefs = self._creator_prefs()
+        # 오래된 클라이언트와 대화/리빙 코믹 요청에도 동일한 기본값을 쓴다.
+        # V2V에는 네이티브 4스텝 경로가 없으므로 기본 PDMD를 적용하지 않는다.
+        stored = prefs.get("workspaceAcceleration")
+        if isinstance(stored, dict):
+            defaults = {key: stored[key] for key in ("h3_first_block_cache", "h3_motion_booster", "h3_pdmd_4step",
+                                                     "compile_vae", "fast_png_transfer", "disable_live_preview")
+                        if type(stored.get(key)) is bool}
+            if stored.get("attention_mode") in {"sage", "sdpa"}:
+                defaults["attention_mode"] = stored["attention_mode"]
+            if stored.get("torch_compile") in {"off", "inductor_dynamic", "inductor_static"}:
+                defaults["torch_compile"] = stored["torch_compile"]
+            if mode == "h3_v2v":
+                defaults.pop("h3_pdmd_4step", None)
+            if defaults:
+                params["acceleration"] = {**defaults, **params.get("acceleration", {})}
+        if not any(key in params for key in ("block_cache", "blockCache", "h3_first_block_cache")):
+            requested = (params.get("acceleration") or {}).get("h3_first_block_cache", True)
+            params["block_cache"] = requested and "ApplyMiniMaxH3FirstBlockCache" in available
         from core.h3_conditioning_cache import CACHE_NODE_TYPES
-        enabled, max_bytes, max_entries = self._creator_cache_preferences()
+        enabled, max_bytes, max_entries = self._creator_cache_preferences(prefs)
         enabled = params.get("conditioning_cache", params.get("h3ConditioningCacheEnabled", enabled)) is True
         supported = (CACHE_NODE_TYPES | {"EmptyMiniMaxH3LatentAV"}).issubset(available)
         params["conditioning_cache"] = enabled and supported
@@ -572,15 +721,46 @@ class CreatorActionsMixin:
             cancel_check=event.is_set if event is not None else None,
         )
 
+    CREATOR_MAX_UPLOAD_BYTES = 512 * 1024 * 1024  # 512 MB
+
+    @classmethod
+    def _creator_validate_input_path(cls, path_text: str | Path) -> Path:
+        """Creator 로컬 입력 파일의 경로 안전성·존재·크기 상한을 검증한다."""
+        from core.path_safety import (
+            INPUT_MISSING, INPUT_NOT_FILE, check_input_path, strip_file_url,
+        )
+
+        raw = strip_file_url(str(path_text or "").strip())
+        if not raw:
+            raise ValueError("입력 파일 경로가 비어 있습니다")
+        expanded = str(Path(raw).expanduser())
+        safe, reason = check_input_path(expanded, allowed_exts=None)
+        if safe is None:
+            if reason in (INPUT_MISSING, INPUT_NOT_FILE):
+                raise FileNotFoundError(f"입력 파일을 찾을 수 없습니다: {raw}")
+            raise ValueError(f"허용되지 않은 입력 경로입니다: {raw}")
+        resolved = Path(safe)
+        size = resolved.stat().st_size
+        if size > cls.CREATOR_MAX_UPLOAD_BYTES:
+            limit_mb = cls.CREATOR_MAX_UPLOAD_BYTES // (1024 * 1024)
+            raise ValueError(f"입력 파일이 너무 큽니다 (최대 {limit_mb} MB)")
+        return resolved
+
     def _creator_upload_file(self, backend, path: Path, prefix: str) -> str:
-        extension = self._creator_upload_extension(path)
-        mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-        return self._creator_upload_bytes(backend, path.read_bytes(), prefix, extension, mime)
+        from core.creator_workflows import _IMAGE_EXTENSIONS, _VIDEO_EXTENSIONS
+
+        safe_path = self._creator_validate_input_path(path)
+        extension = self._creator_upload_extension(safe_path)
+        allowed = _IMAGE_EXTENSIONS if prefix == "comic_panel" else _IMAGE_EXTENSIONS | _VIDEO_EXTENSIONS
+        if safe_path.suffix.lower() not in allowed:
+            raise ValueError("Creator가 지원하지 않는 입력 파일 확장자입니다.")
+        mime = mimetypes.guess_type(safe_path.name)[0] or "application/octet-stream"
+        return self._creator_upload_bytes(backend, safe_path.read_bytes(), prefix, extension, mime)
 
     def _creator_prepare_params(self, backend, params: Dict[str, Any]) -> Dict[str, Any]:
         """Normalize the Vue payload and upload only media used by the graph."""
         from core.creator_workflows import (
-            CreatorWorkflowError,
+            CreatorWorkflowError, _IMAGE_EXTENSIONS, _VIDEO_EXTENSIONS, _normalize_params,
             canonical_mode as creator_canonical_mode,
             media_inputs as creator_media_inputs,
         )
@@ -604,18 +784,17 @@ class CreatorActionsMixin:
         # 같은 업로드 키·오디오·레퍼런스 지시를 받는다(원문 문자열로 가르면 input_image 로 올라가
         # 업로드 뒤에 확장자 오류로 실패했다).
         is_v2v = canonical == "h3_v2v"
-        source_key = "input_video" if is_v2v else "input_image"
-        # 슬롯 → (그래프 입력 키, 업로드 이름 접두어). 그 mode 의 그래프가 읽지 않는 입력은 올리지
-        # 않는다(creator_workflows.media_inputs): 아이덴티티는 V2V 전용이라, V2V 에서 고른 사진이
-        # 폼에 남은 채 I2V 로 바꾸면 예전엔 그 사진이 시작 프레임(input_image)을 덮어썼다. T2V/T2I
-        # 에 남은 원본도 올리지 않는다. 같은 입력 키를 여러 슬롯이 채우면 앞 슬롯이 이긴다.
+        reference_video_mode = canonical in {"h3_v2v", "h3_ref2va", "h3_person_swap"}
+        source_key = "input_video" if reference_video_mode else "input_image"
+        # 같은 입력 키를 여러 슬롯이 채우면 앞 슬롯이 이긴다. 참조 영상 모드에서 고른
+        # 아이덴티티가 I2V의 시작 프레임을 덮거나 T2V에서 업로드되지 않게 한다.
         try:
             accepted = creator_media_inputs(canonical)
         except CreatorWorkflowError:
             accepted = frozenset()  # 알 수 없는 mode — 아무것도 올리지 않고 build() 가 거부한다
         slots = (
             (("sourcePath", "source_path"), source_key, "creator_source"),
-            (("identityPath", "identity_path"), "input_image" if is_v2v else "", "creator_identity"),
+            (("identityPath", "identity_path"), "input_image" if reference_video_mode else "", "creator_identity"),
             (("referencePath", "reference_path"), "reference_image", "creator_reference"),
             (("imagePath", "image_path"), "input_image", "creator_image"),
             (("videoPath", "video_path"), "input_video", "creator_video"),
@@ -627,19 +806,32 @@ class CreatorActionsMixin:
             if (not path_text or normalized not in accepted
                     or any(key == normalized for key, _prefix, _path in planned)):
                 continue
-            path = Path(path_text).expanduser().resolve()
-            if not path.is_file():
-                raise FileNotFoundError(f"입력 파일을 찾을 수 없습니다: {path}")
-            self._creator_upload_extension(path)
+            path = self._creator_validate_input_path(path_text)
+            extension = "." + self._creator_upload_extension(path)
+            allowed = _VIDEO_EXTENSIONS if normalized == "input_video" else _IMAGE_EXTENSIONS
+            if extension not in allowed:
+                raise ValueError(f"{normalized}에 사용할 수 없는 확장자입니다: {extension}")
             planned.append((normalized, prefix, path))
+        if reference_video_mode:
+            # 기존 서버 파일 이름과 로컬 파일 경로를 같이 쓰는 요청도 검사한다.
+            supplied = _normalize_params("h3_v2v", params)
+            supplied.update({key: path.name for key, _, path in planned})
+            image = supplied.get("input_image") or supplied.get("reference_image")
+            video = supplied.get("input_video")
+            loading = supplied.get("load_conditioning") or supplied.get("h3_load_conditioning")
+            if canonical == "h3_person_swap" and (not video or not (image or loading)):
+                raise ValueError("PersonSwap에는 원본 영상과 교체할 인물 이미지가 필요합니다.")
+            if not loading and ((is_v2v and not video) or not (image or video)):
+                raise ValueError("V2V에는 원본 영상, Ref2VA에는 참조 이미지 또는 영상이 필요합니다.")
         # 모든 입력을 검증한 뒤에 올린다 — 두 번째 파일이 없거나 확장자가 없을 때 첫 파일만
         # ComfyUI/input 에 남지 않게.
         for normalized, prefix, path in planned:
             params[normalized] = self._creator_upload_file(backend, path, prefix)
 
-        params["generate_audio"] = bool(params.get("includeAudio", params.get("generate_audio", False)))
-        if is_v2v:
-            params["include_reference_audio"] = bool(params["generate_audio"])
+        params["generate_audio"] = params.get("includeAudio", params.get("generate_audio", False))
+        if reference_video_mode:
+            if "include_reference_audio" not in params and "includeReferenceAudio" not in params:
+                params["include_reference_audio"] = bool(params["generate_audio"] and video)
 
         audio_prompt = str(params.pop("audioPrompt", params.pop("audio_prompt", "")) or "").strip()
         dialogue = str(params.pop("dialogue", "") or "").strip()
@@ -656,7 +848,7 @@ class CreatorActionsMixin:
             if params.get("input_image"):
                 reference_instructions.append("Use <Picture 1> for subject identity and appearance.")
             reference_instructions.append("Use <Video 1> for motion, staging, and camera movement.")
-            if params.get("include_reference_audio"):
+            if params.get("include_reference_audio", params.get("includeReferenceAudio")):
                 reference_instructions.append("Use <Audio 1> as the synchronized sound reference.")
             prompt_parts.insert(0, " ".join(reference_instructions))
         params["prompt"] = "\n".join(part for part in prompt_parts if part)
@@ -1073,7 +1265,7 @@ class CreatorActionsMixin:
                     }
                 )
                 self._creator_configure_h3_cache("h3_i2v", params, available)
-                built = build("h3_i2v", params)
+                built = build("h3_i2v", params, object_info)
                 self._creator_check_nodes(built, available)
                 self._creator_resolve_comfy_choices(built, object_info)
 
@@ -1123,10 +1315,12 @@ class CreatorActionsMixin:
             data = base64.b64decode(match.group(1), validate=True)
             if not data or len(data) > 50 * 1024 * 1024:
                 raise ValueError("Comic 이미지가 비어 있거나 50MB 제한을 초과했습니다")
-            path = self._creator_write_bytes(data, f"comic_page.{fmt}", "comic")
-            if payload.get("document"):
-                document = self._comic_studio().save(payload["document"])
+            if "document" in payload:
+                document = self._comic_studio().save(
+                    payload["document"], expected_revision=payload.get("expectedRevision")
+                )
                 self._comic_emit_document(document, status="saved", source="export")
+            path = self._creator_write_bytes(data, f"comic_page.{fmt}", "comic")
             self._creator_emit(
                 "creatorResult",
                 {

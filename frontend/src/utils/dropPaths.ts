@@ -11,6 +11,15 @@
  */
 import { stripFileUrl } from './fileUrl'
 
+/** A browser's OS File has no host pathname. Import the original bytes through the editor bridge. */
+export async function importDroppedImage(file: File): Promise<string> {
+  const { storeImageBlob } = await import('./clipboardImage')
+  const extension = file.name.split('.').pop()?.toLowerCase() || ''
+  const result = await storeImageBlob(file, file.type || `image/${extension}`)
+  if (result.kind !== 'path') throw new Error(result.msg)
+  return result.path
+}
+
 const IMAGE_EXT = /\.(png|jpe?g|webp|bmp)$/i
 
 export interface DroppedPaths {
@@ -52,14 +61,37 @@ export function droppedImagePaths(transfer: TransferLike | null | undefined): Dr
       if (typeof file.path === 'string' && file.path.trim()) add(file.path)
       else unresolved += 1
     }
-    return { paths, unresolved }
+    if (paths.length && unresolved === 0) return { paths, unresolved }
   }
 
+  let uriList = ''
+  try { uriList = transfer?.getData?.('text/uri-list') || '' } catch { uriList = '' }
   let text = ''
   try { text = transfer?.getData?.('text/plain') || '' } catch { text = '' }
-  for (const line of text.split(/\r?\n/)) {
-    const candidate = line.trim()
-    if (/[\\/]/.test(candidate) && IMAGE_EXT.test(candidate.split('?')[0])) add(candidate)
+  const beforeText = paths.length
+  const lines = [
+    ...uriList.split(/\r?\n/).filter(l => !l.trim().startsWith('#')),
+    ...text.split(/\r?\n/),
+  ]
+  for (const line of lines) {
+    const trimmed = line.trim()
+    if (!trimmed) continue
+    // A thumbnail dragged out of the Web UI carries its authenticated media URL.
+    if (/^\/file\?|^https?:\/\//i.test(trimmed)) {
+      try {
+        const url = new URL(trimmed, window.location.href)
+        const path = url.searchParams.get('path')
+        if (url.origin === window.location.origin && url.pathname === '/file' && path && IMAGE_EXT.test(path)) add(path)
+      } catch { /* Not a local media URL. */ }
+      continue
+    }
+    const match = /^(.*?\.(?:png|jpe?g|webp|bmp))(?:[?#].*)?$/i.exec(trimmed)
+    const candidate = match ? match[1] : ''
+    if (candidate && /[\\/]/.test(candidate)) add(candidate)
+  }
+  const addedFromText = paths.length - beforeText
+  if (addedFromText > 0 && unresolved > 0) {
+    unresolved = Math.max(0, unresolved - addedFromText)
   }
   return { paths, unresolved }
 }

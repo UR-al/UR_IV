@@ -6,12 +6,14 @@ import copy
 import io
 import json
 import mimetypes
+import socket
+import time
 import uuid
 import threading
 import requests
 import websocket
 from typing import Callable, Dict, List, Optional, Tuple
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 from PIL import Image
 
@@ -19,7 +21,9 @@ from backends.base import (
     AbstractBackend, BackendInfo, GenerationResult, MediaArtifact,
     ProgressCallback,
 )
-from backends.comfyui_execution_error import execution_error_log, execution_error_message
+from backends.comfyui_execution_error import (
+    execution_error_log, execution_error_message, prompt_validation_message,
+)
 from backends.comfyui_progress import ProgressTracker
 from backends.comfyui_preview import PreviewStream
 from backends.comfyui_workflow_inspector import (
@@ -39,6 +43,15 @@ import config
 from utils.app_logger import get_logger
 
 _logger = get_logger('comfyui')
+
+_WS_IDLE_TIMEOUT_S = 600.0
+_WS_RECV_POLL_S = 1.0
+_HISTORY_POLL_S = 0.5
+# ComfyUI emits execution_success milliseconds before task_done registers /history.
+# Start at 20ms instead of sleeping a flat 500ms on every image.
+_HISTORY_POLL_SCHEDULE = (0.02, 0.05, 0.1, 0.25, _HISTORY_POLL_S)
+_REAL_REQUESTS_GET = requests.get
+_REAL_REQUESTS_POST = requests.post
 
 _MEDIA_OUTPUT_FIELDS = {
     'images': 'image',
@@ -301,6 +314,36 @@ class ComfyUIBackend(AbstractBackend):
         # schema at most once per distinct cause (see _schema_checked_causes).
         self._schema_causes_url = ""
         self._schema_causes: set = set()
+        self._http = requests.Session()
+
+    def _http_get(self, url: str, **kwargs):
+        if requests.get is _REAL_REQUESTS_GET:
+            return self._http.get(url, **kwargs)
+        return requests.get(url, **kwargs)
+
+    def _http_post(self, url: str, **kwargs):
+        if requests.post is _REAL_REQUESTS_POST:
+            return self._http.post(url, **kwargs)
+        return requests.post(url, **kwargs)
+
+    @staticmethod
+    def _payload_disables_preview(payload: Optional[Dict]) -> bool:
+        if not isinstance(payload, dict):
+            return False
+        if payload.get('disable_live_preview') is True:
+            return True
+        accel = payload.get('acceleration')
+        if isinstance(accel, dict) and accel.get('disable_live_preview') is True:
+            return True
+        ws = payload.get('_workspace_params')
+        if isinstance(ws, dict):
+            ws_accel = ws.get('acceleration')
+            if isinstance(ws_accel, dict) and ws_accel.get('disable_live_preview') is True:
+                return True
+        return False
+
+    def step_previews_enabled(self, payload: Dict) -> bool:
+        return not self._payload_disables_preview(payload)
 
     def _configured_workflow_path(self, mode: str) -> str:
         if mode == 'img2img':
@@ -322,8 +365,28 @@ class ComfyUIBackend(AbstractBackend):
             self._cancel_prompt(pid)
 
     def _cancel_prompt(self, pid: str) -> None:
-        """Cancel a prompt after proving whether it is running or pending."""
+        """Cancel only this prompt, never with a global interrupt.
+
+        ``/api/jobs/{id}/cancel`` checks and interrupts under the host's queue
+        mutex, so it cannot hit another client's prompt that started in the
+        gap. Hosts without that route get a dequeue plus a targeted interrupt.
+        """
         try:
+            response = requests.post(
+                f'{self.api_url}/api/jobs/{quote(str(pid), safe="")}/cancel',
+                timeout=5,
+            )
+            if response.status_code not in (404, 405):
+                response.raise_for_status()
+                _logger.info("ComfyUI job cancel 요청 전송: %s", pid)
+                return
+            # Dequeue before reading the queue: once removed it cannot start
+            # later, and one that started before the delete is seen running.
+            response = requests.post(
+                f'{self.api_url}/queue', json={'delete': [pid]}, timeout=5
+            )
+            response.raise_for_status()
+            _logger.info("ComfyUI 대기 prompt 삭제 요청 전송: %s", pid)
             queue_response = requests.get(f'{self.api_url}/queue', timeout=5)
             queue_response.raise_for_status()
             queue_state = queue_response.json()
@@ -337,17 +400,12 @@ class ComfyUIBackend(AbstractBackend):
                 }
 
             if pid in prompt_ids('queue_running'):
-                response = requests.post(f'{self.api_url}/interrupt', timeout=5)
-                response.raise_for_status()
-                _logger.info("현재 ComfyUI prompt interrupt 요청 전송: %s", pid)
-            else:
-                # Pending or already-finished prompts can be removed without a
-                # global interrupt that would affect another ComfyUI client.
+                # The host only interrupts when this id is the running one.
                 response = requests.post(
-                    f'{self.api_url}/queue', json={'delete': [pid]}, timeout=5
+                    f'{self.api_url}/interrupt', json={'prompt_id': pid}, timeout=5
                 )
                 response.raise_for_status()
-                _logger.info("ComfyUI 대기 prompt 삭제 요청 전송: %s", pid)
+                _logger.info("현재 ComfyUI prompt interrupt 요청 전송: %s", pid)
         except Exception as e:
             _logger.debug(f"interrupt 실패(무시): {e}")
 
@@ -773,7 +831,8 @@ class ComfyUIBackend(AbstractBackend):
     def _queue_and_wait(self, workflow: dict,
                         progress_callback: Optional[ProgressCallback] = None,
                         cancel_check: Optional[Callable[[], bool]] = None,
-                        *, allow_empty_outputs: bool = False) -> GenerationResult:
+                        *, allow_empty_outputs: bool = False,
+                        disable_preview: bool = False) -> GenerationResult:
         """워크플로우를 큐에 넣고 WebSocket으로 결과 대기"""
         ws = None
         try:
@@ -805,7 +864,7 @@ class ComfyUIBackend(AbstractBackend):
                 f'{ws_url}/ws?clientId={client_id}',
                 **ws_kwargs,
             )
-            if progress_callback:
+            if progress_callback and not disable_preview:
                 # New servers can attach prompt IDs to binary previews. Older
                 # servers ignore feature negotiation and retain event-1 frames.
                 ws.send(json.dumps({
@@ -817,11 +876,16 @@ class ComfyUIBackend(AbstractBackend):
             if cancel_check and cancel_check():
                 return GenerationResult(success=False, error="사용자가 작업을 취소했습니다.")
             _logger.info("프롬프트 제출 중...")
-            prompt_response = requests.post(
+            extra_data: Optional[dict] = None
+            if disable_preview:
+                extra_data = {'preview_method': 'none'}
+            elif progress_callback:
+                extra_data = {'preview_method': 'auto'}
+            prompt_response = self._http_post(
                 f'{self.api_url}/prompt',
                 json={
                     'prompt': workflow, 'client_id': client_id,
-                    **({'extra_data': {'preview_method': 'auto'}} if progress_callback else {}),
+                    **({'extra_data': extra_data} if extra_data else {}),
                 },
                 timeout=30
             )
@@ -829,28 +893,16 @@ class ComfyUIBackend(AbstractBackend):
             if prompt_response.status_code != 200:
                 error_text = prompt_response.text
                 try:
-                    error_data = prompt_response.json()
-                    # ComfyUI 에러 응답 파싱
-                    error_info = error_data.get('error', {})
-                    error_msg = error_info.get('message', error_text)
-
-                    # 노드별 에러 상세
-                    node_errors = error_data.get('node_errors', {})
-                    if node_errors:
-                        details = []
-                        for nid, nerr in node_errors.items():
-                            for e in nerr.get('errors', []):
-                                details.append(f"  노드 {nid}: {e.get('message', str(e))}")
-                        if details:
-                            error_msg += "\n\n노드 에러:\n" + "\n".join(details)
-                except Exception:
+                    error_msg = prompt_validation_message(prompt_response.json(), workflow, error_text)
+                except ValueError:
                     error_msg = error_text
 
                 from core.error_handler import sanitize_for_ui
                 _logger.error(f"프롬프트 제출 실패: {error_msg}")
                 return GenerationResult(
                     success=False,
-                    error=f"ComfyUI 큐 등록 실패 (HTTP {prompt_response.status_code}): {sanitize_for_ui(error_msg)}"
+                    error=f"ComfyUI 큐 등록 실패 (HTTP {prompt_response.status_code}): "
+                          f"{sanitize_for_ui(error_msg, max_len=2000)}"
                 )
 
             resp_data = prompt_response.json()
@@ -861,12 +913,9 @@ class ComfyUIBackend(AbstractBackend):
             # 노드 에러 확인 (200이어도 에러가 있을 수 있음)
             node_errors = resp_data.get('node_errors', {})
             if node_errors:
-                details = []
-                for nid, nerr in node_errors.items():
-                    for e in nerr.get('errors', []):
-                        details.append(f"  노드 {nid}: {e.get('message', str(e))}")
+                details = prompt_validation_message(resp_data, workflow, '')
                 if details:
-                    _logger.warning(f"노드 경고: {details}")
+                    _logger.warning("노드 경고: %s", details)
 
             _logger.info(f"프롬프트 등록 완료: {prompt_id}")
             with self._prompt_lock:
@@ -922,13 +971,41 @@ class ComfyUIBackend(AbstractBackend):
         _logger.info(f"결과 대기 중... (prompt_id={prompt_id})")
         tracker = tracker or ProgressTracker({})
         previews = PreviewStream(prompt_id)
-        last_progress = (0, 100)
+        active_prompt_id = None
+        prefer_sampler_steps = getattr(progress_callback, '_prefer_sampler_steps', None) is True
+        planned_steps = getattr(tracker, 'planned_sampler_steps', None)
+        last_progress = (0, planned_steps) if (prefer_sampler_steps and planned_steps) else (0, 100)
+        idle_timeout_s = float(_WS_IDLE_TIMEOUT_S)
+        idle_deadline = time.monotonic() + idle_timeout_s
+        settimeout = getattr(ws, 'settimeout', None)
+        if callable(settimeout):
+            try:
+                settimeout(_WS_RECV_POLL_S)
+            except Exception:
+                pass
+        ws_timeout_cls = getattr(websocket, 'WebSocketTimeoutException', None)
+        timeout_errors: tuple = (
+            (ws_timeout_cls, TimeoutError, socket.timeout)
+            if isinstance(ws_timeout_cls, type) and issubclass(ws_timeout_cls, BaseException)
+            else (TimeoutError, socket.timeout)
+        )
 
         while True:
             if cancel_check and cancel_check():
                 self._cancel_prompt(prompt_id)
                 return GenerationResult(success=False, error="사용자가 작업을 취소했습니다.")
-            msg = ws.recv()
+            if time.monotonic() >= idle_deadline:
+                self._cancel_prompt(prompt_id)
+                _logger.error(f"ComfyUI WebSocket 응답 시간 초과 ({int(idle_timeout_s)}초 무응답)")
+                return GenerationResult(
+                    success=False,
+                    error=f"ComfyUI WebSocket 응답 시간 초과 ({int(idle_timeout_s)}초 동안 진행 신호 없음)",
+                )
+            try:
+                msg = ws.recv()
+            except timeout_errors:
+                continue
+            idle_deadline = time.monotonic() + idle_timeout_s
             if isinstance(msg, bytes):
                 if progress_callback:
                     preview = previews.consume(msg)
@@ -939,54 +1016,69 @@ class ComfyUIBackend(AbstractBackend):
             data = json.loads(msg)
             if not isinstance(data, dict):
                 continue
-            previews.observe(data)
             msg_type = data.get('type', '')
-            event_data = data.get('data', {})
+            event_data = data.get('data')
+            if not isinstance(event_data, dict):
+                continue
 
             # status는 전역 큐 이벤트지만 실행 이벤트는 prompt_id가 붙는다.
             # 같은 client websocket에 섞인 다른 작업의 이벤트는 무시한다.
-            event_prompt_id = (
-                event_data.get('prompt_id')
-                if isinstance(event_data, dict) else None
+            event_prompt_id = event_data.get('prompt_id')
+            if msg_type == 'progress_state' and not event_prompt_id and active_prompt_id is None:
+                nodes = event_data.get('nodes')
+                if not isinstance(nodes, dict) or not any(
+                    isinstance(node, dict) and node.get('state') in ('running', 'finished')
+                    for node in nodes.values()
+                ):
+                    # An anonymous snapshot of idle/pending nodes does not start a job.
+                    continue
+            activity = msg_type in ('execution_start', 'execution_cached', 'executed', 'progress', 'progress_state') or (
+                msg_type == 'executing' and event_data.get('node') is not None
             )
+            if activity:
+                # On older per-job sockets even the first execution event can be anonymous.
+                active_prompt_id = event_prompt_id or active_prompt_id or prompt_id
             if event_prompt_id and event_prompt_id != prompt_id:
+                previews.observe(data)
                 continue
+            if not event_prompt_id and active_prompt_id not in (None, prompt_id) and msg_type != 'status':
+                continue
+            if msg_type == 'executing':
+                if 'node' not in event_data:
+                    continue
+                # Some hosts announce idle at connection time on our per-job socket.
+                # Legacy streams may omit IDs throughout the actual execution.
+                if event_data['node'] is None and (event_prompt_id or active_prompt_id) != prompt_id:
+                    continue
+            if msg_type == 'execution_success' and event_prompt_id != prompt_id:
+                continue
+            previews.observe(data)
 
             progress_update = tracker.consume(data)
             if progress_update is not None:
-                last_progress = (progress_update.step, progress_update.total)
+                if prefer_sampler_steps and progress_update.sampler_total:
+                    last_progress = (progress_update.sampler_step or 0, progress_update.sampler_total)
+                else:
+                    last_progress = (progress_update.step, progress_update.total)
                 if progress_callback:
                     progress_callback(*last_progress, None)
 
-            if msg_type == 'status':
-                # 큐 상태 업데이트
-                continue
-
-            elif msg_type == 'progress':
-                continue
-
-            elif msg_type == 'executing':
-                d = data.get('data', {})
-                if d.get('node') is None:
-                    # 실행 완료 (node=None은 전체 완료를 의미)
-                    _logger.info("실행 완료")
-                    break
-
-            elif msg_type == 'execution_error':
-                # 결과에는 예외 메시지만 — traceback 은 앱 로그에 남긴다(comfy-3 O4).
-                d = data.get('data', {})
-                _logger.error(f"실행 오류: {execution_error_log(d)}")
-                return GenerationResult(success=False,
-                                        error=f"ComfyUI 실행 오류:\n{execution_error_message(d)}")
-
-            elif msg_type == 'execution_interrupted':
+            if msg_type == 'execution_error':
+                return self._execution_failure(event_data)
+            if msg_type == 'execution_interrupted':
                 # interrupt() 호출로 서버가 실행을 중단함
                 _logger.info("실행 중단됨 (interrupt)")
                 return GenerationResult(success=False, error="생성 취소됨")
 
-            elif msg_type == 'execution_cached':
-                # 캐시된 노드 알림
-                continue
+            if msg_type == 'execution_success':
+                # ComfyUI emits this before task_done publishes the history entry.
+                return self._fetch_result_artifacts(
+                    prompt_id, allow_empty_outputs=allow_empty_outputs,
+                    wait_for_history=True, cancel_check=cancel_check,
+                )
+            if msg_type == 'executing' and event_data['node'] is None:
+                _logger.info("실행 완료")
+                break
 
         # 히스토리의 모든 미디어 결과 가져오기
         if allow_empty_outputs:
@@ -1028,20 +1120,46 @@ class ComfyUIBackend(AbstractBackend):
         guessed, _encoding = mimetypes.guess_type(filename)
         return guessed
 
-    def _fetch_result_artifacts(self, prompt_id: str,
-                                *, allow_empty_outputs: bool = False) -> GenerationResult:
+    @staticmethod
+    def _execution_failure(event_data) -> GenerationResult:
+        _logger.error("실행 오류: %s", execution_error_log(event_data))
+        return GenerationResult(success=False, error=f"ComfyUI 실행 오류:\n{execution_error_message(event_data)}")
+
+    def _fetch_result_artifacts(self, prompt_id: str, *, allow_empty_outputs: bool = False,
+                                wait_for_history: bool = False,
+                                cancel_check: Optional[Callable[[], bool]] = None) -> GenerationResult:
         """Download every image, animation, video, and audio history output."""
         _logger.info(f"결과 미디어 다운로드 중... (prompt_id={prompt_id})")
 
-        history_response = requests.get(
-            f'{self.api_url}/history/{prompt_id}', timeout=10
-        )
-        history_response.raise_for_status()
-        history = history_response.json()
+        deadline = time.monotonic() + _WS_IDLE_TIMEOUT_S if wait_for_history else None
+        poll_attempt = 0
+        while True:
+            if cancel_check and cancel_check():
+                self._cancel_prompt(prompt_id)
+                return GenerationResult(success=False, error="사용자가 작업을 취소했습니다.")
+            history_response = self._http_get(f'{self.api_url}/history/{prompt_id}', timeout=10)
+            history_response.raise_for_status()
+            history = history_response.json()
+            if deadline is None or not isinstance(history, dict) or prompt_id in history:
+                break
+            if time.monotonic() >= deadline:
+                return GenerationResult(success=False, error="ComfyUI 실행 완료 후 히스토리 등록 대기 시간 초과")
+            delay = _HISTORY_POLL_SCHEDULE[min(poll_attempt, len(_HISTORY_POLL_SCHEDULE) - 1)]
+            poll_attempt += 1
+            time.sleep(delay)
 
         prompt_history = history.get(prompt_id, {}) if isinstance(history, dict) else {}
         if not isinstance(prompt_history, dict):
             return GenerationResult(success=False, error="ComfyUI 히스토리 형식이 올바르지 않습니다.")
+        status = prompt_history.get('status', {})
+        if isinstance(status, dict):
+            messages = status.get('messages')
+            if isinstance(messages, list):
+                for event in reversed(messages):
+                    if isinstance(event, (list, tuple)) and len(event) >= 2 and event[0] == 'execution_error':
+                        return self._execution_failure(event[1])
+            if status.get('status_str') == 'error':
+                return GenerationResult(success=False, error="ComfyUI 히스토리에 실행 실패가 기록되었습니다.")
         outputs = prompt_history.get('outputs', {})
         if not isinstance(outputs, dict):
             return GenerationResult(success=False, error="ComfyUI 출력 형식이 올바르지 않습니다.")
@@ -1049,7 +1167,6 @@ class ComfyUIBackend(AbstractBackend):
         # Encoding/cache preparation is an explicit non-media workflow. Never
         # accept a missing, running, or failed history entry as a successful pass.
         if allow_empty_outputs:
-            status = prompt_history.get('status', {})
             if (not isinstance(status, dict) or status.get('completed') is not True
                     or status.get('status_str') != 'success'):
                 return GenerationResult(success=False, error="ComfyUI 준비 작업의 성공 완료를 확인할 수 없습니다.")
@@ -1102,7 +1219,7 @@ class ComfyUIBackend(AbstractBackend):
 
                     media_response = None
                     try:
-                        media_response = requests.get(
+                        media_response = self._http_get(
                             f'{self.api_url}/view',
                             params={
                                 'filename': filename,
@@ -1195,7 +1312,8 @@ class ComfyUIBackend(AbstractBackend):
     def run_workflow(self, workflow: Dict,
                      progress_callback: Optional[ProgressCallback] = None,
                      cancel_check: Optional[Callable[[], bool]] = None,
-                     *, allow_empty_outputs: bool = False) -> GenerationResult:
+                     *, allow_empty_outputs: bool = False,
+                     disable_preview: bool = False) -> GenerationResult:
         """Run an already prepared API-format workflow.
 
         Model-specific workflow packs can use this seam without depending on
@@ -1209,10 +1327,13 @@ class ComfyUIBackend(AbstractBackend):
                 success=False,
                 error="ComfyUI API 형식의 워크플로우가 필요합니다.",
             )
+        extra_kwargs: Dict = {}
         if allow_empty_outputs:
-            return self._queue_and_wait(
-                workflow, progress_callback, cancel_check, allow_empty_outputs=True,
-            )
+            extra_kwargs['allow_empty_outputs'] = True
+        if disable_preview:
+            extra_kwargs['disable_preview'] = True
+        if extra_kwargs:
+            return self._queue_and_wait(workflow, progress_callback, cancel_check, **extra_kwargs)
         if cancel_check is None:
             return self._queue_and_wait(workflow, progress_callback)
         return self._queue_and_wait(workflow, progress_callback, cancel_check)
@@ -1434,7 +1555,10 @@ class ComfyUIBackend(AbstractBackend):
             self._last_generation_context = {
                 'model_name': model_name, 'payload': copy.deepcopy(dict(payload)),
             }
-            if cancel_check is None:
+            disable_preview = self._payload_disables_preview(job_payload)
+            if disable_preview:
+                result = self._queue_and_wait(workflow, progress_callback, cancel_check, disable_preview=True)
+            elif cancel_check is None:
                 result = self._queue_and_wait(workflow, progress_callback)
             else:
                 result = self._queue_and_wait(workflow, progress_callback, cancel_check)
@@ -1603,7 +1727,10 @@ class ComfyUIBackend(AbstractBackend):
                 'model_name': model_name, 'payload': copy.deepcopy(dict(payload)),
             }
 
-            if cancel_check is None:
+            disable_preview = self._payload_disables_preview(job_payload)
+            if disable_preview:
+                result = self._queue_and_wait(workflow, progress_callback, cancel_check, disable_preview=True)
+            elif cancel_check is None:
                 result = self._queue_and_wait(workflow, progress_callback)
             else:
                 result = self._queue_and_wait(workflow, progress_callback, cancel_check)

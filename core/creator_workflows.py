@@ -1,10 +1,9 @@
 """MiniMax H3 / Krea 2 ComfyUI workflow builder.
 
-This module deliberately has one public interface: :func:`build`.  It performs
-all input normalization and model-specific graph construction without importing
-PyQt, Vue, ComfyUI, or application state.  The returned value is JSON-safe and
-contains both the prompt graph and the node capability contract needed to check
-``/object_info`` before a graph is queued.
+The legacy :func:`build` entry point delegates to the workspace family builders.
+The JSON-safe result includes the API prompt, required node classes, output
+IDs and effective model names. Pass the server's ``object_info`` snapshot
+while building, or bind it later using ``comfy_choice_resolver``.
 
 Supported modes
 ---------------
@@ -29,6 +28,7 @@ graph.  No filesystem access is performed here.
 
 from __future__ import annotations
 
+from copy import deepcopy
 import math
 import re
 from collections.abc import Mapping, Sequence
@@ -42,6 +42,22 @@ class CreatorWorkflowError(ValueError):
 
 class CreatorWorkflow(dict[str, Any]):
     """JSON-safe result mapping with adapter-friendly attribute access."""
+
+    _pending_request = None
+
+    def bind_server(self, object_info, *, classes_only=False):
+        """Complete a legacy build whose caller fetches /object_info after building.
+
+        Keep the request outside the serialized API envelope. All model names,
+        optional node replacements and cache descriptors are built together.
+        """
+        if self._pending_request is None:
+            return
+        mode, params = self._pending_request
+        bound = build(mode, params, object_info)
+        self.update(bound)
+        if not classes_only:
+            self._pending_request = None
 
     @property
     def workflow(self) -> dict[str, dict[str, Any]]:
@@ -60,6 +76,8 @@ SUPPORTED_MODES: tuple[str, ...] = (
     "h3_t2v",
     "h3_i2v",
     "h3_v2v",
+    "h3_ref2va",
+    "h3_person_swap",
     "krea2_t2i",
     "krea2_edit",
     "krea2_hires",
@@ -74,6 +92,9 @@ _MODE_ALIASES: dict[str, str] = {
 
 DEFAULT_MODEL_PRESET: dict[str, str] = {
     "h3_unet": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+    "h3_singularity_unet": "Minimax-h3_Singularity_ref2va_Pruned_v1.3_int8.safetensors",
+    "h3_pdmd_lora": "minimax_h3_pdmd_4nfe_lora_bf16.safetensors",
+    "h3_ref_turbo_lora": "minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors",
     "h3_ref_unet": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
     "h3_clip": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
     "h3_video_vae": "minimax_h3_video_vae_fp16.safetensors",
@@ -109,10 +130,15 @@ _SAMPLERS = frozenset({"euler", "heun", "dpmpp_sde", "dpmpp_2m_sde"})
 
 _CUSTOM_NODE_TYPES = frozenset(
     {
+        "PathchSageAttentionKJ",
+        "URIVClothingComposite",
+        "GemmaMossClothingComposite",
+        "LanPaint_KSampler",
+        "LanPaint_SamplerCustomAdvanced",
         "GemmaVideoReferencePreprocessor",
-        "MiniMaxH3TurboLoRA",
-        "MiniMaxH3TurboSampler",
-        "MiniMaxH3BlockCacheT8",
+        "ApplyMiniMaxH3FirstBlockCache",
+        "GemmaH3PDMDLoRA",
+        "GemmaH3MotionBooster",
         "Krea2EditGroundedEncode",
         "Krea2EditModelPatch",
         "ForgeNeoH3ConditioningCachePrepare",
@@ -139,6 +165,18 @@ _CAPABILITIES: dict[str, dict[str, Any]] = {
         "inputs": ["prompt", "input_video", "input_image?"],
         "outputs": ["video/mp4", "image/webp"],
     },
+    "h3_ref2va": {
+        "family": "minimax_h3",
+        "description": "Singularity Ref2VA with a reference image, video, or both.",
+        "inputs": ["prompt", "input_image?", "input_video?"],
+        "outputs": ["video/mp4", "image/webp"],
+    },
+    "h3_person_swap": {
+        "family": "minimax_h3",
+        "description": "Video person replacement with an identity image.",
+        "inputs": ["prompt?", "input_video", "input_image"],
+        "outputs": ["video/mp4", "image/webp"],
+    },
     "krea2_t2i": {
         "family": "krea2",
         "description": "Krea 2 Turbo text-to-image generation.",
@@ -160,50 +198,21 @@ _CAPABILITIES: dict[str, dict[str, Any]] = {
 }
 
 
-def build(mode: str, params: Mapping[str, Any] | None = None) -> CreatorWorkflow:
-    """Build one validated, JSON-safe ComfyUI workflow description.
+def build(mode: str, params: Mapping[str, Any] | None = None, object_info=None) -> CreatorWorkflow:
+    """Legacy Creator entry point. Supply the server schema for model discovery and node fallbacks."""
+    mode = _canonical_mode(mode)
+    from core.comfy_workflows import build_family_workflow
 
-    The return mapping has these stable keys:
+    result = build_family_workflow(_CAPABILITIES[mode]["family"], mode, params, object_info)
+    if object_info is None:
+        result._pending_request = (mode, deepcopy(params))
+    return result
 
-    ``workflow``
-        ComfyUI API-format prompt graph.
-    ``required_node_types``
-        Every ``class_type`` the target ComfyUI must expose in ``/object_info``.
-    ``custom_node_types``
-        The subset most likely to require optional/custom node packs.
-    ``capability``
-        Human-readable input/output contract and a clear missing-node error.
-    ``output_node_ids``
-        Output nodes whose history entries contain generated artifacts.
-    ``metadata``
-        Canonical mode, effective dimensions/frame count, seed, and model preset.
-    """
 
-    canonical_mode = _canonical_mode(mode)
-    if params is None:
-        values: Mapping[str, Any] = {}
-    elif isinstance(params, Mapping):
-        values = _normalize_params(canonical_mode, params)
-    else:
-        raise TypeError("params must be a mapping")
-
-    models = _resolve_model_preset(values.get("model_preset"))
-    if canonical_mode.startswith("h3_"):
-        graph, output_node_ids, metadata = _build_h3(canonical_mode, values, models)
-    elif canonical_mode == "krea2_t2i":
-        graph, output_node_ids, metadata = _build_krea2_t2i(values, models)
-    elif canonical_mode == "krea2_edit":
-        graph, output_node_ids, metadata = _build_krea2_edit(values, models)
-    else:
-        graph, output_node_ids, metadata = _build_krea2_hires(values, models)
-
-    stages = []
-    if canonical_mode.startswith("h3_") and _boolean(values.get("conditioning_cache", False), "conditioning_cache"):
-        from core.h3_conditioning_cache import DEFAULT_MAX_BYTES, DEFAULT_MAX_ENTRIES, split_workflow
-        stages = split_workflow(graph, {"mode": canonical_mode, **metadata},
-                                max_bytes=values.get("conditioning_cache_max_bytes", DEFAULT_MAX_BYTES),
-                                max_entries=values.get("conditioning_cache_max_entries", DEFAULT_MAX_ENTRIES))
-        graph = stages[-1]["workflow"]
+def workflow_result(mode, graph, output_node_ids, metadata, *, models=None, stages=None,
+                    family=None, inputs=None, outputs=None, custom_node_types=()):
+    """Package a prompt (or a staged H3 prompt) in the stable Creator/API envelope."""
+    stages = stages or []
     required = sorted(
         {
             str(node.get("class_type", ""))
@@ -212,21 +221,21 @@ def build(mode: str, params: Mapping[str, Any] | None = None) -> CreatorWorkflow
             if isinstance(node, Mapping) and node.get("class_type")
         }
     )
-    custom = [node_type for node_type in required if node_type in _CUSTOM_NODE_TYPES]
-    capability = dict(_CAPABILITIES[canonical_mode])
+    custom = [node_type for node_type in required if node_type in _CUSTOM_NODE_TYPES or node_type in custom_node_types]
+    capability = dict(_CAPABILITIES.get(mode, {"family": family, "inputs": inputs or [], "outputs": outputs or ["image"]}))
     capability.update(
         {
-            "id": canonical_mode,
+            "id": mode,
             "required_node_types": list(required),
             "missing_node_error": (
-                f"{canonical_mode} cannot run because ComfyUI is missing required node types. "
+                f"{mode} cannot run because ComfyUI is missing required node types. "
                 "Compare required_node_types with /object_info before queueing the workflow."
             ),
         }
     )
     metadata = {
-        "mode": canonical_mode,
-        "models": dict(models),
+        "mode": mode,
+        "models": dict(models or {}),
         **metadata,
     }
     result = CreatorWorkflow({
@@ -273,7 +282,8 @@ def _normalize_params(mode: str, params: Mapping[str, Any]) -> dict[str, Any]:
     alias("textfusion_strength", "textFusionStrength")
     alias("source_size", "sourceSize")
     alias("scale", "hiresScale")
-    alias("denoise", "hiresDenoise")
+    if mode == "krea2_hires":
+        alias("denoise", "hiresDenoise")
     alias("reference_image", "referenceImage")
 
     # The action adapter historically names uploaded media source_image/source_video.
@@ -347,563 +357,6 @@ def _resolve_model_preset(raw_preset: Any) -> dict[str, str]:
             extensions=_MODEL_EXTENSIONS[str(key)],
         )
     return models
-
-
-def _build_h3(
-    mode: str,
-    params: Mapping[str, Any],
-    models: Mapping[str, str],
-) -> tuple[dict[str, dict[str, Any]], list[str], dict[str, Any]]:
-    prompt = _text(params.get("prompt"), "prompt", required=True)
-    width, height = _size(params, default=(608, 352), minimum=64, maximum=4096)
-    if width % 32 or height % 32:
-        raise CreatorWorkflowError("MiniMax H3 width and height must be multiples of 32")
-
-    fps = _number(params.get("fps", 24), "fps", minimum=24, maximum=24)
-    requested_frames = _requested_frames(params, fps)
-    frames = _align_h3_frames(requested_frames)
-    if frames > 3600:
-        raise CreatorWorkflowError("frames align past MiniMax H3's maximum of 3600")
-    if requested_frames / fps > 149:
-        raise CreatorWorkflowError("MiniMax H3 duration derived from frames/fps must not exceed 149 seconds")
-
-    seed = _integer(params.get("seed", 1), "seed", minimum=0, maximum=(1 << 64) - 1)
-    quality = str(params.get("quality", "quality" if mode == "h3_v2v" else "turbo")).strip().lower()
-    if quality not in {"turbo", "quality"}:
-        raise CreatorWorkflowError("quality must be 'turbo' or 'quality'")
-    if mode == "h3_v2v" and quality == "turbo":
-        raise CreatorWorkflowError(
-            "h3_v2v requires quality mode because the Turbo LoRA is validated only for t2v/i2v"
-        )
-    output_prefix = _relative_filename(
-        params.get("output_prefix", "Creator/MiniMaxH3"),
-        "output_prefix",
-    )
-    save_webp = _boolean(params.get("save_webp", True), "save_webp")
-    include_reference_audio = _boolean(
-        params.get("include_reference_audio", False),
-        "include_reference_audio",
-    )
-    generate_audio = _boolean(
-        params.get("generate_audio", include_reference_audio),
-        "generate_audio",
-    )
-    if mode != "h3_v2v" and include_reference_audio:
-        raise CreatorWorkflowError("include_reference_audio is only valid for h3_v2v")
-    with_audio = generate_audio or include_reference_audio
-
-    input_image = ""
-    if mode in {"h3_i2v", "h3_v2v"} and params.get("input_image"):
-        input_image = _relative_filename(
-            params.get("input_image"),
-            "input_image",
-            extensions=_IMAGE_EXTENSIONS,
-        )
-    if mode == "h3_i2v" and not input_image:
-        raise CreatorWorkflowError("h3_i2v requires input_image")
-
-    input_video = ""
-    if mode == "h3_v2v":
-        input_video = _relative_filename(
-            params.get("input_video"),
-            "input_video",
-            extensions=_VIDEO_EXTENSIONS,
-        )
-
-    graph: dict[str, dict[str, Any]] = {
-        "1": _node(
-            "UNETLoader",
-            unet_name=models["h3_ref_unet" if mode == "h3_v2v" else "h3_unet"],
-            weight_dtype="default",
-        ),
-        "2": _node("CLIPLoader", clip_name=models["h3_clip"], type="minimax", device="default"),
-        "3": _node("VAELoader", vae_name=models["h3_video_vae"]),
-    }
-    if mode == "h3_v2v" or with_audio:
-        graph["4"] = _node("VAELoader", vae_name=models["h3_audio_vae"])
-    if input_image:
-        graph["5"] = _node("LoadImage", image=input_image)
-
-    if mode == "h3_v2v":
-        reference_megapixels = _number(
-            params.get("reference_megapixels", min(0.2, width * height / (1024 * 1024))),
-            "reference_megapixels",
-            minimum=0.01,
-            maximum=1,
-        )
-        graph["18"] = _node(
-            "GemmaVideoReferencePreprocessor",
-            file=input_video,
-            megapixels=reference_megapixels,
-            fps=fps,
-            duration=min(15.0, requested_frames / fps),
-            include_audio=include_reference_audio,
-        )
-        conditioning_inputs: dict[str, Any] = {
-            "clip": _ref(2),
-            "vae": _ref(3),
-            "audio_vae": _ref(4),
-            "prompt": prompt,
-            "width": width,
-            "height": height,
-            "length": frames,
-            "ref_image_size": _choice(
-                params.get("ref_image_size", "max"),
-                "ref_image_size",
-                {"match", "max"},
-            ),
-            "ref_videos.ref_video_0": _ref(18),
-        }
-        if input_image:
-            conditioning_inputs["ref_images.ref_image_0"] = _ref(5)
-        if include_reference_audio:
-            conditioning_inputs["ref_video_audios.ref_video_audio_0"] = _ref(18, 1)
-        graph["6"] = _node("MiniMaxH3ReferenceToVideo", **conditioning_inputs)
-    else:
-        conditioning_inputs = {
-            "clip": _ref(2),
-            "vae": _ref(3),
-            "prompt": prompt,
-            "width": width,
-            "height": height,
-            "length": frames,
-        }
-        if input_image:
-            conditioning_inputs["first_frame"] = _ref(5)
-        graph["6"] = _node("MiniMaxH3ImageToVideo", **conditioning_inputs)
-
-    block_cache = _boolean(params.get("block_cache", False), "block_cache")
-    if quality != "turbo" and block_cache:
-        raise CreatorWorkflowError("block_cache is only valid with quality='turbo'")
-    if quality == "turbo":
-        graph["16"] = _node(
-            "MiniMaxH3TurboLoRA",
-            model=_ref(1),
-            lora_name=models["h3_turbo_lora"],
-            strength=_number(params.get("turbo_lora_strength", 1), "turbo_lora_strength", minimum=0, maximum=2),
-            low_vram=_boolean(params.get("low_vram", mode == "h3_v2v"), "low_vram"),
-        )
-        model_ref = _ref(16)
-        if block_cache:
-            graph["19"] = _node(
-                "MiniMaxH3BlockCacheT8",
-                model=model_ref,
-                residual_diff_threshold=_number(
-                    params.get("cache_threshold", 0.12),
-                    "cache_threshold",
-                    minimum=0,
-                    maximum=1,
-                ),
-                start_percent=0.08,
-                end_percent=0.95,
-                max_consecutive_hits=2,
-                cache_device="cpu",
-                metric_stride=8,
-                verbose=False,
-            )
-            model_ref = _ref(19)
-    else:
-        model_ref = _ref(1)
-
-    graph.update(
-        {
-            "7": _node("RandomNoise", noise_seed=seed),
-            "8": _node("BasicGuider", model=model_ref, conditioning=_ref(6)),
-            "9": (
-                _node("MiniMaxH3TurboSampler")
-                if quality == "turbo"
-                else _node("KSamplerSelect", sampler_name="res_multistep")
-            ),
-            "10": _node(
-                "BasicScheduler",
-                model=model_ref,
-                scheduler="simple",
-                steps=8 if quality == "turbo" else 20,
-                denoise=1,
-            ),
-            "11": _node(
-                "SamplerCustomAdvanced",
-                noise=_ref(7),
-                guider=_ref(8),
-                sampler=_ref(9),
-                sigmas=_ref(10),
-                latent_image=_ref(6, 1),
-            ),
-            "12": _node("VAEDecode", samples=_ref(11), vae=_ref(3)),
-        }
-    )
-    if with_audio:
-        graph["13"] = _node("VAEDecodeAudio", samples=_ref(11), vae=_ref(4))
-    video_inputs: dict[str, Any] = {"images": _ref(12), "fps": fps, "bit_depth": 8}
-    if with_audio:
-        video_inputs["audio"] = _ref(13)
-    graph["14"] = _node("CreateVideo", **video_inputs)
-    graph["15"] = _node(
-        "SaveVideo",
-        video=_ref(14),
-        filename_prefix=output_prefix,
-        format="mp4",
-        codec={"codec": "auto"},
-    )
-    output_node_ids = ["15"]
-    if save_webp:
-        graph["20"] = _node(
-            "SaveAnimatedWEBP",
-            images=_ref(12),
-            filename_prefix=f"{output_prefix}_preview",
-            fps=fps,
-            lossless=_boolean(params.get("webp_lossless", False), "webp_lossless"),
-            quality=_integer(params.get("webp_quality", 82), "webp_quality", minimum=0, maximum=100),
-            method=_choice(params.get("webp_method", "default"), "webp_method", {"default", "fastest", "slowest"}),
-        )
-        output_node_ids.append("20")
-
-    return graph, output_node_ids, {
-        "width": width,
-        "height": height,
-        "fps": fps,
-        "requested_frames": requested_frames,
-        "frames": frames,
-        "duration": requested_frames / fps,
-        "seed": seed,
-        "quality": quality,
-        "audio": with_audio,
-    }
-
-
-def _build_krea2_t2i(
-    params: Mapping[str, Any],
-    models: Mapping[str, str],
-) -> tuple[dict[str, dict[str, Any]], list[str], dict[str, Any]]:
-    """Build the native ComfyUI Krea 2 Turbo text-to-image graph.
-
-    This mirrors Comfy's official Turbo template: eight distilled Euler/simple
-    steps at CFG 1, with the positive conditioning zeroed for the unconditional
-    branch.  The optional TextFusion LoRA is deliberately off by default so the
-    three official Krea model files are sufficient for T2I.
-    """
-
-    prompt = _text(params.get("prompt"), "prompt", required=True)
-    width, height = _size(params, default=(1024, 1024), minimum=256, maximum=4096)
-    internal_width = _align(width, 8)
-    internal_height = _align(height, 8)
-    seed = _integer(params.get("seed", 1), "seed", minimum=0, maximum=(1 << 64) - 1)
-    steps = _integer(params.get("steps", 8), "steps", minimum=1, maximum=80)
-    cfg = _number(params.get("cfg", 1), "cfg", minimum=1, maximum=10)
-    sampler = _choice(params.get("sampler", "euler"), "sampler", _SAMPLERS)
-    output_prefix = _relative_filename(
-        params.get("output_prefix", "Krea2/T2I"),
-        "output_prefix",
-    )
-    use_textfusion = _boolean(params.get("use_textfusion", False), "use_textfusion")
-    textfusion_strength = _number(
-        params.get("textfusion_strength", 0.35),
-        "textfusion_strength",
-        minimum=0,
-        maximum=1.5,
-    )
-
-    graph: dict[str, dict[str, Any]] = {
-        "1": _node("UNETLoader", unet_name=models["krea2_unet"], weight_dtype="default"),
-        "2": _node("CLIPLoader", clip_name=models["krea2_clip"], type="krea2", device="default"),
-        "3": _node("VAELoader", vae_name=models["krea2_vae"]),
-        "4": _node("CLIPTextEncode", text=prompt, clip=_ref(2)),
-        "5": _node("ConditioningZeroOut", conditioning=_ref(4)),
-        "6": _node(
-            "EmptyLatentImage",
-            width=internal_width,
-            height=internal_height,
-            batch_size=1,
-        ),
-    }
-    model_ref = _ref(1)
-    if use_textfusion:
-        graph["7"] = _node(
-            "LoraLoaderModelOnly",
-            model=model_ref,
-            lora_name=models["krea2_textfusion_lora"],
-            strength_model=textfusion_strength,
-        )
-        model_ref = _ref(7)
-    graph["8"] = _node(
-        "KSampler",
-        seed=seed,
-        steps=steps,
-        cfg=cfg,
-        sampler_name=sampler,
-        scheduler="simple",
-        denoise=1,
-        model=model_ref,
-        positive=_ref(4),
-        negative=_ref(5),
-        latent_image=_ref(6),
-    )
-    graph["9"] = _node("VAEDecode", samples=_ref(8), vae=_ref(3))
-    image_ref = _ref(9)
-    if (internal_width, internal_height) != (width, height):
-        graph["10"] = _node(
-            "ImageCrop",
-            width=width,
-            height=height,
-            x=(internal_width - width) // 2,
-            y=(internal_height - height) // 2,
-            image=image_ref,
-        )
-        image_ref = _ref(10)
-    graph["11"] = _node("SaveImage", filename_prefix=output_prefix, images=image_ref)
-    return graph, ["11"], {
-        "width": width,
-        "height": height,
-        "internal_width": internal_width,
-        "internal_height": internal_height,
-        "seed": seed,
-        "steps": steps,
-        "cfg": cfg,
-        "sampler": sampler,
-        "scheduler": "simple",
-    }
-
-
-def _build_krea2_edit(
-    params: Mapping[str, Any],
-    models: Mapping[str, str],
-) -> tuple[dict[str, dict[str, Any]], list[str], dict[str, Any]]:
-    prompt = _text(params.get("prompt"), "prompt", required=True)
-    input_image = _relative_filename(
-        params.get("input_image"),
-        "input_image",
-        extensions=_IMAGE_EXTENSIONS,
-    )
-    reference_image = ""
-    if params.get("reference_image"):
-        reference_image = _relative_filename(
-            params.get("reference_image"),
-            "reference_image",
-            extensions=_IMAGE_EXTENSIONS,
-        )
-    width, height = _size(params, default=(1024, 1024), minimum=256, maximum=4096)
-    internal_width = _align(width, 16)
-    internal_height = _align(height, 16)
-    seed = _integer(params.get("seed", 1), "seed", minimum=0, maximum=(1 << 64) - 1)
-    fidelity = _number(params.get("fidelity", 4), "fidelity", minimum=0.5, maximum=12)
-    steps = _integer(params.get("steps", 15), "steps", minimum=1, maximum=80)
-    cfg = _number(params.get("cfg", 1), "cfg", minimum=1, maximum=10)
-    sampler = _choice(params.get("sampler", "euler"), "sampler", _SAMPLERS)
-    grounding_px = _integer(params.get("grounding_px", 768), "grounding_px", minimum=256, maximum=2048)
-    output_prefix = _relative_filename(
-        params.get("output_prefix", "Creator/Krea2Edit"),
-        "output_prefix",
-    )
-    use_textfusion = _boolean(params.get("use_textfusion", True), "use_textfusion")
-    textfusion_strength = _number(
-        params.get("textfusion_strength", 0.35),
-        "textfusion_strength",
-        minimum=0,
-        maximum=1.5,
-    )
-
-    graph: dict[str, dict[str, Any]] = {
-        "1": _node("UNETLoader", unet_name=models["krea2_unet"], weight_dtype="default"),
-        "2": _node("CLIPLoader", clip_name=models["krea2_clip"], type="krea2", device="default"),
-        "3": _node("VAELoader", vae_name=models["krea2_vae"]),
-        "5": _node("LoadImage", image=input_image),
-        "6": _node("VAEEncode", pixels=_ref(5), vae=_ref(3)),
-        "7": _node(
-            "EmptySD3LatentImage",
-            width=internal_width,
-            height=internal_height,
-            batch_size=1,
-        ),
-        "8": _node(
-            "Krea2EditGroundedEncode",
-            clip=_ref(2),
-            prompt=prompt,
-            image=_ref(5),
-            grounding_px=grounding_px,
-            system_prompt="",
-        ),
-        "9": _node(
-            "Krea2EditGroundedEncode",
-            clip=_ref(2),
-            prompt="",
-            image=_ref(5),
-            grounding_px=grounding_px,
-            system_prompt="",
-        ),
-    }
-    if reference_image:
-        graph["16"] = _node("LoadImage", image=reference_image)
-        graph["17"] = _node("VAEEncode", pixels=_ref(16), vae=_ref(3))
-        graph["8"]["inputs"]["image_b"] = _ref(16)
-        graph["9"]["inputs"]["image_b"] = _ref(16)
-    base_model_ref = _ref(1)
-    if use_textfusion:
-        graph["15"] = _node(
-            "LoraLoaderModelOnly",
-            model=base_model_ref,
-            lora_name=models["krea2_textfusion_lora"],
-            strength_model=textfusion_strength,
-        )
-        base_model_ref = _ref(15)
-    graph["4"] = _node(
-        "LoraLoaderModelOnly",
-        model=base_model_ref,
-        lora_name=models["krea2_identity_lora"],
-        strength_model=1,
-    )
-    patch_inputs: dict[str, Any] = {
-        "model": _ref(4),
-        "source_latent": _ref(6),
-        "ref_boost": fidelity,
-        "ref_boost_a": 1,
-        "fit_mode": "fit",
-        "vae": _ref(3),
-        "source_image": _ref(5),
-        "target_latent": _ref(7),
-    }
-    if reference_image:
-        patch_inputs["source_latent_b"] = _ref(17)
-        patch_inputs["source_image_b"] = _ref(16)
-    graph["10"] = _node(
-        "Krea2EditModelPatch",
-        **patch_inputs,
-    )
-    graph["11"] = _node(
-        "KSampler",
-        seed=seed,
-        steps=steps,
-        cfg=cfg,
-        sampler_name=sampler,
-        scheduler="simple",
-        denoise=1,
-        model=_ref(10),
-        positive=_ref(8),
-        negative=_ref(9),
-        latent_image=_ref(7),
-    )
-    graph["12"] = _node("VAEDecode", samples=_ref(11), vae=_ref(3))
-    image_ref = _ref(12)
-    if (internal_width, internal_height) != (width, height):
-        graph["13"] = _node(
-            "ImageCrop",
-            width=width,
-            height=height,
-            x=(internal_width - width) // 2,
-            y=(internal_height - height) // 2,
-            image=image_ref,
-        )
-        image_ref = _ref(13)
-    graph["14"] = _node("SaveImage", filename_prefix=output_prefix, images=image_ref)
-    return graph, ["14"], {
-        "width": width,
-        "height": height,
-        "internal_width": internal_width,
-        "internal_height": internal_height,
-        "seed": seed,
-        "fidelity": fidelity,
-        "steps": steps,
-        "cfg": cfg,
-        "sampler": sampler,
-        "scheduler": "simple",
-        "uses_reference_image": bool(reference_image),
-    }
-
-
-def _build_krea2_hires(
-    params: Mapping[str, Any],
-    models: Mapping[str, str],
-) -> tuple[dict[str, dict[str, Any]], list[str], dict[str, Any]]:
-    prompt = _text(params.get("prompt", ""), "prompt", required=False)
-    input_image = _relative_filename(
-        params.get("input_image"),
-        "input_image",
-        extensions=_IMAGE_EXTENSIONS,
-    )
-    width, height, scale = _hires_size(params)
-    internal_width = _align(width, 16)
-    internal_height = _align(height, 16)
-    seed = _integer(params.get("seed", 1), "seed", minimum=0, maximum=(1 << 64) - 1)
-    steps = _integer(params.get("steps", 6), "steps", minimum=1, maximum=80)
-    cfg = _number(params.get("cfg", 2), "cfg", minimum=1, maximum=10)
-    denoise = _number(params.get("denoise", 0.45), "denoise", minimum=0.05, maximum=1)
-    sampler = _choice(params.get("sampler", "euler"), "sampler", _SAMPLERS)
-    output_prefix = _relative_filename(
-        params.get("output_prefix", "Creator/Krea2Hires"),
-        "output_prefix",
-    )
-    use_textfusion = _boolean(params.get("use_textfusion", True), "use_textfusion")
-    textfusion_strength = _number(
-        params.get("textfusion_strength", 0.35),
-        "textfusion_strength",
-        minimum=0,
-        maximum=1.5,
-    )
-
-    graph: dict[str, dict[str, Any]] = {
-        "1": _node("UNETLoader", unet_name=models["krea2_unet"], weight_dtype="default"),
-        "2": _node("CLIPLoader", clip_name=models["krea2_clip"], type="krea2", device="default"),
-        "3": _node("VAELoader", vae_name=models["krea2_vae"]),
-        "4": _node("CLIPTextEncode", text=prompt, clip=_ref(2)),
-        "5": _node("ConditioningZeroOut", conditioning=_ref(4)),
-        "6": _node("LoadImage", image=input_image),
-        "7": _node("UpscaleModelLoader", model_name=models["krea2_upscaler"]),
-        "8": _node("ImageUpscaleWithModel", upscale_model=_ref(7), image=_ref(6)),
-        "9": _node(
-            "ImageScale",
-            image=_ref(8),
-            upscale_method="lanczos",
-            width=internal_width,
-            height=internal_height,
-            crop="disabled",
-        ),
-        "10": _node("VAEEncode", pixels=_ref(9), vae=_ref(3)),
-    }
-    model_ref = _ref(1)
-    if use_textfusion:
-        graph["11"] = _node(
-            "LoraLoaderModelOnly",
-            model=model_ref,
-            lora_name=models["krea2_textfusion_lora"],
-            strength_model=textfusion_strength,
-        )
-        model_ref = _ref(11)
-    graph["12"] = _node(
-        "KSampler",
-        seed=seed,
-        steps=steps,
-        cfg=cfg,
-        sampler_name=sampler,
-        scheduler="simple",
-        denoise=denoise,
-        model=model_ref,
-        positive=_ref(4),
-        negative=_ref(5),
-        latent_image=_ref(10),
-    )
-    graph["13"] = _node("VAEDecode", samples=_ref(12), vae=_ref(3))
-    image_ref = _ref(13)
-    if (internal_width, internal_height) != (width, height):
-        graph["14"] = _node(
-            "ImageCrop",
-            width=width,
-            height=height,
-            x=(internal_width - width) // 2,
-            y=(internal_height - height) // 2,
-            image=image_ref,
-        )
-        image_ref = _ref(14)
-    graph["15"] = _node("SaveImage", filename_prefix=output_prefix, images=image_ref)
-    return graph, ["15"], {
-        "width": width,
-        "height": height,
-        "internal_width": internal_width,
-        "internal_height": internal_height,
-        "scale": scale,
-        "seed": seed,
-        "steps": steps,
-        "cfg": cfg,
-        "denoise": denoise,
-    }
 
 
 def _hires_size(params: Mapping[str, Any]) -> tuple[int, int, float | None]:

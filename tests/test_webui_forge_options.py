@@ -150,6 +150,18 @@ class _ForgeCase(unittest.TestCase):
 
 
 class MainGenerationTests(_ForgeCase):
+    def test_cfg_alias_on_direct_forge_requests_preserves_caller_and_explicit_scale(self):
+        for mode, original, expected in (
+            ("txt2img", {"cfg": 0}, 0),
+            ("img2img", {"cfg": 3, "cfg_scale": 5}, 5),
+        ):
+            with self.subTest(mode=mode):
+                payload = dict(original)
+                self.assertTrue(self.run_main(payload, [ok()], method=mode).success)
+                self.assertNotIn("cfg", self.sent[-1])
+                self.assertEqual(self.sent[-1]["cfg_scale"], expected)
+                self.assertEqual(payload, original)
+
     def payload(self, **scripts):
         return {"prompt": "1girl", "steps": 28, "save_images": True,
                 "alwayson_scripts": {PAG: {"args": [True, 4.0]}, **scripts}}

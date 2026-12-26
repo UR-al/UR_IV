@@ -16,6 +16,8 @@ export interface Toast {
   count: number
   _ts: number
   _timer?: ReturnType<typeof setTimeout>
+  remaining: number
+  paused: boolean
   [k: string]: any
 }
 export interface ToastHistoryItem { id: number; type: string; msg: string; ts: number; [k: string]: any }
@@ -36,6 +38,8 @@ export function createToasts(opts: { now?: () => number } = {}) {
   const toastHistory = ref<ToastHistoryItem[]>([])
   const showNotifPanel = ref(false)
   const unread = ref(0)
+  const held = new Set<number>()
+  let hidden = false
 
   function toggleNotifPanel() {
     showNotifPanel.value = !showNotifPanel.value
@@ -44,9 +48,36 @@ export function createToasts(opts: { now?: () => number } = {}) {
   function clearNotifHistory() { toastHistory.value = [] }
 
   function removeToast(id: number) {
+    held.delete(id)
     const t = toasts.value.find(x => x.id === id)
     if (t && t._timer) clearTimeout(t._timer)
     toasts.value = toasts.value.filter(t => t.id !== id)
+  }
+
+  function schedule(toast: Toast) {
+    toast._ts = now()
+    if (toast._timer) clearTimeout(toast._timer)
+    toast._timer = toast.paused ? undefined : setTimeout(() => removeToast(toast.id), toast.remaining)
+  }
+
+  // Pause reasons overlap. Restoring window visibility must not dismiss a focused alert.
+  function refreshPause(t: Toast) {
+    const pause = hidden || held.has(t.id)
+    if (pause === t.paused) return
+    if (pause) t.remaining = Math.max(0, t.remaining - Math.max(0, now() - t._ts))
+    t.paused = pause
+    schedule(t)
+  }
+  function holdToast(id: number, active: boolean) {
+    const toast = toasts.value.find(t => t.id === id)
+    if (!toast) return
+    if (active) held.add(id)
+    else held.delete(id)
+    refreshPause(toast)
+  }
+  function setToastsHidden(value: boolean) {
+    hidden = value
+    toasts.value.forEach(refreshPause)
   }
 
   function addToast(type: string, msg: string) {
@@ -55,18 +86,17 @@ export function createToasts(opts: { now?: () => number } = {}) {
     const last = toasts.value[toasts.value.length - 1]
     if (last && last.type === type && last.msg === msg) {
       last.count = (last.count || 1) + 1
-      last._ts = now()  // 타이머 리셋
-      // 기존 타이머 취소 + 새로 설정
-      if (last._timer) clearTimeout(last._timer)
-      last._timer = setTimeout(() => removeToast(last.id), TOAST_TTL_MS)
+      last.remaining = TOAST_TTL_MS
+      schedule(last)
       return
     }
-    const toast: Toast = { id, type, msg, count: 1, _ts: now() }
+    const toast: Toast = { id, type, msg, count: 1, _ts: now(), remaining: TOAST_TTL_MS, paused: hidden }
     toasts.value.push(toast)
-    toast._timer = setTimeout(() => removeToast(id), TOAST_TTL_MS)
+    schedule(toast)
     // 스택 초과분 — 가장 오래된 것부터 제거 (화면엔 최대 5개)
     while (toasts.value.length > MAX_TOASTS) {
       const oldest = toasts.value.shift()!
+      held.delete(oldest.id)
       if (oldest._timer) clearTimeout(oldest._timer)
     }
     // 알림 기록에 누적 (사라진 토스트도 🔔에서 다시 볼 수 있게)
@@ -76,13 +106,14 @@ export function createToasts(opts: { now?: () => number } = {}) {
   }
 
   function clearAllToasts() {
+    held.clear()
     toasts.value.forEach(t => { if (t._timer) clearTimeout(t._timer) })
     toasts.value = []
   }
 
   return {
     toasts, toastHistory, showNotifPanel, unread,
-    addToast, removeToast, clearAllToasts, toggleNotifPanel, clearNotifHistory,
+    addToast, removeToast, clearAllToasts, toggleNotifPanel, clearNotifHistory, holdToast, setToastsHidden,
   }
 }
 

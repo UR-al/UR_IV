@@ -79,11 +79,12 @@ class ProcessNewImageTests(unittest.TestCase):
 
     def test_xyz_result_is_reported(self):
         host = _Host()
-        info = {"seed": 3, "_xyz_info": {"requestId": "r1", "label": "steps=20", "axes": {"x": 20}}}
+        info = {"seed": 3, "_xyz_info": {"requestId": "r1", "index": 0, "attempt": 1, "label": "steps=20", "axes": {"x": 20}}}
         host._process_new_image(_png(8, 8), info)
         name, payload = host._xyz_emit.call_args.args
         self.assertEqual(name, "xyzPlotEvent")
         self.assertEqual(payload["type"], "result")
+        self.assertEqual((payload["index"], payload["attempt"], payload["seed"]), (0, 1, 3))
         self.assertTrue(payload["ok"])
         self.assertEqual((payload["requestId"], payload["label"], payload["axes"]), ("r1", "steps=20", {"x": 20}))
         self.assertEqual(payload["path"], host.current_image_path)

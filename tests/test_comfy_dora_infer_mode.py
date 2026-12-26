@@ -1008,6 +1008,368 @@ class NodeTests(unittest.TestCase):
 
 
 # --------------------------------------------------------------------------------------------------
+# 1.24.0: several LoRAs on one weight merge order-free (each from W0), or one after another (ComfyUI's order)
+# --------------------------------------------------------------------------------------------------
+
+
+def comfy_loop(patches, weight, key="k", dtype=None):
+    """``comfy.lora.calculate_weight`` for adapter patches: each adapter gets the weight the previous one returned."""
+    dtype = dtype if dtype is not None else torch.float32
+    for strength, value, strength_model, offset, function in patches:
+        weight = value.calculate_weight(weight, key, strength, strength_model, offset,
+                                        function if function is not None else _identity, dtype)
+    return weight
+
+
+def comfy_rebuild(value):
+    """``comfy/lora.py`` ``prefetch_prepared_value``: adapters rebuilt as ``type(v)(v.loaded_keys, weights)``,
+    tuples and lists walked, tensors copied (LowVramPatch's prepared copy), anything else kept."""
+    if hasattr(value, "clone") and hasattr(value, "dtype"):
+        return value.clone()
+    if hasattr(value, "loaded_keys") and hasattr(value, "weights"):
+        return type(value)(value.loaded_keys, comfy_rebuild(value.weights))
+    if isinstance(value, tuple):
+        return tuple(comfy_rebuild(item) for item in value)
+    if isinstance(value, list):
+        return [comfy_rebuild(item) for item in value]
+    return value
+
+
+@requires_torch
+class OrderFreeTests(unittest.TestCase):
+    """Two DoRA LoRAs stacked on one weight: ComfyUI hands the second the first one's result, so its DoRA
+    normalises ``W1 + dW_B`` and, at strength 1, replaces the first one's magnitude (the 11-29 mixing experiment:
+    the LoRA loaded last won). Order-free: ``W0 + sum s_f (W_f - W0)``, every ``W_f`` from the same ``W0``."""
+
+    @classmethod
+    def setUpClass(cls):
+        bind_torch(globals())
+
+    def setUp(self):
+        for cls in (_FakeAdapter, FakeLoRA, FakeLoKr, FakeLoHa, FakeGLoRA, FakeOFT, FakeLoRASubclass):
+            cls.calls = []
+            cls.handed = []
+        dim.RUN.reset()
+        g = _gen(42)
+        self.w0 = torch.randn(24, 16, generator=g) * 0.05
+        norm = torch.linalg.vector_norm(self.w0, dim=_norm_dims(2, True), keepdim=True)
+        self.scale_a = norm * (1.0 + 0.4 * torch.rand(norm.shape, generator=g))
+        self.scale_b = norm * (0.7 + 0.4 * torch.rand(norm.shape, generator=g))
+        self.lora_a, self.delta_a = _lora(g, self.scale_a)
+        self.lora_b, self.delta_b = _lora(g, self.scale_b)
+        self.plain, self.delta_p = _lora(g, None)
+
+    def _model(self, *stack, mode=dim.MODE_LYCORIS, multi=None):
+        model = FakePatcher()
+        for adapter, strength in stack:
+            model.add_patches({"k": adapter}, strength)
+        kwargs = {} if multi is None else {"multi": multi}
+        with self.assertLogs("ai_studio_forge_parity", level="INFO"):
+            return dim.apply_dora_mode(model, mode, specs=_specs(), **kwargs)
+
+    def _decomposed_order_free(self, pairs, *, lycoris=True):
+        """Reference formula for decomposed order-free DoRA: sum directional deltas order-free, clamp per-row
+        constructive pile-up when ``S = sum |s_i| > 1`` to the orthogonal L2 envelope ``max(d_ref, sqrt(sum (s_i ||dW_i||)^2))``,
+        and normalise once to the convex share-weighted target magnitude ``sum |s_i| m_i / S`` (blended by ``S`` when ``S < 1``)."""
+        fn = lycoris_merge if lycoris else comfy_formula_fp32
+        s_sum = sum(abs(s) for _, _, s in pairs)
+        if s_sum == 0.0:
+            return self.w0.clone()
+        m_avg = sum(abs(s) * m for _, m, s in pairs) / s_sum
+        dw_sum = sum(s * d for d, _, s in pairs)
+        if len(pairs) >= 2 and s_sum > 1.0:
+            dims = _norm_dims(self.w0.dim(), True)
+            ref_n = sum(abs(s) * torch.linalg.vector_norm(d, dim=dims, keepdim=True) for d, _, s in pairs) / s_sum
+            orth_n = torch.sqrt(sum((abs(s) * torch.linalg.vector_norm(d, dim=dims, keepdim=True)) ** 2
+                                    for d, _, s in pairs))
+            allowed = torch.maximum(ref_n, orth_n)
+            act_n = torch.linalg.vector_norm(dw_sum, dim=dims, keepdim=True)
+            dw_sum = dw_sum * torch.clamp(allowed / (act_n + torch.finfo(torch.float32).eps), max=1.0)
+        if s_sum < 1.0:
+            return fn(self.w0, dw_sum / s_sum, m_avg, True, s_sum)
+        return fn(self.w0, dw_sum, m_avg, True, 1.0)
+
+    def test_two_dora_loras_merge_from_w0_in_either_order(self):
+        ab = self._model((self.lora_a, 0.7), (self.lora_b, 0.6))
+        ba = self._model((self.lora_b, 0.6), (self.lora_a, 0.7))
+        self.assertEqual(len(ab.patches["k"]), 1)            # one group in place of the two patches
+        (strength, group, strength_model, offset, function) = ab.patches["k"][0]
+        self.assertEqual((strength, strength_model, offset, function), (1.0, 1.0, None, None))
+        self.assertTrue(getattr(type(group), dim.GROUP_ATTR))
+        out_ab = comfy_loop(ab.patches["k"], self.w0.clone())
+        out_ba = comfy_loop(ba.patches["k"], self.w0.clone())
+        self.assertTrue(torch.equal(out_ab, out_ba))
+        expected = self._decomposed_order_free([(self.delta_a, self.scale_a, 0.7), (self.delta_b, self.scale_b, 0.6)])
+        torch.testing.assert_close(out_ab, expected, rtol=1e-6, atol=1e-8)
+        # ComfyUI's order gives something else: the second DoRA normalises the first one's result
+        seq = self._model((self.lora_a, 0.7), (self.lora_b, 0.6), multi=dim.MULTI_SEQUENTIAL)
+        self.assertEqual(len(seq.patches["k"]), 2)
+        out_seq = comfy_loop(seq.patches["k"], self.w0.clone())
+        first = lycoris_merge(self.w0, self.delta_a, self.scale_a, True, 0.7)
+        self.assertTrue(torch.equal(out_seq, lycoris_merge(first, self.delta_b, self.scale_b, True, 0.6)))
+        self.assertFalse(torch.allclose(out_seq, out_ab, rtol=1e-4, atol=1e-6))
+
+    def test_at_strength_one_each_dora_keeps_its_own_magnitude_share(self):
+        """Sequential 1 + 1: the row norms are 100 % the last LoRA's magnitude; decomposed order-free normalises once
+        to the convex 50/50 share-weighted average ``(scale_a + scale_b) / 2`` without magnitude overshoot."""
+        seq = comfy_loop(self._model((self.lora_a, 1.0), (self.lora_b, 1.0), multi=dim.MULTI_SEQUENTIAL)
+                         .patches["k"], self.w0.clone())
+        torch.testing.assert_close(torch.linalg.vector_norm(seq, dim=1, keepdim=True), self.scale_b,
+                                   rtol=1e-5, atol=1e-7)
+        free = comfy_loop(self._model((self.lora_a, 1.0), (self.lora_b, 1.0)).patches["k"], self.w0.clone())
+        expected = self._decomposed_order_free([(self.delta_a, self.scale_a, 1.0), (self.delta_b, self.scale_b, 1.0)])
+        torch.testing.assert_close(free, expected, rtol=1e-6, atol=1e-8)
+        torch.testing.assert_close(
+            torch.linalg.vector_norm(free, dim=1, keepdim=True),
+            0.5 * (self.scale_a + self.scale_b),
+            rtol=1e-5, atol=1e-7,
+        )
+
+    def test_five_correlated_doras_keep_row_norms_within_trained_scales(self):
+        """Regression for 5 correlated DoRA-LoKr mixes (e.g. AdaLN modulation gates at L2=1.5): row norms stay strictly
+        bounded between min(m_i) and max(m_i) instead of compounding 4x past trained magnitudes."""
+        g = _gen(99)
+        base_norm = torch.linalg.vector_norm(self.w0, dim=1, keepdim=True)
+        # All 5 adapters shift row magnitudes +8 %..+12 % in the same direction (like AdaLN modulation layers)
+        shares = [0.85, 0.78, 0.82, 0.48, 0.10]  # L2 ~= 1.50, L1 = 3.03
+        stack = []
+        scales = []
+        for idx, s in enumerate(shares):
+            sc = base_norm * (1.08 + 0.01 * idx)
+            scales.append(sc)
+            adapter, _ = _lora(g, sc)
+            stack.append((adapter, s))
+        merged = comfy_loop(self._model(*stack).patches["k"], self.w0.clone())
+        got_norm = torch.linalg.vector_norm(merged, dim=1, keepdim=True)
+        lo = torch.min(torch.stack(scales), dim=0).values
+        hi = torch.max(torch.stack(scales), dim=0).values
+        self.assertTrue(torch.all(got_norm >= lo - 1e-6).item())
+        self.assertTrue(torch.all(got_norm <= hi + 1e-6).item())
+
+    def test_correlated_rows_are_clamped_to_orthogonal_envelope_while_orthogonal_and_split_rows_stay_intact(self):
+        """When 5 LoRAs share correlated AdaLN gate rows at L2=1.30 (L1=2.64), correlated rows do not overdrive 2.64x
+        past W0 (clamped to the 1.30x orthogonal L2 envelope), orthogonal style rows keep 100 % of their L2 step, and
+        splitting one DoRA (0.5 + 0.5 or 0.3 + 0.3) matches a single DoRA merge."""
+        # 1) Splitting one DoRA into (0.5 + 0.5) or (0.3 + 0.3) matches single merge
+        for s_half in (0.5, 0.3):
+            split_out = comfy_loop(self._model((self.lora_a, s_half), (self.lora_a, s_half)).patches["k"], self.w0.clone())
+            single_out = lycoris_merge(self.w0, self.delta_a, self.scale_a, True, 2.0 * s_half)
+            torch.testing.assert_close(split_out, single_out, rtol=1e-6, atol=1e-7)
+
+        # 2) Mixed tensor: rows 0..11 identical direction across 5 LoRAs (correlated gate), rows 12..23 orthogonal basis
+        shares = [0.73, 0.69, 0.70, 0.43, 0.09]  # L2 ~= 1.30, L1 = 2.64
+        l2_expected = sum(s * s for s in shares) ** 0.5
+        common_row = torch.zeros(1, 16)
+        common_row[0, 0] = 0.04  # orthogonal to w0[:, 1:], pure correlated push along col 0
+        stack = []
+        deltas = []
+        for idx, s in enumerate(shares):
+            # Build rank-2 LoRA delta: rows 0..11 = common_row, rows 12..23 = 0.04 along distinct basis column idx+1
+            up = torch.zeros(24, 2)
+            down = torch.zeros(2, 16)
+            up[:12, 0] = 1.0
+            down[0] = common_row[0]
+            up[12:, 1] = 1.0
+            down[1, idx + 1] = 0.04
+            adapter = FakeLoRA({f"c{idx}"}, (up, down, 2.0, None, self.scale_a, None))
+            deltas.append(torch.mm(up, down))
+            stack.append((adapter, s))
+
+        merged = comfy_loop(self._model(*stack).patches["k"], self.w0.clone())
+        # Without orthogonal-envelope clamp, rows 0..11 would get sum(shares)=2.64x common_row; with clamp, l2_expected (~1.30x)!
+        expected_eff_delta = torch.zeros_like(self.w0)
+        expected_eff_delta[:12] = common_row * l2_expected
+        for s, d in zip(shares, deltas):
+            expected_eff_delta[12:] += s * d[12:]
+        expected = lycoris_merge(self.w0, expected_eff_delta, self.scale_a, True, 1.0)
+        torch.testing.assert_close(merged, expected, rtol=1e-5, atol=1e-7)
+        naive_unclamped = lycoris_merge(self.w0, sum(s * d for s, d in zip(shares, deltas)), self.scale_a, True, 1.0)
+        self.assertGreater((merged[:12] - naive_unclamped[:12]).abs().max().item(), 1e-3)
+        torch.testing.assert_close(merged[12:], naive_unclamped[12:], rtol=1e-6, atol=1e-7)
+
+    def test_a_plain_lora_in_the_stack_adds_its_delta(self):
+        model = self._model((self.plain, 0.5), (self.lora_a, 0.8))
+        self.assertEqual(len(model.patches["k"]), 1)
+        out = comfy_loop(model.patches["k"], self.w0.clone())
+        expected = self.w0 + (self.delta_p * 0.5 + (lycoris_merge(self.w0, self.delta_a, self.scale_a, True) - self.w0) * 0.8)
+        torch.testing.assert_close(out, expected, rtol=1e-6, atol=1e-8)
+        # the plain LoRA's own (stock) class is a member, only DoRA members are re-classed
+        members = model.patches["k"][0][1].weights
+        self.assertIs(members[0][1], self.plain)
+        self.assertEqual(getattr(type(members[1][1]), dim.MODE_ATTR), dim.MODE_LYCORIS)
+
+    def test_forge_fp32_mode_groups_too(self):
+        model = self._model((self.lora_a, 0.7), (self.lora_b, 0.6), mode=dim.MODE_FORGE_FP32)
+        out = comfy_loop(model.patches["k"], self.w0.clone())
+        expected = self._decomposed_order_free(
+            [(self.delta_a, self.scale_a, 0.7), (self.delta_b, self.scale_b, 0.6)],
+            lycoris=False,
+        )
+        torch.testing.assert_close(out, expected, rtol=1e-6, atol=1e-8)
+
+    def test_the_group_survives_comfys_rebuild(self):
+        model = self._model((self.lora_a, 0.7), (self.lora_b, 0.6))
+        rebuilt = [(p[0], comfy_rebuild(p[1]), *p[2:]) for p in model.patches["k"]]
+        self.assertIs(type(rebuilt[0][1]), type(model.patches["k"][0][1]))
+        self.assertTrue(torch.equal(comfy_loop(rebuilt, self.w0.clone()),
+                                    comfy_loop(model.patches["k"], self.w0.clone())))
+
+    def test_the_dtype_rule_is_the_single_patchs(self):
+        model = self._model((self.lora_a, 0.7), (self.lora_b, 0.6))
+        expected = comfy_loop(model.patches["k"], self.w0.clone())
+        # LowVramPatch: bf16 in, written in place in bf16
+        weight = self.w0.to(torch.bfloat16)
+        out = comfy_loop(model.patches["k"], weight, dtype=torch.bfloat16)
+        self.assertIs(out, weight)
+        free_bf16 = comfy_loop(self._model((self.lora_a, 0.7), (self.lora_b, 0.6)).patches["k"],
+                               self.w0.to(torch.bfloat16).to(torch.float32))
+        self.assertTrue(torch.equal(out, free_bf16.to(torch.bfloat16)))
+        # the full-load path: an fp16 copy, fp32 intermediates -> an fp32 result, the copy untouched
+        temp = self.w0.to(torch.float16)
+        before = temp.clone()
+        out = comfy_loop(model.patches["k"], temp)
+        self.assertEqual(out.dtype, torch.float32)
+        self.assertTrue(torch.equal(temp, before))
+        torch.testing.assert_close(out, expected, rtol=1e-3, atol=1e-4)
+
+    def test_only_runs_of_two_or_more_plain_merges_with_a_dora_are_grouped(self):
+        glora = FakeGLoRA(set(), (torch.zeros(16, 4), torch.zeros(4, 16), torch.zeros(24, 4), torch.zeros(4, 16),
+                                  1.0, self.scale_a))
+        oft = _adapter(FakeOFT, tag="o")
+        cases = {
+            "one DoRA": [(self.lora_a, 1.0)],
+            "plain only": [(self.plain, 1.0), (self.plain, 0.5)],
+            "GLoRA reads W0": [(self.lora_a, 1.0), (glora, 1.0)],
+            "OFT in between": [(self.lora_a, 1.0), (oft, 1.0), (self.lora_b, 1.0)],
+        }
+        for name, stack in cases.items():
+            with self.subTest(case=name):
+                model = FakePatcher()
+                for adapter, strength in stack:
+                    model.add_patches({"k": adapter}, strength)
+                with self.assertLogs("ai_studio_forge_parity", level="INFO"):
+                    patched = dim.apply_dora_mode(model, dim.MODE_LYCORIS, specs=_specs())
+                items = patched.patches["k"]
+                self.assertEqual(len(items), len(stack))
+                self.assertFalse(any(getattr(type(p[1]), dim.GROUP_ATTR, False) for p in items))
+        # an offset, a strength_model or a function keeps the patch out of the run
+        for name, patch in {"offset": (1.0, self.lora_b, 1.0, (0, 0, 24), None),
+                            "strength_model": (1.0, self.lora_b, 0.5, None, None),
+                            "function": (1.0, self.lora_b, 1.0, None, _identity)}.items():
+            with self.subTest(case=name):
+                plan = dim.rewrite_patches({"k": [(1.0, self.lora_a, 1.0, None, None), patch]}, dim.MODE_LYCORIS,
+                                           _specs(), multi=dim.MULTI_ORDER_FREE)
+                self.assertEqual(len(plan.changes["k"]), 2)
+                self.assertEqual(plan.grouped, 0)
+        # a non-adapter patch splits the runs; each run of two is its own group
+        diff = (1.0, ("diff", (torch.zeros(24, 16),)), 1.0, None, None)
+        items = [(0.5, self.lora_a, 1.0, None, None), (0.5, self.lora_b, 1.0, None, None), diff,
+                 (0.5, self.plain, 1.0, None, None), (0.5, self.lora_b, 1.0, None, None)]
+        plan = dim.rewrite_patches({"k": items}, dim.MODE_LYCORIS, _specs(), multi=dim.MULTI_ORDER_FREE)
+        self.assertEqual([getattr(type(p[1]), dim.GROUP_ATTR, False) for p in plan.changes["k"]], [True, False, True])
+        self.assertIs(plan.changes["k"][1], diff)
+        self.assertEqual(plan.grouped, 2)
+
+    def test_switching_mode_or_order_ungroups_and_regroups(self):
+        free = self._model((self.lora_a, 0.7), (self.lora_b, 0.6))
+        # the same mode and order again: nothing to change
+        with self.assertLogs("ai_studio_forge_parity", level="INFO") as logs:
+            self.assertIs(dim.apply_dora_mode(free, dim.MODE_LYCORIS, specs=_specs()), free)
+        self.assertIn("already merge this way", logs.output[0])
+        with self.assertLogs("ai_studio_forge_parity", level="INFO"):
+            seq = dim.apply_dora_mode(free, dim.MODE_LYCORIS, specs=_specs(), multi=dim.MULTI_SEQUENTIAL)
+        self.assertEqual([p[0] for p in seq.patches["k"]], [0.7, 0.6])
+        self.assertEqual([getattr(type(p[1]), dim.MODE_ATTR) for p in seq.patches["k"]], [dim.MODE_LYCORIS] * 2)
+        with self.assertLogs("ai_studio_forge_parity", level="INFO"):
+            stock = dim.apply_dora_mode(free, dim.MODE_FORGE, specs=_specs())
+        self.assertEqual([type(p[1]) for p in stock.patches["k"]], [FakeLoRA, FakeLoRA])
+        with self.assertLogs("ai_studio_forge_parity", level="INFO"):
+            off = dim.apply_dora_mode(free, dim.MODE_NO_MAGNITUDE, specs=_specs())
+        self.assertEqual(len(off.patches["k"]), 2)                # DoRA off adds plain deltas: no group needed
+        with self.assertLogs("ai_studio_forge_parity", level="INFO"):
+            back = dim.apply_dora_mode(seq, dim.MODE_LYCORIS, specs=_specs())
+        self.assertTrue(torch.equal(comfy_loop(back.patches["k"], self.w0.clone()),
+                                    comfy_loop(free.patches["k"], self.w0.clone())))
+
+    def test_a_failure_merges_the_members_one_after_another(self):
+        broken = FakeLoRA({"b"}, (torch.ones(24, 4), torch.ones(5, 7), 1.0, None, self.scale_b, None))  # mm fails
+        model = self._model((self.lora_a, 0.7), (broken, 1.0))
+        with self.assertLogs("ai_studio_forge_parity", level="ERROR") as logs, \
+                self.assertLogs("fake.comfy", level="ERROR"), mock.patch.object(dim, "_soft_empty_cache"):
+            out = comfy_loop(model.patches["k"], self.w0.clone())
+        # the first member merged on its own (fp32 LyCORIS), the broken one fell back and failed in ComfyUI too
+        self.assertTrue(torch.equal(out, lycoris_merge(self.w0, self.delta_a, self.scale_a, True, 0.7)))
+        self.assertTrue(any("one after another" in line for line in logs.output), logs.output)
+
+    def test_groups_inside_a_model_merge_entry_follow_the_mode(self):
+        """Review: ModelMergeSimple nests a MODEL's patch lists (``get_key_patches``) in an entry of the other MODEL;
+        a group in there is taken apart, converted and counted like one at the top level."""
+        free = self._model((self.lora_a, 0.7), (self.lora_b, 0.6))
+        patches = {"k": [(0.5, [(self.w0, _identity)] + free.patches["k"], 0.5, None, None)]}
+        seq = dim.rewrite_patches(patches, dim.MODE_LYCORIS, _specs(), multi=dim.MULTI_SEQUENTIAL)
+        inner = seq.changes["k"][0][1]
+        self.assertEqual(len(inner), 3)
+        self.assertEqual(sum(seq.dora.values()), 2)
+        self.assertEqual([getattr(type(p[1]), dim.MODE_ATTR) for p in inner[1:]], [dim.MODE_LYCORIS] * 2)
+        stock = dim.rewrite_patches(patches, dim.MODE_FORGE, _specs())
+        self.assertEqual([type(p[1]) for p in stock.changes["k"][0][1][1:]], [FakeLoRA, FakeLoRA])
+        same = dim.rewrite_patches(patches, dim.MODE_LYCORIS, _specs(), multi=dim.MULTI_ORDER_FREE)
+        self.assertEqual(same.changes, {})                                 # the same group again: nothing to do
+        regroup = dim.rewrite_patches(seq.changes, dim.MODE_LYCORIS, _specs(), multi=dim.MULTI_ORDER_FREE)
+        (patch,) = regroup.changes["k"][0][1][1:]
+        self.assertTrue(dim.is_group_patch(patch))
+
+    def test_an_oom_in_a_group_empties_the_cache_before_the_members_merge_one_by_one(self):
+        model = self._model((self.lora_a, 0.7), (self.lora_b, 0.6))
+        real = dim.fp32_delta
+        calls = []
+
+        def flaky(*args, **kwargs):
+            calls.append(len(calls))
+            if len(calls) == 2:   # the group's second member
+                raise (getattr(torch, "OutOfMemoryError", None) or torch.cuda.OutOfMemoryError)("CUDA out of memory.")
+            return real(*args, **kwargs)
+
+        order = []
+        with mock.patch.object(dim, "fp32_delta", side_effect=flaky), \
+                mock.patch.object(dim, "_soft_empty_cache", side_effect=lambda: order.append(len(calls))), \
+                self.assertLogs("ai_studio_forge_parity", level="ERROR") as logs:
+            out = comfy_loop(model.patches["k"], self.w0.clone())
+        self.assertEqual(order, [2])                                       # emptied before the members merged again
+        first = lycoris_merge(self.w0, self.delta_a, self.scale_a, True, 0.7)
+        self.assertTrue(torch.equal(out, lycoris_merge(first, self.delta_b, self.scale_b, True, 0.6)))
+        self.assertIn("one after another", logs.output[0])
+
+    def test_the_log_names_the_grouped_weights(self):
+        model = FakePatcher()
+        model.add_patches({"k": self.lora_a, "j": self.lora_a}, 0.7)
+        model.add_patches({"k": self.lora_b}, 0.6)
+        with self.assertLogs("ai_studio_forge_parity", level="INFO") as logs:
+            dim.apply_dora_mode(model, dim.MODE_LYCORIS, specs=_specs())
+        self.assertIn("3 DoRA patches", logs.output[0])
+        self.assertIn("1 weights with several LoRAs merge order-free (each from W0)", logs.output[0])
+
+    def test_node_option_and_default(self):
+        node = nodes.ForgeNeoDoraInferenceMode
+        optional = node.INPUT_TYPES()["optional"]
+        self.assertEqual(list(optional), ["multi_lora"])
+        self.assertEqual(optional["multi_lora"][0], ["order-free (each from W0)", "sequential (Forge/Comfy)"])
+        self.assertEqual(optional["multi_lora"][1]["default"], "order-free (each from W0)")
+        self.assertEqual(dim.multi_key("sequential (Forge/Comfy)"), dim.MULTI_SEQUENTIAL)
+        self.assertEqual(dim.multi_key(dim.MULTI_ORDER_FREE), dim.MULTI_ORDER_FREE)
+        with self.assertRaises(ValueError):
+            dim.multi_key("both")
+        model = FakePatcher()
+        model.add_patches({"k": self.lora_a}, 0.7)
+        model.add_patches({"k": self.lora_b}, 0.6)
+        with mock.patch.object(dim, "adapter_specs", return_value=_specs()), \
+                self.assertLogs("ai_studio_forge_parity", level="INFO"):
+            (free,) = node().patch(model, True, LYCORIS)                       # an old workflow: no multi_lora
+            (seq,) = node().patch(model, True, LYCORIS, "sequential (Forge/Comfy)")
+        self.assertEqual((len(free.patches["k"]), len(seq.patches["k"])), (1, 2))
+
+
+# --------------------------------------------------------------------------------------------------
 # Registration, module rules, docs
 # --------------------------------------------------------------------------------------------------
 
@@ -1057,7 +1419,7 @@ class RegistrationTests(unittest.TestCase):
         self.assertEqual(patched, [])
 
     def test_version_lockstep(self):
-        self.assertEqual(bundled_pack.__version__, "1.9.0")
+        self.assertEqual(bundled_pack.__version__, "1.32.1")
         self.assertEqual(PACK_VERSION, bundled_pack.__version__)
         source = (Path(__file__).resolve().parent.parent / "core" / "comfy_node_pack.py").read_text(encoding="utf-8")
         self.assertIn("# Same (unreleased) 1.9.0: new ForgeNeoDoraInferenceMode", source)

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildSessionBackup, parseSessionBackup, shouldOfferSessionRestore } from './sessionBackup'
+import { PROMPT_UNDO_KEYS } from './promptUndoKeys'
 
 describe('sessionBackup', () => {
   it('offers a crash backup whose prompt differs from what load_settings restored', () => {
@@ -7,6 +8,13 @@ describe('sessionBackup', () => {
     const backup = { prompt: 'edited after last save', negative: 'bad', clean: false }
     expect(shouldOfferSessionRestore(backup, { prompt: 'saved prompt', negative: 'bad' })).toBe(true)
     expect(shouldOfferSessionRestore(backup, { prompt: 'edited after last save', negative: 'other' })).toBe(true)
+    const editor = Object.fromEntries(PROMPT_UNDO_KEYS.map(k => [k, '']))
+    editor.main_prompt_text = 'sea'
+    editor.character_input = 'pilot'
+    editor.total_prompt_display = 'pilot, sea'
+    const recovery = buildSessionBackup('t2i', {prompt: 'sea', editor})
+    expect(shouldOfferSessionRestore(recovery, {prompt: 'sea', editor: {...editor, total_prompt_display: 'sea, pilot'}})).toBe(true)
+    expect(shouldOfferSessionRestore(recovery, {prompt: 'sea', editor})).toBe(false)
   })
 
   it('does not offer after a clean shutdown, for an identical or empty backup', () => {

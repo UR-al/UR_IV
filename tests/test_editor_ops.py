@@ -118,7 +118,7 @@ class TestFilters(unittest.TestCase):
         expected = {
             'grayscale', 'sepia', 'sharpen', 'warm', 'cool', 'soft',
             'invert', 'emboss', 'sketch', 'posterize', 'vignette', 'denoise',
-            'pixelart',
+            'pixelart', 'cinematic', 'film_portra', 'anime_pop', 'matte_fade', 'noir',
         }
         self.assertEqual(set(editor_ops.FILTER_NAMES), expected)
 

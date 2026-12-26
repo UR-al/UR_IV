@@ -14,6 +14,8 @@ class CreatorWorkflowTests(unittest.TestCase):
             "h3_t2v": {"prompt": "a lighthouse in a storm"},
             "h3_i2v": {"prompt": "slow camera orbit", "input_image": "start.png"},
             "h3_v2v": {"prompt": "change the scene to winter", "input_video": "motion.mp4"},
+            "h3_ref2va": {"prompt": "camera orbit", "input_image": "person.png"},
+            "h3_person_swap": {"input_video": "motion.mp4", "input_image": "person.png"},
             "krea2_t2i": {"prompt": "a glass sculpture on black velvet"},
             "krea2_edit": {"prompt": "change the jacket to red", "input_image": "person.png"},
             "krea2_hires": {"input_image": "result.png", "size": "2048x1536"},
@@ -52,6 +54,9 @@ class CreatorWorkflowTests(unittest.TestCase):
         self.assertNotIn("first_frame", graph["6"]["inputs"])
         self.assertEqual(graph["11"]["inputs"]["latent_image"], ["6", 1])
         self.assertEqual(graph["15"]["class_type"], "SaveVideo")
+        self.assertEqual(graph["15"]["inputs"]["format.codec"], "auto")
+        self.assertEqual(graph["19"]["class_type"], "ApplyMiniMaxH3FirstBlockCache")
+        self.assertEqual(graph["8"]["inputs"]["model"], ["19", 0])
         self.assertEqual(graph["20"]["class_type"], "SaveAnimatedWEBP")
         self.assertEqual(result["output_node_ids"], ["15", "20"])
         self.assertEqual(result["metadata"]["frames"], 124)
@@ -66,6 +71,11 @@ class CreatorWorkflowTests(unittest.TestCase):
         graph = result["workflow"]
         self.assertEqual(graph["5"], {"class_type": "LoadImage", "inputs": {"image": "uploads/first.webp"}})
         self.assertEqual(graph["6"]["inputs"]["first_frame"], ["5", 0])
+        fast = build("h3_i2v", {"prompt": "blink", "input_image": "first.webp", "quality": "turbo"}).workflow
+        self.assertEqual(fast["16"]["class_type"], "GemmaH3PDMDLoRA")
+        self.assertEqual(fast["19"]["inputs"]["model"], ["16", 0])
+        self.assertEqual(fast["9"]["class_type"], "KSamplerSelect")
+        self.assertEqual(fast["10"]["inputs"]["steps"], 4)
 
     def test_h3_v2v_has_video_preprocessor_and_optional_identity_and_audio(self):
         result = build(
@@ -176,6 +186,7 @@ class CreatorWorkflowTests(unittest.TestCase):
                 "input_image": "subject.jpg",
                 "size": "1001x769",
                 "fidelity": 7.5,
+                "use_textfusion": True,
                 "seed": 9,
             },
         )

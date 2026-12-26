@@ -27,6 +27,7 @@ CONFIG_EXPORT_FILES = (
     # 사용자가 작성한 대화/보조/스키마 지침 프리셋(core.instruction_presets). gitignore 로
     # 저장소에서 빠지므로 백업이 유일한 사본이다.
     "instruction_presets.json",
+    "lora_library.json",
     # ComfyUI 워크플로 컨트롤 편집·품질 프리셋·호환성 기준선 — 사용자가 만든 값(gitignore).
     "comfy_workflow_controls.json",
     "comfy_quality_preset.json",

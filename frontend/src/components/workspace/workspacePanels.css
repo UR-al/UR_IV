@@ -1,0 +1,7 @@
+.ws-controls small { color: var(--text-muted); font-size: var(--fs-label); }
+.ws-controls { display: grid; gap: 8px; padding: 0 10px 10px; font-size: var(--fs-body); }
+.ws-controls label { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.ws-controls label.ws-check { justify-content: flex-start; }
+.ws-controls select, .ws-controls button { color: var(--text-primary); background: var(--bg-button); border: 1px solid var(--border); border-radius: 4px; padding: 4px 6px; font: inherit; cursor: pointer; }
+.ws-controls button:disabled { opacity: .45; cursor: default; }
+.ws-controls input[type="checkbox"] { accent-color: var(--accent); }

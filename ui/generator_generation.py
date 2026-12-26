@@ -10,6 +10,7 @@ import json
 
 from config import OUTPUT_DIR
 from core.prompt_comments import strip_prompt_comments
+from core.lenient_numbers import lenient_int
 from workers.generation_worker import GenerationFlowWorker
 from utils.file_wildcard import resolve_file_wildcards, wildcards_enabled
 from utils.wildcard import process_wildcards
@@ -70,6 +71,17 @@ _logger = get_logger('generation')
 class GenerationMixin:
     """이미지 생성 관련 로직을 담당하는 Mixin"""
 
+    def _set_workspace_state(self, data):
+        """Freeze a copy for the next manual or queued generation."""
+        from core.workspace_generation import validated_workspace_params
+        try:
+            self._workspace_params = validated_workspace_params(data)
+        except ValueError as exc:
+            self._workspace_params = None
+            self._workspace_state_error = str(exc)
+            raise
+        self._workspace_state_error = ''
+
     def _is_krea2_generation(self) -> bool:
         combo = getattr(self, 'generation_family_combo', None)
         if combo is None or not hasattr(combo, 'currentText'):
@@ -129,7 +141,12 @@ class GenerationMixin:
                 from ui.sampling_blocks import move_sampling_notices, regate_frozen_payload
                 move_sampling_notices(self, payload_override, payload)
                 regate_frozen_payload(self, payload, backend=backend_override)
-                validation = PayloadValidator.validate(payload)
+                from backends import BackendType, get_backend_type
+                from core.generation_family import is_krea2_family
+                comfy = (get_backend_type() == BackendType.COMFYUI if backend_override is None
+                         else getattr(backend_override, 'get_backend_type', lambda: '')() == 'comfyui')
+                validation = PayloadValidator.validate(
+                    payload, comfy_standard=comfy and not is_krea2_family(payload.get('_generation_family')))
                 err = " / ".join(validation.errors)
                 if not validation.ok:
                     payload = None
@@ -151,10 +168,6 @@ class GenerationMixin:
         # 상태바 업데이트
         self.show_status("🎨 이미지 생성 중...")
 
-        # 뷰어(Vue)에 로딩 표시
-        if hasattr(self, 'vue_bridge'):
-            self.vue_bridge.send_start()
-
         _logger.info("Sending Payload to WebUI API")
         _logger.debug(f"프롬프트: {payload['prompt'][:100]}...")
 
@@ -162,7 +175,9 @@ class GenerationMixin:
         if not str(selected_model or '').strip() and self._backend_needs_checkpoint():
             self._abort_generation("체크포인트가 아직 선택되지 않았습니다 — 목록이 로딩 중이면 잠시 후 다시 누르세요")
             return False
-        self._cleanup_gen_worker()
+        if self._cleanup_gen_worker() is False:
+            self._abort_generation("이전 생성 작업이 종료 중입니다. 잠시 후 다시 시도하세요.")
+            return False
         # sam-extra 생성 전 경고(CFG≈1 의 APG, sam3.pt 자동 다운로드, 없는 스크립트) — 막지는 않는다
         from ui.sam_extra_notices_ui import check_before_generation
         check_before_generation(self, payload)
@@ -177,6 +192,13 @@ class GenerationMixin:
         self._gen_request_meta = request_meta_from_payload(selected_model, payload)
         self.gen_worker.finished.connect(self.on_generation_finished)
         self.gen_worker.progress.connect(self._on_generation_progress)
+
+        # Use the same frozen backend/payload as the worker. Don't wait for a first preview frame.
+        if hasattr(self, 'vue_bridge'):
+            from backends import get_backend
+            backend = backend_override if backend_override is not None else get_backend()
+            preview_policy = getattr(backend, 'step_previews_enabled', None)
+            self.vue_bridge.send_start(bool(preview_policy(payload)) if callable(preview_policy) else True)
 
         self.gen_worker.start()
         return True
@@ -234,7 +256,7 @@ class GenerationMixin:
         return model, copied
 
     def _build_generation_payload(self, *, prompt_override=None, snapshot=False, comfy_workflow_snapshot=None,
-                                  target='t2i'):
+                                  target='t2i', lora_snapshot=None):
         """입력 위젯 → 검증된 payload. 성공 시 (payload, None), 실패 시 (None, 사유).
         UI 상태는 건드리지 않음 — start_generation이 검증 통과 후에만 busy 전환.
         ``target``: 샘플링 블록 규칙('t2i' 기본, 채팅 이미지 편집은 'i2i' — core/alwayson_propagation)."""
@@ -301,11 +323,41 @@ class GenerationMixin:
 
         # LoRA 합침 — 단일 소스 _vue_lora_entries(배율 단위, Vue set_lora_stack·부팅 복원·프로파일
         # 적용이 갱신)에서 매번 파생한다. 스택이 비었거나 전부 꺼져 있으면 아무것도 붙이지 않는다.
+        # Routed LoRA 카드가 켜져 있으면(Anima 모델/작업공간) 카드의 rc=1 태그·트리거를 적용하고
+        # 같은 run(및 부모 run)의 일반 LoRA 스택 항목·수동 태그를 중복 제거한다.
         # 프롬프트에 같은 <lora:NAME...>이 이미 있으면(큐 항목의 EXIF 로라 등) 그 LoRA는 제외.
+        routed_summary = ""
+        active_lora_mix = None
         if not self._is_krea2_generation():
+            from core.lora_mix import apply_mix_groups_to_entries, normalize_lora_mix
             from core.lora_stack import UNIT_MULTIPLIER, append_lora_stack_to_prompt
+            # Library experiments use their own stack without swapping the live T2I state.
+            if lora_snapshot is None:
+                lora_entries = getattr(self, '_vue_lora_entries', None) or []
+                lora_mix_state = getattr(self, '_vue_lora_mix', None)
+            else:
+                lora_entries, lora_mix_state = lora_snapshot
+            routed_state = getattr(self, '_vue_routed_lora', None)
+            if isinstance(routed_state, dict) and routed_state.get('on') is True:
+                ws_peek = getattr(self, '_workspace_params', None) if prompt_override is None else None
+                if isinstance(ws_peek, dict) and ws_peek.get('family'):
+                    is_anima_target = ws_peek.get('family') == 'anima'
+                else:
+                    from core import anima_model_kind
+                    ckpt_name = str(self.model_combo.currentText() or '')
+                    kind = anima_model_kind.classify(ckpt_name, cached_only=True)
+                    is_anima_target = kind in (anima_model_kind.KIND_ANIMA, anima_model_kind.KIND_V2) or ('anima' in ckpt_name.casefold())
+                from core.routed_lora import apply_routed_card_to_prompt
+                final_prompt, lora_entries, routed_summary = apply_routed_card_to_prompt(
+                    final_prompt, lora_entries, routed_state, is_anima=is_anima_target,
+                )
+            if isinstance(lora_mix_state, dict) and lora_mix_state.get('on') is True:
+                active_lora_mix = normalize_lora_mix(lora_mix_state)
+                lora_entries = apply_mix_groups_to_entries(lora_entries, active_lora_mix)
             final_prompt = append_lora_stack_to_prompt(
-                final_prompt, getattr(self, '_vue_lora_entries', None) or [], unit=UNIT_MULTIPLIER)
+                final_prompt, lora_entries, unit=UNIT_MULTIPLIER,
+                include_mix=bool(active_lora_mix and active_lora_mix.get('on')),
+            )
 
         # Payload 생성
         payload = {
@@ -315,7 +367,8 @@ class GenerationMixin:
             "scheduler": self.scheduler_combo.currentText(),
             "steps": _widget_int(self.steps_input, 28),
             "cfg_scale": _widget_float(self.cfg_input, 7.0),
-            "seed": _widget_int(self.seed_input, -1),
+            # A ComfyUI seed may use all 64 bits. Never round it through a float.
+            "seed": lenient_int(_widget_text(self.seed_input), -1),
             "width": width,
             "height": height,
             "send_images": True,
@@ -324,6 +377,10 @@ class GenerationMixin:
             "save_images": True,
             "alwayson_scripts": {}
         }
+        if routed_summary:
+            payload["_routed_summary"] = routed_summary
+        if active_lora_mix:
+            payload["_lora_mix"] = active_lora_mix
 
         # 메인 VAE / TE → Forge Neo의 forge_additional_modules로 통합 전달
         # (override_settings.sd_vae와 병행 시 Forge processing._vae_override 충돌)
@@ -399,12 +456,29 @@ class GenerationMixin:
         # Opt-in Comfy sampler experiments are snapshotted with the queued job.
         # Never leak provider-specific switches into Forge or Krea2 requests.
         from backends import BackendType, get_backend_type, get_backend
-        if get_backend_type() == BackendType.COMFYUI and not self._is_krea2_generation():
+        workspace = getattr(self, '_workspace_params', None) if prompt_override is None else None
+        workspace_error = getattr(self, '_workspace_state_error', '')
+        if prompt_override is None and isinstance(workspace_error, str) and workspace_error:
+            return None, workspace_error
+        workspace_graph = False
+        if isinstance(workspace, dict):
+            from core.workspace_generation import needs_workspace_graph
+            workspace_graph = needs_workspace_graph(workspace, checkpoint=self.model_combo.currentText(),
+                                                     comfy=get_backend_type() == BackendType.COMFYUI)
+        if workspace_graph:
+            if get_backend_type() != BackendType.COMFYUI:
+                return None, '이 모델 또는 레퍼런스 설정에는 ComfyUI 백엔드가 필요합니다.'
+            payload['_workspace_params'] = copy.deepcopy(workspace)
+            payload['_generation_family'] = workspace['family']
+        elif get_backend_type() == BackendType.COMFYUI and not self._is_krea2_generation():
+            from core.model_capabilities import lossless_acceleration_payload_from_prefs
             from core.ui_prefs import read_ui_prefs
             from core.spectrum_settings import spectrum_payload_from_prefs
             from ui.comfy_workflow_actions import quality_preset_payload
             try:
-                payload.update(spectrum_payload_from_prefs(read_ui_prefs()))
+                prefs = read_ui_prefs()
+                payload.update(spectrum_payload_from_prefs(prefs))
+                payload.update(lossless_acceleration_payload_from_prefs(prefs))
                 payload.update(quality_preset_payload(payload, host=self, endpoint=get_backend().api_url))
                 if prompt_override is None:
                     if comfy_workflow_snapshot is not None:
@@ -421,7 +495,9 @@ class GenerationMixin:
 
         # payload 사전 검증 — 잘못된 값은 API 호출 전에 사용자에게 안내
         from core.payload_validator import PayloadValidator
-        vr = PayloadValidator.validate(payload)
+        vr = PayloadValidator.validate(
+            payload, comfy_standard=get_backend_type() == BackendType.COMFYUI and
+            not (self._is_krea2_generation() or payload.get('_generation_family') == 'krea2'))
         for w in vr.warnings:
             _logger.warning("payload warning: %s", w)
         if not vr.ok:
@@ -429,7 +505,7 @@ class GenerationMixin:
             _logger.error("payload invalid: %s", msg)
             return None, msg
 
-        if self._is_krea2_generation():
+        if not workspace_graph and self._is_krea2_generation():
             payload["_generation_family"] = "krea2"
         if snapshot:
             payload["_chat_deferred_prompt"] = {"wildcards": bool(wc_enabled)}
@@ -470,6 +546,8 @@ class GenerationMixin:
         worker = getattr(self, 'gen_worker', None)
         if worker is None:
             return
+        if getattr(worker, '_termination_pending', False) is True:
+            return False
         for sig_name in ('finished', 'progress'):
             try:
                 sig = getattr(worker, sig_name, None)
@@ -489,7 +567,23 @@ class GenerationMixin:
                 if not worker.wait(5000):
                     _logger.warning("gen_worker wait timeout — terminate 호출")
                     worker.terminate()
-                    worker.wait(500)
+                    if not worker.wait(500):
+                        # terminate() may be deferred during an ownership transition.
+                        # Keep the worker alive and recover its lease only after it stops.
+                        from PyQt6.QtCore import QTimer
+                        worker._termination_pending = True
+
+                        def reap():
+                            if not worker.wait(0):
+                                QTimer.singleShot(100, reap)
+                                return
+                            worker.force_release_lease()
+                            if self.gen_worker is worker:
+                                self.gen_worker = None
+
+                        QTimer.singleShot(100, reap)
+                        return False
+                    worker.force_release_lease()
         except RuntimeError:
             pass
         self.gen_worker = None
@@ -516,8 +610,12 @@ class GenerationMixin:
             eta_str = ""
 
         pct = int(step / total * 100)
-        self.setWindowTitle(f"AI Studio - Pro [{step}/{total} steps · {pct}%{eta_str}]")
-        self.show_status(f"🎨 생성 중... {step}/{total} steps ({pct}%){eta_str}")
+        if step == 0 and total == 100:
+            self.setWindowTitle("AI Studio - Pro [준비 중…]")
+            self.show_status("🎨 생성 준비 중…")
+        else:
+            self.setWindowTitle(f"AI Studio - Pro [{step}/{total} steps · {pct}%{eta_str}]")
+            self.show_status(f"🎨 생성 중... {step}/{total} steps ({pct}%){eta_str}")
 
         # Vue에 진행률 전달 + 라이브 프리뷰(바뀐 것만 — 백엔드가 이미 같은 그림은 None 으로 준다)
         if hasattr(self, 'vue_bridge'):
@@ -566,6 +664,7 @@ class GenerationMixin:
                 and expected.get('requestId')
                 and actual.get('requestId') == expected.get('requestId')
                 and actual.get('index') == expected.get('index')
+                and actual.get('attempt', 0) == expected.get('attempt', 0)
             )
         return True
 
@@ -617,6 +716,8 @@ class GenerationMixin:
                 # Vue 스피너 리셋 (✕로 이미 리셋된 경우 무해)
                 self.vue_bridge.generationError.emit('생성 취소됨')
             if self._generation_matches_queue(gen_info):
+                if hasattr(self, '_xyz_keep_failure'):
+                    self._xyz_keep_failure(gen_info, "생성 취소됨", cancelled=True)
                 self.queue_manager.on_generation_completed(False)
             return
 
@@ -678,6 +779,8 @@ class GenerationMixin:
             # 변환 없이 다시 낸다(generator_actions._automation_after_generation).
             if self.is_automating and self._automation_after_generation(False):
                 return   # 큐 진행/다음 사이클 스킵 — 재시도가 이어받음
+            if hasattr(self, '_xyz_keep_failure'):
+                self._xyz_keep_failure(gen_info, str(result))
 
         # 대기열 매니저에 생성 완료 알림
         if self._generation_matches_queue(gen_info):
@@ -780,6 +883,8 @@ class GenerationMixin:
         if isinstance(xyz_info, dict) and xyz_info and hasattr(self, '_xyz_emit'):
             self._xyz_emit('xyzPlotEvent', {"type": "result", "ok": True,
                 "requestId": xyz_info.get('requestId', ''), "path": filepath,
+                "index": xyz_info.get('index'), "attempt": xyz_info.get('attempt', 0),
+                "seed": info.get('seed'), "shares": xyz_info.get('shares'), "blocks": xyz_info.get('blocks'),
                 "label": xyz_info.get('label', ''), "axes": xyz_info.get('axes', {})})
 
     def _build_adetailer_args(self):
@@ -813,7 +918,10 @@ class GenerationMixin:
         self._apply_postprocess_chain(payload, target='i2i')
         from backends import BackendType, get_backend_type, get_backend
         if get_backend_type() == BackendType.COMFYUI and not self._is_krea2_generation():
+            from core.model_capabilities import lossless_acceleration_payload_from_prefs
+            from core.ui_prefs import read_ui_prefs
             from core.comfy_workflow_controls import snapshot_comfy_payload
+            payload.update(lossless_acceleration_payload_from_prefs(read_ui_prefs()))
             payload.update(snapshot_comfy_payload(get_backend(), payload, 'img2img'))
         return payload
 

@@ -13,40 +13,40 @@
         <div class="form-row">
           <div class="form-field wide">
             <label>캐릭터</label>
-            <input v-model="character" placeholder="hatsune_miku" @keydown.enter="searchEvents" />
+            <input v-model="character" placeholder="hatsune_miku" @keydown.enter="onSearchEnter" />
           </div>
           <div class="form-field">
             <label>작품</label>
-            <input v-model="copyright" placeholder="genshin_impact" @keydown.enter="searchEvents" />
+            <input v-model="copyright" placeholder="genshin_impact" @keydown.enter="onSearchEnter" />
           </div>
         </div>
 
         <div class="form-row">
           <div class="form-field wide">
             <label>일반 태그</label>
-            <input v-model="prompt" placeholder="1girl, blue_hair, sword" @keydown.enter="searchEvents" />
+            <input v-model="prompt" placeholder="1girl, blue_hair, sword" @keydown.enter="onSearchEnter" />
           </div>
           <div class="form-field">
             <label>작가</label>
-            <input v-model="artist" placeholder="작가명" @keydown.enter="searchEvents" />
+            <input v-model="artist" placeholder="작가명" @keydown.enter="onSearchEnter" />
           </div>
         </div>
 
         <details class="exclude-section" open>
           <summary class="exclude-toggle">제외 태그 <Icon name="chevron-down" size="12" /></summary>
           <div class="form-field">
-            <input v-model="excludeTags" placeholder="제외할 태그..." @keydown.enter="searchEvents" />
+            <input v-model="excludeTags" placeholder="제외할 태그..." @keydown.enter="onSearchEnter" />
           </div>
         </details>
 
         <div class="form-row">
           <div class="form-field">
             <label>최소 스텝</label>
-            <input type="number" v-model.number="minSteps" min="1" max="50" @keydown.enter="searchEvents" />
+            <input type="number" v-model.number="minSteps" min="1" max="50" @keydown.enter="onSearchEnter" />
           </div>
           <div class="form-field">
             <label>최대 스텝</label>
-            <input type="number" v-model.number="maxSteps" min="1" max="100" @keydown.enter="searchEvents" />
+            <input type="number" v-model.number="maxSteps" min="1" max="100" @keydown.enter="onSearchEnter" />
           </div>
         </div>
 
@@ -104,7 +104,9 @@
           <!-- 좌측: 이벤트 목록 -->
           <div class="eg-list">
             <div v-for="(ev, i) in events" :key="i" class="eg-list-item"
-              :class="{ active: selectedIdx === i }" @click="selectEvent(i)">
+              role="button" tabindex="0"
+              :class="{ active: selectedIdx === i }" @click="selectEvent(i)"
+              @keydown.enter.prevent="selectEvent(i)" @keydown.space.prevent="selectEvent(i)">
               <span class="eg-idx">#{{ i + 1 }}</span>
               <span class="eg-desc">{{ ev.character || ev.copyright || 'Event' }}</span>
               <span class="eg-cnt">{{ ev.children_count || '?' }}</span>
@@ -151,14 +153,17 @@
 
               <div class="eg-steps">
                 <div v-for="(step, i) in displaySteps" :key="i" class="eg-step"
+                  role="button" tabindex="0"
                   :class="{ 'step-selected': selectedSteps[i] }"
-                  @click="toggleStep(i)">
+                  @click="toggleStep(i)"
+                  @keydown.enter.self.prevent="toggleStep(i)"
+                  @keydown.space.self.prevent="toggleStep(i)">
                   <div class="step-head">
                     <input type="checkbox" :checked="selectedSteps[i]" @click.stop="toggleStep(i)" />
                     <span class="step-no">Step {{ i + 1 }}</span>
                     <span class="step-badge" :class="i === 0 ? 'parent' : 'child'">{{ i === 0 ? 'PARENT' : 'CHILD' }}</span>
                     <span class="step-char" v-if="currentEvent?.character && i === 0">{{ currentEvent.character }}</span>
-                    <button class="step-send" @click.stop="sendStepToT2I(step)" title="T2I로 전송"><Icon name="upload" /></button>
+                    <button class="step-send" @click.stop="sendStepToT2I(step)" title="T2I로 전송" aria-label="T2I로 전송"><Icon name="upload" /></button>
                   </div>
                   <div class="step-diff" v-if="i > 0 && (step.added?.length || step.removed?.length)">
                     <span v-for="t in (step.added || [])" :key="'a'+t" class="diff-tag add">+ {{ t }}</span>
@@ -174,7 +179,7 @@
                   <input type="number" v-model.number="repeatCount" min="1" max="100" />
                 </div>
                 <button class="eg-btn" @click="addToQueue" :disabled="selectedCount === 0">
-                  큐에 추가 ({{ selectedCount }})
+                  대기열에 추가 ({{ selectedCount }})
                 </button>
                 <button class="eg-btn primary" @click="generateNow" :disabled="selectedCount === 0">
                   지금 생성 ({{ selectedCount }})
@@ -189,9 +194,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
 import { requestAction } from '../stores/widgetStore.js'
 import { vHostDialog } from '../utils/hostDialogs'
+import { isImeComposing } from '../utils/imeComposition'
 import { applyEventCarry, effectiveStepPrompt } from '../utils/eventCarry'
 import { onBackendEvent } from '../bridge.js'
 
@@ -246,6 +252,10 @@ function _saveEventFields() {
   } catch {}
 }
 
+function onSearchEnter(e: KeyboardEvent) {
+  if (isImeComposing(e)) return
+  searchEvents()
+}
 function searchEvents() {
   // 입력칸의 Enter 는 버튼의 :disabled 가드를 거치지 않는다 — 검색 중 재진입을 여기서 막는다.
   // (막지 않으면 워커가 하나 더 떠 늦게 끝난 옛 결과가 새 결과를 덮어쓴다)
@@ -339,7 +349,7 @@ function addToQueue() {
   const scenarios = _buildScenarios()
   if (!scenarios.length) { requestAction('show_toast', { type: 'info', msg: '스텝을 선택하세요' }); return }
   requestAction('event_add_to_queue', { scenarios })
-  requestAction('show_toast', { type: 'success', msg: `${scenarios.length}개 큐에 추가됨` })
+  requestAction('show_toast', { type: 'success', msg: `${scenarios.length}개 대기열에 추가됨` })
 }
 function generateNow() {
   const scenarios = _buildScenarios()
@@ -361,6 +371,8 @@ function exportEvents() {
 function importEvents() {
   requestAction('import_event_results')
 }
+
+const unsubs: Array<() => void> = []
 
 onMounted(() => {
   // 이전 입력 필드 복원
@@ -389,15 +401,15 @@ onMounted(() => {
   } catch {}
   // Event 데이터 적재 문구 전용 채널. Search 탭의 searchStatus 를 같이 들으면
   // 두 탭이 keep-alive 로 살아 있는 동안 서로의 로딩 문구를 덮어쓴다.
-  onBackendEvent('eventLoadStatus', (msg: string) => {
+  unsubs.push(onBackendEvent('eventLoadStatus', (msg: string) => {
     if (searching.value) loadingMsg.value = msg
-  })
-  onBackendEvent('eventSearchProgress', (cur: number, total: number) => {
+  }))
+  unsubs.push(onBackendEvent('eventSearchProgress', (cur: number, total: number) => {
     searchCur.value = cur
     searchTotal.value = total
     loadingMsg.value = `유사도 검색 중... (${cur.toLocaleString()} / ${total.toLocaleString()})`
-  })
-  onBackendEvent('eventSearchResults', (json: string) => {
+  }))
+  unsubs.push(onBackendEvent('eventSearchResults', (json: string) => {
     try {
       const data = JSON.parse(json)
       if (Array.isArray(data)) {
@@ -417,9 +429,9 @@ onMounted(() => {
     } catch {}
     searching.value = false
     loadingMsg.value = ''
-  })
+  }))
   // import 결과 수신
-  onBackendEvent('eventImportResults', (json: string) => {
+  unsubs.push(onBackendEvent('eventImportResults', (json: string) => {
     try {
       const data = JSON.parse(json)
       if (Array.isArray(data)) {
@@ -429,8 +441,9 @@ onMounted(() => {
     } catch {}
     // 가져오기는 검색을 대신할 수 있다 — 스피너가 남아 무대를 가리면 안 된다.
     searching.value = false
-  })
+  }))
 })
+onUnmounted(() => { unsubs.splice(0).forEach((u) => u()) })
 </script>
 
 <style scoped>
@@ -454,7 +467,7 @@ onMounted(() => {
 .form-field label { font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--text-muted); letter-spacing: 0; margin-bottom: 0; }
 .form-field input { width: 100%; padding: 8px 10px; font-size: 12px; }
 
-.exclude-section { border: 1px solid rgba(248,113,113,0.1); border-radius: var(--radius-card); padding: 10px; }
+.exclude-section { border: 1px solid color-mix(in srgb, var(--state-alert-fg) 26%, transparent); border-radius: var(--radius-card); padding: 10px; }
 .exclude-toggle { font-size: 11px; font-weight: var(--fw-bold); color: var(--state-alert-fg); cursor: pointer; letter-spacing: 0; list-style: none; margin-bottom: 6px; }
 .exclude-toggle::-webkit-details-marker { display: none; }
 
@@ -474,7 +487,7 @@ onMounted(() => {
   border-radius: var(--radius-pill); color: var(--on-accent); font-weight: var(--fw-bold); font-size: 12px;
   letter-spacing: 0; cursor: pointer; transition: var(--transition);
 }
-.go-btn:hover { background: var(--accent-hover); }
+.go-btn:hover:not(:disabled) { background: var(--accent-fill-hover); }
 .go-btn:disabled { opacity: 0.3; cursor: not-allowed; }
 .io-btn { width: 100%; height: 30px; display: flex; align-items: center; justify-content: center; gap: 6px; background: var(--bg-button); border: 1px solid var(--border); border-radius: var(--radius-pill); color: var(--text-secondary); font-size: var(--fs-meta); font-weight: var(--fw-bold); cursor: pointer; transition: var(--transition); }
 .io-btn:hover { color: var(--text-primary); border-color: var(--text-muted); }
@@ -501,8 +514,8 @@ onMounted(() => {
 /* ── Result Bar ── */
 /* 오른쪽 여백은 알림 종 자리다 (style.css --notif-gutter) — 없으면 마지막 버튼이 안 눌린다 */
 .result-bar { display: flex; align-items: center; gap: 12px; padding: 8px var(--notif-gutter) 8px 16px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
-.bar-btn { padding: 5px 12px; background: var(--bg-button); border: 1px solid var(--border); border-radius: 6px; color: var(--text-secondary); font-size: var(--fs-label); font-weight: var(--fw-bold); cursor: pointer; }
-.bar-btn:hover { color: var(--text-primary); border-color: var(--text-muted); }
+.bar-btn { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; padding: 5px 12px; background: var(--bg-button); border: 1px solid var(--border); border-radius: 6px; color: var(--text-secondary); font-size: var(--fs-label); font-weight: var(--fw-bold); cursor: pointer; }
+.bar-btn:hover { color: var(--text-primary); border-color: var(--edge); }
 .bar-count { font-size: var(--fs-label); color: var(--text-muted); font-weight: var(--fw-bold); letter-spacing: 0; }
 .bar-spacer { flex: 1; }
 
@@ -511,8 +524,8 @@ onMounted(() => {
 
 /* Event List */
 .eg-list { width: 220px; flex-shrink: 0; overflow-y: auto; border-right: 1px solid var(--border); }
-.eg-list-item { display: flex; align-items: center; gap: 6px; padding: 10px 12px; cursor: pointer; border-bottom: 1px solid rgba(255,255,255,0.02); font-size: 11px; transition: background 0.15s; }
-.eg-list-item:hover { background: rgba(255,255,255,0.02); }
+.eg-list-item { display: flex; align-items: center; gap: 6px; padding: 10px 12px; cursor: pointer; border-bottom: 1px solid var(--rule); font-size: 11px; transition: background 0.15s; }
+.eg-list-item:hover { background: var(--bg-button); }
 .eg-list-item.active { background: var(--accent-dim); border-left: 3px solid var(--accent); }
 .eg-idx { color: var(--text-muted); font-family: monospace; font-size: var(--fs-label); min-width: 24px; }
 .eg-desc { flex: 1; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -520,11 +533,11 @@ onMounted(() => {
 
 /* Main */
 .eg-main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
-.eg-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; opacity: 0.2; }
-.eg-empty-icon { font-size: 48px; margin-bottom: 12px; }
-.eg-empty h2 { letter-spacing: 0; }
+.eg-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: var(--text-muted); gap: 6px; }
+.eg-empty-icon { font-size: 48px; opacity: 0.36; margin-bottom: 6px; }
+.eg-empty h2 { letter-spacing: 0; color: var(--text-secondary); font-size: 16px; }
 /* Event Info */
-.eg-event-info { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--border); flex-shrink: 0; background: rgba(250,204,21,0.03); }
+.eg-event-info { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--border); flex-shrink: 0; background: var(--bg-secondary); }
 .ei-char { font-size: 12px; font-weight: var(--fw-bold); color: var(--accent); }
 .ei-copy { font-size: 11px; color: var(--text-muted); }
 .ei-sim { font-size: var(--fs-label); color: var(--state-ok-fg); margin-left: auto; font-family: monospace; }
@@ -538,32 +551,35 @@ onMounted(() => {
 /* Step Toolbar */
 .step-toolbar { display: flex; align-items: center; gap: 6px; padding: 6px 16px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
 .stb { padding: 3px 10px; background: var(--bg-button); border: 1px solid var(--border); border-radius: 4px; color: var(--text-muted); font-size: var(--fs-label); font-weight: var(--fw-bold); cursor: pointer; }
-.stb:hover { color: var(--text-primary); border-color: var(--text-muted); }
+.stb:hover { color: var(--text-primary); border-color: var(--edge); }
 .stb-count { font-size: var(--fs-label); color: var(--accent); margin-left: auto; font-weight: var(--fw-bold); }
 
 .step-char { font-size: var(--fs-label); color: var(--accent); background: var(--accent-dim); padding: 1px 6px; border-radius: 3px; margin-left: auto; }
 .eg-steps { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
-.eg-step { background: rgba(255,255,255,0.02); border: 1px solid var(--border); border-radius: 10px; padding: 12px; cursor: pointer; transition: border-color 0.15s; }
-.eg-step:hover { border-color: var(--border); }
+.eg-step { background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px; padding: 12px; cursor: pointer; transition: border-color 0.15s; }
+.eg-step:hover { border-color: var(--edge); }
 .eg-step.step-selected { border-color: var(--accent); background: var(--accent-dim); }
 .step-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
-.step-send { background: none; border: none; cursor: pointer; font-size: 12px; margin-left: auto; opacity: 0.4; transition: opacity 0.15s; }
-.step-send:hover { opacity: 1; }
+.step-send { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 5px; background: none; border: none; color: var(--text-secondary); cursor: pointer; font-size: 12px; margin-left: auto; opacity: 0.72; transition: opacity 0.15s, color 0.15s, background 0.15s; }
+.step-send:hover { opacity: 1; color: var(--accent); background: var(--bg-button); }
 .step-no { font-size: 12px; font-weight: var(--fw-bold); color: var(--text-primary); }
 .step-badge { padding: 2px 8px; border-radius: 4px; font-size: var(--fs-label); font-weight: var(--fw-bold); letter-spacing: 0; }
 .step-badge.parent { background: var(--accent-dim); color: var(--accent); }
-.step-badge.child { background: rgba(96,165,250,0.1); color: var(--state-info-fg); }
+.step-badge.child { background: color-mix(in srgb, var(--state-info-fg) 14%, transparent); color: var(--state-info-fg); }
 .step-diff { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
 .diff-tag { padding: 2px 8px; border-radius: 4px; font-size: var(--fs-label); }
-.diff-tag.add { background: rgba(74,222,128,0.1); color: var(--state-ok-fg); border: 1px solid rgba(74,222,128,0.2); }
-.diff-tag.rm { background: rgba(248,113,113,0.1); color: var(--state-alert-fg); border: 1px solid rgba(248,113,113,0.2); text-decoration: line-through; }
+.diff-tag.add { background: color-mix(in srgb, var(--state-ok-fg) 12%, transparent); color: var(--state-ok-fg); border: 1px solid color-mix(in srgb, var(--state-ok-fg) 30%, transparent); }
+.diff-tag.rm { background: color-mix(in srgb, var(--state-alert-fg) 12%, transparent); color: var(--state-alert-fg); border: 1px solid color-mix(in srgb, var(--state-alert-fg) 30%, transparent); text-decoration: line-through; }
 .step-prompt { font-size: 11px; color: var(--text-secondary); line-height: 1.5; max-height: 80px; overflow-y: auto; }
-.eg-actions { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border); flex-shrink: 0; }
+.eg-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px 156px 12px 16px; border-top: 1px solid var(--border); flex-shrink: 0; }
 .eg-row { display: flex; align-items: center; gap: 6px; }
-.eg-row input { width: 60px; }
+.eg-row input { width: 60px; padding: 6px 8px; font-size: var(--fs-meta); }
 .eg-mini { font-size: var(--fs-label); color: var(--text-muted); font-weight: var(--fw-bold); }
-.eg-btn { padding: 8px 16px; background: var(--bg-button); border: 1px solid var(--border); border-radius: var(--radius-pill); color: var(--text-secondary); font-size: 11px; font-weight: var(--fw-bold); cursor: pointer; }
+.eg-btn { padding: 8px 16px; background: var(--bg-button); border: 1px solid var(--border); border-radius: var(--radius-pill); color: var(--text-secondary); font-size: 11px; font-weight: var(--fw-bold); cursor: pointer; white-space: nowrap; transition: background 140ms ease, border-color 140ms ease, color 140ms ease; }
+.eg-btn:hover:not(:disabled) { background: var(--bg-button-hover); border-color: var(--edge); color: var(--text-primary); }
+.eg-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .eg-btn.primary { background: var(--accent-fill); color: var(--on-accent); border: none; }
+.eg-btn.primary:hover:not(:disabled) { background: var(--accent-fill-hover); color: var(--on-accent); }
 
 /* ── 좁은 창 ───────────────────────────────────────────────────────────
    이 화면은 질의(360) · 이벤트 목록(220) · 스텝 상세, 세 열이다. 창이 줄면

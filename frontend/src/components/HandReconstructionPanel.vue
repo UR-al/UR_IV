@@ -10,7 +10,7 @@
         <legend>재구성 설정</legend>
         <label v-for="control in CONTROLS" :key="control.key" :for="`${id}-${control.key}`">
           <span>{{ control.label }} <output :for="`${id}-${control.key}`">{{ settings[control.key] }}{{ control.unit || '' }}</output></span>
-          <input :id="`${id}-${control.key}`" type="range" :min="control.min" :max="control.max" :step="control.step" :value="settings[control.key]" @input="setSetting(control.key, $event)" />
+          <input :id="`${id}-${control.key}`" type="range" v-motif-range :min="control.min" :max="control.max" :step="control.step" :value="settings[control.key]" @input="setSetting(control.key, $event)" />
         </label>
         <label :for="`${id}-prompt`">손 동작 추가 지침</label>
         <textarea :id="`${id}-prompt`" :value="prompt" rows="3" maxlength="4000" placeholder="예: relaxed open hand, palm facing camera" @input="setPrompt" />
@@ -58,6 +58,7 @@
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../theme/controls/motifRange'
 import { computed, nextTick, onDeactivated, onMounted, onUnmounted, reactive, ref, useId, watch } from 'vue'
 import { onBackendEvent } from '../bridge.js'
 import { requestAction } from '../stores/widgetStore.js'
@@ -105,6 +106,12 @@ let disposed = false
 let disconnect: (() => void) | undefined
 let timer: ReturnType<typeof setTimeout> | undefined
 const nextId = () => `hand_${Date.now()}_${++sequence}_${Math.random().toString(36).slice(2, 10)}`
+function formatHandError(exc: unknown, fallback: string): string {
+  const raw = String((exc as Error)?.message || exc || '').trim()
+  if (/[가-힣]/.test(raw)) return raw
+  console.error('[HandReconstructionPanel]', exc)
+  return fallback
+}
 const isRaster = (value: unknown): value is string => typeof value === 'string' && /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value)
 
 function closeComparison() {
@@ -191,7 +198,7 @@ async function generate() {
   } catch (exc) {
     if (pending !== requestId) return
     invalidate()
-    error.value = String((exc as Error).message || exc)
+    error.value = formatHandError(exc, '손 재구성 입력 준비 중 오류가 발생했습니다.')
   }
 }
 function cancelRemaining() {

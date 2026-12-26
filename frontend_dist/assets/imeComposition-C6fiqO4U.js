@@ -1,0 +1,1 @@
+function e(e){return e?e.isComposing===!0||e.keyCode===229:!1}export{e as t};

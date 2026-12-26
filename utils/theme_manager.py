@@ -16,6 +16,7 @@
 """
 from __future__ import annotations
 
+import math
 import os
 
 from core.theme_presets import (
@@ -104,6 +105,12 @@ def _build_colors(preset_name: str, overrides: dict | None = None) -> dict:
 
     colors = {legacy: tokens[token] for legacy, token in _TOKEN_ALIASES.items()}
     colors.update(_LAYOUT)
+    colors['control_mark'] = tokens['accent']
+    if tokens['surface'] != 'flat':
+        colors['control_mark'] = tokens['motif-symbol']
+        colors['scrollbar_handle'] = tokens['edge']
+        colors['radius_base'] = {'washi': '4px', 'abyssal': '9px', 'glacier': '5px'}.get(
+            tokens['surface'], '6px')
 
     # 아래 셋은 프리셋에 토큰이 없다(웹에서는 CSS filter/opacity 로 푸는 것들).
     # QSS 는 그런 게 없어 명도만 밀어 만든다.
@@ -245,7 +252,7 @@ _QSS_TEMPLATE = """
         border-radius: 2px;
     }}
     QScrollBar::handle:vertical:hover {{
-        background: {accent};
+        background: {control_mark};
     }}
     QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical,
     QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{
@@ -309,7 +316,7 @@ _QSS_TEMPLATE = """
     QSlider::handle:horizontal {{
         width: 16px; height: 16px;
         margin: -6px 0;
-        background: {accent};
+        background: {control_mark};
         border-radius: 8px;
     }}
 
@@ -332,6 +339,67 @@ _QSS_TEMPLATE = """
     QListWidget::item:hover {{
         background-color: {bg_tertiary};
     }}
+
+    /* ── 다이얼로그 · 메시지 상자 ──
+       예전엔 규칙이 없어 QMessageBox 가 '부모 바탕 + 회색 버튼 두 개 + 보조색 본문'으로 떴다.
+       질문(본문)은 주 글자색, 설명은 보조색, 기본 버튼은 강조 채움 — Vue 모달과 같은 위계.
+       포커스 · 기본 버튼 규칙은 **QDialog 안으로만** 묶는다: 이 QSS 는 메인 창과 브라우저 · 백엔드 탭에도
+       걸리므로, 맨 `QPushButton:focus` 로 두면 그 탭들의 도구 버튼이 클릭 뒤 강조 테두리로 남는다. */
+    QDialog {{
+        background-color: {bg_secondary};
+    }}
+    QMessageBox QLabel#qt_msgbox_label {{
+        color: {text_primary};
+        font-size: 11pt;
+        font-weight: 600;
+    }}
+    QMessageBox QLabel#qt_msgbox_informativelabel {{
+        color: {text_secondary};
+    }}
+    QDialogButtonBox QPushButton {{
+        min-width: 76px;
+        padding: 6px 16px;
+    }}
+    QDialog QPushButton:focus {{
+        border: 1px solid {accent};
+    }}
+    QDialog QPushButton:default {{
+        background-color: {accent_fill};
+        color: {on_accent};
+        border: 1px solid {accent_fill};
+        font-weight: 600;
+    }}
+    QDialog QPushButton:default:hover {{
+        background-color: {accent_fill_hover};
+        border: 1px solid {accent_fill_hover};
+    }}
+    /* 누름 상태 — 위 :default(타입 2 + 상태 1)가 맨 QPushButton:pressed(타입 1 + 상태 1)보다 구체적이라
+       이 줄이 없으면 기본 버튼은 누르는 동안에도 호버색 그대로였다. 종료 카드처럼 원색으로 돌아온다. */
+    QDialog QPushButton:default:pressed {{
+        background-color: {accent_fill};
+        border: 1px solid {accent_fill};
+    }}
+    /* 기본 버튼이어도 비활성이면 비활성으로 보여야 한다(위 :default 가 앞의 :disabled 를 이긴다). */
+    QDialog QPushButton:default:disabled {{
+        background-color: {disabled_bg};
+        color: {disabled_text};
+        border: 1px solid {border};
+    }}
+"""
+
+
+_ARTWORK_CONTROLS = """
+    QToolTip {{
+        background-color: {bg_tertiary};
+        color: {text_primary};
+        border: 1px solid {border_strong};
+        border-radius: {radius_base};
+        padding: 5px 8px;
+    }}
+    QSlider::sub-page:horizontal {{
+        background: {control_mark};
+        border-radius: 2px;
+    }}
 """
 
 
@@ -347,13 +415,20 @@ class ThemeManager:
         self._font_size = DEFAULT_FONT_SIZE
         self._preset = DEFAULT_PRESET
         self._overrides: dict = {}
+        self._backdrop_amount = 0
         self._colors: dict | None = None  # None = ui_prefs 를 아직 안 읽음
 
     @property
     def current_preset(self) -> str:
-        """실제로 적용 중인 프리셋 id(default/dark/light)."""
+        """실제로 적용 중인 프리셋 id."""
         self._ensure_colors()
         return self._preset
+
+    @property
+    def backdrop_amount(self) -> int:
+        """앱이 그리는 Qt 표면도 Vue의 theme/backdrop.ts와 같은 비침을 쓴다."""
+        self._ensure_colors()
+        return self._backdrop_amount
 
     # ── 글꼴 ──
 
@@ -391,34 +466,41 @@ class ThemeManager:
 
     def reload_from_prefs(self) -> dict:
         """``ui_prefs.json`` 에서 theme/themeOverrides 를 다시 읽어 색을 만든다."""
-        preset, overrides = DEFAULT_PRESET, {}
         try:
             from core.config_migration import load_ui_prefs
             from core.ui_prefs import ui_prefs_path
 
             prefs = load_ui_prefs(ui_prefs_path())
             if isinstance(prefs, dict):
-                preset = prefs.get('theme') or DEFAULT_PRESET
-                raw = prefs.get('themeOverrides')
-                overrides = raw if isinstance(raw, dict) else {}
+                return self.apply_prefs(prefs)
         except Exception:
             # 설정을 못 읽어도 앱이 색 없이 뜨면 안 된다 — 기본 프리셋으로 간다.
             pass
-        return self.set_theme(preset, overrides)
+        return self.set_theme(DEFAULT_PRESET)
 
     def apply_prefs(self, prefs: dict) -> dict:
         """이미 읽어 둔 prefs 덩어리에서 테마만 뽑아 적용(파일 재읽기 없음)."""
         if not isinstance(prefs, dict):
             return self.get_colors()
         raw = prefs.get('themeOverrides')
-        return self.set_theme(
+        colors = self.set_theme(
             prefs.get('theme') or DEFAULT_PRESET,
             raw if isinstance(raw, dict) else {},
         )
+        walls = prefs.get('themeBackdrops')
+        wall = walls.get(self._preset) if isinstance(walls, dict) else None
+        if prefs.get('themeArtworkEnabled') is False or (isinstance(wall, dict) and wall.get('connected') is False):
+            self._backdrop_amount = 0
+        elif self._backdrop_amount and isinstance(wall, dict):
+            value = wall.get('amount')
+            if type(value) is int or (type(value) is float and math.isfinite(value)):
+                self._backdrop_amount = int(min(55, max(0, value)) + 0.5)
+        return colors
 
     def set_theme(self, preset: str | None, overrides: dict | None = None) -> dict:
         """프리셋/덮어쓰기를 정하고 색표를 다시 계산한다."""
-        self._preset = preset if preset in PRESETS else DEFAULT_PRESET
+        self._preset = preset if isinstance(preset, str) and preset in PRESETS else DEFAULT_PRESET
+        self._backdrop_amount = 0 if PRESETS[self._preset]['surface'] == 'flat' else 26
         self._overrides = dict(overrides or {})
         self._colors = _build_colors(self._preset, self._overrides)
         return self._colors
@@ -439,7 +521,10 @@ class ThemeManager:
             'font_family': self._font_family,
             'font_size': self._font_size,
         }
-        return _QSS_TEMPLATE.format(**fmt_vars)
+        template = _QSS_TEMPLATE
+        if PRESETS[self._preset]['surface'] != 'flat':
+            template += _ARTWORK_CONTROLS
+        return template.format(**fmt_vars)
 
 
 # 싱글톤

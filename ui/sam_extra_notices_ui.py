@@ -50,16 +50,21 @@ def _refresh_capabilities(host) -> None:
 
 def show_notices(host, notices: Iterable[Notice], *, ttl: float = notices_core.RESULT_NOTICE_TTL_S) -> int:
     """알림을 토스트로 띄운다(억제된 것 제외). 띄운 수."""
+    from backends import BackendType, get_backend_type
+
+    is_comfy = get_backend_type() == BackendType.COMFYUI
     signal = getattr(getattr(host, "vue_bridge", None), "showNotification", None)
     shown = 0
     throttle = _throttle(host)
     refresh = False
     for notice in notices:
-        if not isinstance(notice, Notice) or not throttle.allow(notice, notices_core.notice_ttl(notice, ttl)):
+        if not isinstance(notice, Notice) or (is_comfy and notice.code not in notices_core.COMFY_NOTICE_CODES):
+            continue
+        if not throttle.allow(notice, notices_core.notice_ttl(notice, ttl)):
             continue
         refresh = refresh or notice.code in notices_core.REFRESH_CAPABILITIES_CODES
         log = logger.info if notice.level == notices_core.LEVEL_INFO else logger.warning
-        log("[sam-extra] %s: %s", notice.code, notice.message)
+        log("[%s] %s: %s", "ComfyUI" if is_comfy else "sam-extra", notice.code, notice.message)
         if signal is None:
             continue
         try:
@@ -103,7 +108,7 @@ def check_before_generation(host, payload: Any) -> int:
     """보내기 직전 payload 경고를 띄운다. 생성은 막지 않는다(실패해도 조용히 0).
 
     먼저 그 payload 를 만들 때 샘플링 블록 빌더가 묶어 둔 알림(게이트로 뺀 블록·기여자 안내 — ui/sampling_blocks)을
-    띄운다. 빌더는 알림을 띄우지 않으므로(보내지 않는 빌드에서 뜨지 않게) 보내는 곳인 여기서 띄운다. 백엔드와 무관.
+    띄운다. show_notices 가 현재 백엔드에 해당하는 알림을 고른다. Forge 기능 검사는 WebUI 에서만 한다.
     """
     shown = 0
     try:

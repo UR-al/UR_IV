@@ -56,6 +56,25 @@ class SnapshotHost(GenerationMixin):
 
 
 class ChatSnapshotTests(unittest.TestCase):
+    def test_restored_comfy_seed_stays_exact_and_only_standard_comfy_accepts_uint64(self):
+        from backends import BackendType
+        from core.payload_validator import PayloadValidator
+        host = SnapshotHost()
+        host.seed_input.value = '18446744073709551615'
+        with mock.patch('backends.get_backend_type', return_value=BackendType.COMFYUI), \
+             mock.patch('backends.get_backend', return_value=SimpleNamespace(api_url='offline')), \
+             mock.patch('core.ui_prefs.read_ui_prefs', return_value={}), \
+             mock.patch('ui.comfy_workflow_actions.quality_preset_payload', return_value={}):
+            payload, error = host._build_generation_payload(snapshot=True, comfy_workflow_snapshot={})
+            self.assertIsNone(error)
+            self.assertEqual(payload['seed'], 2**64 - 1)
+            self.assertFalse(PayloadValidator.validate(payload).ok)
+            host.seed_input.value = str(2**64)
+            self.assertIsNone(host._build_generation_payload(snapshot=True, comfy_workflow_snapshot={})[0])
+            host.seed_input.value = str(2**32)
+            host.generation_family_combo.value = 'Krea2'
+            self.assertIsNone(host._build_generation_payload(snapshot=True)[0])
+
     def test_captures_controls_lora_modules_and_postprocess_without_mutation(self):
         host = SnapshotHost()
         with mock.patch("ui.generator_generation.resolve_file_wildcards") as files, \

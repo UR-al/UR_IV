@@ -115,10 +115,9 @@ cd UR_IV
 | 파일 | 용도 |
 |---|---|
 | `new_run_main_ui.bat` | **평소에도 이 런처를 쓰세요.** venv 생성·복구, pip 준비, 크래시 로그 보존 후 데스크톱 창 실행. 앱 업데이트 후 재시작에도 사용 |
-| `run_gui.bat` | 같은 데스크톱 창을 띄우는 가벼운 런처. 이미 잘 동작하는 venv 필요, venv 생성·복구 없음 |
 | `run_WEB_gui.bat` | 웹 모드(`web_main_ui.py`). 이미 만들어진 venv 필요 |
 
-세 런처 모두 앱 업데이트가 진행 중이면 최대 120초까지 기다리고, 그래도 끝나지 않으면 안내를 띄운 뒤 종료합니다.
+두 런처 모두 앱 업데이트가 진행 중이면 최대 120초까지 기다리고, 그래도 끝나지 않으면 안내를 띄운 뒤 종료합니다.
 런처를 거치지 않으려면 `venv\Scripts\python.exe new_main_ui.py`를 실행하세요. 이때도 의존성 확인과 데이터 준비 과정을 똑같이 거칩니다.
 
 ### 데이터 다시 받기
@@ -591,7 +590,6 @@ danbooru_optimized/
 ├── new_main_ui.py          # 데스크톱 진입점
 ├── web_main_ui.py          # 웹 모드 진입점
 ├── new_run_main_ui.bat     # 기본 런처 (venv 생성·복구, pip 준비)
-├── run_gui.bat             # 데스크톱 실행 (기존 venv)
 ├── run_WEB_gui.bat         # 웹 모드 실행 (기존 venv)
 ├── config.py               # 경로 상수
 ├── requirements.txt · VERSION · run_tests.py
@@ -622,7 +620,7 @@ danbooru_optimized/
 
 ## 🔧 개발
 
-작업 지침은 [`CLAUDE.md`](CLAUDE.md)에 있습니다. [`AGENTS.md`](AGENTS.md)는 같은 필수 규칙에 핵심 파일 표를 더한 문서이므로, 한쪽을 고치면 다른 쪽도 맞춰 주세요.
+작업 지침은 [`AGENTS.md`](AGENTS.md)에 있습니다. [`CLAUDE.md`](CLAUDE.md)는 이 파일을 불러오고 Claude Code 전용 내용만 더하므로, 공통 규칙은 `AGENTS.md`만 고치면 됩니다.
 git과 빌드 명령은 모두 저장소 루트에서 실행하세요.
 
 ### 검증 명령

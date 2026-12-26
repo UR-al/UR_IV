@@ -6,6 +6,7 @@ import hashlib
 import itertools
 import json
 import math
+import re
 from concurrent.futures import ThreadPoolExecutor
 
 # 샘플러 클래스 목록은 선택 화면·컴파일러와 한 곳에서 공유한다.
@@ -15,7 +16,33 @@ from core.comfy_node_classes import SAMPLER_NODES
 LABELS = {"steps": "Steps", "cfg_scale": "CFG Scale", "seed": "Seed", "width": "Width",
           "height": "Height", "sampler_name": "Sampler", "scheduler": "Scheduler", "model": "Model",
           "prompt_sr": "Prompt S/R", "negative_sr": "Negative S/R", "distilled_cfg_scale": "Shift",
-          "denoising_strength": "Hires denoising", "text_encoder": "Text Encoder"}
+          "denoising_strength": "Hires denoising", "text_encoder": "Text Encoder",
+          "routed_limit": "[Routed] 상한",
+          "lora_mix_on": "[LoRA Mix] 켜기",
+          "lora_mix_shares": "[LoRA Mix] 비중",
+          "lora_mix_blocks": "[LoRA Mix] 블록 역할·구간 탐색",
+          "lora_mix_norm": "[LoRA Mix] 정규화 방식",
+          "lora_mix_limit": "[LoRA Mix] 상한",
+          "lora_mix_equalize": "[LoRA Mix] ||ΔW|| 크기 맞춤",
+          "lora_mix_emphasis": "[LoRA Mix] 프롬프트 강조 → 비중",
+          "lora_mix_fit": "[LoRA Mix] 항상 상한 맞춤 (fit)",
+          "lora_mix_dora": "[DoRA] 순서 무관 합산"}
+
+BOOL_CHOICES = ("True", "False")
+LORA_MIX_SHARE_PRESETS = (
+    {"label": "3단계 (1:0·1:1·0:1)", "values": "1:0, 1:1, 0:1"},
+    {"label": "5단계 그라데이션", "values": "1:0, 1:0.5, 1:1, 0.5:1, 0:1"},
+    {"label": "비중 강조 (1.5:0.5~0.5:1.5)", "values": "1.5:0.5, 1:1, 0.5:1.5"},
+)
+LORA_MIX_BLOCK_PRESETS = (
+    {"label": "🔍 전체 5구간 탐색 (all·b1~b5)", "values": "all, b1, b2, b3, b4, b5"},
+    {"label": "🎭 역할 비교 (all·face·surface·micro)", "values": "all, face, surface, micro"},
+)
+LORA_MIX_AXIS_KEYS = frozenset({
+    "lora_mix_on", "lora_mix_shares", "lora_mix_blocks", "lora_mix_norm", "lora_mix_limit", "lora_mix_equalize",
+    "lora_mix_emphasis", "lora_mix_fit", "lora_mix_dora",
+})
+_PROMPT_LORA_TAG_RE = re.compile(r"<lora:([^:>]+):([^>]+)>", re.IGNORECASE)
 
 # ── Text Encoder 축 (sam-extra 0.34.0 의 Forge XYZ '[Modules] Text Encoder' 축과 같은 뜻) ─────────────────────────────
 # 칸마다 보통 생성이 쓸 모듈 목록에서 TE 만 그 파일로 바꾼다. VAE·그 밖의 모듈은 그대로다. 보통 생성이 쓸 목록은
@@ -50,7 +77,9 @@ TRANSIENT_MODULES_KEY = "_forge_modules_transient"
 BOUNDS = {"steps": (1, 150, "integer"), "cfg_scale": (1, 30, "number"),
           "seed": (-1, 2**32 - 1, "integer"), "width": (64, 4096, "integer"),
           "height": (64, 4096, "integer"), "distilled_cfg_scale": (0, 100, "number"),
-          "denoising_strength": (0, 1, "number")}
+          "denoising_strength": (0, 1, "number"),
+          "routed_limit": (0.1, 2.0, "number"),
+          "lora_mix_limit": (0.05, 4.0, "number")}
 MAX_JOBS = 256
 KREA2_NOTE = "Krea2 전용 생성은 일반 XYZ 샘플링 축을 사용하지 않습니다."
 
@@ -72,6 +101,20 @@ def _axis(key, spec=None, *, choices=None, source=""):
         return {**result, "type": "choice", "choices": values} if values else None
     if key in {"prompt_sr", "negative_sr"}:
         return {**result, "type": "replace"}
+    if key == "lora_mix_shares":
+        return {
+            **result,
+            "type": "text",
+            "placeholder": "순서대로 비율: 1:0, 1:0.5, 1:1, 0.5:1, 0:1 또는 작가A:1.5+작가B:0.5",
+            "presets": [dict(p) for p in LORA_MIX_SHARE_PRESETS],
+        }
+    if key == "lora_mix_blocks":
+        return {
+            **result,
+            "type": "text",
+            "placeholder": "5구간 탐색: all, b1, b2, b3, b4, b5 또는 illus:surface+묵밥:face",
+            "presets": [dict(p) for p in LORA_MIX_BLOCK_PRESETS],
+        }
     if key not in BOUNDS:
         return None
     low, high, kind = BOUNDS[key]
@@ -82,8 +125,8 @@ def _axis(key, spec=None, *, choices=None, source=""):
     for candidate in (spec.get("maximum", spec.get("max")),):
         if isinstance(candidate, (int, float)):
             high = min(high, candidate)
-    return {**result, "type": kind, "min": low, "max": high,
-            "step": 8 if key in {"width", "height"} else (1 if kind == "integer" else 0.1)} if low <= high else None
+    step = 8 if key in {"width", "height"} else (0.05 if key in {"routed_limit", "lora_mix_limit"} else (1 if kind == "integer" else 0.1))
+    return {**result, "type": kind, "min": low, "max": high, "step": step} if low <= high else None
 
 
 def text_encoder_axis(text_encoders, *, source):
@@ -243,6 +286,23 @@ def comfy_capabilities(schema, *, workflow=None, hires=False, family="standard",
     if te_axis:
         axes.append(te_axis)
         notes.append(TEXT_ENCODER_NOTE)
+    if not workflow and "AIStudioLoraStack" in schema:
+        stack_fields = _fields(schema, "AIStudioLoraStack")
+        norm_def = stack_fields.get("mix_norm")
+        norm_choices = norm_def[0] if isinstance(norm_def, (list, tuple)) and norm_def and isinstance(norm_def[0], list) else ["l2", "l1", "off"]
+        limit_spec = stack_fields.get("mix_limit", [None, {}])
+        limit_meta = limit_spec[1] if isinstance(limit_spec, (list, tuple)) and len(limit_spec) > 1 and isinstance(limit_spec[1], dict) else {}
+        axes.append(_axis("routed_limit", {"min": 0.1, "max": 2.0}, source="AIStudioLoraStack routed cap"))
+        axes.append(_axis("lora_mix_on", choices=BOOL_CHOICES, source="AIStudioLoraStack mix"))
+        axes.append(_axis("lora_mix_shares", source="AIStudioLoraStack mix shares"))
+        axes.append(_axis("lora_mix_blocks", source="AIStudioLoraStack mix block roles"))
+        axes.append(_axis("lora_mix_norm", choices=norm_choices, source="AIStudioLoraStack.mix_norm"))
+        axes.append(_axis("lora_mix_limit", limit_meta, source="AIStudioLoraStack.mix_limit"))
+        axes.append(_axis("lora_mix_equalize", choices=BOOL_CHOICES, source="AIStudioLoraStack.mix_equalize"))
+        axes.append(_axis("lora_mix_emphasis", choices=BOOL_CHOICES, source="AIStudioLoraStack.mix_emphasis"))
+        axes.append(_axis("lora_mix_fit", choices=BOOL_CHOICES, source="AIStudioLoraStack.mix_fit"))
+    if not workflow and "ForgeNeoDoraInferenceMode" in schema:
+        axes.append(_axis("lora_mix_dora", choices=BOOL_CHOICES, source="ForgeNeoDoraInferenceMode.multi_lora"))
     return {"axes": axes, "unsupported": [], "notes": notes}
 
 
@@ -329,7 +389,163 @@ def fetch_capabilities(backend, kind, *, hires=False, family="standard", text_en
     return result
 
 
-def build_jobs(base_payload, model, axes, capability, *, text_encoders=(), forge_modules=None):
+def _extract_mix_members_from_prompt(prompt: str, mix_cfg: dict, lora_entries=None) -> list[dict]:
+    """Ordered mixed LoRAs in `prompt` for `[LoRA Mix] 비중` / `블록 역할` validation and mapping."""
+    from comfy_custom_nodes.ai_studio_forge_parity.xyz_lora_mix import _short_stem, enrich_member_aliases
+    from core.lora_mix import DEFAULT_GROUP, sanitize_mix_block, sanitize_mix_group, sanitize_mix_share
+
+    apply_all = mix_cfg.get("apply_all") is not False
+    entry_map: dict[str, dict] = {}
+    for entry in lora_entries or ():
+        if isinstance(entry, dict):
+            raw_name = str(entry.get("name") or "").strip()
+            for candidate in (raw_name.casefold(), _short_stem(raw_name).casefold()):
+                if candidate and candidate not in entry_map:
+                    entry_map[candidate] = entry
+
+    members: list[dict] = []
+    seen: set[str] = set()
+    for match in _PROMPT_LORA_TAG_RE.finditer(str(prompt or "")):
+        name, rest = match.group(1).strip(), match.group(2)
+        parts = rest.split(":")
+        if any(p.lower().startswith("rc=") for p in parts):
+            continue
+        key = name.casefold()
+        if not key or key in seen:
+            continue
+        entry = entry_map.get(key, {})
+        override = sanitize_mix_group(entry.get("mixGroup"))
+        if override == "off":
+            continue
+        explicit_mix = next((p.split("=", 1)[1] for p in parts if p.lower().startswith("mix=") and "=" in p), "")
+        explicit_blk = next(
+            (sanitize_mix_block(p.split("=", 1)[1]) for p in parts if p.lower().startswith(("blk=", "block=")) and "=" in p),
+            "",
+        )
+        group = override or explicit_mix or (DEFAULT_GROUP if apply_all else "")
+        if not group:
+            continue
+        clean_parts = [p for p in parts if not p.lower().startswith(("mix=", "blk=", "block="))]
+        try:
+            tag_w = float(clean_parts[0]) if clean_parts else 1.0
+        except ValueError:
+            tag_w = 1.0
+        raw_w = entry.get("weight")
+        base_w = float(raw_w) if isinstance(raw_w, (int, float)) and not isinstance(raw_w, bool) and math.isfinite(raw_w) else tag_w
+        seen.add(key)
+        full_entry = str(entry.get("path") or entry.get("file") or entry.get("name") or name).strip()
+        members.append(enrich_member_aliases({
+            "name": name,
+            "stem": _short_stem(name),
+            "strength": base_w,
+            "group": group,
+            "default_share": sanitize_mix_share(entry.get("mixShare")),
+            "default_block": sanitize_mix_block(entry.get("mixBlock")) or explicit_blk,
+        }, full_entry=full_entry))
+    return members
+
+
+def _sync_prompt_lora_mix(
+    prompt: str,
+    mix_cfg: dict,
+    lora_entries=None,
+    share_overrides: dict[str, float] | None = None,
+    block_overrides: dict[str, str] | None = None,
+) -> str:
+    """Keep `<lora:...>` tags in `prompt` synchronized with `mix_cfg` (attaching or stripping `:mix=<group>` / `:blk=<role>`)."""
+    from comfy_custom_nodes.ai_studio_forge_parity.xyz_lora_mix import _short_stem
+    from core.lora_mix import DEFAULT_GROUP, sanitize_mix_block, sanitize_mix_group, sanitize_mix_share
+
+    mix_on = bool(mix_cfg.get("on"))
+    apply_all = mix_cfg.get("apply_all") is not False
+    overrides_cf = {k.strip().casefold(): float(v) for k, v in (share_overrides or {}).items()}
+    blocks_cf = (
+        {k.strip().casefold(): sanitize_mix_block(v) for k, v in block_overrides.items()}
+        if block_overrides is not None
+        else None
+    )
+    entry_groups: dict[str, str] = {}
+    entry_weights: dict[str, tuple[float, float]] = {}
+    entry_blocks: dict[str, str] = {}
+    for entry in lora_entries or ():
+        if isinstance(entry, dict):
+            raw_name = str(entry.get("name") or "").strip()
+            if not raw_name:
+                continue
+            grp = sanitize_mix_group(entry.get("mixGroup"))
+            blk = sanitize_mix_block(entry.get("mixBlock"))
+            raw_w = entry.get("weight")
+            has_w = isinstance(raw_w, (int, float)) and not isinstance(raw_w, bool) and math.isfinite(raw_w)
+            for candidate in (raw_name.casefold(), _short_stem(raw_name).casefold()):
+                if not candidate:
+                    continue
+                if grp and candidate not in entry_groups:
+                    entry_groups[candidate] = grp
+                if blk and candidate not in entry_blocks:
+                    entry_blocks[candidate] = blk
+                if has_w and candidate not in entry_weights:
+                    entry_weights[candidate] = (float(raw_w), sanitize_mix_share(entry.get("mixShare")))
+
+    def rewrite(match: re.Match) -> str:
+        name, rest = match.group(1), match.group(2)
+        parts = rest.split(":")
+        if any(part.lower().startswith("rc=") for part in parts):
+            return match.group(0)
+        explicit_mix = next((part for part in parts if part.lower().startswith("mix=")), "")
+        explicit_blk = next(
+            (sanitize_mix_block(part.split("=", 1)[1]) for part in parts if part.lower().startswith(("blk=", "block=")) and "=" in part),
+            "",
+        )
+        clean_parts = [part for part in parts if not part.lower().startswith(("mix=", "blk=", "block="))]
+        key = name.strip().casefold()
+        has_entry_w = key in entry_weights and len(clean_parts) == 1
+        if not mix_on:
+            if has_entry_w:
+                clean_parts = [f"{entry_weights[key][0]:.2f}"]
+            return f"<lora:{name}:{':'.join(clean_parts)}>"
+        override = entry_groups.get(key, "")
+        if override == "off":
+            if has_entry_w:
+                clean_parts = [f"{entry_weights[key][0]:.2f}"]
+            return f"<lora:{name}:{':'.join(clean_parts)}>"
+        group = override or (explicit_mix.split("=", 1)[1] if "=" in explicit_mix else (DEFAULT_GROUP if apply_all else ""))
+        if not group:
+            if has_entry_w:
+                clean_parts = [f"{entry_weights[key][0]:.2f}"]
+            return f"<lora:{name}:{':'.join(clean_parts)}>"
+        if key in overrides_cf and len(clean_parts) == 1:
+            if has_entry_w:
+                base_w = entry_weights[key][0]
+            else:
+                try:
+                    base_w = float(clean_parts[0])
+                except ValueError:
+                    base_w = 1.0
+            eff_w = base_w * overrides_cf[key]
+            if eff_w == 0.0:
+                return ""
+            clean_parts = [f"{eff_w:.2f}"]
+        elif has_entry_w:
+            base_w, share = entry_weights[key]
+            if base_w * share == 0.0:
+                return ""
+            clean_parts = [f"{base_w * share:.2f}"]
+        suffix = [explicit_mix] if (explicit_mix and not override) else [f"mix={group}"]
+        if blocks_cf is not None and key in blocks_cf:
+            blk_role = blocks_cf[key]
+        else:
+            blk_role = entry_blocks.get(key, "") or explicit_blk
+        if blk_role:
+            suffix.append(f"blk={blk_role}")
+        return f"<lora:{name}:{':'.join(clean_parts + suffix)}>"
+
+    updated = _PROMPT_LORA_TAG_RE.sub(rewrite, str(prompt or ""))
+    updated = re.sub(r"(?:\s*,\s*){2,}", ", ", updated)
+    return updated.strip(" \t,")
+
+
+def build_jobs(base_payload, model, axes, capability, *, text_encoders=(), forge_modules=None,
+               lora_entries=None, routed_state=None, lora_mix_state=None, library_trial=False):
     """Validate a bounded Cartesian product and preserve the full generation snapshot.
 
     ``text_encoders``: 지금 앱 TE 선택(TE 칩 값 — base_payload 의 forge_additional_modules 중 TE 칸). Text Encoder 축이 그
@@ -378,6 +594,10 @@ def build_jobs(base_payload, model, axes, capability, *, text_encoders=(), forge
                 if value not in definition["choices"]:
                     raise ValueError(f"{definition['label']}: 서버 목록에 없는 값입니다")
                 checked.append(value)
+            elif kind == "text":
+                if not isinstance(value, str) or not value.strip() or len(value) > 1000:
+                    raise ValueError(f"{definition['label']}: 값을 입력하세요")
+                checked.append(value.strip())
             else:
                 search = axis.get("search")
                 if not isinstance(search, str) or not search or len(search) > 8000:
@@ -391,6 +611,55 @@ def build_jobs(base_payload, model, axes, capability, *, text_encoders=(), forge
         elif picked and forge_modules is not None:
             forge_te_cell_modules(forge_modules, encoders_of(definition), picked[0])   # Forge 목록에 TE 가 둘 이상이면
         normalized.append({"id": key, "label": definition["label"], "search": axis.get("search"), "values": checked})
+    used_ids = {axis["id"] for axis in normalized}
+    has_mix_axis = bool(used_ids & LORA_MIX_AXIS_KEYS)
+    has_mix_shares = "lora_mix_shares" in used_ids
+    if library_trial and "lora_mix_on" in used_ids:
+        raise ValueError("조합 비중 실험에서는 Mix 켜기/끄기 축을 함께 사용할 수 없습니다.")
+    has_mix_blocks = "lora_mix_blocks" in used_ids
+    has_routed_limit = "routed_limit" in used_ids
+    mix_members: list[dict] = []
+    if has_mix_shares or has_mix_blocks:
+        from comfy_custom_nodes.ai_studio_forge_parity.xyz_lora_mix import (
+            LoraMixAxisError,
+            parse_block_column,
+            parse_column,
+        )
+        from core.lora_mix import normalize_lora_mix
+
+        seed_mix = normalize_lora_mix(lora_mix_state if isinstance(lora_mix_state, dict) else base_payload.get("_lora_mix"))
+        seed_mix["on"] = True
+        mix_members = _extract_mix_members_from_prompt(str(base_payload.get("prompt", "")), seed_mix, lora_entries)
+        if library_trial:
+            # A positional ratio may not silently apply to a different LoRA when a
+            # hand-written prompt tag precedes the stack or Routed LoRA replaces one.
+            from core.lora_mix import apply_mix_groups_to_entries
+            expected = [item["name"] for item in apply_mix_groups_to_entries(lora_entries, seed_mix)
+                        if item.get("enabled") is not False and item.get("mixGroup")]
+            if len(expected) < 2 or expected != [member["name"] for member in mix_members]:
+                raise ValueError("조합의 Mix 목록과 생성 프롬프트가 다릅니다. 수동 LoRA 태그와 Routed LoRA를 확인하세요.")
+        if not mix_members:
+            axis_title = "[LoRA Mix] 비중" if has_mix_shares else "[LoRA Mix] 블록 역할·구간 탐색"
+            raise ValueError(f"{axis_title}: LoRA 스택에 믹스할 활성 LoRA를 최소 1개 이상 켜 주세요")
+        if has_mix_shares:
+            shares_axis = next(ax for ax in normalized if ax["id"] == "lora_mix_shares")
+            try:
+                for col_val in shares_axis["values"]:
+                    parse_column(col_val, mix_members)
+            except LoraMixAxisError as exc:
+                raise ValueError(str(exc)) from None
+        if has_mix_blocks:
+            blocks_axis = next(ax for ax in normalized if ax["id"] == "lora_mix_blocks")
+            try:
+                for col_val in blocks_axis["values"]:
+                    parse_block_column(col_val, mix_members)
+            except LoraMixAxisError as exc:
+                raise ValueError(str(exc)) from None
+    if has_routed_limit:
+        card = routed_state if isinstance(routed_state, dict) else None
+        active_files = [f for f in (card.get("files") or ()) if isinstance(f, dict) and f.get("on")] if card else []
+        if not card or not card.get("on") or not active_files:
+            raise ValueError("[Routed] 상한: Routed LoRA 카드를 켜고 파일을 추가한 뒤 실행하세요")
     jobs = []
     text_encoder_axis_used = any(axis["id"] == TEXT_ENCODER for axis in normalized)
     encoders = encoders_of(definitions[TEXT_ENCODER]) if text_encoder_axis_used and forge_current else []
@@ -400,13 +669,45 @@ def build_jobs(base_payload, model, axes, capability, *, text_encoders=(), forge
             payload[TRANSIENT_MODULES_KEY] = True
         selected_model = model
         metadata = {}
+        cell_mix = None
+        if has_mix_axis:
+            from core.lora_mix import normalize_lora_mix
+            seed_mix = lora_mix_state if isinstance(lora_mix_state, dict) else payload.get("_lora_mix")
+            cell_mix = normalize_lora_mix(seed_mix)
+            if "lora_mix_on" not in used_ids:
+                cell_mix["on"] = True
+        cell_routed_limit = None
+        cell_share_overrides = None
+        cell_block_overrides = None
+        pending_sr: list[tuple[str, str, str]] = []
         for axis, value in zip(normalized, values):
             key = axis["id"]
             if key in {"prompt_sr", "negative_sr"}:
-                field = "prompt" if key == "prompt_sr" else "negative_prompt"
-                payload[field] = str(payload.get(field, "")).replace(axis["search"], value)
+                pending_sr.append((key, axis["search"], value))
             elif key == "model":
                 selected_model = value
+            elif key == "routed_limit":
+                cell_routed_limit = float(value)
+            elif key == "lora_mix_shares":
+                from comfy_custom_nodes.ai_studio_forge_parity.xyz_lora_mix import parse_column
+                cell_share_overrides = parse_column(str(value), mix_members)
+            elif key == "lora_mix_blocks":
+                from comfy_custom_nodes.ai_studio_forge_parity.xyz_lora_mix import parse_block_column
+                cell_block_overrides = parse_block_column(str(value), mix_members)
+            elif key == "lora_mix_on" and cell_mix is not None:
+                cell_mix["on"] = (value == "True")
+            elif key == "lora_mix_norm" and cell_mix is not None:
+                cell_mix["norm"] = str(value)
+            elif key == "lora_mix_limit" and cell_mix is not None:
+                cell_mix["limit"] = float(value)
+            elif key == "lora_mix_equalize" and cell_mix is not None:
+                cell_mix["equalize"] = (value == "True")
+            elif key == "lora_mix_emphasis" and cell_mix is not None:
+                cell_mix["emphasis"] = (value == "True")
+            elif key == "lora_mix_fit" and cell_mix is not None:
+                cell_mix["fit"] = (value == "True")
+            elif key == "lora_mix_dora" and cell_mix is not None:
+                cell_mix["order_free_dora"] = (value == "True")
             elif key == TEXT_ENCODER and forge_current:
                 # 목록은 싣지 않는다 — 모듈 키가 없어야 Forge 의 목록을 쓰는 보통 생성과 같다. WebUI 백엔드가 칸을 보낼 때
                 # Forge 의 목록에서 TE 만 바꾼다('Use current' = 그 목록 그대로 — 앞 칸이 바꿔 둔 TE 를 되돌린다)
@@ -430,7 +731,54 @@ def build_jobs(base_payload, model, axes, capability, *, text_encoders=(), forge
             else:
                 payload[key] = value
             metadata[axis["label"]] = value
+        if cell_routed_limit is not None and isinstance(routed_state, dict):
+            from core.routed_lora import apply_routed_card_to_prompt
+            updated_card = {**copy.deepcopy(routed_state), "limit": cell_routed_limit}
+            new_prompt, _, summary = apply_routed_card_to_prompt(
+                str(payload.get("prompt", "")), [], updated_card, is_anima=True,
+            )
+            payload["prompt"] = new_prompt
+            if summary:
+                payload["_routed_summary"] = summary
+        if cell_mix is not None:
+            from core.lora_mix import normalize_lora_mix
+            cell_mix = normalize_lora_mix(cell_mix)
+            payload["prompt"] = _sync_prompt_lora_mix(
+                str(payload.get("prompt", "")),
+                cell_mix,
+                lora_entries,
+                share_overrides=cell_share_overrides,
+                block_overrides=cell_block_overrides,
+            )
+            if cell_mix["on"]:
+                payload["_lora_mix"] = cell_mix
+            else:
+                payload.pop("_lora_mix", None)
+        # 작업실 전용 그래프는 체크포인트·TE 위젯 대신 family별 preset에서 로더 파일을 읽는다.
+        workspace = payload.get("_workspace_params")
+        if isinstance(workspace, dict):
+            family = workspace.get("family")
+            prefix = "qwen21" if family == "qwen" else family
+            if "model" in used_ids:
+                key = "checkpoint" if family == "sdxl" else f"{prefix}_unet"
+                workspace.setdefault("model_preset", {})[key] = selected_model
+            if text_encoder_axis_used and family in ("anima", "moss", "qwen"):
+                selected_te = metadata[definitions[TEXT_ENCODER]["label"]]
+                if selected_te != TEXT_ENCODER_CURRENT:
+                    workspace.setdefault("model_preset", {})[f"{prefix}_clip"] = selected_te
+        for sr_key, sr_search, sr_value in pending_sr:
+            field = "prompt" if sr_key == "prompt_sr" else "negative_prompt"
+            previous = str(payload.get(field, ""))
+            replaced = previous.replace(sr_search, sr_value)
+            if library_trial and field == "prompt" and _PROMPT_LORA_TAG_RE.findall(previous) != _PROMPT_LORA_TAG_RE.findall(replaced):
+                raise ValueError("조합 비중 실험 중에는 Prompt S/R로 LoRA 태그를 변경할 수 없습니다.")
+            payload[field] = replaced
         payload["_xyz_info"] = {"axes": metadata, "label": ", ".join(f"{k}={v}" for k, v in metadata.items())}
+        # 그대로 보관해야 스택의 순서가 바뀌어도 XYZ에서 해석한 이름별 비중·역할을 적용할 수 있다.
+        if cell_share_overrides is not None:
+            payload["_xyz_info"]["shares"] = cell_share_overrides
+        if cell_block_overrides is not None:
+            payload["_xyz_info"]["blocks"] = cell_block_overrides
         payload["_xyz_model"] = selected_model
         jobs.append(payload)
     return jobs

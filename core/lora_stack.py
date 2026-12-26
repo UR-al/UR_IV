@@ -90,7 +90,7 @@ def to_percent_entries(entries: Iterable | None) -> list[dict]:
     return result
 
 
-def _format(entries: list[dict], exclude: set[str] | None = None) -> str:
+def _format(entries: list[dict], exclude: set[str] | None = None, *, include_mix: bool = False) -> str:
     parts = []
     for entry in entries:
         if entry.get("enabled") is False:
@@ -98,17 +98,28 @@ def _format(entries: list[dict], exclude: set[str] | None = None) -> str:
         name = entry["name"].strip()
         if not name or (exclude and name.lower() in exclude):
             continue
-        parts.append(f"<lora:{name}:{entry['weight']:.2f}>")
+        extra = ""
+        if include_mix:
+            group = str(entry.get("mixGroup") or "").strip()
+            if group and group.lower() not in ("off", "none"):
+                extra += f":mix={group}"
+                blk = str(entry.get("mixBlock") or "").strip().lower()
+                if blk and blk not in ("all", "full", "off", "none") and ":" not in blk and ">" not in blk:
+                    extra += f":blk={blk}"
+                trig = str(entry.get("mixTrigger") or "").strip()
+                if trig and ":" not in trig and ">" not in trig:
+                    extra += f":trigger={trig}"
+        parts.append(f"<lora:{name}:{entry['weight']:.2f}{extra}>")
     return ", ".join(parts)
 
 
-def build_lora_text(entries: Iterable | None, *, unit: str = UNIT_PERCENT) -> str:
+def build_lora_text(entries: Iterable | None, *, unit: str = UNIT_PERCENT, include_mix: bool = False) -> str:
     """enabled LoRA 엔트리들을 ``<lora:name:weight>, ...`` 문자열로.
 
     ``unit`` 기본값은 ui_prefs 저장 형식(퍼센트). 런타임 ``_vue_lora_entries`` 는
     ``unit=UNIT_MULTIPLIER`` 로 부른다. 이름 없음/enabled=False 는 제외, 빈 입력 → ''.
     """
-    return _format(normalize_lora_entries(entries, unit=unit))
+    return _format(normalize_lora_entries(entries, unit=unit), include_mix=include_mix)
 
 
 def prompt_lora_names(prompt: str | None) -> set[str]:
@@ -117,7 +128,7 @@ def prompt_lora_names(prompt: str | None) -> set[str]:
 
 
 def append_lora_stack_to_prompt(prompt: str | None, entries: Iterable | None,
-                                *, unit: str = UNIT_MULTIPLIER) -> str:
+                                *, unit: str = UNIT_MULTIPLIER, include_mix: bool = False) -> str:
     """활성 LoRA 스택을 프롬프트 뒤에 붙인다.
 
     프롬프트에 같은 이름의 ``<lora:...>`` 가 이미 있으면(큐 항목의 EXIF LoRA 등) 스택의 그
@@ -126,7 +137,11 @@ def append_lora_stack_to_prompt(prompt: str | None, entries: Iterable | None,
     줄 주석으로 끝나면 줄바꿈으로 잇는다(쉼표로 이으면 스택 LoRA 가 주석에 먹힌다).
     """
     base = prompt or ""
-    text = _format(normalize_lora_entries(entries, unit=unit), prompt_lora_names(strip_prompt_comments(base)))
+    text = _format(
+        normalize_lora_entries(entries, unit=unit),
+        prompt_lora_names(strip_prompt_comments(base)),
+        include_mix=include_mix,
+    )
     if not text:
         return base
     return append_prompt_text(base, text)

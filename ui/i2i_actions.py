@@ -23,10 +23,10 @@ import random
 import time
 
 from core.i2i_payload import FAMILY_KREA2, build_i2i_request
-from core.image_payload import ImagePayloadError
 from core.output_files import write_new_file
 from core.result_image import result_image_size
 from ui.batch_jobs import notify, worker_running
+from ui.image_job_progress import connect_image_steps
 from utils.app_logger import get_logger
 
 logger = get_logger('i2i')
@@ -154,16 +154,27 @@ def start_vue_i2i(mw, payload: dict, *, worker_factory=None) -> bool:
         notify(mw, 'warning', FINISHING_MESSAGE)
         return False
     try:
+        workspace = None
+        if payload and 'workspace' in payload:
+            from backends import BackendType, get_backend_type
+            from core.workspace_generation import needs_workspace_graph, validated_workspace_params
+            workspace = validated_workspace_params(payload['workspace'])
+            if not needs_workspace_graph(workspace, checkpoint=_model_name(mw),
+                                         comfy=get_backend_type() == BackendType.COMFYUI):
+                workspace = None
         request = build_i2i_request(
             payload or {},
             main_prompt=_plain_text(getattr(mw, 'total_prompt_display', None)),
             main_negative=_plain_text(getattr(mw, 'neg_prompt_text', None)),
         )
-    except ImagePayloadError as exc:
+    except ValueError as exc:
         notify(mw, 'error', str(exc))
         return False
 
     backend_payload = request.payload
+    if workspace:
+        backend_payload['_workspace_params'] = workspace
+        backend_payload['_generation_family'] = workspace['family']
     # 확장(NegPiP/ADetailer/SAM3/Anima Guidance) — Forge Neo 와 같게 img2img 에도 alwayson_scripts 로.
     # 확장 적용 실패가 I2I 생성 자체를 막지는 않는다(예전 탭과 같은 규칙).
     apply_extensions = getattr(mw, 'apply_alwayson_extensions', None)
@@ -184,6 +195,7 @@ def start_vue_i2i(mw, payload: dict, *, worker_factory=None) -> bool:
                             prepare=request.prepare_payload if request.needs_prepare else None)
     setattr(mw, WORKER_ATTR, worker)
     worker.finished.connect(lambda result, info, w=worker: _on_finished(mw, w, result, info))
+    connect_image_steps(mw, worker, 'i2i')
     worker.start()
     emit_job_state(mw, True)
     kind = 'Krea2 아이덴티티 편집' if request.family == FAMILY_KREA2 else 'I2I 생성'

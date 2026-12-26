@@ -1,0 +1,13 @@
+{
+  "recipes": [
+    {
+      "label": "FineV4 appearance detail",
+      "role": "identity",
+      "subject": "preserve",
+      "study": "512",
+      "shape": 0.7,
+      "global": 1,
+      "focus": "the person's facial features, hair, glasses and clothing details; not the pose, camera framing or background"
+    }
+  ]
+}

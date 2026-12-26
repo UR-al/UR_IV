@@ -41,6 +41,23 @@ from core.lenient_numbers import finite_float as _float, lenient_int as _int
 
 _logger = logging.getLogger(__name__)
 
+_EMPTY_LATENT_NODES = frozenset({
+    "EmptyLatentImage",
+    "ForgeNeoLatentInput",
+    "EmptySD3LatentImage",
+    "EmptyFlux2LatentImage",
+    "EmptyCosmosLatentVideo",
+})
+_VAE_DECODE_NODES = frozenset({"VAEDecode", "VAEDecodeTiled"})
+
+
+def _payload_cfg(payload: Mapping[str, Any], default: float = 7.0) -> float:
+    """Read CFG scale from ``cfg_scale`` with ``cfg`` alias fallback."""
+    raw = payload.get("cfg_scale")
+    if raw is None:
+        raw = payload.get("cfg")
+    return _float(raw, default)
+
 
 class WorkflowCompileError(RuntimeError):
     """A Forge request cannot be represented by the target ComfyUI runtime."""
@@ -51,6 +68,8 @@ class LoraSpec:
     name: str
     strength_model: float
     strength_clip: float
+    raw_tag: str = field(default="", compare=False)
+    is_routed_tag: bool = field(default=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -490,7 +509,21 @@ def _lora_spec(args: str) -> Optional[LoraSpec]:
     unet = _float(positional[2], text_encoder) if len(positional) > 2 else text_encoder
     if "unet" in named:
         unet = _float(named["unet"], unet)
-    return LoraSpec(name, strength_model=unet, strength_clip=text_encoder)
+    is_routed = (
+        "rc" in named
+        or "era" in named
+        or "shared" in named
+        or "mix" in named
+        or "trigger" in named
+        or any(key.startswith("e") and key[1:].isdigit() for key in named)
+    )
+    return LoraSpec(
+        name,
+        strength_model=unet,
+        strength_clip=text_encoder,
+        raw_tag=f"<lora:{args}>",
+        is_routed_tag=is_routed,
+    )
 
 
 def parse_lora_tags(prompt: str, *negative_prompts: str) -> tuple[list[LoraSpec], list[str]]:
@@ -1126,6 +1159,8 @@ class ComfyWorkflowCompiler:
             # HiFlow 는 txt2img Hires.fix 의 hires 패스에서만 돈다(sam-extra _hiflow_attach)
             hiflow_pass=mode == "txt2img" and _bool(payload.get("enable_hr")),
         )
+        model = self._add_torch_compile(graph, model, payload, warnings)
+        vae = self._add_vae_compile(graph, vae, payload, warnings)
         latent = self._add_latent(
             graph, mode, vae, payload,
             uploaded_image=uploaded_image, uploaded_mask=uploaded_mask,
@@ -1455,8 +1490,81 @@ class ComfyWorkflowCompiler:
         or a SAM3 pass with its own LoRA list can rebuild the rest from the
         same pre-LoRA point (``_add_pass_lora_branch``).
         """
-        model, clip = self._add_loras(graph, model, clip, loras, anima_plan)
+        model, clip = self._add_loras(
+            graph, model, clip, loras, anima_plan,
+            lora_mix=payload.get("_lora_mix") if isinstance(payload, Mapping) else None,
+        )
         return self._add_negpip(graph, model, clip, payload)
+
+    def _add_torch_compile(
+        self,
+        graph: _Graph,
+        model: list,
+        payload: Mapping[str, Any],
+        warnings: Optional[list] = None,
+    ) -> list:
+        """Apply lossless Inductor torch.compile after LoRAs/base patches when opted in."""
+        accel = payload.get("acceleration") if isinstance(payload.get("acceleration"), Mapping) else {}
+        mode = str(payload.get("torch_compile") or accel.get("torch_compile") or "off").strip()
+        if mode not in ("inductor_dynamic", "inductor_static"):
+            return model
+        info = self.object_info
+        if info is None or "TorchCompileModelAdvanced" in info:
+            is_dynamic = mode == "inductor_dynamic"
+            node_id = graph.add("TorchCompileModelAdvanced", {
+                "model": model,
+                "backend": "inductor",
+                "fullgraph": False,
+                "mode": "default" if is_dynamic else "max-autotune-no-cudagraphs",
+                "dynamic": "true" if is_dynamic else "false",
+                "compile_transformer_blocks_only": True,
+                "dynamo_cache_size_limit": 64,
+                "debug_compile_keys": False,
+                "disable_dynamic_vram": True,
+            }, "Lossless torch.compile")
+            return [node_id, 0]
+        if "TorchCompileModel" in info:
+            node_id = graph.add("TorchCompileModel", {
+                "model": model,
+                "backend": "inductor",
+            }, "Lossless torch.compile")
+            return [node_id, 0]
+        if isinstance(warnings, list):
+            warnings.append({
+                "code": "torch_compile_unavailable",
+                "message": "ComfyUI에 TorchCompileModelAdvanced/TorchCompileModel 노드가 없어 일반 모드로 실행합니다.",
+            })
+        return model
+
+    def _add_vae_compile(
+        self,
+        graph: _Graph,
+        vae: list,
+        payload: Mapping[str, Any],
+        warnings: Optional[list] = None,
+    ) -> list:
+        """Apply lossless TorchCompileVAE when opted in (unaffected by LoRA swaps)."""
+        accel = payload.get("acceleration") if isinstance(payload.get("acceleration"), Mapping) else {}
+        enabled = payload.get("compile_vae") is True or accel.get("compile_vae") is True
+        if not enabled:
+            return vae
+        info = self.object_info
+        if info is None or "TorchCompileVAE" in info:
+            node_id = graph.add("TorchCompileVAE", {
+                "vae": vae,
+                "backend": "inductor",
+                "fullgraph": False,
+                "mode": "default",
+                "compile_encoder": True,
+                "compile_decoder": True,
+            }, "Lossless VAE torch.compile")
+            return [node_id, 0]
+        if isinstance(warnings, list):
+            warnings.append({
+                "code": "vae_compile_unavailable",
+                "message": "ComfyUI에 TorchCompileVAE 노드(KJNodes)가 없어 일반 VAE로 실행합니다.",
+            })
+        return vae
 
     @staticmethod
     def _add_output_image(
@@ -1470,8 +1578,12 @@ class ComfyWorkflowCompiler:
         other callers send False or omit it (Forge's API default), so their
         result is returned through ComfyUI's temp ``PreviewImage`` instead of
         accumulating in ComfyUI/output.  Both are read back the same way.
+        When ``fast_png_transfer`` is enabled, always use ``PreviewImage``
+        (``compress_level=1``, bit-exact pixels without duplicate output/ disk write).
         """
-        if _bool(payload.get("save_images"), False):
+        accel = payload.get("acceleration") if isinstance(payload.get("acceleration"), Mapping) else {}
+        fast_png = payload.get("fast_png_transfer") is True or accel.get("fast_png_transfer") is True
+        if not fast_png and _bool(payload.get("save_images"), False):
             return graph.add("SaveImage", {
                 "images": image,
                 "filename_prefix": str(payload.get("filename_prefix") or default_prefix),
@@ -1870,7 +1982,7 @@ class ComfyWorkflowCompiler:
             "model": model, "positive": positive, "negative": negative,
             "latent_image": latent, "seed": seed,
             "steps": max(1, _int(payload.get("steps"), 20)),
-            "cfg": _float(payload.get("cfg_scale"), 7.0),
+            "cfg": _payload_cfg(payload, 7.0),
             "sampler_name": sampler_name,
             "scheduler": scheduler,
             "denoise": (
@@ -1914,15 +2026,49 @@ class ComfyWorkflowCompiler:
         clip: list,
         loras: Sequence[LoraSpec],
         anima_plan: Optional[_Anima38Plan] = None,
+        lora_mix: Optional[Mapping[str, Any]] = None,
     ):
+        from core.lora_mix import lora_mix_stack_inputs, normalize_lora_mix
+
+        mix_cfg = normalize_lora_mix(lora_mix) if isinstance(lora_mix, Mapping) else None
+        mix_on = bool(mix_cfg and mix_cfg["on"])
+        routed_specs = [spec for spec in loras if spec.is_routed_tag]
+        normal_specs = [spec for spec in loras if not spec.is_routed_tag]
+        if routed_specs:
+            if self.object_info is not None and "AIStudioLoraStack" not in self.object_info:
+                raise WorkflowCompileError(
+                    "Routed LoRA / LoRA Mix를 사용하려면 ComfyUI에 AI Studio 노드 팩(AIStudioLoraStack)이 필요합니다."
+                )
+            routed_tags = ", ".join(
+                spec.raw_tag or f"<lora:{spec.name}:{spec.strength_model:g}>"
+                for spec in routed_specs
+            )
+            stack_inputs = {
+                "model": model,
+                "clip": clip,
+                "positive": routed_tags,
+                "negative": "",
+                **(lora_mix_stack_inputs(mix_cfg) if mix_on else {}),
+            }
+            stack_node = graph.add("AIStudioLoraStack", stack_inputs, "LoRA Mix / Routed Stack")
+            model, clip = [stack_node, 0], [stack_node, 1]
         loader_type = self._lora_loader_type(anima_plan)
-        for spec in loras:
+        for spec in normal_specs:
             name = self._resolve_choice(loader_type, "lora_name", spec.name)
             node = graph.add(loader_type, {
                 "model": model, "clip": clip, "lora_name": name,
                 "strength_model": spec.strength_model, "strength_clip": spec.strength_clip,
             }, f"LoRA: {name}")
             model, clip = [node, 0], [node, 1]
+        if mix_on and mix_cfg and mix_cfg["order_free_dora"] and loras:
+            if self.object_info is None or "ForgeNeoDoraInferenceMode" in self.object_info:
+                dora_node = graph.add("ForgeNeoDoraInferenceMode", {
+                    "model": model,
+                    "enabled": True,
+                    "mode": "LyCORIS fp32 (as trained)",
+                    "multi_lora": "order-free (each from W0)",
+                }, "Order-free DoRA Merge")
+                model = [dora_node, 0]
         return model, clip
 
     def _add_conditioning(
@@ -2046,7 +2192,7 @@ class ComfyWorkflowCompiler:
             if any(_bool(settings.get(key)) for key in active_keys):
                 self._validate_anima_guidance_settings(settings)
                 suite_settings = dict(settings)
-                suite_settings["cfg_scale"] = _float(payload.get("cfg_scale"), 7.0)
+                suite_settings["cfg_scale"] = _payload_cfg(payload, 7.0)
                 if not hiflow_pass:
                     suite_settings["guid_hiflow_enabled"] = False
                 if "S²" in anima_guidance.detail_suite_features(settings):
@@ -2137,7 +2283,7 @@ class ComfyWorkflowCompiler:
             # base 샘플러(p.sampler_name)로 한다(detail_daemon.py:197-199). 확장도 같다(SAM3 패스는 p2 의 샘플러).
             # (원본 Comfy 노드는 이 제외가 없다 — 손으로 만든 워크플로의 팩 노드는 그대로 건다.)
             return model
-        cfg_scale = _float(payload.get("cfg_scale") if cfg_scale is None else cfg_scale, 7.0)
+        cfg_scale = _payload_cfg(payload, 7.0) if cfg_scale is None else _float(cfg_scale, 7.0)
         if cfg_scale <= 0.0:
             # muerrilla 의 σ *= 1 − s·0.1·cfg 는 cfg 0 에서 정확히 아무것도 안 한다. 노드의 override 0 은
             # '샘플러의 CFG' 라는 뜻이라(hires 는 hr_cfg) 노드를 넣지 않는다.
@@ -2394,7 +2540,7 @@ class ComfyWorkflowCompiler:
             "scale_by": max(1.0, _float(payload.get("hr_scale"), 2.0)),
             "upscale_method": method,
             "steps": max(0, _int(payload.get("hr_second_pass_steps"), 0)),
-            "cfg": _float(payload.get("hr_cfg"), _float(payload.get("cfg_scale"), 7.0)),
+            "cfg": _float(payload.get("hr_cfg"), _payload_cfg(payload, 7.0)),
             "sampler_name": hires_sampler,
             "scheduler": hires_scheduler,
             "denoise": max(0.0, min(1.0, _float(payload.get("denoising_strength"), 0.5))),
@@ -2489,7 +2635,7 @@ class ComfyWorkflowCompiler:
                 "cfg": (
                     _float(slot.get("ad_cfg_scale"), 7.0)
                     if _bool(slot.get("ad_use_cfg_scale"))
-                    else _float(payload.get("cfg_scale"), 7.0)
+                    else _payload_cfg(payload, 7.0)
                 ),
                 "sampler_name": ad_sampler,
                 "scheduler": ad_scheduler,
@@ -2587,7 +2733,7 @@ class ComfyWorkflowCompiler:
                     scheduler = str(payload.get("scheduler") or "normal")
                 sampler, scheduler = self._runtime_sampler_values(sampler, scheduler)
                 seed = sam_seed
-                sam3_cfg = _float(state.get("sam3_cfg_scale"), _float(payload.get("cfg_scale"), 7.0)) if _bool(state.get("sam3_use_cfg_scale")) else _float(payload.get("cfg_scale"), 7.0)
+                sam3_cfg = _float(state.get("sam3_cfg_scale"), _payload_cfg(payload, 7.0)) if _bool(state.get("sam3_use_cfg_scale")) else _payload_cfg(payload, 7.0)
                 # LoRA: Forge SAM3 p2 는 자기 인페인트 프롬프트의 LoRA 만 받는다 — 목록이 메인과 같으면 메인 스택
                 # 그대로(그래프 불변), 다르면 LoRA 앞에서 가른 분기(_sam3_pass_stack).
                 sam3_model, sam3_clip, sam3_positive, sam3_negative = self._sam3_pass_stack(
@@ -3064,12 +3210,12 @@ class ComfyWorkflowCompiler:
         )
         if needs_vae and not _is_link(vae):
             raise WorkflowCompileError("custom workflow의 VAE 연결을 찾지 못했습니다.")
-        override_vae = self._override_custom_modules(
+        override_clip, override_vae = self._override_custom_modules(
             graph, payload, pos_id, neg_id, decode_id, inputs.get("latent_image"),
         )
-        # Overrides can replace encoder/VAE links.
+        # Overrides can replace encoder/VAE links independently (TE-only, VAE-only, or both).
         clip = graph.nodes[pos_id].get("inputs", {}).get(self._encode_clip_input(graph.nodes[pos_id]), clip)
-        if override_vae is not None and active_clip_uses_lora:
+        if override_clip and active_clip_uses_lora:
             clip = self._rebase_custom_lora_clips(graph, active_lora_ids, clip)
             for node_id in (pos_id, neg_id):
                 node = graph.nodes[node_id]
@@ -3125,7 +3271,7 @@ class ComfyWorkflowCompiler:
         self._rewrite_custom_conditioning(
             graph, pos_id, neg_id, model, clip, payload, anima_plan,
             negative_clip=(
-                neg_clip if pos_clip != neg_clip and override_vae is None else clip
+                neg_clip if pos_clip != neg_clip and not override_clip else clip
             ),
         )
         # ADetailer·SAM3 LoRA 분기는 앱이 넣은 LoRA 앞에서 가른다 — 워크플로 자체의 model 체인(그 안의 LoRA 노드 포함)은
@@ -3561,7 +3707,7 @@ class ComfyWorkflowCompiler:
         )
         latent_ids = self._trace_classes(
             nodes, sampler_inputs.get("latent_image"),
-            {"EmptyLatentImage", "ForgeNeoLatentInput"},
+            _EMPTY_LATENT_NODES,
         )
         if len(latent_ids) > 1:
             raise WorkflowCompileError(
@@ -3601,7 +3747,7 @@ class ComfyWorkflowCompiler:
             raise WorkflowCompileError(blocked)
         seed = concrete_seed(payload.get("seed"))
         inputs["noise_seed" if class_type == "KSamplerAdvanced" else "seed"] = seed
-        inputs["cfg"] = _float(payload.get("cfg_scale"), 7.0)
+        inputs["cfg"] = _payload_cfg(payload, 7.0)
         # Resolved even for a split pass so an unsupported sampler/scheduler still fails.
         sampler, scheduler = self._runtime_sampler_values(
             payload.get("sampler_name") or "euler",
@@ -3943,31 +4089,36 @@ class ComfyWorkflowCompiler:
         neg_id: str,
         decode_id: Optional[str],
         latent_link: Any,
-    ) -> Optional[list]:
+    ) -> tuple[bool, Optional[list]]:
         modules = self._module_names(payload)
         if not modules:
-            return None
+            return False, None
         clips, vaes, unknown = self._classify_modules(modules)
-        if unknown or not clips or len(vaes) != 1:
+        if unknown or len(vaes) > 1 or (not clips and not vaes):
             details = unknown or [f"TE={len(clips)}, VAE={len(vaes)}"]
             raise WorkflowCompileError("custom workflow additional modules 매핑 실패: " + ", ".join(details))
-        clip_ref = self._add_clip_loader(graph, clips, payload)
-        vae_name = self._resolve_choice("VAELoader", "vae_name", vaes[0])
-        vae_node = graph.add("VAELoader", {"vae_name": vae_name}, "VAE override")
-        for node_id in (pos_id, neg_id):
-            node = graph.nodes[node_id]
-            node.setdefault("inputs", {})[self._encode_clip_input(node)] = clip_ref
-        vae_ref = [vae_node, 0]
-        if decode_id:
-            graph.nodes[decode_id].setdefault("inputs", {})["vae"] = vae_ref
-        latent_vae_id = self._trace_class(
-            graph.nodes,
-            latent_link,
-            {"VAEEncode", "VAEEncodeForInpaint", "ForgeNeoLatentInput"},
-        )
-        if latent_vae_id:
-            graph.nodes[latent_vae_id].setdefault("inputs", {})["vae"] = vae_ref
-        return vae_ref
+        clip_overridden = False
+        if clips:
+            clip_ref = self._add_clip_loader(graph, clips, payload)
+            for node_id in (pos_id, neg_id):
+                node = graph.nodes[node_id]
+                node.setdefault("inputs", {})[self._encode_clip_input(node)] = clip_ref
+            clip_overridden = True
+        vae_ref: Optional[list] = None
+        if vaes:
+            vae_name = self._resolve_choice("VAELoader", "vae_name", vaes[0])
+            vae_node = graph.add("VAELoader", {"vae_name": vae_name}, "VAE override")
+            vae_ref = [vae_node, 0]
+            if decode_id:
+                graph.nodes[decode_id].setdefault("inputs", {})["vae"] = vae_ref
+            latent_vae_id = self._trace_class(
+                graph.nodes,
+                latent_link,
+                {"VAEEncode", "VAEEncodeForInpaint", "ForgeNeoLatentInput"},
+            )
+            if latent_vae_id:
+                graph.nodes[latent_vae_id].setdefault("inputs", {})["vae"] = vae_ref
+        return clip_overridden, vae_ref
 
     def _module_names(self, payload: Mapping[str, Any]) -> list[str]:
         raw = payload.get("forge_additional_modules", [])
@@ -3982,6 +4133,11 @@ class ComfyWorkflowCompiler:
 
     def _classify_modules(self, modules: Sequence[str]) -> tuple[list[str], list[str], list[str]]:
         clip_choices = self._choices("CLIPLoader", "clip_name")
+        if clip_choices is not None:
+            extra_clips = self._choices("AIStudioTextEncoderLoader", "clip_name") or []
+            if extra_clips:
+                seen = set(clip_choices)
+                clip_choices = [*clip_choices, *(c for c in extra_clips if c not in seen)]
         vae_choices = self._choices("VAELoader", "vae_name")
         clips: list[str] = []
         vaes: list[str] = []
@@ -4413,15 +4569,23 @@ class ComfyWorkflowCompiler:
 
     @staticmethod
     def _find_decode_after(workflow: Mapping[str, Any], sampler_id: str) -> Optional[str]:
-        decoders = [
-            str(node_id)
-            for node_id, node in workflow.items()
-            if isinstance(node, Mapping)
-            and node.get("class_type") == "VAEDecode"
-            and ComfyWorkflowCompiler._link_depends_on(
+        standard_decoders: list[str] = []
+        tiled_decoders: list[str] = []
+        for node_id, node in workflow.items():
+            if not isinstance(node, Mapping):
+                continue
+            class_type = node.get("class_type")
+            if class_type not in _VAE_DECODE_NODES:
+                continue
+            if not ComfyWorkflowCompiler._link_depends_on(
                 workflow, node.get("inputs", {}).get("samples"), sampler_id,
-            )
-        ]
+            ):
+                continue
+            if class_type == "VAEDecode":
+                standard_decoders.append(str(node_id))
+            else:
+                tiled_decoders.append(str(node_id))
+        decoders = standard_decoders or tiled_decoders
         if len(decoders) > 1:
             raise WorkflowCompileError(
                 "custom workflow의 sampler 출력에 연결된 VAEDecode가 여러 개입니다: "

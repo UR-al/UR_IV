@@ -104,7 +104,7 @@ class StructuredOutputTests(unittest.TestCase):
                 worker = ChatWorker('test', 'http://test.invalid', 'fixture', [], provider='lmstudio', schema=SCHEMA)
                 completed = []
                 worker.done.connect(lambda raw: completed.append(json.loads(raw)))
-                with patch('workers.chat_worker.LMStudioClient.chat_stream', return_value={
+                with patch('core.lmstudio_client.LMStudioClient.chat_stream', return_value={
                     'content': content, 'done_reason': reason, 'stopped': stopped,
                 }):
                     worker.run()

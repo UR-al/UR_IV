@@ -236,6 +236,46 @@ class PresetShapeTests(unittest.TestCase):
 class ContrastTests(unittest.TestCase):
     """모든 프리셋이 읽히는가. 숫자로 못박아 프리셋 수정 때 바로 걸리게 한다."""
 
+    def test_control_symbols_remain_legible_for_custom_accents(self):
+        for name, preset in PRESETS.items():
+            if preset['surface'] == 'flat':
+                continue
+            for overrides in ({}, {'accent': '#FFFFFF'}, {'accent': '#000000'},
+                              {'accent': preset['motif-panel']}, {'accent': '#888888'}):
+                colors = resolve(name, overrides)
+                for mark in ('motif-key', 'motif-symbol'):
+                    for panel in ('motif-panel', 'bg-card', 'bg-primary'):
+                        self.assertGreaterEqual(contrast_ratio(colors[mark], colors[panel]), MIN_BODY,
+                                                (name, overrides, mark, panel))
+
+    def test_native_backdrops_follow_the_active_artwork_and_normalize_partial_preferences(self):
+        from utils.theme_manager import ThemeManager
+        manager = ThemeManager()
+        walls = {'cosmos': {'amount': 12.5}, 'washi': {'amount': 89}, 'ember': {'connected': False}}
+        for name, amount in (('cosmos', 13), ('glacier', 26), ('washi', 55), ('ember', 0),
+                             ('abyssal', 26), ('botanical', 26), ('light', 0), ('dark', 0), ('default', 0)):
+            manager.apply_prefs({'theme': name, 'themeBackdrops': walls})
+            self.assertEqual(manager.backdrop_amount, amount, name)
+        for value, expected in ((-3, 0), (False, 26), ('42', 26), (float('nan'), 26), (0, 0)):
+            manager.apply_prefs({'theme': 'cosmos', 'themeBackdrops': {'cosmos': {'amount': value}}})
+            self.assertEqual(manager.backdrop_amount, expected, value)
+        manager.apply_prefs({'theme': 'cosmos', 'themeArtworkEnabled': False, 'themeBackdrops': walls})
+        self.assertEqual(manager.backdrop_amount, 0)
+
+    def test_native_surfaces_use_the_same_control_color_and_keep_basic_themes(self):
+        from utils.theme_manager import ThemeManager
+        manager = ThemeManager()
+        for name, preset in PRESETS.items():
+            colors = manager.set_theme(name)
+            css = manager.get_stylesheet()
+            if preset['surface'] == 'flat':
+                self.assertNotIn('QSlider::sub-page', css)
+                self.assertEqual(colors['control_mark'], preset['accent'])
+            else:
+                self.assertIn('QToolTip', css)
+                self.assertIn('QSlider::sub-page', css)
+                self.assertIn(preset['motif-symbol'], css)
+
     def test_body_text_is_readable_on_every_background(self):
         for name in PRESETS:
             colors = resolve(name)
@@ -320,8 +360,14 @@ class TagHueSeparationTests(unittest.TestCase):
                 f"{MIN_TAG_HUE_GAP}° 이상 떨어져야 칩 색으로 분류가 구분된다")
 
     def test_tag_hues_stay_away_from_the_accent(self):
-        """강조색과 겹치면 그 분류의 칩이 전부 '선택됨' 표시처럼 보인다."""
+        """기본 평면 프리셋은 강조색과 태그 색상각이 겹치지 않는다.
+
+        아트워크 테마(surface != 'flat')는 각 일러스트의 고유 시그니처 색(라벤더·시안·버밀리온·
+        벚꽃·사파이어)을 강조색으로 쓰되, 모든 WCAG AA 대비 계약(4.5:1+)은 동일하게 지킨다.
+        """
         for name, preset in PRESETS.items():
+            if preset.get("surface", "flat") != "flat":
+                continue
             accent_hue = _hue(preset["accent"])
             for tag, hue in TAG_HUES.items():
                 gap = _hue_gap(accent_hue, hue)

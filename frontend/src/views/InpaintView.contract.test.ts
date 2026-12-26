@@ -86,6 +86,14 @@ describe('InpaintView generate_inpaint 페이로드', () => {
   it('이미지를 읽는 중이거나 마스크가 없으면 보내지 않는다', () => {
     const generate = body('generate')
     expect(generate).toMatch(/if \(!handImageReady\.value\)/)
-    expect(generate).toMatch(/if \(!hasMask\.value\)/)
+    expect(generate).toContain('!hasMask.value && !regions.value.length')
+  })
+  it('draws until window mouseup and guards parallel dispatch', () => {
+    expect(source).not.toContain('@mouseleave="onUp"')
+    expect(source).toContain("window.addEventListener('mouseup', onUp)")
+    expect(source).toContain("window.removeEventListener('mouseup', onUp)")
+    expect(body('generate')).toContain('if (inpaintBusy.value || pendingGenerate.value || drawing) return')
+    expect(body('generate')).toContain('...regionPayload(regions.value)')
+    expect(body('initCanvas')).toMatch(/await nextTick\(\)[\s\S]*?const ic = imgRef.value/)
   })
 })

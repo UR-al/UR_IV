@@ -154,6 +154,35 @@ SUCCEEDED = loading('LoadSucceededStatus')
 
 
 class WebTabsTests(unittest.TestCase):
+    def test_backdrop_only_repaints_app_chrome_without_loading_a_page(self):
+        self.probe('''
+from tabs.browser_tab import BrowserTab
+from tabs.backend_ui_tab import BackendUITab
+from ui.native_dialogs import BackdropFrame
+from utils.theme_manager import get_theme_manager
+theme = get_theme_manager()
+theme.apply_prefs({'theme': 'cosmos'})
+web, backend = BrowserTab(), BackendUITab()
+for tab in (web, backend):
+    tab.resize(930, 400)
+    tab.show()
+    app.processEvents()
+    bar = tab.findChild(BackdropFrame)
+    def render(options):
+        theme.apply_prefs({'theme': 'cosmos', 'themeBackdrops': {'cosmos': options}})
+        tab.apply_theme()
+        app.processEvents()
+        return bar.grab().toImage()
+    default = render({})
+    assert default == render({'amount': 26})
+    assert default != render({'amount': 55})
+    assert default != render({'amount': 0})
+    assert render({'connected': False}) == render({'amount': 0})
+    tab.close()
+assert not web.web_view.urls and not web.web_view.html
+assert backend._web_view is None
+''')
+
     def probe(self, body):
         result = subprocess.run(
             [sys.executable, '-X', 'faulthandler', '-c', textwrap.dedent(_PRELUDE) + textwrap.dedent(body)],

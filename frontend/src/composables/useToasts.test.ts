@@ -5,6 +5,42 @@ beforeEach(() => { vi.useFakeTimers() })
 afterEach(() => { vi.useRealTimers() })
 
 describe('createToasts', () => {
+  it('preserves remaining time across overlapping focus and document visibility changes', () => {
+    const t = createToasts()
+    t.addToast('success', '저장됨')
+    const { id } = t.toasts.value[0]
+    vi.advanceTimersByTime(1300)
+    t.holdToast(id, true)
+    t.setToastsHidden(true)
+    vi.advanceTimersByTime(4000)
+    t.setToastsHidden(false)
+    vi.advanceTimersByTime(4000)
+    expect(t.toasts.value[0].remaining).toBe(TOAST_TTL_MS - 1300)
+    t.holdToast(id, false)
+    vi.advanceTimersByTime(TOAST_TTL_MS - 1301)
+    expect(t.toasts.value.length).toBe(1)
+    vi.advanceTimersByTime(1)
+    expect(t.toasts.value.length).toBe(0)
+  })
+
+  it('defers new toasts and restarts repeated toasts without dropping the pause', () => {
+    const t = createToasts()
+    t.setToastsHidden(true)
+    t.addToast('warning', '알림')
+    vi.advanceTimersByTime(5000)
+    expect(vi.getTimerCount()).toBe(0)
+    t.setToastsHidden(false)
+    vi.advanceTimersByTime(2800)
+    const { id } = t.toasts.value[0]
+    t.holdToast(id, true)
+    t.addToast('warning', '알림')
+    vi.advanceTimersByTime(5000)
+    expect(t.toasts.value[0]).toMatchObject({ count: 2, paused: true, remaining: TOAST_TTL_MS })
+    t.holdToast(id, false)
+    vi.advanceTimersByTime(TOAST_TTL_MS)
+    expect(t.toasts.value).toEqual([])
+  })
+
   it('shows a toast, records it and expires it after the ttl', () => {
     const t = createToasts()
     t.addToast('success', 'saved')

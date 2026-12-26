@@ -226,13 +226,25 @@ class LiteralPercentPathTests(unittest.TestCase):
         self.assertEqual(strip_file_url("C:/x/100%.png"), "C:/x/100%.png")
         self.assertEqual(strip_file_url("file:///C:/dl/a%20b.png"), "C:/dl/a b.png")
         self.assertEqual(strip_file_url("FILE:///C:/dl/a%2520b.png"), "C:/dl/a%20b.png")
-        self.assertEqual(strip_file_url("file://server/share/a%20b.png"), "server/share/a b.png")
+        self.assertEqual(strip_file_url("file://server/share/a%20b.png"), "//server/share/a b.png")
         self.assertEqual(strip_file_url("file:///C:/x/100%.png"), "C:/x/100%.png")  # 깨진 시퀀스는 그대로
         self.assertEqual(strip_file_url(""), "")
 
     def test_raw_path_with_percent_is_the_percent_file_not_its_sibling(self):
         self.assertEqual(safe_input_path(str(self.pct)), str(self.pct.resolve()))
         self.assertEqual(safe_input_path(self.pct.as_posix()), str(self.pct.resolve()))
+
+    def test_unc_localhost_and_percent_runs_match_frontend_paths(self):
+        for url, expected in (
+            ("file:////server/share", "//server/share"),
+            ("file://server/share/a.png", "//server/share/a.png"),
+            ("file://LOCALHOST/C:/foo", "C:/foo"),
+            ("file:///C:/foo", "C:/foo"),
+            ("file://C:/foo", "C:/foo"),
+            ("file:///C:/%FF%20/a%20b%ZZ_%ED%95%9C", "C:/%FF%20/a b%ZZ_한"),
+        ):
+            with self.subTest(url=url):
+                self.assertEqual(strip_file_url(url), expected)
 
     def test_file_url_is_decoded_exactly_once(self):
         self.assertEqual(safe_input_path(self.pct.as_uri()), str(self.pct.resolve()))  # as_uri: % → %25

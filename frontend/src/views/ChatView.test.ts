@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 import * as Vue from 'vue'
+import * as motifRange from '../theme/controls/motifRange'
 import { createRenderer, h, nextTick, type App } from 'vue'
 import { parse, compileScript } from '@vue/compiler-sfc'
 import ts from 'typescript'
 import chatSource from './ChatView.vue?raw'
 import selectSource from '../components/CustomSelect.vue?raw'
 import presetSource from '../components/InstructionPresets.vue?raw'
+import extractionSource from '../components/ChatExtractionCard.vue?raw'
 import * as chatBridge from '../bridge.js'
 import * as widgetStore from '../stores/widgetStore.js'
 import * as media from '../utils/media.js'
@@ -21,11 +23,16 @@ import * as hostDialogs from '../utils/hostDialogs'
 import * as imeComposition from '../utils/imeComposition'
 import * as chatPreferences from '../composables/useChatPreferences'
 import * as chatSession from '../composables/useChatSession'
+import * as chatImages from '../composables/useChatImages'
+import * as modalLayer from '../composables/useModalLayer'
+import * as modalStack from '../utils/modalStack'
+import * as dropPaths from '../utils/dropPaths'
 
 const bridge = vi.hoisted(() => ({
   handlers: new Map<string, (raw: string) => void>(),
   listeners: new Map<string, Set<(raw: string) => void>>(),
   action: vi.fn(),
+  widgets: { main_prompt_text: '', neg_prompt_text: '' } as Record<string, string>,
   backend: null as any,
 }))
 vi.mock('../bridge.js', () => ({
@@ -37,7 +44,10 @@ vi.mock('../bridge.js', () => ({
     return () => { listeners.delete(callback); if (!listeners.size) { bridge.listeners.delete(name); bridge.handlers.delete(name) } }
   },
 }))
-vi.mock('../stores/widgetStore.js', () => ({ requestAction: bridge.action }))
+vi.mock('../stores/widgetStore.js', () => ({
+  requestAction: bridge.action,
+  useWidgetStore: () => ({ widgets: bridge.widgets, requestAction: bridge.action }),
+}))
 
 // Vitest's node environment normally compiles SFCs for SSR, which cannot mount.
 // Compile their current source for this renderer, using the installed compiler.
@@ -53,9 +63,11 @@ function compileClient(source: string, modules: Record<string, unknown>) {
 }
 const CustomSelect = compileClient(selectSource, { vue: Vue, '../utils/dropdownPlacement': dropdownPlacement })
 const InstructionPresets = compileClient(presetSource, { vue: Vue, '../bridge.js': chatBridge })
+const ChatExtractionCard = compileClient(extractionSource, { vue: Vue, '../utils/chatGeneration': chatGeneration })
 // 바꿔 끼울 수 있는 사본 — 마크다운 캐시 테스트가 렌더 횟수를 세려고 createMarkdownMemo 만 교체한다
 const markdownModule: Record<string, any> = { ...chatMarkdown }
 const ChatView = compileClient(chatSource, {
+  '../theme/controls/motifRange': motifRange,
   vue: Vue, '../bridge.js': chatBridge, '../stores/widgetStore.js': widgetStore,
   '../utils/media.js': media, '../utils/chatMarkdown': markdownModule, '../utils/clipboard': clipboard,
   '../utils/ollamaPrefs': ollamaPrefs, '../utils/hostDialogs': hostDialogs,
@@ -64,6 +76,9 @@ const ChatView = compileClient(chatSource, {
   '../utils/imeComposition': imeComposition,
   // 대화 목록 · 설정은 도크 대화 패널과 나눠 쓰는 composable 로 옮겨 갔다(쓰는 곳이 없으면 버려져 테스트마다 새로 만든다)
   '../composables/useChatPreferences': chatPreferences, '../composables/useChatSession': chatSession,
+  '../composables/useChatImages': chatImages, '../composables/useModalLayer': modalLayer,
+  '../utils/modalStack': modalStack, '../utils/dropPaths': dropPaths,
+  '../components/ChatExtractionCard.vue': { __esModule: true, default: ChatExtractionCard },
   '../components/CustomSelect.vue': { __esModule: true, default: CustomSelect },
   '../utils/chatStructuredOutput': chatStructuredOutput,
   '../components/AiAssistInstructionsSettings.vue': { __esModule: true, default: { render: () => null } },
@@ -87,7 +102,10 @@ class Node {
   setAttribute(name: string, value: string) { this.props[name] = value }
   removeAttribute(name: string) { delete this.props[name] }
   focus() {}
+  select() {}
   scrollTo() {}
+  showModal() { this.props.open = true }
+  close() { this.props.open = false }
   getRootNode() { return { activeElement: null } }
 }
 const body = new Node('body')
@@ -119,6 +137,8 @@ beforeEach(() => {
   bridge.handlers.clear()
   bridge.listeners.clear()
   bridge.action.mockClear()
+  bridge.widgets.main_prompt_text = ''
+  bridge.widgets.neg_prompt_text = ''
   bridge.backend = null
   body.children = []
   const storage = new Map([['ollamaModel', 'selected-model']])
@@ -167,7 +187,7 @@ async function mountChat() {
   await nextTick()
   return root
 }
-function button(root: Node, text: string) { return find(root, node => node.tag === 'button' && node.textContent === text)! }
+function button(root: Node, text: string) { return find(root, node => node.tag === 'button' && node.textContent.trim() === text)! }
 
 it('sends JSON schema only when enabled and leaves an invalid draft unsent', async () => {
   const root = await mountChat()
@@ -270,7 +290,7 @@ it('LM Studio selection uses a separate model list and does not overwrite assist
   await nextTick()
   const requests = bridge.action.mock.calls.filter(call => call[0] === 'chat_models')
   const req = requests[requests.length - 1]![1]
-  bridge.handlers.get('ollamaModelsReady')!('["wrong-ollama"]')
+  bridge.handlers.get('chatModelsReady')!(JSON.stringify({ id: requests[0][1].id, provider: 'ollama', ok: true, models: ['wrong-ollama'] }))
   bridge.handlers.get('chatModelsReady')!(JSON.stringify({ id: 'stale', ok: true, models: ['wrong-lm'] }))
   bridge.handlers.get('chatModelsReady')!(JSON.stringify({ id: req.id, ok: true, models: ['lm-fixture'] }))
   await nextTick()
@@ -279,6 +299,170 @@ it('LM Studio selection uses a separate model list and does not overwrite assist
   expect(localStorage.getItem('ollamaModel')).toBe('selected-model')
   expect(localStorage.getItem('chatLmStudioModel')).toBe('lm-fixture')
   expect(bridge.action.mock.calls.filter(call => call[0] === 'save_ui_prefs').every(call => !('ollamaModel' in call[1]))).toBe(true)
+})
+
+it('configures extraction from the hero, accepts four file paths, and reuses the selected result', async () => {
+  const root = await mountChat()
+  expect(root.textContent).toContain('무엇을 함께 만들어 볼까요?')
+  for (const label of ['이미지 만들기', '영상 만들기', '이미지 → 프롬프트']) {
+    expect(find(root, n => n.tag === 'button' && n.textContent.includes(label))).toBeDefined()
+  }
+  button(root, 'WD SwinV2').props.onClick()
+  await nextTick()
+  const send = () => find(root, n => n.props.title === '보내기 (Enter)')!
+  expect(send().props.disabled).toBe(true)
+  const family = find(root, n => n.props['aria-label'] === '프롬프트 추출 대상 모델')!
+  expect(family.options.map(n => n.props.value)).toEqual(['anima', 'moss', 'krea2', 'qwen', 'h3'])
+  family.props['onUpdate:modelValue']('h3')
+  const dropped = ['file:///C:/%ED%95%9C%EA%B8%80/a%20b.jpg', 'C:/raw%20name.png', 'https://example.invalid/img.png',
+    'C:/unrelated.json', 'relative/file.jpeg', 'C:/c.bmp', 'C:/d.webp', 'C:/over.png'].join('\n')
+  find(root, n => n.props.class === 'chat-view')!.props.onDrop({ preventDefault() {}, dataTransfer: { files: [], getData: () => dropped } })
+  await nextTick()
+  send().props.onClick()
+  await nextTick()
+  const request = bridge.action.mock.calls.find(call => call[0] === 'chat_extract_prompt')![1]
+  expect(request.messages[0].images).toEqual(['C:/한글/a b.jpg', 'C:/raw%20name.png', 'C:/c.bmp', 'C:/d.webp'])
+  expect(request.generation).toMatchObject({ family: 'h3', tagger: 'wd_swinv2', extractMode: 'fast' })
+  const sendEvent = (fields: object) => bridge.handlers.get('chatGenerationEvent')!(JSON.stringify({ id: request.id, kind: 'extract_prompt', ...fields }))
+  sendEvent({ phase: 'writing', message: '두 번째 이미지 작성 중', progress: 60, elapsedMs: 4000 })
+  await nextTick()
+  const card = find(root, n => n.props['aria-label'] === '프롬프트 추출')!
+  expect(card.textContent).toContain('경과 4초')
+  expect(find(card, n => n.props['aria-current'] === 'step')!.textContent).toBe('프롬프트 작성')
+  button(card, '취소').props.onClick()
+  expect(bridge.action).toHaveBeenCalledWith('chat_stop', { id: request.id })
+  sendEvent({ phase: 'complete', done: true, ok: true, results: [
+    { targetFamily: 'h3', prompt: 'first shot' }, { targetFamily: 'h3', prompt: 'second shot' },
+  ] })
+  await nextTick()
+  const second = find(card, n => n.props.class === 'extract-result' && n.textContent.includes('second shot'))!
+  expect(button(second, '프롬프트 복사')).toBeDefined()
+  button(second, '이 프롬프트로 영상 생성').props.onClick()
+  const next = bridge.action.mock.calls.find(call => call[0] === 'chat_send')![1]
+  expect(next.generation).toMatchObject({ mode: 'video', family: 'h3' })
+  expect(next.messages[next.messages.length - 1].content).toBe('second shot')
+})
+
+it('only handles Ctrl+N on the active chat tab when the global modal stack is empty', async () => {
+  const events = new EventTarget()
+  vi.stubGlobal('window', events)
+  const visible = Vue.ref(true)
+  const alternate = { render: () => h('div') }
+  const root = new Node('root')
+  app = renderer.createApp({ setup: () => () => h(Vue.KeepAlive, () => h(visible.value ? ChatView : alternate)) })
+  app.component('Icon', { render: () => h('span') })
+  app.mount(root)
+  await nextTick()
+  bridge.handlers.get('chatThreads')!(JSON.stringify([{ id: 'test', title: '기존 대화', createdAt: 0, updatedAt: 0, messages: [{ id: 'u', role: 'user', content: 'hi' }] }]))
+  await nextTick()
+  find(root, n => n.tag === 'button' && n.props.title === '기존 대화')!.props.onClick()
+  await nextTick()
+  const shortcut = () => {
+    const event = Object.assign(new Event('keydown', { cancelable: true }), { ctrlKey: true, key: 'n' })
+    events.dispatchEvent(event)
+    return event.defaultPrevented
+  }
+  const release = modalStack.appModalStack.open({})
+  expect(shortcut()).toBe(false)
+  release()
+  find(root, n => n.props.title === '대화 내용 비우기')!.props.onClick()
+  await nextTick()
+  expect(modalStack.appModalStack.isAnyOpen()).toBe(true)
+  expect(shortcut()).toBe(false)
+  expect(modalStack.appModalStack.closeTop()).toBe(true)
+  await nextTick()
+  expect(modalStack.appModalStack.isAnyOpen()).toBe(false)
+  visible.value = false
+  await nextTick()
+  expect(shortcut()).toBe(false)
+  visible.value = true
+  await nextTick()
+  expect(shortcut()).toBe(true)
+  await nextTick()
+  expect(root.textContent).toContain('무엇을 함께 만들어 볼까요?')
+})
+
+it('switches all five providers from the header and discards a submitted key from the password field', async () => {
+  vi.stubGlobal('window', { addEventListener() {}, removeEventListener() {}, qt: { webChannelTransport: {} } })
+  const root = await mountChat()
+  find(root, n => String(n.props.title || '').startsWith('대화 설정'))!.props.onClick()
+  const providers = find(root, n => n.props['aria-label'] === '대화 공급자 빠른 전환')!
+  expect(providers.options.map(n => n.props.value)).toEqual(['ollama', 'lmstudio', 'openai', 'anthropic', 'gemini'])
+  const switchTo = async (provider: string) => {
+    providers.props['onUpdate:modelValue'](provider)
+    providers.props.onChange()
+    await nextTick()
+  }
+  await switchTo('openai')
+  function acknowledge(action: string, configured: boolean) {
+    const calls = bridge.action.mock.calls.filter(call => call[0] === action)
+    const request = calls[calls.length - 1]![1]
+    bridge.handlers.get('chatProviderStatus')!(JSON.stringify({ id: request.id, provider: request.provider, ok: true, configured, masked: configured ? '••••••••1234' : '' }))
+  }
+  acknowledge('chat_get_provider_status', false)
+  await nextTick()
+  const field = find(root, n => n.props['aria-label'] === '공급자 API 키')!
+  expect(field.props.type).toBe('password')
+  const dummy = 'fixture-for-key-dialog'
+  field.value = dummy
+  find(root, n => n.tag === 'form' && String(n.props.class).includes('cm-key-row'))!.props.onSubmit({ preventDefault() {} })
+  expect(field.value).toBe('')
+  const sent = bridge.action.mock.calls.filter(call => JSON.stringify(call).includes(dummy))
+  expect(sent).toHaveLength(1)
+  expect(sent[0][0]).toBe('chat_save_api_key')
+  acknowledge('chat_save_api_key', true)
+  await nextTick()
+  expect(field.props.placeholder).toBe('••••••••1234')
+  button(root, '키 삭제').props.onClick()
+  acknowledge('chat_delete_api_key', false)
+  await nextTick()
+  expect(field.props.placeholder).toBe('API 키 입력')
+  await switchTo('ollama')
+  expect(find(root, n => n.tag === 'input' && n.props.type === 'password')).toBeUndefined()
+})
+
+it('keeps failed image reads out of the composer and requires a scene for image or video generation', async () => {
+  vi.stubGlobal('FileReader', class { readAsDataURL() { throw new Error('read failure') } })
+  const root = await mountChat()
+  const view = find(root, n => n.props.class === 'chat-view')!
+  await view.props.onDrop({ preventDefault() {}, dataTransfer: { files: [{ name: 'unreadable.png', type: 'image/png' }] } })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(bridge.action.mock.calls.some(call => call[0] === 'show_toast' && call[1].msg.includes('읽을 수 없습니다'))).toBe(true)
+  expect(root.textContent).toContain('이미지 첨부 0/4')
+  await view.props.onDrop({ preventDefault() {}, dataTransfer: { files: [], getData: () => 'C:/fixture/ok.png' } })
+  const mode = find(root, n => n.props['aria-label'] === '채팅 또는 생성 모드')!
+  for (const value of ['image', 'video']) {
+    mode.props['onUpdate:modelValue'](value)
+    await nextTick()
+    expect(find(root, n => n.props.title === '보내기 (Enter)')!.props.disabled).toBe(true)
+  }
+  mode.props['onUpdate:modelValue']('extract_prompt')
+  await nextTick()
+  expect(find(root, n => n.props.title === '보내기 (Enter)')!.props.disabled).toBe(false)
+})
+
+it('finishes a rename on the original thread when the active conversation changes', async () => {
+  const root = new Node('root')
+  app = renderer.createApp(ChatView)
+  app.component('Icon', { render: () => h('span') })
+  app.mount(root)
+  await nextTick()
+  bridge.handlers.get('chatThreads')!(JSON.stringify(['첫 대화', '둘째 대화'].map((title, i) => ({
+    id: String(i), title, createdAt: 1, updatedAt: 1, messages: [{ id: 'u' + i, role: 'user', content: 'hi' }],
+  }))))
+  await nextTick()
+  const pick = async (title: string) => {
+    find(root, n => n.tag === 'button' && n.props.title === title)!.props.onClick()
+    await nextTick()
+  }
+  await pick('첫 대화')
+  find(root, n => n.props.class === 'cm-title')!.props.onDblclick()
+  await nextTick()
+  find(root, n => n.props.class === 'cm-rename')!.props['onUpdate:modelValue']('첫 번째 작업')
+  await pick('둘째 대화')
+  expect(find(root, n => n.props.class === 'cm-title')!.textContent).toBe('둘째 대화')
+  await pick('첫 번째 작업')
+  expect(find(root, n => n.props.class === 'cm-title')!.textContent).toBe('첫 번째 작업')
 })
 
 it('named presets save explicitly, apply separately and delete only after confirmation', async () => {
@@ -472,4 +656,153 @@ it('re-renders only the streaming answer while token packets arrive', async () =
   ])
   expect(render.mock.calls.filter(([source]) => source === OLD)).toHaveLength(1)
   expect(render.mock.calls.filter(([source]) => String(source).startsWith('조각0')).length).toBeGreaterThanOrEqual(5)
+})
+
+it('runs connection test with latency pill, renders capability badges, and sends extraction to T2I in overwrite or append mode', async () => {
+  vi.stubGlobal('window', { addEventListener() {}, removeEventListener() {}, qt: { webChannelTransport: {} } })
+  const root = await mountChat()
+  find(root, n => String(n.props.title || '').startsWith('대화 설정'))!.props.onClick()
+  await nextTick()
+
+  // Switch to Gemini and verify capability badges + connection test feedback
+  const provSelect = find(root, n => n.props['aria-label'] === '대화 공급자 빠른 전환')!
+  provSelect.props['onUpdate:modelValue']('gemini')
+  provSelect.props.onChange()
+  await nextTick()
+
+  const badges = find(root, n => n.props['aria-label'] === '모델 지원 기능')!
+  expect(badges.textContent).toContain('클라우드')
+  expect(badges.textContent).toContain('비전')
+  expect(badges.textContent).toContain('JSON 미확인')
+  expect(badges.textContent).not.toContain('JSON 지원')
+
+  const testBtn = button(root, '연결 테스트')
+  testBtn.props.onClick()
+  await nextTick()
+  const testCall = bridge.action.mock.calls.find(call => call[0] === 'chat_test_connection')
+  expect(testCall).toBeDefined()
+  expect(testCall![1].provider).toBe('gemini')
+  bridge.handlers.get('chatProviderStatus')!(JSON.stringify({
+    id: testCall![1].id,
+    kind: 'connection_test',
+    ok: true,
+    provider: 'gemini',
+    model: 'gemini-2.5-flash',
+    latencyMs: 142,
+    modelCount: 6,
+    message: 'Google Gemini 연결 성공 · 6개 모델 (142ms)',
+    error: '',
+  }))
+  await nextTick()
+  expect(root.textContent).toContain('142ms')
+  expect(root.textContent).toContain('연결 성공')
+
+  // Extraction card T2I overwrite vs append mode
+  button(root, 'WD SwinV2').props.onClick()
+  await nextTick()
+  find(root, n => n.props.class === 'chat-view')!.props.onDrop({
+    preventDefault() {},
+    dataTransfer: { files: [], getData: () => 'C:/fixture/sample.png' },
+  })
+  await nextTick()
+  find(root, n => n.props.title === '보내기 (Enter)')!.props.onClick()
+  await nextTick()
+  const extractReq = bridge.action.mock.calls.find(call => call[0] === 'chat_extract_prompt')![1]
+  bridge.handlers.get('chatGenerationEvent')!(JSON.stringify({
+    id: extractReq.id,
+    kind: 'extract_prompt',
+    phase: 'complete',
+    done: true,
+    ok: true,
+    results: [{ targetFamily: 'anima', prompt: '1girl, starry_sky', negativePrompt: 'blurry' }],
+  }))
+  await nextTick()
+  const card = find(root, n => n.props['aria-label'] === '프롬프트 추출')!
+  button(card, 'T2I로 보내기').props.onClick()
+  expect(bridge.action).toHaveBeenCalledWith('pnginfo_send_prompt', {
+    prompt: '1girl, starry_sky',
+    negative: 'blurry',
+  })
+
+  bridge.widgets.main_prompt_text = 'masterpiece'
+  bridge.widgets.neg_prompt_text = 'lowres'
+  button(card, '기존에 추가').props.onClick()
+  await nextTick()
+  button(card, 'T2I로 보내기').props.onClick()
+  expect(bridge.widgets.main_prompt_text).toBe('masterpiece, 1girl, starry_sky')
+  expect(bridge.widgets.neg_prompt_text).toBe('lowres, blurry')
+})
+
+it('supports preset ON/OFF for plain chat and per-model presets that lock generation to that model', async () => {
+  const root = await mountChat()
+  const composer = () => find(root, n => n.props.class === 'cmp-input')!
+  const sendBtn = () => find(root, n => n.props.title === '보내기 (Enter)')!
+  const toggleBtn = () => find(root, n => n.props['aria-label'] === '대화 프리셋 사용')!
+
+  // 1. Toggle preset OFF -> switches to plain chat and sends empty system prompt
+  toggleBtn().props.onClick()
+  await nextTick()
+  expect(toggleBtn().props['aria-checked']).toBe(false)
+  expect(find(root, n => n.props['aria-label'] === '모델별 대화 프리셋')).toBeUndefined()
+
+  composer().props['onUpdate:modelValue']('오늘 점심 뭐 먹을까?')
+  await nextTick()
+  sendBtn().props.onClick()
+  await nextTick()
+  const plainSend = bridge.action.mock.calls.filter(call => call[0] === 'chat_send').pop()![1]
+  expect(plainSend.system).toBe('')
+  expect(plainSend.generation.mode).toBe('chat')
+  bridge.handlers.get('chatDone')!(JSON.stringify({ id: plainSend.id, ok: true, content: '김치찌개 추천!' }))
+  await nextTick()
+
+  // 2. Toggle preset back ON and configure Anima-specific preset
+  toggleBtn().props.onClick()
+  await nextTick()
+  expect(toggleBtn().props['aria-checked']).toBe(true)
+
+  // Open settings, edit Anima tab, and apply Anima preset
+  find(root, n => String(n.props.title || '').startsWith('대화 설정'))!.props.onClick()
+  await nextTick()
+  const animaTab = find(root, n => n.props.role === 'tab' && n.textContent.trim() === 'Anima')!
+  animaTab.props.onClick()
+  await nextTick()
+  const promptBox = find(root, n => n.props.id === 'chat-system-prompt')!
+  promptBox.props['onUpdate:modelValue']('Anima 전용 테스트 지침')
+  promptBox.props.onChange()
+  await nextTick()
+
+  // Select Anima in the composer preset dropdown -> locks image model to Anima only
+  const presetSelect = find(root, n => n.props['aria-label'] === '모델별 대화 프리셋')!
+  presetSelect.props.onChange({ target: { value: 'anima' } })
+  await nextTick()
+
+  const imageModelSelect = find(root, n => n.props['aria-label'] === '이미지 생성 모델')!
+  expect(imageModelSelect.options.map(o => o.props.value)).toEqual(['anima'])
+  const modeSelect = find(root, n => n.props['aria-label'] === '채팅 또는 생성 모드')!
+  expect(modeSelect.options.find(o => o.props.value === 'video')!.props.disabled).toBe(true)
+
+  composer().props['onUpdate:modelValue']('은발 소녀 프롬프트 써줘')
+  await nextTick()
+  sendBtn().props.onClick()
+  await nextTick()
+  const animaSend = bridge.action.mock.calls.filter(call => call[0] === 'chat_send').pop()![1]
+  expect(animaSend.system).toBe('Anima 전용 테스트 지침')
+  expect(animaSend.generation.family).toBe('anima')
+  bridge.handlers.get('chatDone')!(JSON.stringify({ id: animaSend.id, ok: true, content: 'silver hair, glowing eyes' }))
+  await nextTick()
+
+  // 3. Switch to H3 preset -> disables image mode and uses separate H3 prompt
+  presetSelect.props.onChange({ target: { value: 'h3' } })
+  await nextTick()
+  expect(find(root, n => n.props['aria-label'] === '이미지 생성 모델')).toBeUndefined()
+  expect(modeSelect.options.find(o => o.props.value === 'image')!.props.disabled).toBe(true)
+  expect(modeSelect.options.find(o => o.props.value === 'video')!.props.disabled).toBe(false)
+
+  composer().props['onUpdate:modelValue']('카메라 줌인 장면 프롬프트')
+  await nextTick()
+  sendBtn().props.onClick()
+  await nextTick()
+  const h3Send = bridge.action.mock.calls.filter(call => call[0] === 'chat_send').pop()![1]
+  expect(h3Send.system).toContain('MiniMax H3')
+  expect(h3Send.generation.family).toBe('h3')
 })

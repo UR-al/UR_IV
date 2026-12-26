@@ -26,12 +26,22 @@ function triggerWords(value: unknown): string[] {
 export function toBridgeLoraEntries(stack: ReadonlyArray<Partial<LoraEntry>> | null | undefined): LoraEntry[] {
   return (stack ?? []).map((l) => {
     const percent = finite(l?.weight)
-    return {
+    const entry: LoraEntry = {
       name: String(l?.name || ''),
       weight: (percent ?? DEFAULT_PERCENT) / 100,
       enabled: l?.enabled !== false,
       triggerWords: triggerWords(l?.triggerWords),
     }
+    if (typeof l?.mixGroup === 'string' && l.mixGroup.trim()) {
+      entry.mixGroup = l.mixGroup.trim()
+    }
+    if (typeof l?.mixShare === 'number' && Number.isFinite(l.mixShare)) {
+      entry.mixShare = Math.max(0, Math.min(5, l.mixShare))
+    }
+    if (typeof l?.mixBlock === 'string' && l.mixBlock.trim()) {
+      entry.mixBlock = l.mixBlock.trim()
+    }
+    return entry
   })
 }
 
@@ -42,11 +52,21 @@ export function fromBridgeLoraEntries(entries: unknown): LoraEntry[] | null {
     .filter((e): e is Record<string, unknown> => !!e && typeof e === 'object')
     .map((e) => {
       const multiplier = finite(e.weight)
-      return {
+      const entry: LoraEntry = {
         name: String(e.name || ''),
         weight: multiplier === null ? DEFAULT_PERCENT : Math.round(multiplier * 100),
         enabled: e.enabled !== false,
         triggerWords: triggerWords(e.triggerWords),
       }
+      if (typeof e.mixGroup === 'string' && e.mixGroup.trim()) {
+        entry.mixGroup = e.mixGroup.trim()
+      }
+      if (typeof e.mixShare === 'number' && Number.isFinite(e.mixShare)) {
+        entry.mixShare = Math.max(0, Math.min(5, e.mixShare))
+      }
+      if (typeof e.mixBlock === 'string' && e.mixBlock.trim()) {
+        entry.mixBlock = e.mixBlock.trim()
+      }
+      return entry
     })
 }

@@ -15,7 +15,7 @@
         <header class="gate-head">
           <div class="gate-head-text">
             <h1 :id="idTitle" class="gate-title">AI STUDIO PRO</h1>
-            <p class="gate-sub">이미지 생성에 쓸 백엔드를 고르세요. 설정에서 언제든 바꿀 수 있습니다.</p>
+            <p class="gate-sub">실행 중인 백엔드에 연결하거나, 아래에서 관리형 · 기존 설치 백엔드를 바로 시작할 수 있습니다.</p>
           </div>
           <!-- 닫기는 dismissible 일 때만 존재한다. 시작 게이트에는 버튼 자체가 없어야
                '닫을 수 없다'가 화면에서도 사실이 된다(비활성 버튼은 거짓말이다). -->
@@ -30,9 +30,12 @@
         <div v-if="error" class="gate-error" role="alert">
           <span class="gate-error-tag">연결 실패</span>
           <span class="gate-error-msg selectable">{{ error }}</span>
+          <button type="button" class="fld-btn gate-error-skip" :disabled="busy" @click="skipBackend">
+            연결 없이 열기
+          </button>
         </div>
 
-        <!-- ── 두 선택지 ── -->
+        <!-- ── 1. URL 직접 연결 (WebUI / ComfyUI) ── -->
         <div class="gate-opts">
           <section class="gate-opt">
             <div class="opt-head">
@@ -79,7 +82,7 @@
                 {{ comfy.label }}
               </span>
             </div>
-            <p class="opt-note">워크플로 JSON 으로 실행</p>
+            <p class="opt-note">내장 워크플로 자동 컴파일 · 사용자 JSON 선택 가능</p>
 
             <div class="fld">
               <span class="fld-label" :id="idComfyUrl">주소</span>
@@ -95,20 +98,23 @@
             </div>
 
             <div class="fld">
-              <span class="fld-label" :id="idWorkflow">워크플로</span>
+              <span class="fld-label" :id="idWorkflow">
+                워크플로
+                <em class="fld-opt">선택</em>
+              </span>
               <input
                 v-model="workflowPathLocal"
                 class="fld-input"
                 type="text"
                 spellcheck="false"
-                placeholder="JSON 파일 경로 (API Format)"
+                placeholder="비워 두면 내장 컴파일러 사용 (선택 사항)"
                 :aria-labelledby="idWorkflow"
                 @keydown.enter.prevent="choose('comfyui')"
               />
               <button type="button" class="fld-btn" :disabled="busy" @click="emit('pick-workflow')">찾아보기</button>
             </div>
 
-            <!-- 파일을 열기 전에 뭐가 들었는지 한 줄로. 자물쇠 아이콘이 아니라 글자로. -->
+            <!-- 경로가 비어 있으면 내장 컴파일러 안내, 지정돼 있으면 파일 분석 결과 한 줄. -->
             <p v-if="workflowLine" class="opt-wf" :class="`is-${workflowLine.tone}`">
               {{ workflowLine.text }}
             </p>
@@ -131,6 +137,118 @@
 
         <div class="rule"></div>
 
+        <!-- ── 2. 관리형 자체 백엔드 · 기존 설치 빠른 실행 ── -->
+        <section class="gate-runtime" aria-label="관리형 자체 백엔드 및 기존 설치 빠른 실행">
+          <div class="rt-head">
+            <div class="rt-head-text">
+              <h2 class="rt-title">관리형 자체 백엔드 · 기존 설치 빠른 실행</h2>
+              <p class="rt-sub">
+                별도 설치 없이 관리형 백엔드를 바로 설치·실행하거나, 연결된 기존 Forge · ComfyUI를 즉시 실행하고 진단합니다.
+              </p>
+            </div>
+            <button
+              type="button"
+              class="fld-btn rt-diag-btn"
+              :disabled="busy"
+              @click="emit('open-diagnostics')"
+            >
+              진단 열기
+            </button>
+          </div>
+
+          <div v-if="runtimeError" class="rt-error" role="alert">
+            <span class="selectable">{{ runtimeError }}</span>
+          </div>
+
+          <div v-if="runtimeLoading && !runtimeLoaded" class="rt-note">
+            로컬 백엔드 구성을 확인하는 중입니다…
+          </div>
+
+          <div v-else-if="!runtimeSupported" class="rt-note">
+            이 환경에서는 직접 실행 제어가 제한되어 있습니다. 위 주소 연결을 사용하거나 진단 창에서 상태를 확인하세요.
+          </div>
+
+          <div v-else class="rt-grid">
+            <article v-for="engine in runtimeList" :key="engine.engine" class="rt-card">
+              <div class="rt-card-top">
+                <div class="rt-card-names">
+                  <strong class="rt-card-name">{{ engine.name }}</strong>
+                  <span class="rt-pill">
+                    {{ engine.sourceMode === 'existing' ? '기존 설치' : '앱 관리형' }}
+                  </span>
+                  <span v-if="engine.portable" class="rt-pill">포터블</span>
+                </div>
+                <span class="rt-state" :class="`is-${runtimeTone(engine)}`">
+                  {{ runtimeStateLabel(engine) }}
+                </span>
+              </div>
+
+              <p class="rt-meta selectable" :title="engine.installRoot || engine.apiUrl">
+                <template v-if="engine.installRoot">
+                  {{ shortPath(engine.installRoot) }} · 포트 {{ engine.port }}
+                </template>
+                <template v-else>
+                  {{ engine.sourceMode === 'existing' ? '연결 경로 확인 필요' : '앱 전용 격리 환경 미설치' }} · 포트 {{ engine.port }}
+                </template>
+              </p>
+
+              <p v-if="engine.message" class="rt-msg selectable">{{ engine.message }}</p>
+
+              <div class="rt-actions">
+                <button
+                  v-if="!engine.installed && engine.sourceMode === 'managed'"
+                  type="button"
+                  class="rt-btn is-accent"
+                  :disabled="!runtimeCanExecute || anyRuntimeBusy || busy"
+                  @click="runQuickAction(engine.engine, 'use', { installIfMissing: true })"
+                >
+                  관리형 설치 · 시작
+                </button>
+                <button
+                  v-else-if="engine.installed && !engine.running"
+                  type="button"
+                  class="rt-btn is-accent"
+                  :disabled="!runtimeCanExecute || anyRuntimeBusy || busy"
+                  @click="runQuickAction(engine.engine, 'use', { installIfMissing: false })"
+                >
+                  실행 후 연결
+                </button>
+                <template v-else-if="engine.running">
+                  <button
+                    type="button"
+                    class="rt-btn is-accent"
+                    :disabled="!runtimeCanExecute || anyRuntimeBusy || busy"
+                    @click="runQuickAction(engine.engine, 'use', { installIfMissing: false })"
+                  >
+                    이 백엔드 사용
+                  </button>
+                  <button
+                    type="button"
+                    class="rt-btn"
+                    :disabled="!runtimeCanExecute || anyRuntimeBusy || busy"
+                    @click="runQuickAction(engine.engine, 'stop')"
+                  >
+                    중지
+                  </button>
+                </template>
+                <button
+                  v-else
+                  type="button"
+                  class="rt-btn"
+                  :disabled="busy"
+                  @click="emit('open-diagnostics')"
+                >
+                  경로 진단
+                </button>
+              </div>
+            </article>
+          </div>
+
+          <p v-if="runtimeStatusText" class="rt-status" role="status">{{ runtimeStatusText }}</p>
+        </section>
+
+        <div class="rule"></div>
+
         <details v-if="dismissible" class="gate-workflow-tools">
           <summary>현재 ComfyUI 워크플로 도구</summary>
           <ComfyWorkflowControls />
@@ -138,12 +256,19 @@
 
         <!-- ── 꼬리말 ── -->
         <footer class="gate-foot">
-          <button type="button" class="btn-quiet" :disabled="busy" @click="probeNow">
-            다시 확인
-          </button>
-          <span v-if="busy" class="gate-progress" role="status">연결하는 중…</span>
+          <div class="gate-foot-actions">
+            <button type="button" class="btn-quiet" :disabled="busy" @click="probeNow">
+              다시 확인
+            </button>
+            <button type="button" class="btn-quiet gate-skip-btn" :disabled="busy" @click="skipBackend">
+              백엔드 없이 시작
+            </button>
+          </div>
+          <span v-if="busy || anyRuntimeBusy" class="gate-progress" role="status">
+            {{ anyRuntimeBusy ? '백엔드 런타임을 준비하는 중…' : '연결하는 중…' }}
+          </span>
         </footer>
-        <div v-if="busy" class="gate-bar" aria-hidden="true"><span></span></div>
+        <div v-if="busy || anyRuntimeBusy" class="gate-bar" aria-hidden="true"><span></span></div>
       </div>
     </div>
   </div>
@@ -153,22 +278,35 @@
 /**
  * 백엔드 선택 게이트 — 예전 PyQt QDialog 를 대신하는 앱 내부 화면.
  *
- * **왜 창이 아니라 오버레이인가**: 시작할 때 별도 창이 뜨면 작업표시줄에 항목이
- * 둘 생기고 사용자에겐 앱이 두 개로 보인다. 색·글자 스케일도 QSS 와 CSS 두 벌을
- * 맞춰야 했다(테마가 갈라지던 자리).
- *
- * 이 컴포넌트는 **표시와 입력만** 한다 — 감지·연결·파일 다이얼로그는 전부 부모가
- * 이벤트를 받아 처리한다. 그래야 파이썬 쪽 계약이 이 파일 하나에 갇히지 않는다.
+ * URL 직접 연결(WebUI / ComfyUI)과 관리형/기존 설치 빠른 실행 · 진단을 한 화면에
+ * 제공한다. ComfyUI 워크플로 JSON 은 선택 항목이며, 비워 두면 내장 컴파일러를 쓴다.
  */
-import { computed, nextTick, ref, useId, watch } from 'vue'
+import { computed, nextTick, onUnmounted, reactive, ref, useId, watch } from 'vue'
 import ComfyWorkflowControls from './ComfyWorkflowControls.vue'
-import { describeWorkflowLine, type GateWorkflowInfo } from '../utils/gateWorkflowInfo'
+import { getStudioClient, replyData } from '../studio/client'
+import { describeWorkflowLine, type GateWorkflowInfo, type WorkflowLine } from '../utils/gateWorkflowInfo'
 
 /** 감지 결과. 'checking' 은 요청이 나갔지만 답이 안 온 상태. */
 type ProbeState = 'ok' | 'fail' | 'checking'
+type RuntimeEngineId = 'forge' | 'comfyui'
 
 /** `backends/comfyui_backend.analyze_workflow()` 결과를 프론트 이름으로 옮긴 것. */
 type WorkflowInfo = GateWorkflowInfo
+
+interface GateRuntimeEngine {
+  engine: RuntimeEngineId
+  name: string
+  sourceMode: 'managed' | 'existing'
+  installed: boolean
+  running: boolean
+  healthy: boolean
+  busy: boolean
+  portable: boolean
+  port: number
+  apiUrl: string
+  installRoot: string
+  message: string
+}
 
 const props = withDefaults(defineProps<{
   /** 게이트를 보일지. */
@@ -197,15 +335,13 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   probe: [payload: { webuiUrl: string; comfyUrl: string }]
-  select: [payload: { type: 'webui' | 'comfyui'; url: string; workflowPath: string }]
+  select: [payload: { type: 'webui' | 'comfyui' | 'skip'; url: string; workflowPath: string; allowOffline?: boolean }]
   'pick-workflow': []
+  'open-diagnostics': []
   dismiss: []
 }>()
 
 // ── 입력값 ────────────────────────────────────────────────────────────────
-// props 는 '초기값'이라 지역 복사본을 둔다. 부모가 값을 바꿔 보낼 때만(파일
-// 선택 후 workflowPath 등) 덮어쓴다 — watch 는 prop 이 실제로 변할 때만 돌므로
-// 사용자가 타이핑하는 중에 되돌아가지 않는다.
 const webuiUrlLocal = ref(props.webuiUrl)
 const comfyUrlLocal = ref(props.comfyUrl)
 const workflowPathLocal = ref(props.workflowPath)
@@ -214,8 +350,6 @@ watch(() => props.webuiUrl, (v) => { webuiUrlLocal.value = v })
 watch(() => props.comfyUrl, (v) => { comfyUrlLocal.value = v })
 watch(() => props.workflowPath, (v) => { workflowPathLocal.value = v })
 
-// id 는 인스턴스마다 달라야 한다 — 시작 게이트와 설정에서 연 게이트가 잠깐이라도
-// 같이 떠 있으면 중복 id 때문에 라벨이 엉뚱한 입력을 가리킨다.
 const uid = useId()
 const idTitle = `${uid}-title`
 const idWebuiUrl = `${uid}-webui-url`
@@ -226,7 +360,6 @@ const rootEl = ref<HTMLElement | null>(null)
 const webuiInputEl = ref<HTMLInputElement | null>(null)
 
 // ── 상태 문구 ─────────────────────────────────────────────────────────────
-// 뜻은 **글자**가 나른다. 색은 거들 뿐이라 색맹·흑백 화면에서도 읽힌다.
 const STATUS_LABEL: Record<ProbeState, string> = {
   ok: '연결됨',
   fail: '응답 없음',
@@ -239,8 +372,6 @@ const STATUS_TONE: Record<ProbeState, 'ok' | 'alert' | 'muted'> = {
 }
 
 function view(state: ProbeState | undefined) {
-  // 미정의를 'checking' 으로 보는 이유: 열리는 순간 probe 를 보내므로 우리 입장에선
-  // 이미 확인 중이다. '확인 전' 을 잠깐 보여줬다 바꾸면 글자만 깜빡인다.
   const s: ProbeState = state ?? 'checking'
   return { label: STATUS_LABEL[s], tone: STATUS_TONE[s] }
 }
@@ -248,11 +379,201 @@ function view(state: ProbeState | undefined) {
 const webui = computed(() => view(props.probe?.webui))
 const comfy = computed(() => view(props.probe?.comfy))
 
-// ── 워크플로 한 줄 ────────────────────────────────────────────────────────
-// 문구 규칙(분류 이름, 모델 고정, '생성 불가' 경고)은 utils/gateWorkflowInfo.ts.
-const workflowLine = computed(() =>
-  describeWorkflowLine(workflowPathLocal.value, props.workflowInfo),
-)
+// ── 워크플로 한 줄 (선택 항목 명확화) ──────────────────────────────────────
+const workflowLine = computed<WorkflowLine | null>(() => {
+  if (!workflowPathLocal.value.trim()) {
+    return {
+      tone: 'muted',
+      text: '선택 항목 — 비워 두어도 Anima · MOSS · Krea2 · Qwen 내장 컴파일러로 바로 실행됩니다.',
+    }
+  }
+  return describeWorkflowLine(workflowPathLocal.value, props.workflowInfo)
+})
+
+// ── 관리형 / 기존 설치 빠른 실행 상태 ─────────────────────────────────────
+const runtimeEngines = reactive<Record<RuntimeEngineId, GateRuntimeEngine>>({
+  forge: {
+    engine: 'forge',
+    name: 'Forge Neo',
+    sourceMode: 'managed',
+    installed: false,
+    running: false,
+    healthy: false,
+    busy: false,
+    portable: false,
+    port: 17860,
+    apiUrl: 'http://127.0.0.1:17860',
+    installRoot: '',
+    message: '',
+  },
+  comfyui: {
+    engine: 'comfyui',
+    name: 'ComfyUI',
+    sourceMode: 'managed',
+    installed: false,
+    running: false,
+    healthy: false,
+    busy: false,
+    portable: false,
+    port: 18188,
+    apiUrl: 'http://127.0.0.1:18188',
+    installRoot: '',
+    message: '',
+  },
+})
+
+const runtimeList = computed(() => [runtimeEngines.forge, runtimeEngines.comfyui])
+const runtimeLoaded = ref(false)
+const runtimeLoading = ref(false)
+const runtimeSupported = ref(false)
+const runtimeCanExecute = ref(false)
+const runtimeError = ref('')
+const runtimeStatusText = ref('')
+const anyRuntimeBusy = computed(() => runtimeList.value.some((e) => e.busy))
+
+let unsubStudioRuntime: (() => void) | null = null
+
+function normalizeEngineKey(raw: unknown): RuntimeEngineId | null {
+  const value = String(raw || '').trim().toLowerCase()
+  if (value === 'forge' || value === 'forge_neo' || value === 'forge-neo') return 'forge'
+  if (value === 'comfyui' || value === 'comfy') return 'comfyui'
+  return null
+}
+
+function applyEnginePatch(key: RuntimeEngineId, raw: any) {
+  if (!raw || typeof raw !== 'object') return
+  const target = runtimeEngines[key]
+  if (typeof raw.name === 'string' && raw.name) target.name = raw.name
+  if (raw.sourceMode === 'existing' || raw.sourceMode === 'managed') target.sourceMode = raw.sourceMode
+  if (typeof raw.installed === 'boolean') target.installed = raw.installed
+  if (typeof raw.running === 'boolean') target.running = raw.running
+  if (typeof raw.healthy === 'boolean') target.healthy = raw.healthy
+  if (typeof raw.busy === 'boolean') target.busy = raw.busy
+  if (typeof raw.portable === 'boolean') target.portable = raw.portable
+  if (typeof raw.port === 'number' && raw.port > 0) target.port = raw.port
+  if (typeof raw.apiUrl === 'string' && raw.apiUrl) target.apiUrl = raw.apiUrl
+  if (typeof raw.installRoot === 'string') target.installRoot = raw.installRoot
+  else if (typeof raw.existingRoot === 'string') target.installRoot = raw.existingRoot
+  if (typeof raw.message === 'string') target.message = raw.message
+}
+
+function applyRuntimeSnapshot(raw: any) {
+  if (!raw || typeof raw !== 'object') return
+  const snap = raw.snapshot && typeof raw.snapshot === 'object' ? raw.snapshot : raw
+  const engines = snap.engines && typeof snap.engines === 'object' ? snap.engines : null
+  if (engines) {
+    for (const [k, v] of Object.entries(engines)) {
+      const id = normalizeEngineKey((v as any)?.engine || k)
+      if (id) applyEnginePatch(id, v)
+    }
+  }
+  runtimeLoaded.value = true
+}
+
+function runtimeStateLabel(engine: GateRuntimeEngine): string {
+  if (engine.busy) return '작업 중…'
+  if (engine.running && engine.healthy) return '실행 중'
+  if (engine.running) return '준비 중'
+  if (engine.installed) return '설치됨 · 대기'
+  return engine.sourceMode === 'existing' ? '경로 확인 필요' : '미설치'
+}
+
+function runtimeTone(engine: GateRuntimeEngine): 'ok' | 'alert' | 'muted' {
+  if (engine.running && engine.healthy) return 'ok'
+  if (!engine.installed && engine.sourceMode === 'existing') return 'alert'
+  return 'muted'
+}
+
+function shortPath(path: string): string {
+  const parts = String(path || '').replace(/\\/g, '/').split('/').filter(Boolean)
+  if (parts.length <= 2) return path
+  return `${parts[0]}/…/${parts[parts.length - 1]}`
+}
+
+async function loadRuntimeSnapshot() {
+  runtimeLoading.value = true
+  runtimeError.value = ''
+  try {
+    const studio = await getStudioClient()
+    runtimeSupported.value = studio.supports('runtime.snapshot')
+    runtimeCanExecute.value = studio.supports('runtime.execute')
+    if (!runtimeSupported.value) {
+      runtimeLoaded.value = true
+      return
+    }
+    const reply = await studio.invoke('runtime.snapshot', {})
+    applyRuntimeSnapshot(replyData(reply))
+    if (!unsubStudioRuntime) {
+      unsubStudioRuntime = studio.subscribe('runtime', (event) => {
+        const data: any = event.data && typeof event.data === 'object' ? event.data : {}
+        const engineId = normalizeEngineKey(data.engine)
+        const eventType = String(event.type || '').toLowerCase()
+        if (data.snapshot) applyRuntimeSnapshot(data.snapshot)
+        if (engineId && ['accepted', 'started', 'progress'].includes(eventType)) {
+          runtimeEngines[engineId].busy = true
+        }
+        const updateMsg = String(data.update?.message || data.result?.message || data.error?.message || '')
+        if (updateMsg) {
+          runtimeStatusText.value = updateMsg
+          if (engineId) runtimeEngines[engineId].message = updateMsg
+        }
+        if (['completed', 'failed', 'error', 'cancelled', 'canceled'].includes(eventType)) {
+          if (engineId) runtimeEngines[engineId].busy = false
+          if (eventType === 'error' || eventType === 'failed') {
+            runtimeError.value = updateMsg || '백엔드 실행에 실패했습니다.'
+          } else {
+            runtimeError.value = ''
+            probeNow()
+          }
+          void refreshRuntimeSnapshotQuiet()
+        }
+      })
+    }
+  } catch {
+    runtimeSupported.value = false
+    runtimeCanExecute.value = false
+    runtimeLoaded.value = true
+  } finally {
+    runtimeLoading.value = false
+  }
+}
+
+async function refreshRuntimeSnapshotQuiet() {
+  try {
+    const studio = await getStudioClient()
+    if (!studio.supports('runtime.snapshot')) return
+    const reply = await studio.invoke('runtime.snapshot', {})
+    applyRuntimeSnapshot(replyData(reply))
+  } catch {}
+}
+
+async function runQuickAction(
+  engineId: RuntimeEngineId,
+  action: 'use' | 'stop',
+  payload: Record<string, unknown> = {},
+) {
+  if (!runtimeCanExecute.value || anyRuntimeBusy.value || props.busy) return
+  runtimeError.value = ''
+  runtimeEngines[engineId].busy = true
+  runtimeStatusText.value = `${runtimeEngines[engineId].name}: ${action === 'stop' ? '중지' : '실행 및 연결'} 요청 중…`
+  try {
+    const studio = await getStudioClient()
+    const reply = await studio.invoke('runtime.execute', { engine: engineId, action, payload })
+    const result: any = replyData(reply)
+    if (result?.ok === false || result?.accepted === false) {
+      throw new Error(result?.error || result?.message || '런타임 작업이 거부되었습니다.')
+    }
+    if (result?.message) runtimeStatusText.value = String(result.message)
+  } catch (error) {
+    runtimeEngines[engineId].busy = false
+    runtimeError.value = error instanceof Error ? error.message : String(error)
+  }
+}
+
+function detachRuntimeSubscription() {
+  unsubStudioRuntime?.()
+  unsubStudioRuntime = null
+}
 
 // ── 동작 ──────────────────────────────────────────────────────────────────
 function probeNow() {
@@ -261,22 +582,25 @@ function probeNow() {
 
 function choose(type: 'webui' | 'comfyui') {
   if (props.busy) return
-  // 연결이 안 된 백엔드도 고를 수 있다 — 앱을 먼저 켜고 백엔드를 나중에 띄우는
-  // 순서가 흔하다. 대신 상태 문구와 안내로 그 사실을 분명히 해 둔다.
-  emit('select', {
+  const tone = type === 'webui' ? webui.value.tone : comfy.value.tone
+  const payload: { type: 'webui' | 'comfyui'; url: string; workflowPath: string; allowOffline?: boolean } = {
     type,
     url: (type === 'webui' ? webuiUrlLocal.value : comfyUrlLocal.value).trim(),
-    // WebUI 로 시작해도 경로를 같이 보낸다. 설정 화면과 값이 어긋나지 않게 하려면
-    // 사용자가 이 화면에서 만진 값이 그대로 저장돼야 한다.
     workflowPath: workflowPathLocal.value.trim(),
-  })
+  }
+  if (tone === 'alert') payload.allowOffline = true
+  emit('select', payload)
+}
+
+function skipBackend() {
+  if (props.busy) return
+  emit('select', { type: 'skip', url: '', workflowPath: '' })
 }
 
 function onBackdrop() {
   if (props.dismissible) emit('dismiss')
 }
 
-/** 게이트 안에서 실제로 포커스를 받을 수 있는 것들. */
 function focusables(): HTMLElement[] {
   const root = rootEl.value
   if (!root) return []
@@ -287,16 +611,12 @@ function focusables(): HTMLElement[] {
 
 function onKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape') {
-    // 뒤쪽(App)의 전역 ESC 처리가 이 키를 가로채면 안 된다. 닫을 수 없는
-    // 게이트에서 ESC 가 다른 패널을 닫아 버리던 사고를 막는다.
     e.preventDefault()
     e.stopPropagation()
     if (props.dismissible) emit('dismiss')
     return
   }
   if (e.key !== 'Tab') return
-  // 포커스 가둠 — 게이트가 떠 있는 동안 탭이 뒤쪽 화면으로 새면 보이지 않는
-  // 컨트롤에 입력하게 된다.
   const items = focusables()
   if (items.length === 0) return
   const first = items[0] as HTMLElement
@@ -311,25 +631,29 @@ function onKeydown(e: KeyboardEvent) {
   }
 }
 
-// 열릴 때 한 번: 감지 요청 + 첫 입력으로 포커스. 마우스 없이도 바로 쓸 수 있어야 한다.
 watch(() => props.open, (isOpen) => {
-  if (!isOpen) return
+  if (!isOpen) {
+    detachRuntimeSubscription()
+    return
+  }
   probeNow()
+  void loadRuntimeSnapshot()
   nextTick(() => { webuiInputEl.value?.focus() })
 }, { immediate: true })
+
+onUnmounted(() => {
+  detachRuntimeSubscription()
+})
 </script>
 
 <style scoped>
-/* 층 자체 — 스크림이 아니라 불투명한 화면이다. 뒤가 비쳐 보이면 '창 위의 창'
-   처럼 읽혀서, 창을 없앤 이유가 사라진다. */
 .gate {
   position: fixed;
   inset: 0;
-  z-index: 900;
+  z-index: var(--z-gate);
   background: var(--bg-primary);
   overflow-y: auto;
 }
-/* 창이 짧을 때 위가 잘리지 않게: 가운데 정렬은 안쪽 래퍼가 맡는다. */
 .gate-scroll {
   min-height: 100%;
   display: flex;
@@ -338,13 +662,12 @@ watch(() => props.open, (isOpen) => {
   padding: var(--sp-6);
 }
 
-/* 카드가 아니라 여백이 넓은 단일 열. 상자 대신 헤어라인으로 가른다. */
 .gate-col {
   width: 100%;
-  max-width: 640px;
+  max-width: 780px;
   display: flex;
   flex-direction: column;
-  gap: var(--sp-6);
+  gap: var(--sp-5);
 }
 
 .rule { height: 1px; background: var(--rule); }
@@ -356,9 +679,6 @@ watch(() => props.open, (isOpen) => {
   font-size: var(--fs-title);
   font-weight: var(--fw-bold);
   color: var(--text-primary);
-  /* 대문자 영문 제목이라 트래킹을 준다. px 로 박으면 --fs-title 이 바뀔 때 비율이
-     깨지므로 em 으로 — tests/test_ui_copy_contract.py 가 px 자간을 막는 이유다.
-     (0.125em × 16px = 기존 2px 와 같은 그림) */
   letter-spacing: 0.125em;
 }
 .gate-sub { font-size: var(--fs-meta); color: var(--text-secondary); }
@@ -369,7 +689,6 @@ watch(() => props.open, (isOpen) => {
   align-items: baseline;
   gap: var(--sp-2);
   padding-left: var(--sp-3);
-  /* 상자로 감싸지 않는다 — 왼쪽 2px 선 하나면 눈이 먼저 여기로 온다. */
   border-left: 2px solid var(--state-alert);
 }
 .gate-error-tag {
@@ -381,8 +700,6 @@ watch(() => props.open, (isOpen) => {
 .gate-error-msg { font-size: var(--fs-meta); color: var(--text-primary); line-height: 1.5; }
 
 /* ── 두 선택지 ── */
-/* 같은 무게다. 한쪽만 색으로 꾸미지 않는다 — 다른 점은 '연결됐는가' 뿐이고
-   그건 상태 문구와 버튼 강조로 말한다. */
 .gate-opts {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -398,11 +715,10 @@ watch(() => props.open, (isOpen) => {
 .opt-status.is-ok { color: var(--state-ok-fg); }
 .opt-status.is-alert { color: var(--state-alert-fg); }
 .opt-status.is-muted { color: var(--text-muted); }
-/* 이름 바로 아래 붙는 부제라 위 간격만 지운다. */
 .opt-note { font-size: var(--fs-label); color: var(--text-muted); margin-top: calc(var(--sp-2) * -1); }
 
 .opt-hint { font-size: var(--fs-label); color: var(--text-secondary); line-height: 1.5; }
-.opt-wf { font-size: var(--fs-label); line-height: 1.5; word-break: break-all; }
+.opt-wf { font-size: var(--fs-label); line-height: 1.5; word-break: break-word; }
 .opt-wf.is-muted { color: var(--text-muted); }
 .opt-wf.is-warn { color: var(--state-warn-fg); }
 .opt-wf.is-alert { color: var(--state-alert-fg); }
@@ -410,12 +726,20 @@ watch(() => props.open, (isOpen) => {
 /* ── 입력 ── */
 .fld { display: flex; align-items: center; gap: var(--sp-2); }
 .fld-label {
-  flex: 0 0 44px;
+  flex: 0 0 54px;
+  display: flex;
+  flex-direction: column;
   font-size: var(--fs-label);
   font-weight: var(--fw-medium);
   color: var(--text-muted);
+  line-height: 1.25;
 }
-/* 전역 input 규칙(14px/10px 14px)은 이 화면의 4단계 스케일 밖이라 덮는다. */
+.fld-opt {
+  font-style: normal;
+  font-size: var(--fs-label);
+  color: var(--text-muted);
+  opacity: 0.85;
+}
 .fld-input {
   flex: 1 1 auto;
   min-width: 0;
@@ -443,11 +767,9 @@ watch(() => props.open, (isOpen) => {
   transition: var(--transition);
 }
 .fld-btn:hover:not(:disabled) { background: var(--bg-button-hover); color: var(--text-primary); border-color: var(--edge); }
-.fld-btn:disabled { cursor: default; }
+.fld-btn:disabled { cursor: default; opacity: 0.5; }
 
 /* ── 시작 버튼 ── */
-/* 기본은 중립면. 감지에 성공한 쪽만 강조면으로 올라온다 — 정체성이 아니라
-   '지금 켜져 있다'는 상태라, 둘 다 켜져 있으면 둘 다 강조된다. */
 .opt-go {
   margin-top: var(--sp-1);
   min-height: 40px;
@@ -469,10 +791,164 @@ watch(() => props.open, (isOpen) => {
   font-weight: var(--fw-bold);
 }
 .opt-go.ready:hover:not(:disabled) { background: var(--accent-fill-hover); border-color: var(--accent-fill-hover); }
-.opt-go:disabled { cursor: default; }
+.opt-go:disabled { cursor: default; opacity: 0.55; }
+
+/* ── 관리형 · 기존 설치 빠른 실행 ── */
+.gate-runtime {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.rt-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+.rt-head-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+.rt-title {
+  font-size: var(--fs-body);
+  font-weight: var(--fw-bold);
+  color: var(--text-primary);
+}
+.rt-sub {
+  font-size: var(--fs-label);
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+.rt-diag-btn {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+.rt-diag-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.rt-error {
+  padding-left: var(--sp-3);
+  border-left: 2px solid var(--state-alert);
+  font-size: var(--fs-label);
+  color: var(--state-alert-fg);
+}
+.rt-note {
+  font-size: var(--fs-label);
+  color: var(--text-muted);
+}
+.rt-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-3);
+}
+.rt-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  border-radius: var(--radius-base);
+  background: var(--surface-card-bg, var(--bg-card));
+  border: 1px solid var(--surface-glass-border, var(--border));
+}
+.rt-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+.rt-card-names {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.rt-card-name {
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-bold);
+  color: var(--text-primary);
+}
+.rt-pill {
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--bg-button);
+  color: var(--text-secondary);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-medium);
+}
+.rt-state {
+  font-size: var(--fs-label);
+  font-weight: var(--fw-bold);
+  white-space: nowrap;
+}
+.rt-state.is-ok { color: var(--state-ok-fg); }
+.rt-state.is-alert { color: var(--state-alert-fg); }
+.rt-state.is-muted { color: var(--text-muted); }
+.rt-meta {
+  font-size: var(--fs-label);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rt-msg {
+  font-size: var(--fs-label);
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+.rt-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-top: var(--sp-1);
+}
+.rt-btn {
+  padding: 6px var(--sp-3);
+  border-radius: var(--radius-base);
+  border: 1px solid var(--border);
+  background: var(--bg-button);
+  color: var(--text-primary);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+  transition: var(--transition);
+}
+.rt-btn:hover:not(:disabled) {
+  background: var(--bg-button-hover);
+  border-color: var(--edge);
+}
+.rt-btn.is-accent {
+  background: var(--accent-fill);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: var(--fw-bold);
+}
+.rt-btn.is-accent:hover:not(:disabled) {
+  background: var(--accent-fill-hover);
+  border-color: var(--accent-fill-hover);
+}
+.rt-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.rt-status {
+  font-size: var(--fs-label);
+  color: var(--text-secondary);
+}
+
+.gate-workflow-tools summary {
+  cursor: pointer;
+  font-size: var(--fs-meta);
+  color: var(--text-secondary);
+}
 
 /* ── 꼬리말 ── */
 .gate-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+.gate-foot-actions { display: flex; align-items: center; gap: var(--sp-4); flex-wrap: wrap; }
+.gate-error-skip { margin-left: auto; flex-shrink: 0; }
 .gate-progress { font-size: var(--fs-label); color: var(--text-secondary); }
 
 .btn-quiet {
@@ -487,7 +963,6 @@ watch(() => props.open, (isOpen) => {
 .btn-quiet:hover:not(:disabled) { color: var(--text-primary); }
 .btn-quiet:disabled { cursor: default; }
 
-/* 진행 표시 — 글자('연결하는 중…')가 본체고 이 선은 보조다. */
 .gate-bar { height: 2px; background: var(--rule); overflow: hidden; }
 .gate-bar span {
   display: block;
@@ -500,20 +975,18 @@ watch(() => props.open, (isOpen) => {
   0% { transform: translateX(-100%); }
   100% { transform: translateX(250%); }
 }
-/* 움직임에 민감한 사용자에게도 '진행 중'은 보여야 하므로, 애니메이션만 끄고
-   선은 가득 채워 남긴다. */
 @media (prefers-reduced-motion: reduce) {
   .gate-bar span { animation: none; width: 100%; }
 }
 
-/* 좁은 창에서는 세로 헤어라인이 가로선이 된다. 두 선택지의 무게는 그대로. */
 @media (max-width: 720px) {
-  .gate-opts { grid-template-columns: 1fr; }
+  .gate-opts,
+  .rt-grid { grid-template-columns: 1fr; }
   .gate-opt + .gate-opt {
     border-left: none;
     padding-left: 0;
     border-top: 1px solid var(--rule);
-    padding-top: var(--sp-6);
+    padding-top: var(--sp-5);
   }
 }
 </style>

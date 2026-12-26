@@ -49,7 +49,7 @@ const mainTextarea = el('textarea', mainGroup, [], { tagName: 'TEXTAREA' })
 const blockClearAll = el('tbf-clear-all', mainGroup, [], { tagName: 'BUTTON' })     // TagBlockField 모두 비우기
 const charCountInput = el('char-count', el('char-count-group', panel, ['data-prompt-undo']), [], { tagName: 'INPUT', type: 'text' })
 const nlInput = el('nl-input', panel, [], { tagName: 'INPUT', type: 'text' })      // 자연어 AI 입력 — 프롬프트 필드 아님
-const totalTextarea = el('total-prompt', panel, [], { tagName: 'TEXTAREA' })         // 텍스트 모드 최종 프롬프트 — 추적 안 함
+const tagDraft = el('tag-draft', panel, [], { tagName: 'INPUT', type: 'text' })         // 입력 중인 새 태그 — 저장 전에는 추적 안 함
 const optimizeApply = el('opt-apply', panel, [], { tagName: 'BUTTON' })              // 최적화 [적용]
 const undoButton = el('undo-btn', el('summary', panel, [], { tagName: 'SUMMARY' }), [], { tagName: 'BUTTON' })
 const sepCheckbox = el('sep-check', panel, [], { tagName: 'INPUT', type: 'checkbox' })
@@ -94,7 +94,7 @@ describe('promptUndoScope', () => {
 
   it('leaves untracked inputs, dialogs and everything outside the panel alone', () => {
     expect(promptUndoScope(nlInput, panel)).toBeNull()
-    expect(promptUndoScope(totalTextarea, panel)).toBeNull()
+    expect(promptUndoScope(tagDraft, panel)).toBeNull()
     expect(promptUndoScope(editable, panel)).toBeNull()
     expect(promptUndoScope(modalSearch, panel)).toBeNull()
     expect(promptUndoScope(modalButton, panel)).toBeNull()
@@ -141,7 +141,7 @@ describe('promptUndoCommand', () => {
     expect(promptUndoCommand(ctrlZ, ctx(headerButton))).toBeNull()
     // 패널 안이지만 추적하지 않는 입력(자연어 AI · 텍스트 모드 최종 프롬프트)
     expect(promptUndoCommand(ctrlZ, ctx(nlInput))).toBeNull()
-    expect(promptUndoCommand(ctrlZ, ctx(totalTextarea))).toBeNull()
+    expect(promptUndoCommand(ctrlZ, ctx(tagDraft))).toBeNull()
     // 패널 안 모달(제외어 관리)
     expect(promptUndoCommand(ctrlZ, ctx(modalSearch))).toBeNull()
   })

@@ -28,7 +28,29 @@ def is_krea2_family(value: object) -> bool:
 KREA2_SEED_MAX = 0xFFFFFFFF
 STANDARD_SEED_MAX = (1 << 64) - 1
 
+WORKSPACE_FAMILIES = ("anima", "moss", "krea2", "qwen", "sdxl")
+_LABELS = {"anima": "Anima", "moss": "MOSS-Image", "krea2": KREA2_LABEL,
+           "qwen": "Qwen Image 2.1", "sdxl": "SDXL", "minimax_h3": "MiniMax H3"}
+_ALIASES = {"standard": "sdxl", "mossimage": "moss", "qwen21": "qwen", "qwenimage21": "qwen",
+            "h3": "minimax_h3", "minimaxh3": "minimax_h3", **{key: key for key in WORKSPACE_FAMILIES}}
+
+
+def canonical_workspace_family(value: object) -> str:
+    """Normalize a workspace id or display label. Standard maps to the SDXL workspace."""
+    key = ''.join(ch for ch in str(value).casefold() if ch.isalnum())
+    if key not in _ALIASES:
+        raise ValueError(f"Unknown workspace family {value!r}")
+    return _ALIASES[key]
+
+
+def family_display_label(family: object) -> str:
+    return _LABELS[canonical_workspace_family(family)]
+
 
 def seed_max_for_family(family: object) -> int:
     """생성 family('krea2'/'standard'/콤보 라벨) → 허용 seed 상한."""
-    return KREA2_SEED_MAX if is_krea2_family(family) else STANDARD_SEED_MAX
+    try:
+        canonical = canonical_workspace_family(family)
+    except ValueError:
+        return STANDARD_SEED_MAX  # Historical behavior for unknown combo values.
+    return KREA2_SEED_MAX if canonical == "krea2" else STANDARD_SEED_MAX

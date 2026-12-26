@@ -6,6 +6,8 @@ import './style.css'
 import './styles/panels.css'
 import './styles/editorPanels.css'
 import './styles/galleryShared.css'
+import './styles/themeSurfaces.css'
+import './styles/connectedBackdrop.css'
 import './styles/iconMotion.css'
 import './styles/iconMotionClaude.css'
 import App from './App.vue'
@@ -13,6 +15,8 @@ import router from './router.js'
 import Icon from './components/Icon.vue'
 import { onBackendEvent } from './bridge.js'
 import { bootTheme } from './theme/applyTheme'
+import { startHubArtPreload } from './theme/hubArtPreload'
+import { launchHubRoute } from './views/launchHubRoute'
 import {
   applyIconAnimationStyle,
   DEFAULT_ICON_ANIMATION_STYLE,
@@ -34,4 +38,8 @@ onBackendEvent('uiPrefsLoaded', (json) => {
 
 // 아이콘은 30개 파일에서 쓰는 원시 요소라 전역으로 등록한다 —
 // 파일마다 import 를 넣으면 아이콘 하나 바꿀 때마다 import 줄부터 손봐야 한다.
-createApp(App).use(router).component('Icon', Icon).mount('#app')
+createApp(App, { launchWorkspace: true }).use(router).component('Icon', Icon).mount('#app')
+
+// 허브 커버(현재 테마)와 허브 화면 청크를 한가할 때 미리 풀어 둔다 — 첫 허브 진입이
+// 등장 애니메이션 도중 디코드·청크 로드로 끊기지 않게(theme/hubArtPreload.ts).
+startHubArtPreload({ warm: [launchHubRoute.component] })

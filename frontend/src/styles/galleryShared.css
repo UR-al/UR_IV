@@ -1,192 +1,399 @@
-/* Gallery · Favorites 공용 스타일.
+/* Gallery · Favorites 공용 스타일 (Studio v5 가독성 · v4 테마 일관성).
  *
- * 두 뷰는 하는 일이 달라 컴포넌트를 합치지 않았지만(Gallery 709줄 / Favorites 492줄,
- * 겹치지 않는 규칙이 각각 28·54개), 카드 그리드·툴바·EXIF 사이드바·큰 보기·컨텍스트
- * 메뉴는 완전히 같은 CSS 를 각자 들고 있었다. 실제로 크기 규격을 맞출 때 같은 수정을
- * 두 파일에 네 번씩 했고, 언젠가 한쪽만 고쳐져 갈라진다.
+ * 두 뷰는 하는 일이 달라 컴포넌트를 합치지 않았지만, 카드 그리드·상단 스튜디오
+ * 툴바·EXIF 사이드바·확대 보기·빈 상태 카드·컨텍스트 메뉴는 같은 규칙을 공유한다.
  *
- * 두 뷰의 루트가 모두 `.gallery-workspace` 이고 오버레이·메뉴도 그 안에 있어서
- * 전역이되 이 아래로만 적용된다 — `.icon-btn` `.control-group` 같은 흔한 이름이
+ * 두 뷰의 루트는 `.gallery-workspace` 이며 body에 띄우는 창은 자체 scoped 스타일을 쓴다.
+ * 전역 규칙은 아래로만 적용된다 — `.icon-btn` `.control-group` 같은 흔한 이름이
  * 다른 화면(에디터 패널 등)에 새지 않는다.
+ *
+ * 모든 색상은 테마 토큰(--bg-*, --text-*, --accent*, --border*, --edge, --rule,
+ * --state-*, --surface-*) 및 color-mix() 만 사용한다.
  */
 
 .gallery-workspace {
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: var(--bg-primary);
+  background: transparent;
   position: relative;
   overflow: hidden;
 }
+
+/* ── 상단 스튜디오 필터·툴바 헤더 ── */
 .gallery-workspace .gallery-toolbar {
-  height: 54px;
+  min-height: 54px;
+  height: auto;
   display: flex;
   align-items: center;
-  /* 오른쪽 여백은 알림 종 자리다 (style.css --notif-gutter) — 썸네일 크기 슬라이더가 종에 닿았다 */
-  padding: 0 var(--notif-gutter) 0 20px;
-  background: var(--bg-secondary);
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  /* 오른쪽 여백은 알림 종 자리 + 여유 간격 (style.css --notif-gutter) — 카운트 배지가 종에 닿지 않게 */
+  padding: 8px calc(var(--notif-gutter) + 12px) 8px 18px;
+  background: color-mix(in srgb, var(--bg-secondary) 90%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border);
+  position: relative;
+  z-index: 12;
+  flex-shrink: 0;
 }
+
+.gallery-workspace .folder-info {
+  min-width: 0;
+  max-width: 440px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--bg-button) 78%, transparent);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.gallery-workspace .folder-info:hover:not(.no-click) {
+  background: var(--bg-button-hover);
+  border-color: var(--edge);
+}
+.gallery-workspace .folder-info:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.gallery-workspace .folder-info .icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--accent);
+  font-size: 15px;
+  flex-shrink: 0;
+}
+/* 경로는 있는 그대로 — 대문자로 밀면 실제와 다른 문자열이 된다 */
+.gallery-workspace .folder-info .path {
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-medium);
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gallery-workspace .folder-info.no-click {
+  cursor: default;
+  background: transparent;
+  border-color: transparent;
+  padding: 0 4px;
+}
+.gallery-workspace .folder-info.no-click .path {
+  font-size: var(--fs-body);
+  font-weight: var(--fw-bold);
+}
+
 .gallery-workspace .control-group {
   display: flex;
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px;
 }
+
 .gallery-workspace .icon-btn {
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: transparent;
-  border: none;
+  background: var(--bg-button);
+  border: 1px solid var(--border);
   color: var(--text-secondary);
-  font-size: 16px;
+  font-size: 15px;
   cursor: pointer;
-  border-radius: var(--radius-base);
+  border-radius: 8px;
+  flex-shrink: 0;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
 }
+.gallery-workspace .icon-btn:hover {
+  background: var(--bg-button-hover);
+  border-color: var(--edge);
+  color: var(--text-primary);
+}
+
+/* 정렬 세그먼트 트레이 (Editor v5 툴바 필 규격) */
 .gallery-workspace .sort-chips {
-  display: flex;
-  gap: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  background: color-mix(in srgb, var(--bg-primary) 55%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 9px;
 }
 .gallery-workspace .mini-chip {
   height: 28px;
   padding: 0 12px;
-  background: var(--bg-button);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
   color: var(--text-secondary);
   font-size: var(--fs-meta);
-  font-weight: var(--fw-bold);
+  font-weight: var(--fw-medium);
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.gallery-workspace .mini-chip:hover {
+  background: var(--bg-button-hover);
+  color: var(--text-primary);
 }
 .gallery-workspace .mini-chip.active {
+  background: var(--accent-dim);
   border-color: var(--accent);
   color: var(--accent);
+  font-weight: var(--fw-bold);
 }
+
 .gallery-workspace .count-badge {
+  height: 26px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-button) 84%, transparent);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--fs-label);
   font-weight: var(--fw-bold);
-  color: var(--text-muted);
-  margin-left: 8px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
+
 .gallery-workspace .search-box {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-right: 12px;
-}
-.gallery-workspace .search-input {
-  width: 180px;
-  height: 30px;
-  padding: 0 12px;
-  background: var(--bg-input);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  color: var(--text-primary);
-  font-size: var(--fs-meta);
-}
-.gallery-workspace .search-input:focus {
-  border-color: var(--accent);
-}
-.gallery-workspace .search-go {
-  height: 30px;
-  padding: 0 14px;
-  background: var(--accent-fill);
-  border: none;
-  border-radius: var(--radius-pill);
-  color: var(--on-accent);
-  font-size: var(--fs-meta);
-  font-weight: var(--fw-bold);
-  cursor: pointer;
-}
-.gallery-workspace .search-go:disabled {
-  opacity: 0.4;
-}
-.gallery-workspace .search-clear {
-  background: none;
-  border: none;
-  color: var(--state-alert-fg);
-  cursor: pointer;
-  font-size: 14px;
-}
-.gallery-workspace .gallery-content {
-  flex: 1;
-  overflow-y: auto;
-  padding: 20px;
-}
-.gallery-workspace .masonry-grid {
-  columns: auto 200px;
-  column-gap: 12px;
-}
-.gallery-workspace .thumb-size-ctl {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 2px 8px;
-  background: rgba(255,255,255,0.04);
-  border: 1px solid rgba(255,255,255,0.1);
-  border-radius: 12px;
+}
+.gallery-workspace .search-input {
+  width: 200px;
+  height: 32px;
+  padding: 0 12px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-primary);
+  font-size: var(--fs-meta);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+.gallery-workspace .search-input::placeholder {
+  color: var(--text-muted);
+}
+.gallery-workspace .search-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-dim);
+  outline: none;
+}
+.gallery-workspace .search-go {
+  height: 32px;
+  padding: 0 14px;
+  background: var(--accent-fill);
+  border: none;
+  border-radius: 8px;
+  color: var(--on-accent);
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-bold);
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background 140ms ease;
+}
+.gallery-workspace .search-go:hover:not(:disabled) {
+  background: var(--accent-fill-hover);
+}
+.gallery-workspace .search-go:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.gallery-workspace .search-clear {
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--state-alert-fg) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--state-alert-fg) 30%, transparent);
+  border-radius: 8px;
+  color: var(--state-alert-fg);
+  cursor: pointer;
+  font-size: 13px;
+  flex-shrink: 0;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+.gallery-workspace .search-clear:hover {
+  background: color-mix(in srgb, var(--state-alert-fg) 18%, transparent);
+  border-color: var(--state-alert-fg);
+}
+
+/* ── 썸네일 크기 슬라이더 ── */
+.gallery-workspace .thumb-size-ctl {
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px;
+  background: color-mix(in srgb, var(--bg-button) 80%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  flex-shrink: 0;
 }
 .gallery-workspace .thumb-icon-small {
   font-size: var(--fs-label);
   color: var(--text-muted);
+  line-height: 1;
 }
 .gallery-workspace .thumb-icon-large {
   font-size: 14px;
-  color: var(--text-muted);
+  color: var(--text-secondary);
+  line-height: 1;
 }
 .gallery-workspace .thumb-slider {
   -webkit-appearance: none;
   appearance: none;
-  width: 90px;
-  height: 4px;
-  background: rgba(255,255,255,0.15);
-  border-radius: 2px;
+  width: 88px;
+  height: 18px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
   outline: none;
   cursor: pointer;
+}
+.gallery-workspace .thumb-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  background: var(--border-strong);
+  border-radius: 999px;
 }
 .gallery-workspace .thumb-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
   background: var(--accent);
+  border: 2px solid var(--bg-card);
   border-radius: 50%;
+  box-shadow: 0 1px 4px color-mix(in srgb, black 28%, transparent);
   cursor: pointer;
-  transition: transform 0.1s;
+  transition: transform 120ms ease;
 }
 .gallery-workspace .thumb-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.3);
+  transform: scale(1.18);
 }
 .gallery-workspace .thumb-size-val {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: var(--fs-label);
-  color: var(--text-muted);
+  color: var(--text-secondary);
   font-weight: var(--fw-bold);
-  min-width: 36px;
+  min-width: 38px;
   text-align: right;
+  white-space: nowrap;
+}
+
+/* ── 본문 스크롤 & 메이슨리 카드 그리드 (하단 80px 확보 → 우하단 대기열 필 회피) ── */
+.gallery-workspace .gallery-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 20px 80px;
+}
+.gallery-workspace .gallery-content.has-batch-bar {
+  padding-bottom: 132px;
+}
+.gallery-workspace .masonry-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--thumb-size, 200px), 100%), 1fr));
+  gap: 14px;
+  align-items: start;
 }
 .gallery-workspace .gallery-card {
-  break-inside: avoid;
-  margin-bottom: 12px;
   border-radius: var(--radius-card);
   overflow: hidden;
-  border: 1px solid var(--border);
+  border: 1px solid var(--surface-glass-border, var(--border-strong));
   position: relative;
   cursor: pointer;
-  transition: var(--transition);
   background: var(--bg-card);
+  box-shadow: var(--surface-card-shadow, 0 4px 14px color-mix(in srgb, black 16%, transparent));
+  transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
 }
 .gallery-workspace .gallery-card:hover {
-  transform: translateY(-4px);
-  border-color: var(--text-muted);
+  transform: translateY(-3px);
+  border-color: var(--accent);
+  box-shadow:
+    0 10px 26px color-mix(in srgb, black 24%, transparent),
+    0 0 0 1px var(--accent-dim);
 }
-/* 카드 안 미디어 — 즐겨찾기에도 영상·오디오가 있어 두 뷰가 같은 규칙을 쓴다(예전엔 Gallery 에만). */
+.gallery-workspace .gallery-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.gallery-workspace .gallery-card.selected {
+  border-color: var(--accent);
+  box-shadow:
+    0 0 0 2px var(--accent),
+    0 10px 26px var(--accent-dim);
+}
+.gallery-workspace .gallery-card.selected:hover {
+  box-shadow:
+    0 0 0 2px var(--accent),
+    0 12px 28px color-mix(in srgb, black 28%, transparent);
+}
+
+/* 좌상단 다중 선택 체크박스 — 호버·포커스·선택 중(1장 이상 선택)에만 노출 */
+.gallery-workspace .card-select-check {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: color-mix(in srgb, black 58%, transparent);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  border: 1.5px solid color-mix(in srgb, white 56%, transparent);
+  color: white;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 4;
+  opacity: 0;
+  transition: opacity 140ms ease, background 140ms ease, border-color 140ms ease, color 140ms ease, transform 120ms ease;
+}
+.gallery-workspace .gallery-card:hover .card-select-check,
+.gallery-workspace .gallery-card:focus-within .card-select-check,
+.gallery-workspace .gallery-card.selected .card-select-check,
+.gallery-workspace .masonry-grid.selection-active .card-select-check {
+  opacity: 1;
+}
+.gallery-workspace .card-select-check:hover {
+  border-color: var(--accent);
+  transform: scale(1.06);
+}
+.gallery-workspace .card-select-check.checked {
+  background: var(--accent-fill);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 2px 8px color-mix(in srgb, black 32%, transparent);
+}
+
+/* 카드 안 미디어 — 즐겨찾기에도 영상·오디오가 있어 두 뷰가 같은 규칙을 쓴다 */
 .gallery-workspace .gallery-card img,
 .gallery-workspace .gallery-card > video {
   width: 100%;
   display: block;
-  transition: var(--transition);
+  transition: filter 160ms ease;
 }
 /* contain 여백(레터박스)은 카드 안의 '파인 면'이라 --bg-primary — 라이트에서도 카드보다 한 단 어둡다 */
 .gallery-workspace .gallery-card > video {
@@ -197,13 +404,12 @@
 }
 .gallery-workspace .gallery-card:hover img,
 .gallery-workspace .gallery-card:hover > video {
-  filter: brightness(0.7);
+  filter: brightness(0.84);
 }
-/* 원래 푸른기 도는 고정 어두운 그라디언트였다 — 테마를 안 타서 라이트에서 이 카드만 검게 남는다.
-   기울기(밝은 면 → 파인 면)만 살려 토큰으로 옮겼다. */
+
 .gallery-workspace .audio-card {
-  min-height: 128px;
-  padding: 20px 12px 14px;
+  min-height: 136px;
+  padding: 20px 14px 14px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -211,185 +417,242 @@
   gap: 10px;
   background: linear-gradient(145deg, var(--bg-card), var(--bg-primary));
 }
-.gallery-workspace .audio-icon { font-size: 34px; color: var(--accent); }
+.gallery-workspace .audio-icon {
+  font-size: 32px;
+  color: var(--accent);
+}
 .gallery-workspace .audio-name {
   width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   text-align: center;
-  font-size: var(--fs-label);
-  color: var(--text-muted);
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-medium);
+  color: var(--text-primary);
 }
-.gallery-workspace .audio-card audio { width: 100%; height: 32px; }
-/* 흰 글자를 그대로 둔다: 배지 바탕이 테마를 안 타는 검정 오버레이라 --text-primary 로 바꾸면 라이트에서 검정 위 검정이 된다 */
+.gallery-workspace .audio-card audio {
+  width: 100%;
+  height: 32px;
+}
+
+/* 배지 바탕은 썸네일 색과 무관하게 읽히는 반투명 암막 — 좌상단 선택 체크박스를 피해 좌하단 배치 */
 .gallery-workspace .media-kind-badge {
   position: absolute;
   left: 8px;
-  top: 8px;
-  padding: 3px 7px;
+  bottom: 8px;
+  padding: 3px 8px;
   border-radius: 999px;
-  background: rgba(0,0,0,0.72);
-  color: #fff;
+  background: color-mix(in srgb, black 72%, transparent);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  border: 1px solid color-mix(in srgb, white 18%, transparent);
+  color: white;
   font-size: var(--fs-label);
   font-weight: var(--fw-bold);
   letter-spacing: 0;
   pointer-events: none;
 }
+
 .gallery-workspace .card-hover-actions {
   position: absolute;
-  top: 10px;
-  right: 10px;
+  top: 8px;
+  right: 8px;
   display: flex;
   gap: 6px;
   opacity: 0;
-  transition: var(--transition);
+  transition: opacity 150ms ease;
 }
-.gallery-workspace .gallery-card:hover .card-hover-actions {
+.gallery-workspace .gallery-card:hover .card-hover-actions,
+.gallery-workspace .gallery-card:focus-within .card-hover-actions {
   opacity: 1;
 }
 .gallery-workspace .tiny-btn {
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: rgba(0,0,0,0.6);
-  border: 1px solid rgba(255,255,255,0.1);
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: color-mix(in srgb, black 68%, transparent);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  border: 1px solid color-mix(in srgb, white 22%, transparent);
   color: white;
   cursor: pointer;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 120ms ease;
 }
 .gallery-workspace .tiny-btn:hover {
-  background: var(--accent);
-  color: black;
+  background: var(--accent-fill);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  transform: scale(1.06);
 }
+.gallery-workspace .tiny-btn.fav-active {
+  background: var(--accent-fill);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+/* ── 우측 슬라이드 EXIF 사이드바 ── */
 .gallery-workspace .exif-sidebar {
   position: absolute;
   top: 0;
   right: 0;
   bottom: 0;
   width: 380px;
+  max-width: calc(100% - 24px);
   background: var(--bg-secondary);
-  border-left: 1px solid var(--border);
-  box-shadow: -20px 0 50px rgba(0,0,0,0.5);
+  border-left: 1px solid var(--border-strong);
+  box-shadow: -14px 0 38px color-mix(in srgb, black 28%, transparent);
   z-index: 100;
   display: flex;
   flex-direction: column;
 }
 .gallery-workspace .exif-content {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
 }
-.gallery-workspace .exif-meta {
-  padding: 24px;
+.gallery-workspace .exif-meta { padding: 0 20px 12px; }
+.gallery-workspace .gallery-card.inspecting:not(.selected) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
-.gallery-workspace .exif-meta h3 {
-  font-size: 12px;
-  letter-spacing: 0;
-  color: var(--text-muted);
-  margin-bottom: 20px;
-}
-.gallery-workspace .meta-row {
-  display: flex;
-  justify-content: space-between;
-  margin-bottom: 12px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--border);
-}
-.gallery-workspace .meta-row span {
-  font-size: var(--fs-label);
-  font-weight: var(--fw-bold);
-  color: var(--text-muted);
-}
+.gallery-workspace .exif-content { overscroll-behavior: contain; overflow-x: hidden; }
+/* 하단 68px 확보 — 우하단 플로팅 대기열 필이 I2I/인페인트 버튼을 가리지 않게 */
 .gallery-workspace .exif-footer {
-  padding: 20px;
-  background: var(--bg-card);
+  margin-top: auto;
+  padding: 16px 20px 68px;
+  background: color-mix(in srgb, var(--bg-card) 92%, transparent);
   border-top: 1px solid var(--border);
 }
 .gallery-workspace .main-apply-btn {
   width: 100%;
-  height: 46px;
+  height: 40px;
   background: var(--accent-fill);
   border: none;
-  border-radius: var(--radius-pill);
+  border-radius: 9px;
   color: var(--on-accent);
   font-weight: var(--fw-bold);
-  font-size: 12px;
+  font-size: var(--fs-body);
   letter-spacing: 0;
+  white-space: nowrap;
   cursor: pointer;
+  transition: background 140ms ease;
 }
+.gallery-workspace .main-apply-btn:hover:not(:disabled) {
+  background: var(--accent-fill-hover);
+}
+
+/* ── 우클릭 컨텍스트 메뉴 ── */
 .gallery-workspace .modern-ctx-menu {
   position: fixed;
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-card) 96%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--border-strong);
+  border-radius: 11px;
   padding: 6px;
-  z-index: 1000;
-  min-width: 200px;
-  box-shadow: 0 12px 32px rgba(0,0,0,0.8);
+  z-index: var(--z-ctx);
+  min-width: 204px;
+  box-shadow: 0 14px 36px color-mix(in srgb, black 32%, transparent);
 }
 .gallery-workspace .ctx-item {
-  padding: 10px 14px;
-  font-size: 11px;
-  font-weight: var(--fw-bold);
-  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 12px;
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-medium);
+  color: var(--text-secondary);
+  white-space: nowrap;
   cursor: pointer;
-  border-radius: 6px;
+  border-radius: 7px;
+  transition: background 120ms ease, color 120ms ease;
 }
 .gallery-workspace .ctx-item:hover {
   background: var(--bg-button-hover);
   color: var(--text-primary);
 }
+.gallery-workspace .ctx-separator {
+  height: 1px;
+  background: var(--rule);
+  margin: 5px 4px;
+}
+
+/* ── 이미지 확대 보기 모달 ── */
 .gallery-workspace .large-view-overlay {
   position: absolute;
   inset: 0;
-  background: rgba(0,0,0,0.85);
-  z-index: 200;
+  background: color-mix(in srgb, black 78%, transparent);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  z-index: var(--z-modal);
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 20px;
 }
 .gallery-workspace .large-view-panel {
-  width: 90%;
-  height: 90%;
-  background: var(--bg-secondary);
+  width: min(94%, 1380px);
+  height: 92%;
+  background: var(--bg-card);
   border-radius: 16px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 24px 60px color-mix(in srgb, black 42%, transparent);
 }
 .gallery-workspace .large-view-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   padding: 10px 16px;
+  background: color-mix(in srgb, var(--bg-secondary) 94%, transparent);
   border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
 }
 .gallery-workspace .large-filename {
-  font-size: 12px;
+  font-size: var(--fs-body);
   font-weight: var(--fw-bold);
   color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
 }
 .gallery-workspace .large-actions {
   display: flex;
-  gap: 4px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+  justify-content: flex-end;
 }
 .gallery-workspace .lv-btn {
-  padding: 5px 12px;
+  height: 30px;
+  padding: 0 11px;
   background: var(--bg-button);
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: 7px;
   color: var(--text-secondary);
-  font-size: var(--fs-label);
+  font-size: var(--fs-meta);
   font-weight: var(--fw-bold);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
   cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
 }
-.gallery-workspace .lv-btn:hover {
-  border-color: var(--text-muted);
+.gallery-workspace .lv-btn:hover:not(:disabled) {
+  background: var(--bg-button-hover);
+  border-color: var(--edge);
   color: var(--text-primary);
 }
 /* 주 버튼: 면은 --accent-fill(글자가 읽히게 민 값), 글자는 --on-accent */
@@ -398,84 +661,307 @@
   color: var(--on-accent);
   border: none;
 }
+.gallery-workspace .lv-btn.accent:hover:not(:disabled) {
+  background: var(--accent-fill-hover);
+  color: var(--on-accent);
+}
 .gallery-workspace .lv-close {
-  background: none;
-  border: none;
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
   color: var(--state-alert-fg);
-  font-size: 18px;
+  font-size: 16px;
   cursor: pointer;
-  padding: 0 8px;
+  flex-shrink: 0;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+.gallery-workspace .lv-close:hover {
+  background: color-mix(in srgb, var(--state-alert-fg) 14%, transparent);
+  border-color: var(--state-alert-fg);
 }
 .gallery-workspace .large-view-body {
   flex: 1;
+  min-height: 0;
   display: flex;
   overflow: hidden;
 }
 .gallery-workspace .large-img-area {
   flex: 1;
+  min-width: 0;
+  min-height: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   background: var(--bg-primary);
   overflow: hidden;
-  padding: 16px;
+  padding: 20px;
 }
 .gallery-workspace .large-exif {
-  width: 340px;
+  width: 390px;
+  max-width: 42vw;
   overflow-y: auto;
-  padding: 16px;
+  padding: 18px 20px 72px;
+  background: var(--bg-secondary);
   border-left: 1px solid var(--border);
-}
-.gallery-workspace .code-box.params {
-  color: var(--state-info-fg);
-  font-size: var(--fs-label);
-}
-.gallery-workspace .click-hint {
-  position: absolute;
-  bottom: 8px;
-  left: 50%;
-  transform: translateX(-50%);
-  font-size: var(--fs-label);
-  color: var(--text-muted);
-  background: rgba(0,0,0,0.6);
-  padding: 2px 8px;
-  border-radius: 4px;
-  opacity: 0;
-  transition: 0.2s;
-}
-.gallery-workspace .exif-preview:hover .click-hint {
-  opacity: 1;
-}
-.gallery-workspace .mt-8 {
-  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 .gallery-workspace .load-more-info {
+  margin: 14px auto 0;
+  width: fit-content;
+  padding: 7px 16px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-card) 84%, transparent);
+  border: 1px solid var(--border);
   text-align: center;
-  padding: 8px;
   font-size: var(--fs-label);
-  color: var(--text-muted);
-}
-.gallery-workspace .fade-enter-active, .gallery-workspace .fade-leave-active {
-  transition: opacity 0.2s;
-}
-.gallery-workspace .fade-enter-from, .gallery-workspace .fade-leave-to {
-  opacity: 0;
-}
-.gallery-workspace .slide-enter-active, .gallery-workspace .slide-leave-active {
-  transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-}
-.gallery-workspace .slide-enter-from, .gallery-workspace .slide-leave-to {
-  transform: translateX(100%);
+  font-weight: var(--fw-medium);
+  color: var(--text-secondary);
 }
 
-/* Gallery 템플릿도 쓰는데 Favorites 에만 있던 규칙들.
- * Gallery 의 빈 화면은 그래서 가운데 정렬도 여백도 없이 왼쪽 위에 붙어 있었다. */
-.gallery-workspace .ctx-separator { height: 1px; background: var(--rule); margin: 4px 0; }
-.gallery-workspace .empty-placeholder { text-align: center; padding: 80px 20px; color: var(--text-muted); }
-.gallery-workspace .empty-placeholder .icon { font-size: 48px; }
-.gallery-workspace .empty-placeholder h2 { font-size: 16px; letter-spacing: 0; margin: 12px 0 6px; color: var(--text-secondary); }
-.gallery-workspace .empty-placeholder p { font-size: 12px; }
-.gallery-workspace .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+/* ── 빈 상태 · 로딩 프로스트 스튜디오 카드 (Editor v5 드롭 카드 규격) ── */
+.gallery-workspace .empty-placeholder {
+  position: relative;
+  isolation: isolate;
+  max-width: 460px;
+  margin: 56px auto;
+  padding: 36px 32px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--bg-card) 86%, transparent);
+  border: 1px solid var(--border-strong);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: var(--surface-card-shadow, 0 18px 44px color-mix(in srgb, black 22%, transparent));
+  text-align: center;
+  color: var(--text-secondary);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.gallery-workspace .empty-placeholder .icon {
+  width: 60px;
+  height: 60px;
+  border-radius: 15px;
+  background: var(--accent-dim);
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  color: var(--accent);
+  font-size: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 6px;
+}
+.gallery-workspace .empty-placeholder h2 {
+  font-size: 18px;
+  font-weight: var(--fw-bold);
+  letter-spacing: 0;
+  margin: 0;
+  color: var(--text-primary);
+}
+.gallery-workspace .empty-placeholder p {
+  font-size: var(--fs-body);
+  line-height: 1.55;
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+/* ── 유틸 & 트랜지션 ── */
+.gallery-workspace .fade-enter-active,
+.gallery-workspace .fade-leave-active {
+  transition: opacity 180ms ease;
+}
+.gallery-workspace .fade-enter-from,
+.gallery-workspace .fade-leave-to {
+  opacity: 0;
+}
+.gallery-workspace .slide-enter-active,
+.gallery-workspace .slide-leave-active {
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.gallery-workspace .slide-enter-from,
+.gallery-workspace .slide-leave-to {
+  transform: translateX(100%);
+}
+.gallery-workspace .mt-8 { margin-top: 8px; }
 .gallery-workspace .mt-12 { margin-top: 12px; }
-.gallery-workspace .sep { width: 1px; height: 20px; background: var(--border); }
-.gallery-workspace .spacer { flex: 1; }
+.gallery-workspace .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.gallery-workspace .sep { width: 1px; height: 20px; background: var(--rule); flex-shrink: 0; }
+.gallery-workspace .spacer { flex: 1; min-width: 12px; }
+
+/* ── 플로팅 프로스트 일괄 작업 바 (우하단 대기열 필과 충분한 간격 확보) ── */
+.gallery-workspace .batch-action-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  z-index: 90;
+  width: max-content;
+  max-width: calc(100% - 280px);
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  justify-content: center;
+  gap: 5px;
+  padding: 7px 10px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--bg-card) 92%, transparent);
+  border: 1px solid var(--border-strong);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow:
+    0 14px 36px color-mix(in srgb, black 32%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+@media (max-width: 1180px) {
+  .gallery-workspace .batch-action-bar {
+    bottom: 68px;
+    max-width: calc(100% - 32px);
+    flex-wrap: wrap;
+  }
+}
+
+.gallery-workspace:has(.exif-sidebar) .batch-action-bar {
+  left: calc(50% - 190px);
+  max-width: calc(100% - 406px);
+  flex-wrap: wrap;
+  bottom: 18px;
+}
+.gallery-workspace .lv-btn.fav-active { color: var(--accent); border-color: var(--accent); }
+/* EXIF 저장 응답이 동시에 두 개 와도 닫기와 저장 버튼을 가리지 않는다. */
+body:has(.gallery-workspace .large-view-overlay) .toast-container { top: auto; bottom: 64px; }
+/* 작은 창에서는 내비게이션을 포함한 화면 너비 안에서만 겹쳐 뜬다. 격자의 열 수는 그대로 둔다. */
+@media (max-width: 760px) {
+  :root[data-surface] .main-workspace:has(.gallery-workspace :is(.exif-sidebar, .large-view-overlay)) { z-index: 110; }
+  .gallery-workspace .exif-sidebar { position: fixed; bottom: 28px; }
+  .gallery-workspace .large-view-overlay { position: fixed; bottom: 28px; }
+}
+@media (hover: none) {
+  .gallery-workspace .card-hover-actions { opacity: 1; }
+  .gallery-workspace .gallery-card:hover { transform: none; }
+  .gallery-workspace .gallery-card:hover img { filter: none; }
+}
+@media (hover: hover) {
+  .gallery-workspace .gallery-card:not(:hover):not(:focus-within) .card-hover-actions { pointer-events: none; }
+}
+@media (max-width: 900px) {
+  .gallery-workspace .large-view-overlay { padding: 8px; }
+  .gallery-workspace .large-view-panel { width: 100%; }
+  .gallery-workspace .large-view-header { flex-wrap: wrap; gap: 6px; padding: 8px 12px; }
+  .gallery-workspace .large-actions { margin-left: auto; }
+}
+@media (max-width: 710px) {
+  .gallery-workspace .large-view-body { flex-direction: column; }
+  .gallery-workspace .large-exif {
+    width: 100%; max-width: 100%; max-height: 49%; padding: 12px 16px 54px;
+    border-left: none; border-top: 1px solid var(--border);
+  }
+  .gallery-workspace:has(.exif-sidebar) .batch-action-bar { left: 50%; max-width: calc(100% - 16px); bottom: 64px; }
+}
+@media (max-height: 550px) {
+  .gallery-workspace .exif-footer { padding: 9px 12px 52px; }
+  .gallery-workspace .exif-sidebar .main-apply-btn { height: 33px; }
+}
+@media (max-height: 410px) {
+  .gallery-workspace .exif-footer { display: flex; gap: 5px; }
+  .gallery-workspace .exif-footer .grid-2 { margin: 0; width: 58%; }
+  .gallery-workspace .exif-sidebar .main-apply-btn { width: 42%; height: 36px; }
+  .gallery-workspace .exif-sidebar .mini-action .icon { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gallery-workspace .gallery-card:hover { transform: none; }
+  .gallery-workspace .slide-enter-active, .gallery-workspace .slide-leave-active,
+  .gallery-workspace .fade-enter-active, .gallery-workspace .fade-leave-active { transition: none; }
+}
+.gallery-workspace .batch-count-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--accent-dim);
+  border: 1px solid color-mix(in srgb, var(--accent) 44%, transparent);
+  color: var(--accent);
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-bold);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.gallery-workspace .batch-sep {
+  width: 1px;
+  height: 20px;
+  background: var(--rule);
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+
+.gallery-workspace .batch-btn {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--bg-button);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-bold);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 120ms ease;
+}
+
+.gallery-workspace .batch-btn:hover:not(:disabled) {
+  background: var(--bg-button-hover);
+  border-color: var(--edge);
+  color: var(--text-primary);
+}
+
+.gallery-workspace .batch-btn:disabled {
+  cursor: not-allowed;
+}
+
+.gallery-workspace .batch-btn.compare-ready {
+  background: var(--accent-fill);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.gallery-workspace .batch-btn.compare-ready:hover:not(:disabled) {
+  background: var(--accent-fill-hover);
+  border-color: var(--accent-hover);
+  color: var(--on-accent);
+}
+
+.gallery-workspace .batch-btn.danger {
+  color: var(--state-alert-fg);
+  border-color: color-mix(in srgb, var(--state-alert-fg) 36%, var(--border));
+}
+
+.gallery-workspace .batch-btn.danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--state-alert-fg) 14%, var(--bg-button));
+  border-color: var(--state-alert-fg);
+  color: var(--state-alert-fg);
+}
+
+.gallery-workspace .batch-bar-enter-active,
+.gallery-workspace .batch-bar-leave-active {
+  transition: opacity 160ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.gallery-workspace .batch-bar-enter-from,
+.gallery-workspace .batch-bar-leave-to {
+  opacity: 0;
+  transform: translate(-50%, 14px);
+}

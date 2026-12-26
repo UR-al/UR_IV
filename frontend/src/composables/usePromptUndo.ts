@@ -1,4 +1,4 @@
-import { nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, toRaw, watch } from 'vue'
 import { PROMPT_UNDO_KEYS } from '../utils/promptUndoKeys'
 
 /**
@@ -16,6 +16,9 @@ import { PROMPT_UNDO_KEYS } from '../utils/promptUndoKeys'
 export type PromptSnapshot = Record<string, string>
 
 export interface PromptUndoOptions {
+  /** UI-only metadata is never serialized to the widget bridge. */
+  remember?: (snap:PromptSnapshot) => void
+  write?: (changes: PromptSnapshot) => void
   /** 추적 키 — 기본 PROMPT_UNDO_KEYS */
   keys?: readonly string[]
   /** 스택 최대 길이 */
@@ -50,7 +53,8 @@ export function usePromptUndo(widgets: Record<string, any>, options: PromptUndoO
   function push() {
     const cur = snapshot()
     const last = undoStack.value[undoStack.value.length - 1]
-    if (last && same(last, cur)) return
+    if (last && same(last, cur)) { options.remember?.(toRaw(last)); return }
+    options.remember?.(cur)
     undoStack.value.push(cur)
     if (undoStack.value.length > max) undoStack.value.shift()
     redoStack.value = []
@@ -65,13 +69,16 @@ export function usePromptUndo(widgets: Record<string, any>, options: PromptUndoO
   /** 초기값이 들어온 지금 상태를 Undo 의 출발점으로 — 그 전(빈 칸)으로는 되돌아가지 않는다 */
   function resetBaseline() {
     cancelPending()
-    undoStack.value = [snapshot()]
+    const initial=snapshot()
+    options.remember?.(initial)
+    undoStack.value = [initial]
     redoStack.value = []
   }
 
   function apply(snap: PromptSnapshot) {
     applying = true
-    for (const k of keys) {
+    if (options.write) options.write(toRaw(snap))
+    else for (const k of keys) {
       if (widgets[k] !== snap[k]) widgets[k] = snap[k]
     }
     nextTick(() => { applying = false })
@@ -107,5 +114,7 @@ export function usePromptUndo(widgets: Record<string, any>, options: PromptUndoO
     }
   }
 
-  return { undoStack, redoStack, commit, resetBaseline, undo, redo, dispose }
+  const canUndo = computed(() => undoStack.value.length > 1 ||
+    (undoStack.value.length === 1 && !same(undoStack.value[0],snapshot())))
+  return { undoStack, redoStack, canUndo, commit, resetBaseline, undo, redo, dispose }
 }

@@ -9,6 +9,7 @@
  * 응답이 오지 않으면(웹 파사드 오류 등) answerTimeoutMs 뒤 결정된 것으로 보고 백업을 재개한다.
  */
 import { ref, watch } from 'vue'
+import { PROMPT_UNDO_KEYS } from '../utils/promptUndoKeys'
 import {
   buildSessionBackup,
   parseSessionBackup,
@@ -17,6 +18,7 @@ import {
 } from '../utils/sessionBackup'
 
 export interface SessionRestoreDeps {
+  writePrompt?: (edits:Record<string,string>)=>void
   storeWidgets: Record<string, any>
   /** 지금 라우트 이름(탭) */
   currentTab: () => unknown
@@ -41,6 +43,7 @@ export function useSessionRestore(deps: SessionRestoreDeps) {
 
   function currentPrompts() {
     return {
+      editor: deps.writePrompt ? Object.fromEntries(PROMPT_UNDO_KEYS.map(k => [k,String(storeWidgets[k] ?? '')])) : undefined,
       prompt: storeWidgets.main_prompt_text || '',
       negative: storeWidgets.neg_prompt_text || '',
     }
@@ -90,8 +93,13 @@ export function useSessionRestore(deps: SessionRestoreDeps) {
   function applySessionRestore() {
     const d = sessionRestore.value
     if (!d) return
-    if (typeof d.prompt === 'string' && d.prompt) storeWidgets.main_prompt_text = d.prompt
-    if (typeof d.negative === 'string') storeWidgets.neg_prompt_text = d.negative
+    const editor = d.editor
+    if (deps.writePrompt && editor && PROMPT_UNDO_KEYS.every(k => typeof editor[k]==='string')) {
+      deps.writePrompt(Object.fromEntries(PROMPT_UNDO_KEYS.map(k => [k,editor[k]])))
+    } else {
+      if (typeof d.prompt === 'string' && d.prompt) storeWidgets.main_prompt_text = d.prompt
+      if (typeof d.negative === 'string') storeWidgets.neg_prompt_text = d.negative
+    }
     if (typeof d.tab === 'string' && d.tab) {
       try { goToTab(d.tab) } catch { /* 없는 탭 — 프롬프트만 복원 */ }
     }
@@ -110,7 +118,7 @@ export function useSessionRestore(deps: SessionRestoreDeps) {
   /** App.vue onMounted 에서 한 번 — 복구 확인 예약 + 편집 감시 + 주기 백업. */
   function startSessionBackup() {
     setTimeout(() => { void check() }, checkDelayMs)
-    watch(() => [storeWidgets.main_prompt_text, storeWidgets.neg_prompt_text, currentTab()], scheduleSave)
+    watch(() => [...PROMPT_UNDO_KEYS.map(k=>storeWidgets[k]),currentTab()], scheduleSave)
     setInterval(saveNow, periodicMs)   // root 는 언마운트되지 않는다
   }
 

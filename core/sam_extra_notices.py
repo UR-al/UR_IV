@@ -54,8 +54,8 @@ INFOTEXT_SPARSE_GUESS_KEY). ``tests/test_sam_extra_notices.py`` 가 설치된 �
 소스에 이 키들이 그대로 있는지 AST 로 본다.
 
 버전에 따라 뜻이 다른 판단(CFG 1 가드, PAG OOM 폴백은 v0.30 부터 — v0.21.2 PAG 빌드는 인자 57개)은 기능
-스냅샷(``SamExtraCapabilities.anima_guidance_argc``)으로 고른다. 스냅샷이 없으면(확인 전·ComfyUI) 지금 설치된
-확장(v0.30) 기준으로 판단하고 경고 로그를 한 번 남긴다. 페이로드 빌더에서 새 HTTP 요청은 하지 않는다.
+스냅샷(``SamExtraCapabilities.anima_guidance_argc``)으로 고른다. Forge 스냅샷을 아직 모르면 설치된 확장(v0.30)
+기준으로 판단하고 경고를 한 번 남긴다. ComfyUI의 해당 없음 상태에서는 경고를 생략한다.
 """
 from __future__ import annotations
 
@@ -245,6 +245,13 @@ NOTICE_MIN_TTL_S = {
 # Forge 를 다시 켜면 인자 2개 스냅샷이 남는다(ADetailer·SAM3 패스는 결과로 확인할 수 없다 — _xsamp_result_notices).
 REFRESH_CAPABILITIES_CODES = frozenset({CODE_PROPAGATION_RETRIED, CODE_APP_BLOCK_RETRIED, CODE_BLOCK_RETRIED,
                                         CODE_FORGE_OPTION_REJECTED, CODE_EXTRA_SAMPLERS_WINDOW_UNSUPPORTED})
+
+# ComfyUI 카드와 컴파일러·노드 리포트가 실제로 생성하는 알림. Forge 작업의 지연된 결과도 같은 UI 경로에 도착한다.
+COMFY_NOTICE_CODES = frozenset({
+    CODE_ANIMA38_COMFY_V1, CODE_DORA_COMFY_STOCK, CODE_XSCHED_INVALID_TEXT,
+    CODE_DEGRID_COMFY_UNAVAILABLE, CODE_DEGRID_ERROR, CODE_SPEED_SKIPPED, CODE_SPEED_INVALID,
+    CODE_EXTRA_SAMPLERS_SUBSTEPS_SKIPPED,
+})
 
 # ── alwayson 제목 → 사람이 읽는 이름 ─────────────────────────────────────────
 _TITLE_DORA = dora_infer_mode.SCRIPT_NAME
@@ -628,6 +635,10 @@ def _pag_argc(capabilities: Any) -> Optional[int]:
 def _pag_old_build(capabilities: Any, *, reason: str) -> bool:
     """PAG 가 v0.21.2 계열(57개)인가. 스냅샷이 없으면 지금 설치된 확장(v0.30) 기준 — 경고 로그 한 번."""
     global _ASSUMED_LOGGED
+    from core.sam_extra_capabilities import STATUS_NOT_APPLICABLE
+
+    if getattr(capabilities, "status", None) == STATUS_NOT_APPLICABLE:
+        return False
     argc = _pag_argc(capabilities)
     if argc is None:
         if not _ASSUMED_LOGGED:
@@ -1882,8 +1893,7 @@ def dora_app_default_notice(summary: str) -> Notice:
 # ── Anima 3.8B 알림 (P9) ────────────────────────────────────────────────────────
 def anima38_app_default_notice() -> Notice:
     """옛 설정 파일에 Anima38 키가 없어 앱 기본값(사용자 Forge ui-config txt2img — 부정 커넥터 켬)으로 시작한다(정보, 첫
-    로드 한 번). v1 어댑터는 끔(사용자 결정 D1=B)이라 비 번들 Anima 결과는 그대로다. ComfyUI 컴파일러도 같은 블록을
-    읽으므로 백엔드와 무관한 문구다."""
+    로드 한 번). v1 어댑터는 끔(사용자 결정 D1=B)이라 비 번들 Anima 결과는 그대로다. Forge 에서 표시한다."""
     return Notice(
         CODE_ANIMA38_APP_DEFAULT, LEVEL_INFO,
         "Anima 3.8B v2 번들 모델로 생성할 때 Forge 설정과 같게 부정 프롬프트도 Qwen3.5 커넥터로 인코딩합니다(T2I·보조 "
