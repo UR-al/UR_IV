@@ -15,7 +15,8 @@ from .studio_adherence import CROSS_ATTN_OFF
 from .studio_camera import camera_infotext, camera_runs
 from .studio_routed import routed_infotext, routed_plan
 from .studio_choices import unet_family
-from .studio_state import (MOSS_SKIP_LAYER, effective_attention, effective_cross_attn, effective_layer_skip, effective_negative,
+from .studio_moss_slg import moss_slg_infotext, normalize_moss_slg
+from .studio_state import (effective_attention, effective_cross_attn, effective_layer_skip, effective_negative,
                            effective_prompt, generation_size, lora_split_steps, size_grid)
 from .studio_upscale import hires_size
 
@@ -205,8 +206,8 @@ def _inpaint_params(i2i: dict) -> dict[str, str]:
     return params
 
 
-# The studio's own keys (pack 1.17.0, 1.20.0); not Forge's. ``studio_infotext_read`` reads the LoRA and MOSS ones back.
-MOSS_LAYER_SKIP_KEY = "MOSS layer skip"  # the block the uncond pass skipped; written for a MOSS image with it on
+# The studio's own keys (pack 1.17.0); not Forge's. ``studio_infotext_read`` reads the LoRA ones back. MOSS's layer skip
+# has its keys in ``studio_moss_slg``.
 LORA_BASE_KEY = "LoRA base first"
 LORA_CROSS_ATTN_KEY = "LoRA cross-attn"
 CFG_SCHEDULE_KEY = "CFG schedule"
@@ -270,7 +271,7 @@ def build_infotext(state: dict, *, seed: int, extra: dict[str, str] | None = Non
     if effective_attention(state) != "launch":
         params["Attention"] = effective_attention(state)
     if effective_layer_skip(state):
-        params[MOSS_LAYER_SKIP_KEY] = str(MOSS_SKIP_LAYER)
+        params.update(moss_slg_infotext(normalize_moss_slg(state.get("moss_slg"))))
     params.update(_adherence_params(state))
     if camera_runs(state.get("camera"), state.get("unet") or ""):
         params[CAMERA_KEY] = camera_infotext(state["camera"])

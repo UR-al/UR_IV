@@ -104,7 +104,7 @@ class MossStreamTests(unittest.TestCase):
     def test_the_stream_and_the_layer_skip_are_optional_switches_after_the_model(self):
         spec = nodes.AIStudioMossStream.INPUT_TYPES()
         self.assertEqual(list(spec["required"]), ["model"])  # a workflow saved before 1.20.0 has this socket alone
-        self.assertEqual(list(spec["optional"]), ["stream", "layer_skip"])
+        self.assertEqual(list(spec["optional"])[:2], ["stream", "layer_skip"])
         self.assertEqual((spec["optional"]["stream"][0], spec["optional"]["stream"][1]["default"]), ("BOOLEAN", True))
         self.assertEqual((spec["optional"]["layer_skip"][0], spec["optional"]["layer_skip"][1]["default"]), ("BOOLEAN", False))
 
@@ -141,17 +141,24 @@ class FakeMossModel:
     """A MODEL as far as the MOSS node reads it: the inner model's class name, ``model_options``, ComfyUI's
     copy-on-write ``set_model_patch_replace`` and its wrappers by type and key."""
 
-    def __init__(self, kind="MOSSImage", options=None):
+    def __init__(self, kind="MOSSImage", options=None, blocks=None):
         self.model = type(kind, (), {})()
+        if blocks is not None:
+            self.model.diffusion_model = mock.Mock(layers=[None] * blocks)
         self.model_options = options if options is not None else {"transformer_options": {}}
         self.wrappers = {}
+        self.post_cfg = []
 
     def clone(self):
         clone = FakeMossModel.__new__(FakeMossModel)
         clone.model = self.model
         clone.model_options = dict(self.model_options)
         clone.wrappers = {kind: {key: list(items) for key, items in keys.items()} for kind, keys in self.wrappers.items()}
+        clone.post_cfg = list(self.post_cfg)
         return clone
+
+    def set_model_sampler_post_cfg_function(self, function):
+        self.post_cfg.append(function)
 
     def add_wrapper_with_key(self, kind, key, wrapper):
         self.wrappers.setdefault(kind, {}).setdefault(key, []).append(wrapper)

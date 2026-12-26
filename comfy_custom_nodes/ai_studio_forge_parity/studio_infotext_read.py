@@ -12,8 +12,9 @@ import re
 
 from .studio_adherence import CROSS_ATTN_MODES, CROSS_ATTN_OFF, LORA_BASE_MAX
 from .studio_choices import unet_family
-from .studio_infotext import (LATENT_LABELS, LORA_BASE_KEY, LORA_CROSS_ATTN_KEY, MOSS_LAYER_SKIP_KEY, SAMPLER_LABELS,
+from .studio_infotext import (LATENT_LABELS, LORA_BASE_KEY, LORA_CROSS_ATTN_KEY, SAMPLER_LABELS,
                               SCHEDULER_LABELS)
+from .studio_moss_slg import read_moss_slg
 from .studio_state import ATTENTION_MODES, INPAINT_FILLS, NEGATIVE_SWITCH, single_prompt
 
 _PARAM = re.compile(r'\s*([^,:"]+?):\s*("(?:\\.|[^\\"])*"|[^,]*)(?:,|$)')
@@ -142,7 +143,7 @@ def parse_infotext(text) -> dict | None:
     settings["routed"] = {"on": False}
     # So does MOSS's layer skip; on another family the panel's switch means nothing and stays.
     if unet_family(params.get("Model", "")) == "moss":
-        settings["moss_layer_skip"] = MOSS_LAYER_SKIP_KEY in params
+        settings.update(read_moss_slg(params))
 
     hires = any(key.startswith("Hires ") for key in params)
     settings["hires"] = _hires(params) if hires else {"on": False}

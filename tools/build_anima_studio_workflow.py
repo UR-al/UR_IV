@@ -40,6 +40,7 @@ if str(ROOT) not in sys.path:
 
 from comfy_custom_nodes.ai_studio_forge_parity import NODE_CLASS_MAPPINGS  # noqa: E402
 from comfy_custom_nodes.ai_studio_forge_parity.studio_adherence import CROSS_ATTN_OFF  # noqa: E402
+from comfy_custom_nodes.ai_studio_forge_parity.studio_moss_slg import layers_text  # noqa: E402
 from comfy_custom_nodes.ai_studio_forge_parity.studio_state import effective_prompt, normalize_state  # noqa: E402
 
 PACK = ROOT / "comfy_custom_nodes" / "ai_studio_forge_parity"
@@ -430,13 +431,16 @@ def role_values(state: dict) -> dict[str, dict]:
     encode = {"steps": state["steps"], "forge_syntax": forge["master"] and forge["prompt_syntax"]}
     save = {"studio_state": json.dumps(state)}
     select = {"select": 0}  # the default state's unet is not a 3.8B file
+    slg = state["moss_slg"]
     return {
         "family_switch_model": select,
         "family_switch_pos": select,
         "family_switch_neg": select,
         "inpaint_switch": select,
         "attention": {"mode": state["attention"]},
-        "moss_stream": {"stream": state["moss_stream"], "layer_skip": state["moss_layer_skip"]},
+        "moss_stream": {"stream": state["moss_stream"], "layer_skip": state["moss_layer_skip"],
+                        "skip_layers": layers_text(slg["layers"]), "slg_mode": slg["mode"], "slg_scale": slg["scale"],
+                        "slg_start": slg["start"], "slg_end": slg["end"]},
         "shift": {"shift": state["shift"]},
         "lora_stack": {"positive": effective_prompt(state), "negative": state["negative"]},
         "lora_ctl": {"base_percent": state["lora_base"], "cross_attn": state["lora_cross_attn"]},

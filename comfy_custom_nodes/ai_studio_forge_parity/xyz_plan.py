@@ -44,6 +44,7 @@ from .studio_lora_tags import collapse_duplicates, parse_lora_tags, resolve_lora
 from .studio_camera import without_camera
 from .studio_routed import without_routed
 from .studio_choices import unet_family
+from .studio_moss_slg import slg_mode, write_skip_column
 from .studio_state import (ATTENTION_MODES, EXT_SCHEMA, NEGATIVE_SWITCH, effective_mix_block, effective_mix_group,
                            effective_mix_steps, effective_mix_weight, effective_negative, effective_prompt, generation_size,
                            inpaint_by_detailer, normalize_state, single_prompt, without_pair_words)
@@ -57,6 +58,7 @@ SEED_RANGE = 4294967294  # random seeds are drawn from [0, SEED_RANGE)
 MAX_GRID_MP = 100
 MIXED_FAMILIES = "모델 계열이 다르면 한 격자에 섞을 수 없음 (2.9B·base / 3.8B / MOSS / Krea2)"
 SCRIPT_NAME = "X/Y/Z plot"
+_MOSS_SKIP_AXIS_IDS = frozenset({"moss_skip", "moss_skip_mode", "moss_slg_scale"})
 
 
 @dataclass
@@ -187,6 +189,15 @@ def _check_ext_family(base: dict, axes: list[_Axis], families: dict) -> None:
         key = ext_key(axis.spec)
         if key and family not in runs_on[key]:
             raise _PlanError(f"{axis.spec.label}: 이 모델 계열에서는 못 씀")
+
+
+def _check_moss_skip(base: dict, axes: list[_Axis], families: dict) -> None:
+    """MOSS's skip-layer axes on another family would draw the same picture in every column."""
+    unet = base["unet"]
+    family = _model_family(families.get(unet) or unet_family(unet)) if unet else "anima"
+    for axis in axes:
+        if axis.spec.id in _MOSS_SKIP_AXIS_IDS and family != "moss":
+            raise _PlanError(f"{axis.spec.label}: 이 모델 계열에서는 못 씀 (MOSS 전용)")
 
 
 def _check_adherence(base: dict, axes: list[_Axis], families: dict) -> None:
@@ -362,6 +373,10 @@ def _apply(state: dict, axis: _Axis, value, search) -> None:
     elif spec.id == "attention":
         state["attention"] = value
         state["forge_like"]["attention"] = False  # the same
+    elif spec.id == "moss_skip":
+        write_skip_column(state, value)
+    elif spec.id == "moss_skip_mode":
+        state["moss_slg"]["mode"] = slg_mode(value)
     else:
         paths = spec.field.split(",")
         if spec.kind == "size" and state["tab"] == "i2i":
@@ -603,6 +618,7 @@ def plan_xyz(state: dict, axes: list, options: dict, *, rng: random.Random, fami
         resolved = _resolve(parsed, families or {})
         _check_panel_family(base, parsed, resolved, families or {})
         _check_ext_family(base, parsed, families or {})
+        _check_moss_skip(base, parsed, families or {})
         _check_adherence(base, parsed, families or {})
         width, height = generation_size(base)
         grid_mp = round(nx * ny * nz * width * height / 1e6)

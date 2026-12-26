@@ -9,9 +9,10 @@ import { renderLoraMix } from "./lora_mix_view.js";
 import { createAutocomplete } from "./studio_autocomplete.js";
 import { addSession, listedStem, replaceRow, rowFace } from "./lora_rows.js";
 import { hiresCard, hiresSizeText, postCard } from "./post_view.js";
+import { mossSlgRows } from "./moss_slg_view.js";
 import { labelMark } from "./preset_logic.js";
 import { FAMILY_LABELS } from "./studio_ext.js";
-import { BOX_LABELS, BOX_SWITCHES, CROSS_ATTN_MODES, DORA_MODES, INPAINT_FILLS, LORA_BASE_MAX, MOSS_SKIP_LAYER, PROMPT_SWITCHES, defaultModel, fileStem, inpaintByDetailer, familyHasNegpip, imageSize, modelFamily, negpipKey, pickCheckpoint, sizeStep, withDefaults } from "./studio_logic.js";
+import { BOX_LABELS, BOX_SWITCHES, CROSS_ATTN_MODES, DORA_MODES, INPAINT_FILLS, LORA_BASE_MAX, PROMPT_SWITCHES, defaultModel, fileStem, inpaintByDetailer, familyHasNegpip, imageSize, modelFamily, negpipKey, pickCheckpoint, sizeStep, withDefaults } from "./studio_logic.js";
 import { pulledState } from "./studio_settings.js";
 import { autoGrow, card, guardCanvasKeys, h, numberBox, optionItems, pill, row, select } from "./studio_dom.js";
 
@@ -26,10 +27,6 @@ const NEGPIP_TITLE = { anima: "음수 가중치 (단어:-1.0)", moss: "음수 �
 const STREAM_MISSING = "불가: ComfyUI-MOSS-Toolkit 노드 팩(MOSSStreamFP32)이 설치돼 있지 않음";
 const STREAM_OLD_GRAPH = "불가: 이 워크플로에는 fp32 노드가 없음. AI Studio Anima.json 을 새로 여세요";
 const SKIP_OLD_GRAPH = "불가: 이 워크플로에는 MOSS 노드가 없음. AI Studio Anima.json 을 새로 여세요";
-const SKIP_LABEL = `스킵 ${MOSS_SKIP_LAYER}`;
-const SKIP_TITLE =
-  `MOSS 공식 샘플링: 네거티브(uncond) 패스에서 ${MOSS_SKIP_LAYER}번 블록을 건너뜀 (전 구간, 모든 패스). ` +
-  "끄면 1.19 까지의 그림. CFG 1 에서는 네거티브를 안 돌려서 차이 없음";
 // The 스텝 row's switches of the two fixed boxes: [box, pill text, tooltip]; off, the box keeps its text. The same two flags
 // as those boxes' switches on the prompt card: either one moves both.
 const STEP_BOX_SWITCHES = [
@@ -145,6 +142,11 @@ export class PanelView {
   /** Why MOSS's layer skip cannot run here ("" = it can): this graph predates the MOSS node. It needs no other pack. */
   layerSkipBlock() {
     return this.ctx.hasRole && !this.ctx.hasRole("moss_stream") ? SKIP_OLD_GRAPH : "";
+  }
+
+  /** What the layer skip's row (moss_slg_view.js) works with: why they are greyed, and the write (drawn again unless told not to). */
+  layerSkipControl() {
+    return { blocked: this.layerSkipBlock(), set: (write, rerender = true) => this.set(write, rerender) };
   }
 
   growPrompts() {
@@ -423,6 +425,7 @@ export class PanelView {
           disabled: Boolean(stream),
         }))
         : null,
+      this.family === "moss" ? mossSlgRows(s, this.layerSkipControl()) : null,
       this.forgeOpen ? this.forgeItems(s) : null,
       row("샘플러", pick("samplers", "sampler")),
       row("스케줄러", pick("schedulers", "scheduler")),
@@ -435,16 +438,12 @@ export class PanelView {
     ]);
   }
 
-  /** The 스텝 row's switches, right before the steps box: MOSS's layer skip (MOSS only), then the two fixed prompt boxes. */
+  /** The 스텝 row's switches, right before the steps box: the two fixed prompt boxes. */
   stepSwitches(s) {
     const flip = (key) => () => this.set((st) => { st[key] = st[key] === false; }, true);
-    const blocked = this.layerSkipBlock();
-    const skip = this.family === "moss"
-      ? pill(s.moss_layer_skip !== false && !blocked, flip("moss_layer_skip"), { on: SKIP_LABEL, off: SKIP_LABEL, title: blocked || SKIP_TITLE, disabled: Boolean(blocked), focusKey: "switch-moss_layer_skip" })
-      : null;
     const boxes = STEP_BOX_SWITCHES.map(([box, label, title]) =>
       pill(s[PROMPT_SWITCHES[box]] !== false, flip(PROMPT_SWITCHES[box]), { on: label, off: label, title, focusKey: `switch-${PROMPT_SWITCHES[box]}` }));
-    return h("span", { class: "ais-step-switches" }, skip, boxes);
+    return h("span", { class: "ais-step-switches" }, boxes);
   }
 
   attentionPick(s) {

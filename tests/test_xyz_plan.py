@@ -508,6 +508,59 @@ class ExtensionAxisTests(unittest.TestCase):
         self.assertEqual(plan.order, [0, 2, 1, 3])
 
 
+class MossSkipAxisTests(unittest.TestCase):
+    MOSS = "moss_x.safetensors"
+
+    def plan(self, *axes, **state):
+        return _plan({"prompt": "a", "unet": self.MOSS, **state}, _axes(*axes), families={self.MOSS: "moss", **FAMILIES})
+
+    def skip(self, plan):
+        self.assertEqual(plan.errors, [])
+        return [(cell.state["moss_layer_skip"], cell.state["moss_slg"]["mode"], cell.state["moss_slg"]["layers"]) for cell in plan.cells]
+
+    def test_each_column_skips_its_layers(self):
+        plan = self.plan(("moss_skip", "끔, 22, 24, 26, 22+24+26"))
+        self.assertEqual([on for on, _mode, _layers in self.skip(plan)], [False, True, True, True, True])
+        self.assertEqual([layers for _on, _mode, layers in self.skip(plan)[1:]], [[22], [24], [26], [22, 24, 26]])
+        self.assertEqual(plan.labels["x"][0::4], ["[MOSS] 레이어 스킵: 끔", "[MOSS] 레이어 스킵: 22+24+26"])
+
+    def test_a_column_skips_with_the_panels_switch_off(self):
+        self.assertEqual(self.skip(self.plan(("moss_skip", "24"), moss_layer_skip=False)), [(True, "uncond", [24])])
+
+    def test_the_panels_way_and_scale_stay(self):
+        plan = self.plan(("moss_skip", "24, 26"), moss_slg={"mode": "standard", "scale": 2, "layers": [22]})
+        self.assertEqual(self.skip(plan), [(True, "standard", [24]), (True, "standard", [26])])
+        self.assertEqual({cell.state["moss_slg"]["scale"] for cell in plan.cells}, {2.0})
+
+    def test_layers_against_the_way(self):
+        cells = self.skip(self.plan(("moss_skip", "끔, 24"), ("moss_skip_mode", "네거티브 스킵, 표준 SLG")))
+        self.assertEqual([on for on, _mode, _layers in cells], [False, True, False, True])
+        self.assertEqual([mode for _on, mode, _layers in cells], ["uncond", "uncond", "standard", "standard"])
+        swapped = self.skip(self.plan(("moss_skip_mode", "네거티브 스킵, 표준 SLG"), ("moss_skip", "끔, 24")))
+        self.assertEqual([on for on, _mode, _layers in swapped], [False, False, True, True])  # the way does not turn 끔 on again
+
+    def test_a_scale_column_is_standard_slg(self):
+        plan = self.plan(("moss_slg_scale", "2, 3, 99"), moss_layer_skip=False)
+        self.assertEqual(self.skip(plan), [(True, "standard", [22])] * 3)
+        self.assertEqual([cell.state["moss_slg"]["scale"] for cell in plan.cells], [2.0, 3.0, 10.0])  # clamped like the panel's
+
+    def test_an_unknown_value_is_refused(self):
+        for axis, text in (("moss_skip", "22, 23"), ("moss_skip_mode", "nope"), ("moss_slg_scale", "x")):
+            plan = self.plan((axis, text))
+            self.assertEqual(plan.cells, [], axis)
+            self.assertRegex(plan.errors[0], "23 없음|nope 없음|not a number")
+
+    def test_other_families_are_refused(self):
+        for unet in FAMILIES:
+            for axis, text in (("moss_skip", "22"), ("moss_skip_mode", "표준 SLG"), ("moss_slg_scale", "3")):
+                plan = _plan({"prompt": "a", "unet": unet}, _axes((axis, text)))
+                self.assertEqual(plan.cells, [])
+                self.assertIn("못 씀", plan.errors[0])
+
+    def test_a_model_patch_loops_outside_a_plain_number(self):
+        self.assertEqual(self.plan(("moss_skip", "22, 24"), ("cfg", "3, 4")).order, [0, 2, 1, 3])
+
+
 class AttentionAxisTests(unittest.TestCase):
     def test_each_column_runs_its_backend(self):
         plan = _plan({"prompt": "a", "forge_like": {"master": True}}, _axes(("attention", "pytorch, Sage")))

@@ -4,8 +4,9 @@ The packs stay separate installs with their own licences and updates, and their 
 only dispatches: a missing pack stops the run that needed it with ``compat.MissingComfyProvider``'s message, and the
 panel greys the switch (``web/ai_studio/reference_view.js``). Off, each of these is bypassed in the graph (R7).
 
-The MOSS node also carries MOSS-Image's layer skip (pack 1.20.0), which needs no other pack: ``moss_layer_skip``, and
-keeps the stream's fp32 text blocks away from backends that refuse fp32 (1.30.1): ``moss_fp32_text_attention``.
+The MOSS node also carries MOSS-Image's layer skip (pack 1.20.0), which needs no other pack: ``moss_layer_skip``, or in
+its place standard SLG (1.31.0): ``moss_standard_slg``; and it keeps the stream's fp32 text blocks away from backends that
+refuse fp32 (1.30.1): ``moss_fp32_text_attention``.
 """
 from __future__ import annotations
 
@@ -19,7 +20,9 @@ from .moss_lora_layout import is_moss_model
 from .reference_layout import adapter_for_model
 from .snapref_style import BRANCH_MODES as SNAPREF_BRANCH_MODES, adapter_modes, balance_images, mode_error
 from .studio_nodes import scheduled_encode
-from .studio_state import (ATTENTION_MODES, KREA2_POSITIONS, MOSS_SKIP_LAYER, REFERENCE_CORRECTIONS, REFERENCE_LAYOUTS,
+from .studio_moss_slg import (MOSS_SKIP_LAYER, MOSS_SLG_DEFAULT, MOSS_SLG_MODES, MOSS_SLG_SCALE_MAX, SLG_PASS_KEY, layers_text,
+                              parse_layers)
+from .studio_state import (ATTENTION_MODES, KREA2_POSITIONS, REFERENCE_CORRECTIONS, REFERENCE_LAYOUTS,
                            REFERENCE_METHODS, REFERENCE_MODES)
 
 CATEGORY = "AI Studio/모델"
@@ -37,7 +40,7 @@ KREA2_NEGATIVE_GROUNDING = 768  # both of the packs' example workflows ground th
 DIT_PATCHES = "dit"  # transformer_options["patches_replace"] name MOSS-Image's forward reads
 SINGLE_BLOCK = "single_block"
 UNCOND = 1  # the negative's flag in transformer_options["cond_or_uncond"] (comfy.samplers.calc_cond_batch)
-SKIP_ROWS_SEEN = "ai_studio_uncond_skip_rows"  # transformer_options: rows of this forward the layer skip has seen
+SKIP_ROWS_SEEN = "ai_studio_uncond_skip_rows"  # transformer_options, per block: rows of this forward its skip has seen
 
 
 def _read_moss_te(path):
@@ -121,7 +124,7 @@ def _dit_replace(model, key):
     return (((options.get("transformer_options") or {}).get("patches_replace") or {}).get(DIT_PATCHES) or {}).get(key)
 
 
-def _rows_in_batch(options, conds, count):
+def _rows_in_batch(options, conds, count, layer):
     """``(rows per cond, first row)`` of a block call with ``count`` rows, in the batch its ``cond_or_uncond`` describes.
 
     ComfyUI's own DiT runs the block once for the whole batch. The moss-image loader's DiT and MOSS-Toolkit's reference
@@ -131,17 +134,18 @@ def _rows_in_batch(options, conds, count):
     shape = getattr(options.get("sigmas"), "shape", None)
     total = int(shape[0]) * conds if shape else 0
     if count < total:
-        first = options.get(SKIP_ROWS_SEEN, 0) % total
-        options[SKIP_ROWS_SEEN] = first + count
+        seen = (SKIP_ROWS_SEEN, layer)  # a sample goes through every block before the next one comes
+        first = options.get(seen, 0) % total
+        options[seen] = first + count
         return total // conds, first
     if count % conds:
         raise RuntimeError(
             f"MOSS layer skip: {count} rows for {conds} conds, so the negative's rows cannot be told apart in this "
-            "model call. Turn the layer skip (스킵 22) off for this model.")
+            f"model call. Turn the layer skip (스킵 {layer}) off for this model.")
     return count // conds, 0
 
 
-def uncond_block_skip(previous=None):
+def uncond_block_skip(previous=None, layer=MOSS_SKIP_LAYER):
     """A block replace (``patches_replace["dit"]``) that leaves the block out of the uncond pass only.
 
     ComfyUI runs the positive and the negative as one batch when memory allows, and then the block cannot be left out:
@@ -164,7 +168,7 @@ def uncond_block_skip(previous=None):
             return args  # the whole call is the uncond pass
         img = args["img"]
         count = img.shape[0]
-        rows, first = _rows_in_batch(options, len(flags), count)
+        rows, first = _rows_in_batch(options, len(flags), count, layer)
         spans = [(max(index * rows - first, 0), min((index + 1) * rows - first, count))
                  for index, flag in enumerate(flags) if flag == UNCOND]
         chunks = [slice(start, stop) for start, stop in spans if start < stop]
@@ -182,9 +186,9 @@ def uncond_block_skip(previous=None):
     return replace
 
 
-def moss_layer_skip(model, layer=MOSS_SKIP_LAYER):
-    """A clone of a MOSS-Image MODEL whose uncond pass skips block ``layer``, over the whole schedule (what core
-    ``SkipLayerGuidanceDiTSimple`` does with ``single_layers=str(layer)``, 0..1); any other MODEL as it is.
+def moss_layer_skip(model, layers=(MOSS_SKIP_LAYER,)):
+    """A clone of a MOSS-Image MODEL whose uncond pass skips the blocks ``layers``, over the whole schedule (what core
+    ``SkipLayerGuidanceDiTSimple`` does with ``single_layers="22"``, 0..1); any other MODEL as it is.
 
     The core node takes ``sampler_calc_cond_batch_function``, a single slot the guidance suite's Adaptive Guidance and
     PAG use too. This sits on the block instead, in ``model_options``, so every pass that samples with a clone of this
@@ -192,13 +196,58 @@ def moss_layer_skip(model, layer=MOSS_SKIP_LAYER):
     """
     if not is_moss_model(model):
         return model
-    key = (SINGLE_BLOCK, int(layer))
-    previous = _dit_replace(model, key)
-    if getattr(previous, "ai_studio_uncond_skip", False):
+    patched = None
+    for layer in layers:
+        previous = _dit_replace(model, (SINGLE_BLOCK, layer))
+        if getattr(previous, "ai_studio_uncond_skip", False):
+            continue
+        patched = patched or clone_model(model, "MOSS layer skip")
+        patched.set_model_patch_replace(uncond_block_skip(previous, layer), DIT_PATCHES, SINGLE_BLOCK, layer)
+    return patched or model
+
+
+def _left_out(args, _extra):
+    return args
+
+
+def moss_standard_slg(model, layers, scale, start, end):
+    """A clone of a MOSS-Image MODEL with standard SLG: a pass of the positive without the blocks ``layers`` on every step
+    from ``start`` to ``end`` (fractions of the schedule), and ``(positive - that pass) * scale`` on top of the CFG result
+    (what core ``SkipLayerGuidanceDiT`` does with ``rescaling_scale=0``); any other MODEL, or a scale of 0, as it is.
+
+    The window becomes sigmas while the model samples: this node sits before the shift node, and the core node would read
+    the sigmas of the shift the file came with. The pass is marked (``SLG_PASS_KEY``): it carries the positive's own flags,
+    and MOSS Spectrum would otherwise answer it with the positive's forecast, which is no guidance at all.
+    """
+    if scale <= 0 or not is_moss_model(model):
         return model
-    patched = clone_model(model, "MOSS layer skip")
-    patched.set_model_patch_replace(uncond_block_skip(previous), DIT_PATCHES, SINGLE_BLOCK, int(layer))
+
+    def guide(args):
+        base, sigma = args["model"], float(args["sigma"][0])
+        window = base.model_sampling.percent_to_sigma
+        if not float(window(end)) <= sigma <= float(window(start)):
+            return args["denoised"]
+        options = dict(args["model_options"])
+        transformer = dict(options.get("transformer_options") or {})
+        replaces = dict(transformer.get("patches_replace") or {})
+        replaces[DIT_PATCHES] = {**(replaces.get(DIT_PATCHES) or {}), **{(SINGLE_BLOCK, layer): _left_out for layer in layers}}
+        options["transformer_options"] = {**transformer, "patches_replace": replaces, SLG_PASS_KEY: True}
+        calc = importlib.import_module("comfy.samplers").calc_cond_batch
+        (weak,) = calc(base, [args["cond"]], args["input"], args["sigma"], options)
+        return args["denoised"] + (args["cond_denoised"] - weak) * scale
+
+    patched = clone_model(model, "MOSS SLG")
+    patched.set_model_sampler_post_cfg_function(guide)
     return patched
+
+
+def _node_layers(model, text):
+    """The blocks ``skip_layers`` names; a text without one, or a block this MODEL does not have, stops the run."""
+    layers = parse_layers(text)
+    count = len(getattr(getattr(getattr(model, "model", None), "diffusion_model", None), "layers", None) or ())
+    if not layers or (count and layers[-1] >= count):
+        raise ValueError(f"skip_layers must name blocks of the model{f' (0-{count - 1})' if count else ''}, as 22, 24: {text!r}")
+    return layers
 
 
 def moss_fp32_text_attention(model):
@@ -247,31 +296,47 @@ def moss_fp32_text_attention(model):
 
 class AIStudioMossStream:
     """MOSS-Image's own two switches for a core-loaded MODEL: the fp32 residual stream (ComfyUI-MOSS-Toolkit
-    ``MOSSStreamFP32``) and the layer skip of its official sampling (``moss_layer_skip``)."""
+    ``MOSSStreamFP32``) and the layer skip of its official sampling (``moss_layer_skip``), or standard SLG in its place
+    (``moss_standard_slg``)."""
 
     @classmethod
     def INPUT_TYPES(cls):
         # The switches came with 1.20.0, after the socket: a workflow saved before has neither and runs as it did
-        # (the stream on, no layer skip) until the panel writes them.
+        # (the stream on, no layer skip) until the panel writes them. 1.31.0 added the rest, with 1.20.0's block 22.
+        slg = MOSS_SLG_DEFAULT
         return {"required": {"model": ("MODEL",)}, "optional": {
             "stream": ("BOOLEAN", {"default": True, "tooltip": "the fp32 residual stream (needs ComfyUI-MOSS-Toolkit)"}),
             "layer_skip": ("BOOLEAN", {"default": False, "tooltip": (
-                f"the uncond pass skips block {MOSS_SKIP_LAYER}: OpenMOSS's sampling, as core "
+                "the switch of the layer skip, whichever way slg_mode picks; off, the inputs below do nothing. As they "
+                f"come, the uncond pass skips block {MOSS_SKIP_LAYER}: OpenMOSS's sampling, as core "
                 f"SkipLayerGuidanceDiTSimple with single_layers={MOSS_SKIP_LAYER}, 0..1")}),
+            "skip_layers": ("STRING", {"default": layers_text(slg["layers"]), "tooltip": (
+                "the blocks, from 0: 22 is OpenMOSS's recommendation, 22, 24 and 26 can all help")}),
+            "slg_mode": (list(MOSS_SLG_MODES), {"default": slg["mode"], "tooltip": (
+                "needs layer_skip on. uncond: leave the blocks out of the negative's pass. standard: a pass of its own "
+                "instead (slower), guided by slg_scale from slg_start to slg_end")}),
+            "slg_scale": ("FLOAT", {"default": slg["scale"], "min": 0.0, "max": MOSS_SLG_SCALE_MAX, "step": 0.1}),
+            "slg_start": ("FLOAT", {"default": slg["start"], "min": 0.0, "max": 1.0, "step": 0.01}),
+            "slg_end": ("FLOAT", {"default": slg["end"], "min": 0.0, "max": 1.0, "step": 0.01}),
         }}
 
     RETURN_TYPES = ("MODEL",)
     FUNCTION = "patch"
     CATEGORY = CATEGORY
     DESCRIPTION = ("MOSS-Image: the fp32 stream around its block GEMMs (ComfyUI-MOSS-Toolkit) and the official layer skip "
-                   f"(block {MOSS_SKIP_LAYER}, uncond pass only).")
+                   f"(block {MOSS_SKIP_LAYER}, uncond pass only) or standard SLG.")
 
-    def patch(self, model, stream=True, layer_skip=False):
+    def patch(self, model, stream=True, layer_skip=False, skip_layers=str(MOSS_SKIP_LAYER), slg_mode=MOSS_SLG_MODES[0],
+              slg_scale=MOSS_SLG_DEFAULT["scale"], slg_start=MOSS_SLG_DEFAULT["start"], slg_end=MOSS_SLG_DEFAULT["end"]):
         if stream:
             model = invoke_provider("MOSSStreamFP32", method="patch", feature="MOSS fp32 stream", args=(model,))[0]
             model = moss_fp32_text_attention(model)
         if layer_skip:
-            model = moss_layer_skip(model)
+            if slg_mode not in MOSS_SLG_MODES:
+                raise ValueError(f"slg_mode must be one of {', '.join(MOSS_SLG_MODES)}: {slg_mode!r}")
+            layers = _node_layers(model, skip_layers)
+            model = (moss_layer_skip(model, layers) if slg_mode == "uncond"
+                     else moss_standard_slg(model, layers, float(slg_scale), float(slg_start), float(slg_end)))
         return (model,)
 
 

@@ -15,6 +15,7 @@ from .studio_adherence import CROSS_ATTN_MODES, CROSS_ATTN_OFF, LORA_BASE_MAX, b
 from .lora_block_roles import sanitize_block_role
 from .studio_camera import CAMERA_DEFAULT, camera_lora_tag, normalize_camera, with_camera
 from .studio_lora_tags import MIX_NORMS
+from .studio_moss_slg import MOSS_SLG_DEFAULT, normalize_moss_slg
 from .studio_routed import (ROUTED_DEFAULT, card_runs_for, normalize_routed, packed_triggers, routed_lora_tag, routed_plan,
                             run_key, run_of)
 from .studio_post_schema import POST_SCHEMA, post_defaults
@@ -32,9 +33,6 @@ DORA_MODES = (
 MEMORY_SLOTS = ("anima", "moss", "krea2", "krea2_turbo")  # Turbo takes other numbers than Raw
 SIZE_STEP = 8
 MOSS_SIZE_STEP = 16
-# OpenMOSS's MOSS-Image sampling (its ComfyUI workflow, and our trainer's sampler) skips this block in the uncond pass:
-# core SkipLayerGuidanceDiTSimple(double_layers="", single_layers="22", start_percent=0, end_percent=1).
-MOSS_SKIP_LAYER = 22
 REFERENCE_METHODS = ("snapref", "ref_adapter")
 # "style" was a run-only value. A distinct panel choice leaves an older state's character pictures intact.
 REFERENCE_MODES = ("cs", "char", "style", "mix", "mix_cs")
@@ -108,6 +106,8 @@ DEFAULT_STATE: dict = {
     "moss_stream": True,  # MOSS-Image only: the fp32 residual stream
     # MOSS-Image only: the uncond pass skips block 22, OpenMOSS's own sampling. A panel saved before 1.20.0 gets it too.
     "moss_layer_skip": True,
+    # Which blocks, and the guide's other variant, standard SLG (pack 1.31.0, studio_moss_slg.py); the switch above is both's
+    "moss_slg": {**MOSS_SLG_DEFAULT, "layers": list(MOSS_SLG_DEFAULT["layers"])},
     "family_memory": {},  # family -> the model picks and sampling numbers it had when the checkpoint left it
     "dora_mode": DORA_MODES[0],
     "forge_like": {"master": False, "noise": True, "prompt_syntax": True, "dora": True, "attention": True},
@@ -502,6 +502,7 @@ def normalize_state(raw: object) -> dict:
         "attention": _enum(raw.get("attention"), d["attention"], "attention"),
         "moss_stream": _bool(raw.get("moss_stream"), d["moss_stream"]),
         "moss_layer_skip": _bool(raw.get("moss_layer_skip"), d["moss_layer_skip"]),
+        "moss_slg": normalize_moss_slg(raw.get("moss_slg")),
         "family_memory": _family_memory(raw.get("family_memory")),
         "dora_mode": _enum(raw.get("dora_mode"), d["dora_mode"], "dora_mode"),
         "forge_like": _section(raw.get("forge_like"), d["forge_like"],
@@ -576,7 +577,7 @@ def effective_cross_attn(state: dict) -> str:
 
 
 def effective_layer_skip(state: dict) -> bool:
-    """Does a run skip MOSS's block 22 in the uncond pass? MOSS only; a state without the key has it on."""
+    """Does a run use MOSS's layer skip, either variant (``moss_slg``)? MOSS only; a state without the key has it on."""
     return _family_by_name(state.get("unet", "")) == "moss" and state.get("moss_layer_skip") is not False
 
 

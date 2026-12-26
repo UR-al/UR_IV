@@ -210,4 +210,8 @@ test("an infotext's layer skip comes with its settings", () => {
   const read = infotext({ steps: 50, moss_layer_skip: false }, { model: "MOSS-Image" });
   assert.equal(pulledState(current(), read, LISTS).state.moss_layer_skip, false);
   assert.equal(pulledState(current({ moss_layer_skip: false }), infotext({ steps: 50, moss_layer_skip: true }, { model: "MOSS-Image" }), LISTS).state.moss_layer_skip, true);
+  // 1.31.0: an uncond-skip image names its layers; standard SLG's numbers, which it did not use, stay the panel's own
+  const mine = current({ moss_slg: { mode: "standard", layers: [24], scale: 2, start: 0.1, end: 0.8 } });
+  const pulled = pulledState(mine, infotext({ moss_layer_skip: true, moss_slg: { mode: "uncond", layers: [22, 26] } }, { model: "MOSS-Image" }), LISTS);
+  assert.deepEqual(pulled.state.moss_slg, { mode: "uncond", layers: [22, 26], scale: 2, start: 0.1, end: 0.8 });
 });

@@ -101,6 +101,19 @@ class StudioLogicGoldenTests(unittest.TestCase):
             with self.subTest(camera=case["camera"]):
                 self.assertEqual(normalize_camera(case["camera"]), case["expected"])
 
+    def test_moss_slg_cases(self):
+        """1.31.0 MOSS skip-layer guidance: the normalizer, the same as web/ai_studio/moss_slg_plan.js."""
+        self.assertGreater(len(self.golden["moss_slg_normalize"]), 20)
+        for case in self.golden["moss_slg_normalize"]:
+            with self.subTest(moss_slg=case["moss_slg"]):
+                self.assertEqual(normalize_state({"moss_slg": case["moss_slg"]})["moss_slg"], case["expected"])
+
+    def test_fixed_axis_values(self):
+        """The X/Y/Z axes whose values are a list of their own: xyz_view.js lists the same ones."""
+        from comfy_custom_nodes.ai_studio_forge_parity.xyz_axes import AXES
+
+        self.assertEqual(self.golden["axis_values"], {axis.id: list(axis.values) for axis in AXES if axis.values})
+
     def test_routed_cases(self):
         """1.28.0 Routed card: the normalizer, the per-file plan (floats exactly), the tags, the packed triggers, the
         runs that leave the prompt and the "실제 적용" text, the same as web/ai_studio/routed_plan.js."""

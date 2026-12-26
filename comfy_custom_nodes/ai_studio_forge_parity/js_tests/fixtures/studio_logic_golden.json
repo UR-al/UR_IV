@@ -1,5 +1,29 @@
 {
   "_comment": "Shared golden cases: tests/test_studio_logic_golden.py (Python) and js_tests/studio_logic.test.mjs (JS) both assert against this file.",
+  "moss_slg_normalize": [
+    {"moss_slg": null, "expected": {"mode": "uncond", "layers": [22], "scale": 3.0, "start": 0.01, "end": 1.0}},
+    {"moss_slg": "bad", "expected": {"mode": "uncond", "layers": [22], "scale": 3.0, "start": 0.01, "end": 1.0}},
+    {"moss_slg": [22], "expected": {"mode": "uncond", "layers": [22], "scale": 3.0, "start": 0.01, "end": 1.0}},
+    {"moss_slg": {}, "expected": {"mode": "uncond", "layers": [22], "scale": 3.0, "start": 0.01, "end": 1.0}},
+    {"moss_slg": {"mode": "standard"}, "expected": {"mode": "standard", "layers": [22], "scale": 3.0, "start": 0.01, "end": 1.0}},
+    {"moss_slg": {"mode": "both"}, "expected": {"mode": "uncond", "layers": [22], "scale": 3.0, "start": 0.01, "end": 1.0}},
+    {"moss_slg": {"mode": null}, "expected": {"mode": "uncond", "layers": [22], "scale": 3.0, "start": 0.01, "end": 1.0}},
+    {"moss_slg": {"layers": [26, 22, 24, 22]}, "expected": {"mode": "uncond", "layers": [22, 24, 26], "scale": 3.0, "start": 0.01, "end": 1.0}},
+    {"moss_slg": {"layers": [24]}, "expected": {"mode": "uncond", "layers": [24], "scale": 3.0, "start": 0.01, "end": 1.0}},
+    {"moss_slg": {"layers": []}, "expected": {"mode": "uncond", "layers": [22], "scale": 3.0, "start": 0.01, "end": 1.0}},
+    {"moss_slg": {"layers": [7, true, "22", 24.5, null]}, "expected": {"mode": "uncond", "layers": [22], "scale": 3.0, "start": 0.01, "end": 1.0}},
+    {"moss_slg": {"layers": 24}, "expected": {"mode": "uncond", "layers": [22], "scale": 3.0, "start": 0.01, "end": 1.0}},
+    {"moss_slg": {"scale": 99}, "expected": {"mode": "uncond", "layers": [22], "scale": 10.0, "start": 0.01, "end": 1.0}},
+    {"moss_slg": {"scale": -1}, "expected": {"mode": "uncond", "layers": [22], "scale": 0.0, "start": 0.01, "end": 1.0}},
+    {"moss_slg": {"scale": 0}, "expected": {"mode": "uncond", "layers": [22], "scale": 0.0, "start": 0.01, "end": 1.0}},
+    {"moss_slg": {"scale": "2.5"}, "expected": {"mode": "uncond", "layers": [22], "scale": 2.5, "start": 0.01, "end": 1.0}},
+    {"moss_slg": {"scale": "x", "start": null, "end": true}, "expected": {"mode": "uncond", "layers": [22], "scale": 3.0, "start": 0.01, "end": 1.0}},
+    {"moss_slg": {"scale": ""}, "expected": {"mode": "uncond", "layers": [22], "scale": 3.0, "start": 0.01, "end": 1.0}},
+    {"moss_slg": {"scale": [4]}, "expected": {"mode": "uncond", "layers": [22], "scale": 3.0, "start": 0.01, "end": 1.0}},
+    {"moss_slg": {"start": 0.8, "end": 0.2}, "expected": {"mode": "uncond", "layers": [22], "scale": 3.0, "start": 0.2, "end": 0.8}},
+    {"moss_slg": {"start": -3, "end": 7}, "expected": {"mode": "uncond", "layers": [22], "scale": 3.0, "start": 0.0, "end": 1.0}},
+    {"moss_slg": {"mode": "standard", "layers": [22, 26], "scale": 2.8, "start": 0.05, "end": 0.6, "extra": 1}, "expected": {"mode": "standard", "layers": [22, 26], "scale": 2.8, "start": 0.05, "end": 0.6}}
+  ],
   "default_state": {
     "version": 1,
     "tab": "t2i",
@@ -55,6 +79,15 @@
     "attention": "launch",
     "moss_stream": true,
     "moss_layer_skip": true,
+    "moss_slg": {
+      "mode": "uncond",
+      "layers": [
+        22
+      ],
+      "scale": 3.0,
+      "start": 0.01,
+      "end": 1.0
+    },
     "family_memory": {},
     "dora_mode": "LyCORIS fp32 (as trained)",
     "forge_like": {
@@ -11883,5 +11916,11 @@
         }
       ]
     }
-  ]
+  ],
+  "axis_values": {
+    "lora_cross_attn": ["끔", "교차 어텐션", "교차 어텐션+변조"],
+    "lora_mix_norm": ["l2", "l1", "off"],
+    "moss_skip": ["끔", "22", "24", "26", "22+24", "22+26", "24+26", "22+24+26"],
+    "moss_skip_mode": ["네거티브 스킵", "표준 SLG"]
+  }
 }

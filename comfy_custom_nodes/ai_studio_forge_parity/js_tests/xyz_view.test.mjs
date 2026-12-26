@@ -42,6 +42,13 @@ test("XYZ_AXES mirrors xyz_axes.py (ids, Forge labels, kinds, choices, order)", 
   assert.deepEqual(forge, python);
 });
 
+test("an axis with a list of its own offers the planner's values (golden)", () => {
+  const golden = JSON.parse(readFileSync(new URL("./fixtures/studio_logic_golden.json", import.meta.url), "utf-8"));
+  const listed = XYZ_AXES.filter((axis) => !axis.group && axis.values.length).map(({ id, values }) => [id, values]);
+  assert.deepEqual(Object.fromEntries(listed), golden.axis_values);
+  assert.deepEqual(golden.axis_values.moss_skip, ["끔", "22", "24", "26", "22+24", "22+26", "24+26", "22+24+26"]);
+});
+
 test("xyzWithDefaults fills an old or broken saved setting", () => {
   assert.deepEqual(xyzWithDefaults(null), { ...structuredClone(DEFAULT_XYZ) });
   const fixed = xyzWithDefaults({

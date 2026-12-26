@@ -110,6 +110,31 @@ model chain as they are (they already handle the 28/40/52-block layouts) and
 remaps only a core `LoraLoader` to `ForgeNeoAnimaLoraLoader`. Other LoRA nodes
 (including core `LoraLoaderModelOnly`) are rejected before queueing.
 
+## 1.31.0 changes
+
+- **MOSS 레이어 스킵: 22 / 24 / 26 고르기, 표준 SLG** (스튜디오 모델 · 샘플링 카드의 새 "레이어 스킵" 줄, MOSS 를 골랐을 때만 보임).
+  기본값은 전과 같은 네거티브 스킵 22 라서 손대지 않으면 그림이 바뀌지 않는다.
+  - 22, 24, 26 버튼은 아무 조합이나 된다. 켜진 버튼이 실제로 빠지는 블록이고, 마지막 하나를 끄면 레이어 스킵이 꺼진다. 이 버튼이
+    스위치를 겸하므로 스텝 줄에 있던 `스킵 22`(1.20.0)는 없앴다. 저장한 켬/끔은 그대로 읽는다.
+  - 방식은 둘 중 하나다. OpenMOSS 안내서가 두 방식을 따로 적고, 네거티브 스킵과 22번을 권한다.
+    - **네거티브 스킵**(기본): 네거티브 패스에서만 블록을 뺀다. 시간이 늘지 않는다.
+    - **표준 SLG**: 네거티브는 블록을 다 돌리고, 블록을 뺀 포지티브를 한 번 더 돌려 `(포지티브 - 블록 뺀 포지티브) × 세기` 를 CFG 결과에
+      더한다. 기본은 안내서의 세기 3, 구간 0.01~1.0. 구간 안의 스텝은 모델을 세 번 돌려 약 1.5배 걸린다. CFG 1 에서도 작동한다.
+      안내서는 표준 SLG 의 블록 번호를 적지 않아서, 네거티브 스킵과 같은 블록 선택을 쓴다.
+  - X/Y/Z 축 세 개(MOSS 전용, 다른 모델에서는 격자를 만들지 않고 이유를 말한다):
+    - `[MOSS] 레이어 스킵`: `끔, 22, 24, 26, 22+24, 22+26, 24+26, 22+24+26` 중에서 고른다. 방식과 세기는 패널 값을 쓴다.
+    - `[MOSS] 스킵 방식`: `네거티브 스킵, 표준 SLG`. 레이어 스킵이 꺼져 있어도 켜고 그린다(레이어 스킵 축의 `끔` 칸은 그대로 끔).
+    - `[MOSS] SLG 세기`: 숫자. 그 칸은 표준 SLG 로 그린다(스킵 방식 축을 같이 쓰면 그 축을 따른다).
+  - 노드: `AIStudioMossStream` 에 선택 입력 `skip_layers`("22"), `slg_mode`(uncond), `slg_scale`, `slg_start`, `slg_end` 가 뒤에
+    붙었다. 다섯 입력은 `layer_skip` 이 켜져 있어야 작동한다(노드 기본값은 끔, 스튜디오 패널은 스위치대로 써 넣는다). 저장한
+    워크플로는 그대로 열리고 전과 같이 돈다. 모델에 없는 블록 번호는 오류로 멈춘다.
+  - 표준 SLG 는 코어 `SkipLayerGuidanceDiT(single_layers=..., rescaling_scale=0)` 와 같은 결과다. 구간은 샘플링할 때의 Shift 로
+    계산한다(스튜디오 그래프에서 이 노드가 Shift 노드보다 앞에 있어서). 코어 코드는 복사하지 않았다.
+  - MOSS Spectrum: 표준 SLG 의 추가 패스를 따로 예측한다. 포지티브와 같은 표시를 달고 들어오므로, 구분하지 않으면 예측 스텝에서
+    세기가 0 이 된다. 코어 `SkipLayerGuidanceDiT` 를 직접 연결한 그래프에는 이 표시가 없다.
+  - 저장 정보: 네거티브 스킵은 `MOSS layer skip: 22`(여럿이면 `"22, 24"`), 표준 SLG 는 `MOSS SLG layers`, `MOSS SLG scale`,
+    `MOSS SLG range`. 설정 가져오기가 되돌린다.
+
 ## 1.30.1 changes
 
 - 스튜디오에서 MOSS **fp32 stream**(`AIStudioMossStream`)과 SageAttention(`--use-sage-attention`)·Flash 를 같이 쓸 때 콘솔에 반복되던

@@ -166,7 +166,11 @@ PACK_ID = "ai_studio_forge_parity"
 # segment. X/Y/Z axis "[LoRA Mix] 스텝 구간".
 # 1.30.1: MOSS's fp32 stream on SageAttention / Flash: its two fp32 text blocks, which those backends refuse with an
 # error line per model call, attend through PyTorch from the start (AIStudioMossStream, AIStudioAttention); same picture.
-PACK_VERSION = "1.30.1"
+# 1.31.0: MOSS skip-layer guidance: layers 22 / 24 / 26 in any combination, and OpenMOSS's standard SLG (scale 3, 0.01-1.0)
+# as the alternative to the uncond skip. AIStudioMossStream gets skip_layers, slg_mode, slg_scale, slg_start, slg_end; the
+# default is the uncond skip of 22 as before. MOSS Spectrum forecasts standard SLG's pass as a branch of its own.
+# X/Y/Z axes "[MOSS] 레이어 스킵", "[MOSS] 스킵 방식", "[MOSS] SLG 세기".
+PACK_VERSION = "1.31.0"
 OWNER_ID = "ai-studio-pro.bundled-comfy-nodes"
 OWNER_MARKER = ".aistudio-owned.json"
 

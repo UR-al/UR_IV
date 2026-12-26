@@ -338,7 +338,7 @@ class RegistrationTests(unittest.TestCase):
         self.assertFalse(any(name.startswith("speed_") for name in names))   # not a sam-extra SPEED port module
 
     def test_version_lockstep(self):
-        self.assertEqual(bundled_pack.__version__, "1.30.1")
+        self.assertEqual(bundled_pack.__version__, "1.31.0")
         self.assertEqual(PACK_VERSION, bundled_pack.__version__)
         source = (Path(__file__).resolve().parent.parent / "core" / "comfy_node_pack.py").read_text(encoding="utf-8")
         self.assertIn("# 1.9.0: new ForgeNeoMossSpectrum", source)
@@ -602,6 +602,40 @@ class RunTests(unittest.TestCase):
         finally:
             handle.remove()
         self.assertTrue(torch.equal(ms.moss_head(dit, timestep[:1], feats[0], 3, 2), single))   # same ops, same bits
+
+    def test_standard_slgs_pass_is_a_branch_of_its_own(self):
+        """Pack 1.31.0: that pass carries the positive's flags and uuid. Taken for the positive, a forecast step would
+        answer it with the positive's own forecast: a guidance of exactly zero."""
+        run = ms.SpectrumRun(self.settings)
+        x = self._x()
+        marked = {"cond_or_uncond": [0], "uuids": ["c"], ms.SLG_PASS_KEY: True}
+        differences = {}
+        for index in range(20):
+            out = self._call(torch.cat([x, x]), self.grid[index], self._options(run))
+            if index:                                                    # the window starts after the first step
+                weak = self._call(x * 0.5, self.grid[index], self._options(run, **marked))
+                differences[index] = float((out[:1] - weak).detach().abs().max())
+        self.assertEqual(run.report.branches, 3)
+        self.assertEqual(sorted(run.forecasters, key=str), sorted([(0, "c"), (1, "u"), (ms.SLG_PASS_KEY, (0, "c"))], key=str))
+        self.assertGreater(run.report.forecast, 2 * 5)                    # both calls of the cached steps are forecast
+        self.assertGreater(min(differences.values()), 1e-4)
+
+    def test_a_late_standard_slg_window_leaves_the_schedule_alone(self):
+        """A window that opens after the warmup: that pass runs the model until it has its own history. Those calls must
+        not count as the step's actual run, or the positive and negative are forecast many steps in a row."""
+        planned = ms.planned_actual_steps(20, self.settings)
+        x = self._x()
+        for first in (1, 4, 6, 9):
+            with self.subTest(first=first):
+                run = ms.SpectrumRun(self.settings)
+                for index in range(20):
+                    self._call(torch.cat([x, x]), self.grid[index], self._options(run))
+                    if index >= first:
+                        self._call(x * 0.5, self.grid[index],
+                                   self._options(run, **{"cond_or_uncond": [0], "uuids": ["c"], ms.SLG_PASS_KEY: True}))
+                self.assertEqual(run.forecasters[(0, "c")].t, [float(step) for step in planned])
+                self.assertEqual(run.report.actual_steps(), planned)
+                self.assertGreater(run.report.forecast, 20 - len(planned))  # the pass is forecast too once it can be
 
     def test_off_grid_and_behind_the_step_calls_run_the_model_and_change_nothing(self):
         run = ms.SpectrumRun(self.settings)

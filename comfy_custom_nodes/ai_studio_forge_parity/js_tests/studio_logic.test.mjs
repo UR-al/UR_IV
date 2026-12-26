@@ -41,6 +41,7 @@ import {
 import { autoGrow } from "../web/ai_studio/studio_dom.js";
 import { extAxes } from "../web/ai_studio/studio_ext.js";
 import { ROLES, ROLE_PROPERTY, roleIdsFromNodes } from "../web/ai_studio/studio_roles.js";
+import { normalizeMossSlg, toggleSkipLayer } from "../web/ai_studio/moss_slg_plan.js";
 
 const golden = JSON.parse(readFileSync(new URL("./fixtures/studio_logic_golden.json", import.meta.url), "utf-8"));
 
@@ -1270,9 +1271,30 @@ test("the MOSS node runs for the stream, the layer skip or both, and is told whi
   assert.equal(mode({ moss_stream: false, moss_layer_skip: false }), 4);
   for (const unet of ["anima.safetensors", "krea2.safetensors"]) assert.equal(stageModes(state({ unet })).moss_stream, 4);
   const node = (overrides) => applyStateToPrompt(familyPrompt(), FAMILY_ROLES, ready({ ...moss, ...overrides }), { rng: fixedRng })[3].inputs;
-  assert.deepEqual(node({}), { stream: true, layer_skip: true });
-  assert.deepEqual(node({ moss_stream: false }), { stream: false, layer_skip: true });
-  assert.deepEqual(node({ moss_layer_skip: false }), { stream: true, layer_skip: false });
+  const official = { skip_layers: "22", slg_mode: "uncond", slg_scale: 3, slg_start: 0.01, slg_end: 1 };
+  assert.deepEqual(node({}), { stream: true, layer_skip: true, ...official });
+  assert.deepEqual(node({ moss_stream: false }), { stream: false, layer_skip: true, ...official });
+  assert.deepEqual(node({ moss_layer_skip: false }), { stream: true, layer_skip: false, ...official });
+  // 1.31.0: which layers, and standard SLG with its own numbers
+  assert.deepEqual(node({ moss_slg: { mode: "standard", layers: [26, 22], scale: 2.5, start: 0.05, end: 0.9 } }),
+    { stream: true, layer_skip: true, skip_layers: "22, 26", slg_mode: "standard", slg_scale: 2.5, slg_start: 0.05, slg_end: 0.9 });
+});
+
+test("MOSS's skip-layer settings are cleaned as Python cleans them (golden, pack 1.31.0)", () => {
+  assert.ok(golden.moss_slg_normalize.length > 20);
+  for (const { moss_slg, expected } of golden.moss_slg_normalize) {
+    assert.deepEqual(normalizeMossSlg(moss_slg), expected, JSON.stringify(moss_slg));
+    assert.deepEqual(withDefaults({ moss_slg }).moss_slg, expected, JSON.stringify(moss_slg));
+  }
+  assert.equal(Object.isFrozen(withDefaults({}).moss_slg.layers), false); // the panel writes into its own copy
+});
+
+test("a layer button shows what is skipped: it adds, takes away, and with the last one switches the skip off", () => {
+  assert.deepEqual(toggleSkipLayer(true, [22], 26), { on: true, layers: [22, 26] });
+  assert.deepEqual(toggleSkipLayer(true, [22, 26], 24), { on: true, layers: [22, 24, 26] });
+  assert.deepEqual(toggleSkipLayer(true, [22, 26], 22), { on: true, layers: [26] });
+  assert.deepEqual(toggleSkipLayer(true, [26], 26), { on: false, layers: [26] }); // remembered for the switch
+  assert.deepEqual(toggleSkipLayer(false, [22, 24], 26), { on: true, layers: [26] }); // none was lit: this one alone
 });
 
 test("the layer skip is MOSS's alone", () => {

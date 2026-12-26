@@ -4,6 +4,7 @@
 import { guardCanvasKeys, h, keepScroll, numberBox, optionItems, pill, select } from "./studio_dom.js";
 import { LORA_MIX_NORMS, effectiveMixGroup, normalizeLoraMix } from "./lora_mix_plan.js";
 import { rowFace } from "./lora_rows.js";
+import { SKIP_AXIS_VALUES, SLG_MODE_LABELS } from "./moss_slg_plan.js";
 import { extAxes } from "./studio_ext.js";
 import { CROSS_ATTN_MODES } from "./studio_logic.js";
 import { BLOCK_AXES, addBlockStyles, blockField } from "./xyz_blocks.js";
@@ -57,6 +58,10 @@ const FORGE_AXES = Object.freeze([
   ["lora_mix_dora", "[DoRA] 순서 무관 합산", "bool", null],
   // pack 1.30.0: per-LoRA step ranges of the main sampler per column (xyz_lora_mix.py)
   ["lora_mix_steps", "[LoRA Mix] 스텝 구간", "str", null],
+  // pack 1.31.0: MOSS's skip-layer guidance (studio_moss_slg.py)
+  ["moss_skip", "[MOSS] 레이어 스킵", "choice", null, SKIP_AXIS_VALUES],
+  ["moss_skip_mode", "[MOSS] 스킵 방식", "choice", null, Object.values(SLG_MODE_LABELS)],
+  ["moss_slg_scale", "[MOSS] SLG 세기", "float", null],
 ].map(([id, label, kind, choices, values = []]) => Object.freeze({ id, label, kind, choices, values: [...values], group: "" })));
 
 export const XYZ_AXES = Object.freeze([...FORGE_AXES, ...extAxes().map(Object.freeze)]);
@@ -83,6 +88,8 @@ const TYPED_PLACEHOLDERS = {
   lora_mix_shares: "순서대로 비율: 1:0, 1:0.5, 1:1, 0.5:1, 0:1\n이름으로 지정: 작가A:1.5+작가B:0.5, 없음",
   lora_mix_blocks: "5구간 빠른 탐색: all, b1, b2, b3, b4, b5\n역할 조합: #1=surface+#2=face 또는 illus=surface+묵밥=face",
   lora_mix_steps: "이름=시작-끝 (스텝 %): all, 묵밥=0-40, 묵밥=0-40+illus=60-100, #3=60-100\n순서대로: 0-100:0-100:0-40 (적지 않은 LoRA 는 카드의 구간 그대로)",
+  moss_skip: "끔, 22, 24, 26, 22+24+26",
+  moss_slg_scale: "2, 3, 4 (공식 값 3, 표준 SLG 로 그림)",
 };
 const TYPED_TITLE = "블록 대신 글자로 고치기 (한 줄에 하나, 쉼표로도 나눔)";
 const ESTIMATE_DELAY_MS = 400;

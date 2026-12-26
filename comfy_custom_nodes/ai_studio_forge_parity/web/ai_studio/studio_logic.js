@@ -8,6 +8,7 @@ import { DEFAULT_PAIR, REFERENCE_CHARACTERS, STYLE_SLOTS, isLegacySnapref, norma
 import { ROLES } from "./studio_roles.js";
 import { CAMERA_DEFAULT, cameraLora, normalizeCamera, withCamera } from "./camera_plan.js";
 import { LORA_MIX_DEFAULT, effectiveMixBlock, effectiveMixGroup, effectiveMixSteps, effectiveMixWeight, loraMixDoraInputs, loraMixNodeInputs, normalizeLoraMix } from "./lora_mix_plan.js";
+import { MOSS_SLG_DEFAULT, mossSlgInputs, normalizeMossSlg } from "./moss_slg_plan.js";
 import { ROUTED_DEFAULT, cardRunsFor, normalizeRouted, packedTriggers, routedLoraTag, routedPlan, runOf, withPackedTriggers, withoutCardRunTags } from "./routed_plan.js";
 
 export const DORA_MODES = Object.freeze([
@@ -68,7 +69,6 @@ export const BOX_LABELS = Object.freeze({
   negative: "네거티브",
 });
 const BOX_SWITCHES_ON = Object.fromEntries(Object.values(BOX_SWITCHES).map((key) => [key, true]));
-export const MOSS_SKIP_LAYER = 22; // studio_state.MOSS_SKIP_LAYER: the block OpenMOSS's sampling skips in the uncond pass
 
 export const DEFAULT_STATE = deepFreeze({
   version: 1,
@@ -101,6 +101,7 @@ export const DEFAULT_STATE = deepFreeze({
   attention: "launch", // what ComfyUI was started with, else a registered attention function
   moss_stream: true, // MOSS-Image only: the fp32 residual stream
   moss_layer_skip: true, // MOSS-Image only: the uncond pass skips block 22 (OpenMOSS's sampling); an older panel gets it too
+  moss_slg: MOSS_SLG_DEFAULT, // which blocks, and standard SLG in its place (moss_slg_plan.js); the switch above is both's
   family_memory: {}, // family -> the model picks and sampling numbers it had when the checkpoint left it
   dora_mode: DORA_MODES[0],
   forge_like: { master: false, noise: true, prompt_syntax: true, dora: true, attention: true },
@@ -212,6 +213,7 @@ export function withDefaults(state) {
     else if (key === "lora_base") out.lora_base = loraBase(value);
     else if (key === "lora_cross_attn") out.lora_cross_attn = CROSS_ATTN_MODES.includes(value) ? value : CROSS_ATTN_MODES[0];
     else if (key === "lora_mix") out.lora_mix = normalizeLoraMix(value);
+    else if (key === "moss_slg") out.moss_slg = normalizeMossSlg(value);
     else if (SWITCHES.has(key)) out[key] = typeof value === "boolean" ? value : DEFAULT_STATE[key];
     else out[key] = structuredClone(value);
   }
@@ -622,7 +624,7 @@ export const effectiveAttention = (s) => (s.forge_like.master && s.forge_like.at
 /** An inpaint run: the detailer draws it, from the original pixels as Forge does, and the main sampler does not run. */
 export const inpaintByDetailer = (s) => s.tab === "i2i" && s.i2i_mode === "inpaint";
 
-/** studio_state.effective_layer_skip: a run skips MOSS's block 22 in the uncond pass (MOSS only). */
+/** studio_state.effective_layer_skip: a run uses MOSS's layer skip, either way (`moss_slg`; MOSS only). */
 export const layerSkipOn = (s) => modelFamily(s.unet) === "moss" && s.moss_layer_skip !== false;
 
 /** Does a LoRA tag of the run carry a step range (`st=`; pack 1.30.0)? The LoRA Mix card's, or one typed in a prompt. */
@@ -755,7 +757,7 @@ function mainInputs(s, options) {
     family_switch_model: select,
     family_switch_pos: select,
     family_switch_neg: select,
-    moss_stream: { stream: Boolean(s.moss_stream), layer_skip: s.moss_layer_skip !== false }, // the node runs on MOSS only (stageModes)
+    moss_stream: { stream: Boolean(s.moss_stream), layer_skip: s.moss_layer_skip !== false, ...mossSlgInputs(s.moss_slg) }, // the node runs on MOSS only (stageModes)
     shift: { shift: s.shift },
     lora_stack: { positive: effectivePrompt(s), negative: effectiveNegative(s), ...loraMixNodeInputs(s.lora_mix) }, // every pass takes its conds from here
     lora_ctl: { base_percent: effectiveLoraBase(s), cross_attn: effectiveCrossAttn(s) },

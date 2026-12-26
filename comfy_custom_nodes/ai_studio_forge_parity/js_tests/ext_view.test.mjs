@@ -1075,11 +1075,11 @@ const stepSwitches = (view) => rowLabelled(view, "스텝").byClass("ais-step-swi
 const stepSwitch = (view, text) => stepSwitches(view).byClass("ais-pill").find((button) => button.text === text);
 const isOn = (button) => button.className.split(" ").includes("on") && button.attrs["aria-pressed"] === "true";
 
-test("on MOSS the 스텝 row has 스킵 22, 선행 and 후행 right before the steps box, all on", () => {
+test("the 스텝 row has 선행 and 후행 right before the steps box, both on; the layer skip has a row of its own", () => {
   const view = panelView({ unet: MOSS_UNET, steps: 50 });
   const controls = stepControls(view);
   assert.equal(controls[0], stepSwitches(view));
-  assert.deepEqual(controls[0].children.map((button) => button.text), ["스킵 22", "선행", "후행"]);
+  assert.deepEqual(controls[0].children.map((button) => button.text), ["선행", "후행"]);
   assert.equal(controls[1].tag, "input"); // the steps box comes right after them
   assert.equal(controls[1].value, "50");
   assert.deepEqual([controls[2], controls[4]], ["CFG", "Shift"]); // and the row goes on as before
@@ -1090,24 +1090,67 @@ test("on MOSS the 스텝 row has 스킵 22, 선행 and 후행 right before the s
   }
 });
 
-test("스킵 22 shows on MOSS only", () => {
-  for (const unet of ["anima-2.9b.safetensors", "krea2_raw.safetensors", ""]) {
-    const view = panelView({ unet });
-    assert.deepEqual(stepSwitches(view).children.map((button) => button.text), ["선행", "후행"], unet);
-    assert.equal(stepControls(view)[1].tag, "input");
-  }
+const skipRow = (view) => rowLabelled(view, "레이어 스킵");
+const layerPill = (view, layer) => skipRow(view).byClass("ais-pill").find((button) => button.text === String(layer));
+const litLayers = (view) => [22, 24, 26].filter((layer) => isOn(layerPill(view, layer)));
+const slgMode = (view) => skipRow(view).all((element) => element.tag === "select")[0];
+const enter = (element, value) => { element.value = value; element.fire("change"); };
+
+test("on MOSS the 레이어 스킵 row picks 22, 24 and 26 in any combination (pack 1.31.0)", () => {
+  const view = panelView({ unet: MOSS_UNET });
+  assert.deepEqual(litLayers(view), [22]); // the official setting
+  layerPill(view, 26).fire("click");
+  layerPill(view, 24).fire("click");
+  assert.deepEqual(litLayers(view), [22, 24, 26]);
+  assert.deepEqual(view.state.moss_slg.layers, [22, 24, 26]);
+  assert.deepEqual(JSON.parse(view.widget.value).moss_slg.layers, [22, 24, 26]);
+  layerPill(view, 22).fire("click");
+  assert.deepEqual(litLayers(view), [24, 26]);
+  for (const unet of ["anima-2.9b.safetensors", "krea2_raw.safetensors", ""]) assert.equal(skipRow(panelView({ unet })), undefined, unet);
 });
 
-test("스킵 22 turns MOSS's layer skip off and on, and is saved", () => {
+test("the layer buttons are the switch: the last one off turns the skip off, any one turns it on, and it is saved", () => {
   const view = panelView({ unet: MOSS_UNET });
-  stepSwitch(view, "스킵 22").fire("click");
-  assert.equal(view.state.moss_layer_skip, false);
+  layerPill(view, 22).fire("click"); // the last one
+  assert.deepEqual([view.state.moss_layer_skip, litLayers(view)], [false, []]);
   assert.equal(JSON.parse(view.widget.value).moss_layer_skip, false);
-  assert.equal(isOn(stepSwitch(view, "스킵 22")), false); // drawn again, dim
   assert.equal(view.getState().moss_layer_skip, false);
-  stepSwitch(view, "스킵 22").fire("click");
-  assert.equal(view.state.moss_layer_skip, true);
-  assert.equal(isOn(stepSwitch(view, "스킵 22")), true);
+  layerPill(view, 24).fire("click");
+  assert.deepEqual([view.state.moss_layer_skip, litLayers(view)], [true, [24]]);
+  assert.equal(JSON.parse(view.widget.value).moss_layer_skip, true);
+  for (const layer of [22, 24, 26]) assert.match(layerPill(view, layer).attrs.title, /모두 끄면/); // the row says how to go without
+});
+
+test("표준 SLG opens its scale and range, with OpenMOSS's numbers", () => {
+  const view = panelView({ unet: MOSS_UNET });
+  assert.equal(slgMode(view).value, "uncond");
+  assert.equal(rowLabelled(view, "표준 SLG"), undefined);
+  enter(slgMode(view), "standard");
+  assert.equal(view.state.moss_slg.mode, "standard");
+  const boxes = rowLabelled(view, "표준 SLG").all((element) => element.tag === "input");
+  const generate = view.element.all((element) => element.tag === "button").at(0);
+  const shown = () => boxes.map((box) => box.value);
+  assert.deepEqual(shown(), ["3", "0.01", "1"]);
+  enter(boxes[0], "2.5");
+  enter(boxes[2], "7"); // past the end of the schedule
+  assert.deepEqual([view.state.moss_slg.scale, view.state.moss_slg.end], [2.5, 1]);
+  assert.deepEqual(shown(), ["2.5", "0.01", "1"]); // the box shows what runs
+  enter(boxes[2], "0.5");
+  enter(boxes[1], "0.9"); // a start after the end: turned round, in both boxes
+  assert.deepEqual([view.state.moss_slg.start, view.state.moss_slg.end, ...shown()], [0.5, 0.9, "2.5", "0.5", "0.9"]);
+  assert.deepEqual(JSON.parse(view.widget.value).moss_slg, view.state.moss_slg);
+  // no redraw: it would replace the button (생성) or box that the press leaving this box is on, and lose that press
+  assert.equal(rowLabelled(view, "표준 SLG").all((element) => element.tag === "input")[0], boxes[0]);
+  assert.equal(view.element.all((element) => element.tag === "button").at(0), generate);
+});
+
+test("a workflow without the MOSS node greys the layer row too", () => {
+  const view = panelView({ unet: MOSS_UNET, moss_slg: { mode: "standard" } }, (role) => role !== "moss_stream");
+  assert.deepEqual(litLayers(view), []);
+  for (const layer of [22, 24, 26]) assert.match(layerPill(view, layer).attrs.title, /^불가/);
+  layerPill(view, 24).fire("click");
+  assert.deepEqual(view.state.moss_slg.layers, [22]);
+  assert.equal(slgMode(view).attrs.disabled !== undefined || slgMode(view).disabled === true, true);
 });
 
 test("선행 / 후행 switch their box out of the prompt: the box keeps its text and is dimmed", () => {
@@ -1126,17 +1169,17 @@ test("선행 / 후행 switch their box out of the prompt: the box keeps its text
   assert.deepEqual([view.state.prompt_prefix_on, dimmed("선행 고정")], [true, false]);
 });
 
-test("a 스텝 row switch keeps the keyboard focus across the redraw of its own toggle", () => {
+test("a 스텝 row switch and a layer button keep the keyboard focus across the redraw of their own toggle", () => {
   const view = panelView({ unet: MOSS_UNET });
   try {
-    for (const label of ["스킵 22", "선행", "후행"]) {
+    for (const [label, find] of [["선행", stepSwitch], ["후행", stepSwitch], ["22", layerPill]]) {
       for (const on of [false, true]) { // Space twice: off, then on again
-        const button = stepSwitch(view, label);
+        const button = find(view, label);
         button.focus();
         button.fire("click");
-        assert.notEqual(stepSwitch(view, label), button); // drawn again
-        assert.equal(globalThis.document.activeElement, stepSwitch(view, label), label);
-        assert.equal(isOn(stepSwitch(view, label)), on, label);
+        assert.notEqual(find(view, label), button); // drawn again
+        assert.equal(globalThis.document.activeElement, find(view, label), label);
+        assert.equal(isOn(find(view, label)), on, label);
       }
     }
   } finally {
@@ -1144,9 +1187,9 @@ test("a 스텝 row switch keeps the keyboard focus across the redraw of its own 
   }
 });
 
-test("a workflow without the MOSS node cannot skip the layer: the switch is greyed, says why, and the run goes without", () => {
+test("a workflow without the MOSS node cannot skip the layer: the button is greyed, says why, and the run goes without", () => {
   const view = panelView({ unet: MOSS_UNET }, (role) => role !== "moss_stream");
-  const button = stepSwitch(view, "스킵 22");
+  const button = layerPill(view, 22);
   assert.match(button.className, /dis/);
   assert.equal(isOn(button), false);
   assert.match(button.attrs.title, /^불가/);
@@ -1161,7 +1204,7 @@ test("the layer skip needs no MOSS toolkit, the fp32 stream does", () => {
     const view = panelView({ unet: MOSS_UNET });
     const state = view.getState();
     assert.deepEqual([state.moss_stream, state.moss_layer_skip], [false, true]);
-    assert.equal(isOn(stepSwitch(view, "스킵 22")), true);
+    assert.deepEqual(litLayers(view), [22]);
   } finally {
     delete globalThis.LiteGraph;
   }

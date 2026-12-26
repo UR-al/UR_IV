@@ -19,6 +19,7 @@ from typing import Literal, Optional
 
 from .studio_adherence import CROSS_ATTN_MODES
 from .studio_lora_tags import MIX_NORMS
+from .studio_moss_slg import SKIP_AXIS_VALUES, SLG_MODE_LABELS
 from .studio_state import EXT_SCHEMA
 
 Fmt = Literal["label_value", "value", "basename", "joined", "empty"]
@@ -44,6 +45,9 @@ def _axis(id, label, kind, field, cost=0.0, fmt="label_value", choices=None, val
 
 _MIX_ON = (("lora_mix.on", True),)
 _MIX_STEPS_ON = _MIX_ON + (("lora_mix.steps_on", True),)
+_SKIP_ON = (("moss_layer_skip", True),)
+_SLG_ON = _SKIP_ON + (("moss_slg.mode", "standard"),)
+_SKIP_COST = 0.2  # a model patch to redo, no file to load
 
 
 AXES: tuple[AxisSpec, ...] = (
@@ -91,9 +95,13 @@ AXES: tuple[AxisSpec, ...] = (
     _axis("lora_mix_dora", "[DoRA] 순서 무관 합산", "bool", "lora_mix.order_free_dora", 0.5, switches=_MIX_ON),
     # pack 1.30.0: per-LoRA step ranges of the main sampler per column (xyz_lora_mix)
     _axis("lora_mix_steps", "[LoRA Mix] 스텝 구간", "str", "lora_mix.steps", 0.5, "value", switches=_MIX_STEPS_ON),
+    # pack 1.31.0: MOSS's skip-layer guidance (studio_moss_slg); a scale is standard SLG's, so its column runs that way
+    _axis("moss_skip", "[MOSS] 레이어 스킵", "choice", "moss_slg.layers", _SKIP_COST, values=SKIP_AXIS_VALUES),
+    _axis("moss_skip_mode", "[MOSS] 스킵 방식", "choice", "moss_slg.mode", _SKIP_COST, values=SLG_MODE_LABELS.values(), switches=_SKIP_ON),
+    _axis("moss_slg_scale", "[MOSS] SLG 세기", "float", "moss_slg.scale", _SKIP_COST, switches=_SLG_ON),
 )
 
-EXT_COST = 0.2  # a model patch to redo, no file to load
+EXT_COST = 0.2  # as _SKIP_COST
 _S2_MODE = "Stochastic (S²)"
 _LEFT_OUT_TEXT = re.compile(r"prompt|path|clip_model")  # text boxes that hold prompts or file paths
 # The guidance suite's table has one switch per section, some features share a section.

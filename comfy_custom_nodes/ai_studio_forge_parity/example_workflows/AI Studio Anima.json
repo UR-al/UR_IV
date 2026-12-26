@@ -20,7 +20,7 @@
       "outputs": [],
       "properties": {},
       "widgets_values": [
-        "{\"version\": 1, \"tab\": \"t2i\", \"i2i_mode\": \"img2img\", \"prompt\": \"\", \"negative\": \"\", \"prompt_prefix\": \"\", \"prompt_char_count\": \"\", \"prompt_character\": \"\", \"prompt_copyright\": \"\", \"prompt_artist\": \"\", \"prompt_suffix\": \"\", \"prompt_prefix_on\": true, \"prompt_char_count_on\": true, \"prompt_character_on\": true, \"prompt_copyright_on\": true, \"prompt_artist_on\": true, \"prompt_on\": true, \"prompt_suffix_on\": true, \"negative_on\": true, \"unet\": \"\", \"te\": \"\", \"vae\": \"\", \"sampler\": \"exp_heun_2_x0_sde\", \"scheduler\": \"flow_cosmos_dynamic\", \"steps\": 32, \"cfg\": 3.0, \"shift\": 3.0, \"seed\": -1, \"width\": 832, \"height\": 1216, \"batch\": 1, \"loras\": [], \"lora_base\": 0, \"lora_cross_attn\": \"\\ub054\", \"lora_mix\": {\"on\": false, \"norm\": \"l2\", \"limit\": 1.0, \"equalize\": false, \"emphasis\": false, \"fit\": false, \"order_free_dora\": true, \"apply_all\": true, \"groups\": {}, \"shares\": {}, \"blocks\": {}, \"steps_on\": false, \"steps\": {}}, \"negpip\": true, \"moss_negpip\": false, \"attention\": \"launch\", \"moss_stream\": true, \"moss_layer_skip\": true, \"family_memory\": {}, \"dora_mode\": \"LyCORIS fp32 (as trained)\", \"forge_like\": {\"master\": false, \"noise\": true, \"prompt_syntax\": true, \"dora\": true, \"attention\": true}, \"hires\": {\"on\": false, \"upscaler\": \"4x-UltraSharp.pth\", \"sampler\": \"\", \"scale\": 1.5, \"steps\": 16, \"denoise\": 0.4, \"scheduler\": \"\", \"cfg\": 0.0, \"shift\": 0.0, \"resize_width\": 0, \"resize_height\": 0, \"size_step\": 64, \"tile_size\": 512, \"tile_overlap\": 32, \"vae\": \"\", \"prompt\": \"\", \"negative\": \"\"}, \"upscale\": {\"on\": false, \"model\": \"\", \"scale\": 2.0, \"mode\": \"Scale by\", \"max_side\": 0, \"width\": 1024, \"height\": 1024, \"crop\": true, \"model_2\": \"\", \"visibility\": 0.0, \"color_correction\": false, \"tile_size\": 512, \"tile_overlap\": 32}, \"sam3\": {\"on\": false, \"checkpoint\": \"\", \"prompt\": \"face\", \"denoise\": 0.4, \"mode\": \"Inpaint\", \"exclude_prompt\": \"\", \"threshold\": 0.4, \"detection_limit\": -1, \"mask_mode\": \"Individual\", \"mask_dilation\": 0, \"convex_hull\": false, \"mask_outline_px\": 0, \"mask_blur\": 4, \"invert\": false, \"face_crop\": false, \"face_crop_model\": \"\", \"face_crop_confidence\": 0.3, \"inpaint_prompt\": \"\", \"negative_prompt\": \"\", \"fill_mode\": \"original\", \"only_masked\": true, \"mask_padding\": 32, \"grow_mask_by\": 6, \"use_custom_size\": false, \"custom_width\": 512, \"custom_height\": 512, \"steps\": 0, \"cfg\": 0.0, \"sampler\": \"\", \"scheduler\": \"\", \"seed\": -1, \"noise_multiplier\": 1.0, \"cn_enable\": false, \"cn_model\": \"\", \"cn_module\": \"inpaint_only\", \"cn_strength\": 1.0, \"cn_start\": 0.0, \"cn_end\": 1.0, \"cn_pixel_perfect\": true, \"cn_control_mode\": \"Balanced\", \"cn_processor_res\": 512, \"cn_threshold_a\": -1.0, \"cn_threshold_b\": -1.0, \"device\": \"auto\", \"precision\": \"bf16\", \"unload_after\": true, \"keep_in_ram\": true, \"save_artifacts\": true, \"overlay\": false}, \"i2i\": {\"image\": \"\", \"width\": 832, \"height\": 1216, \"denoise\": 0.55, \"mask_blur\": 4, \"inpaint_area\": \"whole\", \"inpaint_padding\": 32, \"inpaint_fill\": \"original\"}, \"reference\": {\"on\": false, \"image\": \"\", \"image_2\": \"\", \"image_3\": \"\", \"characters\": \"one\", \"image_right\": \"\", \"pair\": {\"left_text\": \"\", \"right_text\": \"\", \"left_kind\": \"girl\", \"right_kind\": \"girl\", \"count_tag\": false}, \"style_image_1\": \"\", \"style_image_2\": \"\", \"style_image_3\": \"\", \"style_weight_1\": 1.0, \"style_weight_2\": 1.0, \"style_weight_3\": 1.0, \"method\": \"snapref\", \"megapixels\": 1.0, \"snapref\": {\"file\": \"\", \"mode\": \"cs\", \"strength\": 0.0, \"fidelity\": 1.0, \"weight_1\": 1.0, \"weight_2\": 1.0, \"weight_3\": 1.0, \"multi_layout\": \"separate\", \"guidance_on\": true, \"guidance\": 4.5, \"correction\": \"apg\", \"ref_end\": 1.0, \"caption\": \"\"}, \"ref_adapter\": {\"file\": \"\", \"strength\": 1.0, \"guidance\": 4.5, \"correction\": \"apg\", \"ref_end\": 1.0}, \"krea2\": {\"file\": \"\", \"strength\": 1.0, \"grounding_px\": 768, \"boost\": 1.0, \"position\": \"aligned (trained)\"}}, \"camera\": {\"on\": false, \"azimuth\": 0.0, \"elevation\": 0.0, \"distance\": 0.0, \"roll\": 0.0, \"weights\": true, \"w_azimuth\": 5.0, \"w_elevation\": 5.0, \"w_distance\": 5.0, \"position\": \"front\", \"lora\": {\"on\": true, \"name\": \"\", \"strength\": 0.8}}, \"routed\": {\"on\": false, \"cap\": \"auto\", \"limit\": 1.0, \"files\": []}, \"ext\": {\"guidance\": {\"on\": false, \"guid_enabled\": false, \"guid_attn_method\": \"PAG\", \"guid_scale\": 4.0, \"guid_block_indices\": \"18\", \"guid_head_indices\": \"\", \"guid_official_strength\": 0.75, \"guid_legacy_attn\": false, \"guid_legacy_strength\": 0.75, \"guid_seg_sigma\": 100.0, \"guid_start_percent\": 0.0, \"guid_end_percent\": 0.7, \"guid_rescale\": 0.2, \"guid_rescale_mode\": \"full\", \"guid_auto_decay\": false, \"guid_slg_on\": false, \"guid_slg_scale\": 3.0, \"guid_slg_blocks\": \"18\", \"guid_slg_mode\": \"Fixed\", \"guid_s2_scale\": 0.25, \"guid_s2_ratio\": 0.05, \"guid_s2_blocks\": \"\", \"guid_s2_start\": 0.1, \"guid_s2_end\": 0.9, \"guid_cfg_mode\": \"Preserve incoming\", \"guid_experimental_stack\": false, \"guid_apg_enabled\": false, \"guid_apg_eta\": 0.0, \"guid_apg_norm\": 15.0, \"guid_apg_momentum\": 0.0, \"guid_apg_autooff\": true, \"guid_adg_enabled\": false, \"guid_adg_start\": 0.5, \"guid_adg_interval\": 0, \"guid_smc_master_enabled\": false, \"guid_smc_enabled\": false, \"guid_smc_preset\": \"Auto\", \"guid_smc_lambda\": 6.0, \"guid_smc_k\": 0.1, \"guid_smc_mode\": \"Unit-L2\", \"guid_smc_adaptive_alpha\": 0.2, \"guid_smc_adaptive_lambda\": 5.0, \"guid_cwm_enabled\": false, \"guid_cwm_alpha_low\": 0.0, \"guid_cwm_alpha_high\": 0.0, \"guid_dcw_enabled\": false, \"guid_dcw_lambda_low\": 0.05, \"guid_dcw_lambda_high\": 0.01, \"guid_rdc_enabled\": false, \"guid_rdc_tau\": 0.0, \"guid_rdc_alpha_ll\": 0.03, \"guid_rdc_alpha_hh\": 0.0, \"guid_dave_enabled\": false, \"guid_dave_strength\": 0.3, \"guid_dave_tau\": 0.1, \"guid_dave_blocks\": \"8-18\", \"guid_cns_enabled\": false, \"guid_cns_strength\": 1.0, \"guid_cns_gamma_power\": 0.5, \"guid_cns_gamma_scale\": 2.0, \"guid_mod_enabled\": false, \"guid_mod_clip_model\": \"\", \"guid_mod_weight\": 3.0, \"guid_mod_start_layer\": 0, \"guid_mod_end_layer\": -1, \"guid_mod_base_source\": \"Main positive\", \"guid_mod_base_prompt\": \"\", \"guid_mod_positive_prompt\": \"masterpiece, best quality, highres\", \"guid_mod_negative_source\": \"Main negative\", \"guid_mod_negative_prompt\": \"worst quality, low quality\", \"guid_mod_adapter_mode\": \"Auto-download official\", \"guid_mod_adapter_path\": \"\", \"guid_tsr_enabled\": false, \"guid_tsr_k\": 0.95, \"guid_tsr_sigma\": 1.0, \"guid_mg_enabled\": false, \"guid_mg_alpha\": 0.5, \"guid_mg_beta\": 0.6, \"guid_mg_normalize\": false, \"guid_mg_min\": 0.3, \"guid_mg_max\": 0.95, \"guid_higs_enabled\": false, \"guid_higs_weight\": 1.75, \"guid_higs_eta\": 0.0, \"guid_higs_alpha\": 0.75, \"guid_higs_cutoff\": 0.05, \"guid_higs_t_min\": 0.4, \"guid_higs_t_max\": 1.0, \"guid_hiflow_enabled\": false, \"guid_hiflow_alpha\": 1.0, \"guid_hiflow_beta\": 0.5, \"guid_hiflow_cutoff\": 0.2}, \"optimal_scale\": {\"on\": false, \"ocfg_blend\": 0.25, \"ocfg_start\": 0.0, \"ocfg_end\": 1.0}, \"skim\": {\"on\": false, \"skim_skimming_cfg\": 7.0, \"skim_full_skim_negative\": false, \"skim_disable_flipping_filter\": false, \"skim_start_percent\": 0.0, \"skim_end_percent\": 1.0, \"skim_flip_at\": 0.0}, \"cfg_schedule\": {\"on\": false, \"start_cfg\": 5.0, \"end_percent\": 40, \"curve\": \"\\ucf54\\uc0ac\\uc778\"}, \"emphasis\": {\"on\": false, \"words\": \"\", \"multiplier\": 2.0, \"start_percent\": 0, \"end_percent\": 40}, \"detail_daemon\": {\"on\": false, \"dd_amount\": 0.1, \"dd_start\": 0.2, \"dd_end\": 0.8, \"dd_bias\": 0.5, \"dd_exponent\": 1.0, \"dd_start_offset\": 0.0, \"dd_end_offset\": 0.0, \"dd_fade\": 0.0, \"dd_smooth\": true, \"dd_hires\": false}, \"lora_block\": {\"on\": false, \"lora_name\": \"\", \"strength_model\": 1.0, \"strength_clip\": 1.0, \"inverse\": false, \"A\": 4.0, \"B\": 1.0, \"block_vector\": \"\"}, \"speed\": {\"on\": false, \"mode\": \"transition\", \"threshold\": \"neo_shift\", \"preset\": \"anima\", \"scales\": \"0.5,1.0\", \"delta\": 0.01, \"sigma_divisor\": 1.03, \"manual_sigmas\": \"0.7\", \"adaptive\": true, \"transform\": \"dct\", \"spectrum_A\": 203.615097, \"spectrum_beta\": 1.915461, \"seed\": -1, \"hires\": false, \"apply_img2img\": false}, \"er_sde\": {\"on\": false, \"xsamp_max_stage\": 3, \"xsamp_eta\": 1.0, \"xsamp_noise_window\": false, \"xsamp_noise_start\": 0.2, \"xsamp_noise_end\": 0.8}, \"vae_2x\": {\"on\": false, \"vae_name\": \"\", \"output_mode\": \"1x refined (downsample)\", \"blur_sigma\": 0.5, \"latent_renorm\": false}, \"degrid\": {\"on\": false, \"engine\": \"NAFNet\", \"model\": \"auto\", \"mode\": \"Full\", \"strength\": 1.0, \"tile\": 512, \"apply_img2img\": false}, \"pid\": {\"on\": false, \"ckpt_name\": \"\", \"steps\": 4, \"sigma\": 0.0, \"seed\": -1}, \"sam3_refine\": {\"on\": false, \"denoise\": 0.4, \"mask_mode\": \"Individual\", \"fill_mode\": \"original\", \"only_masked\": true, \"mask_padding\": 32, \"grow_mask_by\": 6, \"noise_multiplier\": 1.0, \"use_custom_size\": false, \"custom_width\": 512, \"custom_height\": 512, \"inpaint_prompt\": \"\", \"negative_prompt\": \"\"}, \"sam3_tile\": {\"on\": false, \"mask_mode\": \"Individual\", \"tile_width\": 512, \"tile_height\": 512, \"tile_padding\": 64, \"denoise\": 0.4, \"noise_multiplier\": 1.0, \"fill_mode\": \"original\", \"grow_mask_by\": 6, \"inpaint_prompt\": \"\", \"negative_prompt\": \"\"}}, \"prompt_template\": \"\", \"negative_template\": \"\"}"
+        "{\"version\": 1, \"tab\": \"t2i\", \"i2i_mode\": \"img2img\", \"prompt\": \"\", \"negative\": \"\", \"prompt_prefix\": \"\", \"prompt_char_count\": \"\", \"prompt_character\": \"\", \"prompt_copyright\": \"\", \"prompt_artist\": \"\", \"prompt_suffix\": \"\", \"prompt_prefix_on\": true, \"prompt_char_count_on\": true, \"prompt_character_on\": true, \"prompt_copyright_on\": true, \"prompt_artist_on\": true, \"prompt_on\": true, \"prompt_suffix_on\": true, \"negative_on\": true, \"unet\": \"\", \"te\": \"\", \"vae\": \"\", \"sampler\": \"exp_heun_2_x0_sde\", \"scheduler\": \"flow_cosmos_dynamic\", \"steps\": 32, \"cfg\": 3.0, \"shift\": 3.0, \"seed\": -1, \"width\": 832, \"height\": 1216, \"batch\": 1, \"loras\": [], \"lora_base\": 0, \"lora_cross_attn\": \"\\ub054\", \"lora_mix\": {\"on\": false, \"norm\": \"l2\", \"limit\": 1.0, \"equalize\": false, \"emphasis\": false, \"fit\": false, \"order_free_dora\": true, \"apply_all\": true, \"groups\": {}, \"shares\": {}, \"blocks\": {}, \"steps_on\": false, \"steps\": {}}, \"negpip\": true, \"moss_negpip\": false, \"attention\": \"launch\", \"moss_stream\": true, \"moss_layer_skip\": true, \"moss_slg\": {\"mode\": \"uncond\", \"layers\": [22], \"scale\": 3.0, \"start\": 0.01, \"end\": 1.0}, \"family_memory\": {}, \"dora_mode\": \"LyCORIS fp32 (as trained)\", \"forge_like\": {\"master\": false, \"noise\": true, \"prompt_syntax\": true, \"dora\": true, \"attention\": true}, \"hires\": {\"on\": false, \"upscaler\": \"4x-UltraSharp.pth\", \"sampler\": \"\", \"scale\": 1.5, \"steps\": 16, \"denoise\": 0.4, \"scheduler\": \"\", \"cfg\": 0.0, \"shift\": 0.0, \"resize_width\": 0, \"resize_height\": 0, \"size_step\": 64, \"tile_size\": 512, \"tile_overlap\": 32, \"vae\": \"\", \"prompt\": \"\", \"negative\": \"\"}, \"upscale\": {\"on\": false, \"model\": \"\", \"scale\": 2.0, \"mode\": \"Scale by\", \"max_side\": 0, \"width\": 1024, \"height\": 1024, \"crop\": true, \"model_2\": \"\", \"visibility\": 0.0, \"color_correction\": false, \"tile_size\": 512, \"tile_overlap\": 32}, \"sam3\": {\"on\": false, \"checkpoint\": \"\", \"prompt\": \"face\", \"denoise\": 0.4, \"mode\": \"Inpaint\", \"exclude_prompt\": \"\", \"threshold\": 0.4, \"detection_limit\": -1, \"mask_mode\": \"Individual\", \"mask_dilation\": 0, \"convex_hull\": false, \"mask_outline_px\": 0, \"mask_blur\": 4, \"invert\": false, \"face_crop\": false, \"face_crop_model\": \"\", \"face_crop_confidence\": 0.3, \"inpaint_prompt\": \"\", \"negative_prompt\": \"\", \"fill_mode\": \"original\", \"only_masked\": true, \"mask_padding\": 32, \"grow_mask_by\": 6, \"use_custom_size\": false, \"custom_width\": 512, \"custom_height\": 512, \"steps\": 0, \"cfg\": 0.0, \"sampler\": \"\", \"scheduler\": \"\", \"seed\": -1, \"noise_multiplier\": 1.0, \"cn_enable\": false, \"cn_model\": \"\", \"cn_module\": \"inpaint_only\", \"cn_strength\": 1.0, \"cn_start\": 0.0, \"cn_end\": 1.0, \"cn_pixel_perfect\": true, \"cn_control_mode\": \"Balanced\", \"cn_processor_res\": 512, \"cn_threshold_a\": -1.0, \"cn_threshold_b\": -1.0, \"device\": \"auto\", \"precision\": \"bf16\", \"unload_after\": true, \"keep_in_ram\": true, \"save_artifacts\": true, \"overlay\": false}, \"i2i\": {\"image\": \"\", \"width\": 832, \"height\": 1216, \"denoise\": 0.55, \"mask_blur\": 4, \"inpaint_area\": \"whole\", \"inpaint_padding\": 32, \"inpaint_fill\": \"original\"}, \"reference\": {\"on\": false, \"image\": \"\", \"image_2\": \"\", \"image_3\": \"\", \"characters\": \"one\", \"image_right\": \"\", \"pair\": {\"left_text\": \"\", \"right_text\": \"\", \"left_kind\": \"girl\", \"right_kind\": \"girl\", \"count_tag\": false}, \"style_image_1\": \"\", \"style_image_2\": \"\", \"style_image_3\": \"\", \"style_weight_1\": 1.0, \"style_weight_2\": 1.0, \"style_weight_3\": 1.0, \"method\": \"snapref\", \"megapixels\": 1.0, \"snapref\": {\"file\": \"\", \"mode\": \"cs\", \"strength\": 0.0, \"fidelity\": 1.0, \"weight_1\": 1.0, \"weight_2\": 1.0, \"weight_3\": 1.0, \"multi_layout\": \"separate\", \"guidance_on\": true, \"guidance\": 4.5, \"correction\": \"apg\", \"ref_end\": 1.0, \"caption\": \"\"}, \"ref_adapter\": {\"file\": \"\", \"strength\": 1.0, \"guidance\": 4.5, \"correction\": \"apg\", \"ref_end\": 1.0}, \"krea2\": {\"file\": \"\", \"strength\": 1.0, \"grounding_px\": 768, \"boost\": 1.0, \"position\": \"aligned (trained)\"}}, \"camera\": {\"on\": false, \"azimuth\": 0.0, \"elevation\": 0.0, \"distance\": 0.0, \"roll\": 0.0, \"weights\": true, \"w_azimuth\": 5.0, \"w_elevation\": 5.0, \"w_distance\": 5.0, \"position\": \"front\", \"lora\": {\"on\": true, \"name\": \"\", \"strength\": 0.8}}, \"routed\": {\"on\": false, \"cap\": \"auto\", \"limit\": 1.0, \"files\": []}, \"ext\": {\"guidance\": {\"on\": false, \"guid_enabled\": false, \"guid_attn_method\": \"PAG\", \"guid_scale\": 4.0, \"guid_block_indices\": \"18\", \"guid_head_indices\": \"\", \"guid_official_strength\": 0.75, \"guid_legacy_attn\": false, \"guid_legacy_strength\": 0.75, \"guid_seg_sigma\": 100.0, \"guid_start_percent\": 0.0, \"guid_end_percent\": 0.7, \"guid_rescale\": 0.2, \"guid_rescale_mode\": \"full\", \"guid_auto_decay\": false, \"guid_slg_on\": false, \"guid_slg_scale\": 3.0, \"guid_slg_blocks\": \"18\", \"guid_slg_mode\": \"Fixed\", \"guid_s2_scale\": 0.25, \"guid_s2_ratio\": 0.05, \"guid_s2_blocks\": \"\", \"guid_s2_start\": 0.1, \"guid_s2_end\": 0.9, \"guid_cfg_mode\": \"Preserve incoming\", \"guid_experimental_stack\": false, \"guid_apg_enabled\": false, \"guid_apg_eta\": 0.0, \"guid_apg_norm\": 15.0, \"guid_apg_momentum\": 0.0, \"guid_apg_autooff\": true, \"guid_adg_enabled\": false, \"guid_adg_start\": 0.5, \"guid_adg_interval\": 0, \"guid_smc_master_enabled\": false, \"guid_smc_enabled\": false, \"guid_smc_preset\": \"Auto\", \"guid_smc_lambda\": 6.0, \"guid_smc_k\": 0.1, \"guid_smc_mode\": \"Unit-L2\", \"guid_smc_adaptive_alpha\": 0.2, \"guid_smc_adaptive_lambda\": 5.0, \"guid_cwm_enabled\": false, \"guid_cwm_alpha_low\": 0.0, \"guid_cwm_alpha_high\": 0.0, \"guid_dcw_enabled\": false, \"guid_dcw_lambda_low\": 0.05, \"guid_dcw_lambda_high\": 0.01, \"guid_rdc_enabled\": false, \"guid_rdc_tau\": 0.0, \"guid_rdc_alpha_ll\": 0.03, \"guid_rdc_alpha_hh\": 0.0, \"guid_dave_enabled\": false, \"guid_dave_strength\": 0.3, \"guid_dave_tau\": 0.1, \"guid_dave_blocks\": \"8-18\", \"guid_cns_enabled\": false, \"guid_cns_strength\": 1.0, \"guid_cns_gamma_power\": 0.5, \"guid_cns_gamma_scale\": 2.0, \"guid_mod_enabled\": false, \"guid_mod_clip_model\": \"\", \"guid_mod_weight\": 3.0, \"guid_mod_start_layer\": 0, \"guid_mod_end_layer\": -1, \"guid_mod_base_source\": \"Main positive\", \"guid_mod_base_prompt\": \"\", \"guid_mod_positive_prompt\": \"masterpiece, best quality, highres\", \"guid_mod_negative_source\": \"Main negative\", \"guid_mod_negative_prompt\": \"worst quality, low quality\", \"guid_mod_adapter_mode\": \"Auto-download official\", \"guid_mod_adapter_path\": \"\", \"guid_tsr_enabled\": false, \"guid_tsr_k\": 0.95, \"guid_tsr_sigma\": 1.0, \"guid_mg_enabled\": false, \"guid_mg_alpha\": 0.5, \"guid_mg_beta\": 0.6, \"guid_mg_normalize\": false, \"guid_mg_min\": 0.3, \"guid_mg_max\": 0.95, \"guid_higs_enabled\": false, \"guid_higs_weight\": 1.75, \"guid_higs_eta\": 0.0, \"guid_higs_alpha\": 0.75, \"guid_higs_cutoff\": 0.05, \"guid_higs_t_min\": 0.4, \"guid_higs_t_max\": 1.0, \"guid_hiflow_enabled\": false, \"guid_hiflow_alpha\": 1.0, \"guid_hiflow_beta\": 0.5, \"guid_hiflow_cutoff\": 0.2}, \"optimal_scale\": {\"on\": false, \"ocfg_blend\": 0.25, \"ocfg_start\": 0.0, \"ocfg_end\": 1.0}, \"skim\": {\"on\": false, \"skim_skimming_cfg\": 7.0, \"skim_full_skim_negative\": false, \"skim_disable_flipping_filter\": false, \"skim_start_percent\": 0.0, \"skim_end_percent\": 1.0, \"skim_flip_at\": 0.0}, \"cfg_schedule\": {\"on\": false, \"start_cfg\": 5.0, \"end_percent\": 40, \"curve\": \"\\ucf54\\uc0ac\\uc778\"}, \"emphasis\": {\"on\": false, \"words\": \"\", \"multiplier\": 2.0, \"start_percent\": 0, \"end_percent\": 40}, \"detail_daemon\": {\"on\": false, \"dd_amount\": 0.1, \"dd_start\": 0.2, \"dd_end\": 0.8, \"dd_bias\": 0.5, \"dd_exponent\": 1.0, \"dd_start_offset\": 0.0, \"dd_end_offset\": 0.0, \"dd_fade\": 0.0, \"dd_smooth\": true, \"dd_hires\": false}, \"lora_block\": {\"on\": false, \"lora_name\": \"\", \"strength_model\": 1.0, \"strength_clip\": 1.0, \"inverse\": false, \"A\": 4.0, \"B\": 1.0, \"block_vector\": \"\"}, \"speed\": {\"on\": false, \"mode\": \"transition\", \"threshold\": \"neo_shift\", \"preset\": \"anima\", \"scales\": \"0.5,1.0\", \"delta\": 0.01, \"sigma_divisor\": 1.03, \"manual_sigmas\": \"0.7\", \"adaptive\": true, \"transform\": \"dct\", \"spectrum_A\": 203.615097, \"spectrum_beta\": 1.915461, \"seed\": -1, \"hires\": false, \"apply_img2img\": false}, \"er_sde\": {\"on\": false, \"xsamp_max_stage\": 3, \"xsamp_eta\": 1.0, \"xsamp_noise_window\": false, \"xsamp_noise_start\": 0.2, \"xsamp_noise_end\": 0.8}, \"vae_2x\": {\"on\": false, \"vae_name\": \"\", \"output_mode\": \"1x refined (downsample)\", \"blur_sigma\": 0.5, \"latent_renorm\": false}, \"degrid\": {\"on\": false, \"engine\": \"NAFNet\", \"model\": \"auto\", \"mode\": \"Full\", \"strength\": 1.0, \"tile\": 512, \"apply_img2img\": false}, \"pid\": {\"on\": false, \"ckpt_name\": \"\", \"steps\": 4, \"sigma\": 0.0, \"seed\": -1}, \"sam3_refine\": {\"on\": false, \"denoise\": 0.4, \"mask_mode\": \"Individual\", \"fill_mode\": \"original\", \"only_masked\": true, \"mask_padding\": 32, \"grow_mask_by\": 6, \"noise_multiplier\": 1.0, \"use_custom_size\": false, \"custom_width\": 512, \"custom_height\": 512, \"inpaint_prompt\": \"\", \"negative_prompt\": \"\"}, \"sam3_tile\": {\"on\": false, \"mask_mode\": \"Individual\", \"tile_width\": 512, \"tile_height\": 512, \"tile_padding\": 64, \"denoise\": 0.4, \"noise_multiplier\": 1.0, \"fill_mode\": \"original\", \"grow_mask_by\": 6, \"inpaint_prompt\": \"\", \"negative_prompt\": \"\"}}, \"prompt_template\": \"\", \"negative_template\": \"\"}"
       ]
     },
     {
@@ -375,7 +375,7 @@
       ],
       "size": [
         340,
-        88
+        208
       ],
       "flags": {
         "collapsed": true
@@ -403,6 +403,46 @@
             "name": "layer_skip"
           },
           "link": null
+        },
+        {
+          "name": "skip_layers",
+          "type": "STRING",
+          "widget": {
+            "name": "skip_layers"
+          },
+          "link": null
+        },
+        {
+          "name": "slg_mode",
+          "type": "COMBO",
+          "widget": {
+            "name": "slg_mode"
+          },
+          "link": null
+        },
+        {
+          "name": "slg_scale",
+          "type": "FLOAT",
+          "widget": {
+            "name": "slg_scale"
+          },
+          "link": null
+        },
+        {
+          "name": "slg_start",
+          "type": "FLOAT",
+          "widget": {
+            "name": "slg_start"
+          },
+          "link": null
+        },
+        {
+          "name": "slg_end",
+          "type": "FLOAT",
+          "widget": {
+            "name": "slg_end"
+          },
+          "link": null
         }
       ],
       "outputs": [
@@ -420,7 +460,12 @@
       },
       "widgets_values": [
         true,
-        true
+        true,
+        "22",
+        "uncond",
+        3.0,
+        0.01,
+        1.0
       ]
     },
     {
@@ -428,7 +473,7 @@
       "type": "ForgeNeoModelSamplingShift",
       "pos": [
         20,
-        1576
+        1696
       ],
       "size": [
         260,
@@ -476,7 +521,7 @@
       "type": "ForgeNeoExtraSchedulers",
       "pos": [
         320,
-        1576
+        1696
       ],
       "size": [
         340,
@@ -586,7 +631,7 @@
       "type": "AIStudioLoraStack",
       "pos": [
         700,
-        1576
+        1696
       ],
       "size": [
         400,
@@ -718,7 +763,7 @@
       "type": "ForgeNeoLoraBlockWeight",
       "pos": [
         1140,
-        1576
+        1696
       ],
       "size": [
         340,
@@ -852,7 +897,7 @@
       "type": "ForgeNeoNegPip",
       "pos": [
         1520,
-        1576
+        1696
       ],
       "size": [
         340,
@@ -925,7 +970,7 @@
       "type": "ForgeNeoDoraInferenceMode",
       "pos": [
         1900,
-        1576
+        1696
       ],
       "size": [
         340,
@@ -993,7 +1038,7 @@
       "type": "AIStudioAttention",
       "pos": [
         2280,
-        1576
+        1696
       ],
       "size": [
         340,
@@ -1041,7 +1086,7 @@
       "type": "ForgeNeoExtraSamplerSettings",
       "pos": [
         2660,
-        1576
+        1696
       ],
       "size": [
         340,
@@ -1126,7 +1171,7 @@
       "type": "AIStudioLoraControl",
       "pos": [
         3040,
-        1576
+        1696
       ],
       "size": [
         340,
@@ -1188,7 +1233,7 @@
       "type": "AIStudioPromptEncode",
       "pos": [
         20,
-        2116
+        2236
       ],
       "size": [
         400,
@@ -1254,7 +1299,7 @@
       "type": "AIStudioPromptEncode",
       "pos": [
         460,
-        2116
+        2236
       ],
       "size": [
         400,
@@ -1320,7 +1365,7 @@
       "type": "ForgeNeoAnima38V2Prompt",
       "pos": [
         900,
-        2116
+        2236
       ],
       "size": [
         400,
@@ -1380,7 +1425,7 @@
       "type": "ForgeNeoAnima38V2Prompt",
       "pos": [
         1340,
-        2116
+        2236
       ],
       "size": [
         400,
@@ -1440,7 +1485,7 @@
       "type": "AIStudioSwitch",
       "pos": [
         1780,
-        2116
+        2236
       ],
       "size": [
         220,
@@ -1493,7 +1538,7 @@
       "type": "AIStudioSwitch",
       "pos": [
         2040,
-        2116
+        2236
       ],
       "size": [
         220,
@@ -1546,7 +1591,7 @@
       "type": "LoadImage",
       "pos": [
         20,
-        2424
+        2544
       ],
       "size": [
         340,
@@ -1592,7 +1637,7 @@
       "type": "LoadImage",
       "pos": [
         400,
-        2424
+        2544
       ],
       "size": [
         340,
@@ -1637,7 +1682,7 @@
       "type": "LoadImage",
       "pos": [
         780,
-        2424
+        2544
       ],
       "size": [
         340,
@@ -1682,7 +1727,7 @@
       "type": "AIStudioAnimaReference",
       "pos": [
         1160,
-        2424
+        2544
       ],
       "size": [
         340,
@@ -1890,7 +1935,7 @@
       "type": "AIStudioKrea2Reference",
       "pos": [
         1540,
-        2424
+        2544
       ],
       "size": [
         340,
@@ -2075,7 +2120,7 @@
       "type": "ForgeNeoAnimaOptimalScale",
       "pos": [
         20,
-        3144
+        3264
       ],
       "size": [
         340,
@@ -2150,7 +2195,7 @@
       "type": "ForgeNeoAnimaGuidanceSuite",
       "pos": [
         400,
-        3144
+        3264
       ],
       "size": [
         340,
@@ -2222,7 +2267,7 @@
       "type": "ForgeNeoSkimmedCFG",
       "pos": [
         780,
-        3144
+        3264
       ],
       "size": [
         340,
@@ -2326,7 +2371,7 @@
       "type": "ForgeNeoAnimaDetailDaemon",
       "pos": [
         1160,
-        3144
+        3264
       ],
       "size": [
         340,
@@ -2392,7 +2437,7 @@
       "type": "ForgeNeoAnimaSpeed",
       "pos": [
         1540,
-        3144
+        3264
       ],
       "size": [
         340,
@@ -2576,7 +2621,7 @@
       "type": "AIStudioCFGSchedule",
       "pos": [
         1920,
-        3144
+        3264
       ],
       "size": [
         340,
@@ -2642,7 +2687,7 @@
       "type": "AIStudioWordEmphasis",
       "pos": [
         2300,
-        3144
+        3264
       ],
       "size": [
         340,
@@ -2718,7 +2763,7 @@
       "type": "ForgeNeoAnimaDetailDaemon",
       "pos": [
         2680,
-        3144
+        3264
       ],
       "size": [
         340,
@@ -2784,7 +2829,7 @@
       "type": "ForgeNeoAnimaSpeed",
       "pos": [
         3060,
-        3144
+        3264
       ],
       "size": [
         340,
@@ -2969,7 +3014,7 @@
       "type": "ForgeNeoAnimaDetailDaemon",
       "pos": [
         3440,
-        3144
+        3264
       ],
       "size": [
         340,
@@ -3038,7 +3083,7 @@
       "type": "LoadImage",
       "pos": [
         20,
-        3732
+        3852
       ],
       "size": [
         340,
@@ -3088,7 +3133,7 @@
       "type": "ForgeNeoLatentInput",
       "pos": [
         400,
-        3732
+        3852
       ],
       "size": [
         340,
@@ -3278,7 +3323,7 @@
       "type": "ForgeNeoKSamplerCNS",
       "pos": [
         780,
-        3732
+        3852
       ],
       "size": [
         340,
@@ -3576,7 +3621,7 @@
       "type": "AIStudioInpaintDetailer",
       "pos": [
         1160,
-        3732
+        3852
       ],
       "size": [
         400,
@@ -3986,7 +4031,7 @@
       "type": "ForgeNeoHiresFix",
       "pos": [
         20,
-        5180
+        5300
       ],
       "size": [
         400,
@@ -4356,7 +4401,7 @@
       "type": "ForgeNeoAnimaVAE2x",
       "pos": [
         460,
-        5180
+        5300
       ],
       "size": [
         340,
@@ -4433,7 +4478,7 @@
       "type": "VAEDecode",
       "pos": [
         840,
-        5180
+        5300
       ],
       "size": [
         220,
@@ -4475,7 +4520,7 @@
       "type": "ForgeNeoAnimaPiD",
       "pos": [
         1100,
-        5180
+        5300
       ],
       "size": [
         340,
@@ -4605,7 +4650,7 @@
       "type": "AIStudioSwitch",
       "pos": [
         1480,
-        5180
+        5300
       ],
       "size": [
         220,
@@ -4658,7 +4703,7 @@
       "type": "AIStudioUpscaleImage",
       "pos": [
         20,
-        6500
+        6620
       ],
       "size": [
         340,
@@ -4800,7 +4845,7 @@
       "type": "ForgeNeoSAM3Mask",
       "pos": [
         20,
-        6992
+        7112
       ],
       "size": [
         400,
@@ -5078,7 +5123,7 @@
       "type": "ForgeNeoSAM3Detailer",
       "pos": [
         460,
-        6992
+        7112
       ],
       "size": [
         400,
@@ -5461,7 +5506,7 @@
       "type": "ForgeNeoSAM3Refine",
       "pos": [
         900,
-        6992
+        7112
       ],
       "size": [
         340,
@@ -5811,7 +5856,7 @@
       "type": "ForgeNeoSAM3TileRepair",
       "pos": [
         1280,
-        6992
+        7112
       ],
       "size": [
         340,
@@ -5923,7 +5968,7 @@
       "type": "ForgeNeoAnimaVAEDeGrid",
       "pos": [
         20,
-        8368
+        8488
       ],
       "size": [
         340,
@@ -6045,7 +6090,7 @@
       "type": "AIStudioSaveForge",
       "pos": [
         400,
-        8368
+        8488
       ],
       "size": [
         400,
@@ -6093,7 +6138,7 @@
         "aistudio_role": "save"
       },
       "widgets_values": [
-        "{\"version\": 1, \"tab\": \"t2i\", \"i2i_mode\": \"img2img\", \"prompt\": \"\", \"negative\": \"\", \"prompt_prefix\": \"\", \"prompt_char_count\": \"\", \"prompt_character\": \"\", \"prompt_copyright\": \"\", \"prompt_artist\": \"\", \"prompt_suffix\": \"\", \"prompt_prefix_on\": true, \"prompt_char_count_on\": true, \"prompt_character_on\": true, \"prompt_copyright_on\": true, \"prompt_artist_on\": true, \"prompt_on\": true, \"prompt_suffix_on\": true, \"negative_on\": true, \"unet\": \"\", \"te\": \"\", \"vae\": \"\", \"sampler\": \"exp_heun_2_x0_sde\", \"scheduler\": \"flow_cosmos_dynamic\", \"steps\": 32, \"cfg\": 3.0, \"shift\": 3.0, \"seed\": -1, \"width\": 832, \"height\": 1216, \"batch\": 1, \"loras\": [], \"lora_base\": 0, \"lora_cross_attn\": \"\\ub054\", \"lora_mix\": {\"on\": false, \"norm\": \"l2\", \"limit\": 1.0, \"equalize\": false, \"emphasis\": false, \"fit\": false, \"order_free_dora\": true, \"apply_all\": true, \"groups\": {}, \"shares\": {}, \"blocks\": {}, \"steps_on\": false, \"steps\": {}}, \"negpip\": true, \"moss_negpip\": false, \"attention\": \"launch\", \"moss_stream\": true, \"moss_layer_skip\": true, \"family_memory\": {}, \"dora_mode\": \"LyCORIS fp32 (as trained)\", \"forge_like\": {\"master\": false, \"noise\": true, \"prompt_syntax\": true, \"dora\": true, \"attention\": true}, \"hires\": {\"on\": false, \"upscaler\": \"4x-UltraSharp.pth\", \"sampler\": \"\", \"scale\": 1.5, \"steps\": 16, \"denoise\": 0.4, \"scheduler\": \"\", \"cfg\": 0.0, \"shift\": 0.0, \"resize_width\": 0, \"resize_height\": 0, \"size_step\": 64, \"tile_size\": 512, \"tile_overlap\": 32, \"vae\": \"\", \"prompt\": \"\", \"negative\": \"\"}, \"upscale\": {\"on\": false, \"model\": \"\", \"scale\": 2.0, \"mode\": \"Scale by\", \"max_side\": 0, \"width\": 1024, \"height\": 1024, \"crop\": true, \"model_2\": \"\", \"visibility\": 0.0, \"color_correction\": false, \"tile_size\": 512, \"tile_overlap\": 32}, \"sam3\": {\"on\": false, \"checkpoint\": \"\", \"prompt\": \"face\", \"denoise\": 0.4, \"mode\": \"Inpaint\", \"exclude_prompt\": \"\", \"threshold\": 0.4, \"detection_limit\": -1, \"mask_mode\": \"Individual\", \"mask_dilation\": 0, \"convex_hull\": false, \"mask_outline_px\": 0, \"mask_blur\": 4, \"invert\": false, \"face_crop\": false, \"face_crop_model\": \"\", \"face_crop_confidence\": 0.3, \"inpaint_prompt\": \"\", \"negative_prompt\": \"\", \"fill_mode\": \"original\", \"only_masked\": true, \"mask_padding\": 32, \"grow_mask_by\": 6, \"use_custom_size\": false, \"custom_width\": 512, \"custom_height\": 512, \"steps\": 0, \"cfg\": 0.0, \"sampler\": \"\", \"scheduler\": \"\", \"seed\": -1, \"noise_multiplier\": 1.0, \"cn_enable\": false, \"cn_model\": \"\", \"cn_module\": \"inpaint_only\", \"cn_strength\": 1.0, \"cn_start\": 0.0, \"cn_end\": 1.0, \"cn_pixel_perfect\": true, \"cn_control_mode\": \"Balanced\", \"cn_processor_res\": 512, \"cn_threshold_a\": -1.0, \"cn_threshold_b\": -1.0, \"device\": \"auto\", \"precision\": \"bf16\", \"unload_after\": true, \"keep_in_ram\": true, \"save_artifacts\": true, \"overlay\": false}, \"i2i\": {\"image\": \"\", \"width\": 832, \"height\": 1216, \"denoise\": 0.55, \"mask_blur\": 4, \"inpaint_area\": \"whole\", \"inpaint_padding\": 32, \"inpaint_fill\": \"original\"}, \"reference\": {\"on\": false, \"image\": \"\", \"image_2\": \"\", \"image_3\": \"\", \"characters\": \"one\", \"image_right\": \"\", \"pair\": {\"left_text\": \"\", \"right_text\": \"\", \"left_kind\": \"girl\", \"right_kind\": \"girl\", \"count_tag\": false}, \"style_image_1\": \"\", \"style_image_2\": \"\", \"style_image_3\": \"\", \"style_weight_1\": 1.0, \"style_weight_2\": 1.0, \"style_weight_3\": 1.0, \"method\": \"snapref\", \"megapixels\": 1.0, \"snapref\": {\"file\": \"\", \"mode\": \"cs\", \"strength\": 0.0, \"fidelity\": 1.0, \"weight_1\": 1.0, \"weight_2\": 1.0, \"weight_3\": 1.0, \"multi_layout\": \"separate\", \"guidance_on\": true, \"guidance\": 4.5, \"correction\": \"apg\", \"ref_end\": 1.0, \"caption\": \"\"}, \"ref_adapter\": {\"file\": \"\", \"strength\": 1.0, \"guidance\": 4.5, \"correction\": \"apg\", \"ref_end\": 1.0}, \"krea2\": {\"file\": \"\", \"strength\": 1.0, \"grounding_px\": 768, \"boost\": 1.0, \"position\": \"aligned (trained)\"}}, \"camera\": {\"on\": false, \"azimuth\": 0.0, \"elevation\": 0.0, \"distance\": 0.0, \"roll\": 0.0, \"weights\": true, \"w_azimuth\": 5.0, \"w_elevation\": 5.0, \"w_distance\": 5.0, \"position\": \"front\", \"lora\": {\"on\": true, \"name\": \"\", \"strength\": 0.8}}, \"routed\": {\"on\": false, \"cap\": \"auto\", \"limit\": 1.0, \"files\": []}, \"ext\": {\"guidance\": {\"on\": false, \"guid_enabled\": false, \"guid_attn_method\": \"PAG\", \"guid_scale\": 4.0, \"guid_block_indices\": \"18\", \"guid_head_indices\": \"\", \"guid_official_strength\": 0.75, \"guid_legacy_attn\": false, \"guid_legacy_strength\": 0.75, \"guid_seg_sigma\": 100.0, \"guid_start_percent\": 0.0, \"guid_end_percent\": 0.7, \"guid_rescale\": 0.2, \"guid_rescale_mode\": \"full\", \"guid_auto_decay\": false, \"guid_slg_on\": false, \"guid_slg_scale\": 3.0, \"guid_slg_blocks\": \"18\", \"guid_slg_mode\": \"Fixed\", \"guid_s2_scale\": 0.25, \"guid_s2_ratio\": 0.05, \"guid_s2_blocks\": \"\", \"guid_s2_start\": 0.1, \"guid_s2_end\": 0.9, \"guid_cfg_mode\": \"Preserve incoming\", \"guid_experimental_stack\": false, \"guid_apg_enabled\": false, \"guid_apg_eta\": 0.0, \"guid_apg_norm\": 15.0, \"guid_apg_momentum\": 0.0, \"guid_apg_autooff\": true, \"guid_adg_enabled\": false, \"guid_adg_start\": 0.5, \"guid_adg_interval\": 0, \"guid_smc_master_enabled\": false, \"guid_smc_enabled\": false, \"guid_smc_preset\": \"Auto\", \"guid_smc_lambda\": 6.0, \"guid_smc_k\": 0.1, \"guid_smc_mode\": \"Unit-L2\", \"guid_smc_adaptive_alpha\": 0.2, \"guid_smc_adaptive_lambda\": 5.0, \"guid_cwm_enabled\": false, \"guid_cwm_alpha_low\": 0.0, \"guid_cwm_alpha_high\": 0.0, \"guid_dcw_enabled\": false, \"guid_dcw_lambda_low\": 0.05, \"guid_dcw_lambda_high\": 0.01, \"guid_rdc_enabled\": false, \"guid_rdc_tau\": 0.0, \"guid_rdc_alpha_ll\": 0.03, \"guid_rdc_alpha_hh\": 0.0, \"guid_dave_enabled\": false, \"guid_dave_strength\": 0.3, \"guid_dave_tau\": 0.1, \"guid_dave_blocks\": \"8-18\", \"guid_cns_enabled\": false, \"guid_cns_strength\": 1.0, \"guid_cns_gamma_power\": 0.5, \"guid_cns_gamma_scale\": 2.0, \"guid_mod_enabled\": false, \"guid_mod_clip_model\": \"\", \"guid_mod_weight\": 3.0, \"guid_mod_start_layer\": 0, \"guid_mod_end_layer\": -1, \"guid_mod_base_source\": \"Main positive\", \"guid_mod_base_prompt\": \"\", \"guid_mod_positive_prompt\": \"masterpiece, best quality, highres\", \"guid_mod_negative_source\": \"Main negative\", \"guid_mod_negative_prompt\": \"worst quality, low quality\", \"guid_mod_adapter_mode\": \"Auto-download official\", \"guid_mod_adapter_path\": \"\", \"guid_tsr_enabled\": false, \"guid_tsr_k\": 0.95, \"guid_tsr_sigma\": 1.0, \"guid_mg_enabled\": false, \"guid_mg_alpha\": 0.5, \"guid_mg_beta\": 0.6, \"guid_mg_normalize\": false, \"guid_mg_min\": 0.3, \"guid_mg_max\": 0.95, \"guid_higs_enabled\": false, \"guid_higs_weight\": 1.75, \"guid_higs_eta\": 0.0, \"guid_higs_alpha\": 0.75, \"guid_higs_cutoff\": 0.05, \"guid_higs_t_min\": 0.4, \"guid_higs_t_max\": 1.0, \"guid_hiflow_enabled\": false, \"guid_hiflow_alpha\": 1.0, \"guid_hiflow_beta\": 0.5, \"guid_hiflow_cutoff\": 0.2}, \"optimal_scale\": {\"on\": false, \"ocfg_blend\": 0.25, \"ocfg_start\": 0.0, \"ocfg_end\": 1.0}, \"skim\": {\"on\": false, \"skim_skimming_cfg\": 7.0, \"skim_full_skim_negative\": false, \"skim_disable_flipping_filter\": false, \"skim_start_percent\": 0.0, \"skim_end_percent\": 1.0, \"skim_flip_at\": 0.0}, \"cfg_schedule\": {\"on\": false, \"start_cfg\": 5.0, \"end_percent\": 40, \"curve\": \"\\ucf54\\uc0ac\\uc778\"}, \"emphasis\": {\"on\": false, \"words\": \"\", \"multiplier\": 2.0, \"start_percent\": 0, \"end_percent\": 40}, \"detail_daemon\": {\"on\": false, \"dd_amount\": 0.1, \"dd_start\": 0.2, \"dd_end\": 0.8, \"dd_bias\": 0.5, \"dd_exponent\": 1.0, \"dd_start_offset\": 0.0, \"dd_end_offset\": 0.0, \"dd_fade\": 0.0, \"dd_smooth\": true, \"dd_hires\": false}, \"lora_block\": {\"on\": false, \"lora_name\": \"\", \"strength_model\": 1.0, \"strength_clip\": 1.0, \"inverse\": false, \"A\": 4.0, \"B\": 1.0, \"block_vector\": \"\"}, \"speed\": {\"on\": false, \"mode\": \"transition\", \"threshold\": \"neo_shift\", \"preset\": \"anima\", \"scales\": \"0.5,1.0\", \"delta\": 0.01, \"sigma_divisor\": 1.03, \"manual_sigmas\": \"0.7\", \"adaptive\": true, \"transform\": \"dct\", \"spectrum_A\": 203.615097, \"spectrum_beta\": 1.915461, \"seed\": -1, \"hires\": false, \"apply_img2img\": false}, \"er_sde\": {\"on\": false, \"xsamp_max_stage\": 3, \"xsamp_eta\": 1.0, \"xsamp_noise_window\": false, \"xsamp_noise_start\": 0.2, \"xsamp_noise_end\": 0.8}, \"vae_2x\": {\"on\": false, \"vae_name\": \"\", \"output_mode\": \"1x refined (downsample)\", \"blur_sigma\": 0.5, \"latent_renorm\": false}, \"degrid\": {\"on\": false, \"engine\": \"NAFNet\", \"model\": \"auto\", \"mode\": \"Full\", \"strength\": 1.0, \"tile\": 512, \"apply_img2img\": false}, \"pid\": {\"on\": false, \"ckpt_name\": \"\", \"steps\": 4, \"sigma\": 0.0, \"seed\": -1}, \"sam3_refine\": {\"on\": false, \"denoise\": 0.4, \"mask_mode\": \"Individual\", \"fill_mode\": \"original\", \"only_masked\": true, \"mask_padding\": 32, \"grow_mask_by\": 6, \"noise_multiplier\": 1.0, \"use_custom_size\": false, \"custom_width\": 512, \"custom_height\": 512, \"inpaint_prompt\": \"\", \"negative_prompt\": \"\"}, \"sam3_tile\": {\"on\": false, \"mask_mode\": \"Individual\", \"tile_width\": 512, \"tile_height\": 512, \"tile_padding\": 64, \"denoise\": 0.4, \"noise_multiplier\": 1.0, \"fill_mode\": \"original\", \"grow_mask_by\": 6, \"inpaint_prompt\": \"\", \"negative_prompt\": \"\"}}, \"prompt_template\": \"\", \"negative_template\": \"\"}",
+        "{\"version\": 1, \"tab\": \"t2i\", \"i2i_mode\": \"img2img\", \"prompt\": \"\", \"negative\": \"\", \"prompt_prefix\": \"\", \"prompt_char_count\": \"\", \"prompt_character\": \"\", \"prompt_copyright\": \"\", \"prompt_artist\": \"\", \"prompt_suffix\": \"\", \"prompt_prefix_on\": true, \"prompt_char_count_on\": true, \"prompt_character_on\": true, \"prompt_copyright_on\": true, \"prompt_artist_on\": true, \"prompt_on\": true, \"prompt_suffix_on\": true, \"negative_on\": true, \"unet\": \"\", \"te\": \"\", \"vae\": \"\", \"sampler\": \"exp_heun_2_x0_sde\", \"scheduler\": \"flow_cosmos_dynamic\", \"steps\": 32, \"cfg\": 3.0, \"shift\": 3.0, \"seed\": -1, \"width\": 832, \"height\": 1216, \"batch\": 1, \"loras\": [], \"lora_base\": 0, \"lora_cross_attn\": \"\\ub054\", \"lora_mix\": {\"on\": false, \"norm\": \"l2\", \"limit\": 1.0, \"equalize\": false, \"emphasis\": false, \"fit\": false, \"order_free_dora\": true, \"apply_all\": true, \"groups\": {}, \"shares\": {}, \"blocks\": {}, \"steps_on\": false, \"steps\": {}}, \"negpip\": true, \"moss_negpip\": false, \"attention\": \"launch\", \"moss_stream\": true, \"moss_layer_skip\": true, \"moss_slg\": {\"mode\": \"uncond\", \"layers\": [22], \"scale\": 3.0, \"start\": 0.01, \"end\": 1.0}, \"family_memory\": {}, \"dora_mode\": \"LyCORIS fp32 (as trained)\", \"forge_like\": {\"master\": false, \"noise\": true, \"prompt_syntax\": true, \"dora\": true, \"attention\": true}, \"hires\": {\"on\": false, \"upscaler\": \"4x-UltraSharp.pth\", \"sampler\": \"\", \"scale\": 1.5, \"steps\": 16, \"denoise\": 0.4, \"scheduler\": \"\", \"cfg\": 0.0, \"shift\": 0.0, \"resize_width\": 0, \"resize_height\": 0, \"size_step\": 64, \"tile_size\": 512, \"tile_overlap\": 32, \"vae\": \"\", \"prompt\": \"\", \"negative\": \"\"}, \"upscale\": {\"on\": false, \"model\": \"\", \"scale\": 2.0, \"mode\": \"Scale by\", \"max_side\": 0, \"width\": 1024, \"height\": 1024, \"crop\": true, \"model_2\": \"\", \"visibility\": 0.0, \"color_correction\": false, \"tile_size\": 512, \"tile_overlap\": 32}, \"sam3\": {\"on\": false, \"checkpoint\": \"\", \"prompt\": \"face\", \"denoise\": 0.4, \"mode\": \"Inpaint\", \"exclude_prompt\": \"\", \"threshold\": 0.4, \"detection_limit\": -1, \"mask_mode\": \"Individual\", \"mask_dilation\": 0, \"convex_hull\": false, \"mask_outline_px\": 0, \"mask_blur\": 4, \"invert\": false, \"face_crop\": false, \"face_crop_model\": \"\", \"face_crop_confidence\": 0.3, \"inpaint_prompt\": \"\", \"negative_prompt\": \"\", \"fill_mode\": \"original\", \"only_masked\": true, \"mask_padding\": 32, \"grow_mask_by\": 6, \"use_custom_size\": false, \"custom_width\": 512, \"custom_height\": 512, \"steps\": 0, \"cfg\": 0.0, \"sampler\": \"\", \"scheduler\": \"\", \"seed\": -1, \"noise_multiplier\": 1.0, \"cn_enable\": false, \"cn_model\": \"\", \"cn_module\": \"inpaint_only\", \"cn_strength\": 1.0, \"cn_start\": 0.0, \"cn_end\": 1.0, \"cn_pixel_perfect\": true, \"cn_control_mode\": \"Balanced\", \"cn_processor_res\": 512, \"cn_threshold_a\": -1.0, \"cn_threshold_b\": -1.0, \"device\": \"auto\", \"precision\": \"bf16\", \"unload_after\": true, \"keep_in_ram\": true, \"save_artifacts\": true, \"overlay\": false}, \"i2i\": {\"image\": \"\", \"width\": 832, \"height\": 1216, \"denoise\": 0.55, \"mask_blur\": 4, \"inpaint_area\": \"whole\", \"inpaint_padding\": 32, \"inpaint_fill\": \"original\"}, \"reference\": {\"on\": false, \"image\": \"\", \"image_2\": \"\", \"image_3\": \"\", \"characters\": \"one\", \"image_right\": \"\", \"pair\": {\"left_text\": \"\", \"right_text\": \"\", \"left_kind\": \"girl\", \"right_kind\": \"girl\", \"count_tag\": false}, \"style_image_1\": \"\", \"style_image_2\": \"\", \"style_image_3\": \"\", \"style_weight_1\": 1.0, \"style_weight_2\": 1.0, \"style_weight_3\": 1.0, \"method\": \"snapref\", \"megapixels\": 1.0, \"snapref\": {\"file\": \"\", \"mode\": \"cs\", \"strength\": 0.0, \"fidelity\": 1.0, \"weight_1\": 1.0, \"weight_2\": 1.0, \"weight_3\": 1.0, \"multi_layout\": \"separate\", \"guidance_on\": true, \"guidance\": 4.5, \"correction\": \"apg\", \"ref_end\": 1.0, \"caption\": \"\"}, \"ref_adapter\": {\"file\": \"\", \"strength\": 1.0, \"guidance\": 4.5, \"correction\": \"apg\", \"ref_end\": 1.0}, \"krea2\": {\"file\": \"\", \"strength\": 1.0, \"grounding_px\": 768, \"boost\": 1.0, \"position\": \"aligned (trained)\"}}, \"camera\": {\"on\": false, \"azimuth\": 0.0, \"elevation\": 0.0, \"distance\": 0.0, \"roll\": 0.0, \"weights\": true, \"w_azimuth\": 5.0, \"w_elevation\": 5.0, \"w_distance\": 5.0, \"position\": \"front\", \"lora\": {\"on\": true, \"name\": \"\", \"strength\": 0.8}}, \"routed\": {\"on\": false, \"cap\": \"auto\", \"limit\": 1.0, \"files\": []}, \"ext\": {\"guidance\": {\"on\": false, \"guid_enabled\": false, \"guid_attn_method\": \"PAG\", \"guid_scale\": 4.0, \"guid_block_indices\": \"18\", \"guid_head_indices\": \"\", \"guid_official_strength\": 0.75, \"guid_legacy_attn\": false, \"guid_legacy_strength\": 0.75, \"guid_seg_sigma\": 100.0, \"guid_start_percent\": 0.0, \"guid_end_percent\": 0.7, \"guid_rescale\": 0.2, \"guid_rescale_mode\": \"full\", \"guid_auto_decay\": false, \"guid_slg_on\": false, \"guid_slg_scale\": 3.0, \"guid_slg_blocks\": \"18\", \"guid_slg_mode\": \"Fixed\", \"guid_s2_scale\": 0.25, \"guid_s2_ratio\": 0.05, \"guid_s2_blocks\": \"\", \"guid_s2_start\": 0.1, \"guid_s2_end\": 0.9, \"guid_cfg_mode\": \"Preserve incoming\", \"guid_experimental_stack\": false, \"guid_apg_enabled\": false, \"guid_apg_eta\": 0.0, \"guid_apg_norm\": 15.0, \"guid_apg_momentum\": 0.0, \"guid_apg_autooff\": true, \"guid_adg_enabled\": false, \"guid_adg_start\": 0.5, \"guid_adg_interval\": 0, \"guid_smc_master_enabled\": false, \"guid_smc_enabled\": false, \"guid_smc_preset\": \"Auto\", \"guid_smc_lambda\": 6.0, \"guid_smc_k\": 0.1, \"guid_smc_mode\": \"Unit-L2\", \"guid_smc_adaptive_alpha\": 0.2, \"guid_smc_adaptive_lambda\": 5.0, \"guid_cwm_enabled\": false, \"guid_cwm_alpha_low\": 0.0, \"guid_cwm_alpha_high\": 0.0, \"guid_dcw_enabled\": false, \"guid_dcw_lambda_low\": 0.05, \"guid_dcw_lambda_high\": 0.01, \"guid_rdc_enabled\": false, \"guid_rdc_tau\": 0.0, \"guid_rdc_alpha_ll\": 0.03, \"guid_rdc_alpha_hh\": 0.0, \"guid_dave_enabled\": false, \"guid_dave_strength\": 0.3, \"guid_dave_tau\": 0.1, \"guid_dave_blocks\": \"8-18\", \"guid_cns_enabled\": false, \"guid_cns_strength\": 1.0, \"guid_cns_gamma_power\": 0.5, \"guid_cns_gamma_scale\": 2.0, \"guid_mod_enabled\": false, \"guid_mod_clip_model\": \"\", \"guid_mod_weight\": 3.0, \"guid_mod_start_layer\": 0, \"guid_mod_end_layer\": -1, \"guid_mod_base_source\": \"Main positive\", \"guid_mod_base_prompt\": \"\", \"guid_mod_positive_prompt\": \"masterpiece, best quality, highres\", \"guid_mod_negative_source\": \"Main negative\", \"guid_mod_negative_prompt\": \"worst quality, low quality\", \"guid_mod_adapter_mode\": \"Auto-download official\", \"guid_mod_adapter_path\": \"\", \"guid_tsr_enabled\": false, \"guid_tsr_k\": 0.95, \"guid_tsr_sigma\": 1.0, \"guid_mg_enabled\": false, \"guid_mg_alpha\": 0.5, \"guid_mg_beta\": 0.6, \"guid_mg_normalize\": false, \"guid_mg_min\": 0.3, \"guid_mg_max\": 0.95, \"guid_higs_enabled\": false, \"guid_higs_weight\": 1.75, \"guid_higs_eta\": 0.0, \"guid_higs_alpha\": 0.75, \"guid_higs_cutoff\": 0.05, \"guid_higs_t_min\": 0.4, \"guid_higs_t_max\": 1.0, \"guid_hiflow_enabled\": false, \"guid_hiflow_alpha\": 1.0, \"guid_hiflow_beta\": 0.5, \"guid_hiflow_cutoff\": 0.2}, \"optimal_scale\": {\"on\": false, \"ocfg_blend\": 0.25, \"ocfg_start\": 0.0, \"ocfg_end\": 1.0}, \"skim\": {\"on\": false, \"skim_skimming_cfg\": 7.0, \"skim_full_skim_negative\": false, \"skim_disable_flipping_filter\": false, \"skim_start_percent\": 0.0, \"skim_end_percent\": 1.0, \"skim_flip_at\": 0.0}, \"cfg_schedule\": {\"on\": false, \"start_cfg\": 5.0, \"end_percent\": 40, \"curve\": \"\\ucf54\\uc0ac\\uc778\"}, \"emphasis\": {\"on\": false, \"words\": \"\", \"multiplier\": 2.0, \"start_percent\": 0, \"end_percent\": 40}, \"detail_daemon\": {\"on\": false, \"dd_amount\": 0.1, \"dd_start\": 0.2, \"dd_end\": 0.8, \"dd_bias\": 0.5, \"dd_exponent\": 1.0, \"dd_start_offset\": 0.0, \"dd_end_offset\": 0.0, \"dd_fade\": 0.0, \"dd_smooth\": true, \"dd_hires\": false}, \"lora_block\": {\"on\": false, \"lora_name\": \"\", \"strength_model\": 1.0, \"strength_clip\": 1.0, \"inverse\": false, \"A\": 4.0, \"B\": 1.0, \"block_vector\": \"\"}, \"speed\": {\"on\": false, \"mode\": \"transition\", \"threshold\": \"neo_shift\", \"preset\": \"anima\", \"scales\": \"0.5,1.0\", \"delta\": 0.01, \"sigma_divisor\": 1.03, \"manual_sigmas\": \"0.7\", \"adaptive\": true, \"transform\": \"dct\", \"spectrum_A\": 203.615097, \"spectrum_beta\": 1.915461, \"seed\": -1, \"hires\": false, \"apply_img2img\": false}, \"er_sde\": {\"on\": false, \"xsamp_max_stage\": 3, \"xsamp_eta\": 1.0, \"xsamp_noise_window\": false, \"xsamp_noise_start\": 0.2, \"xsamp_noise_end\": 0.8}, \"vae_2x\": {\"on\": false, \"vae_name\": \"\", \"output_mode\": \"1x refined (downsample)\", \"blur_sigma\": 0.5, \"latent_renorm\": false}, \"degrid\": {\"on\": false, \"engine\": \"NAFNet\", \"model\": \"auto\", \"mode\": \"Full\", \"strength\": 1.0, \"tile\": 512, \"apply_img2img\": false}, \"pid\": {\"on\": false, \"ckpt_name\": \"\", \"steps\": 4, \"sigma\": 0.0, \"seed\": -1}, \"sam3_refine\": {\"on\": false, \"denoise\": 0.4, \"mask_mode\": \"Individual\", \"fill_mode\": \"original\", \"only_masked\": true, \"mask_padding\": 32, \"grow_mask_by\": 6, \"noise_multiplier\": 1.0, \"use_custom_size\": false, \"custom_width\": 512, \"custom_height\": 512, \"inpaint_prompt\": \"\", \"negative_prompt\": \"\"}, \"sam3_tile\": {\"on\": false, \"mask_mode\": \"Individual\", \"tile_width\": 512, \"tile_height\": 512, \"tile_padding\": 64, \"denoise\": 0.4, \"noise_multiplier\": 1.0, \"fill_mode\": \"original\", \"grow_mask_by\": 6, \"inpaint_prompt\": \"\", \"negative_prompt\": \"\"}}, \"prompt_template\": \"\", \"negative_template\": \"\"}",
         0,
         "fixed",
         "AIStudio/anima"
@@ -6104,7 +6149,7 @@
       "type": "LoadImage",
       "pos": [
         20,
-        8808
+        8928
       ],
       "size": [
         340,
@@ -6149,7 +6194,7 @@
       "type": "AIStudioUpscaleImage",
       "pos": [
         400,
-        8808
+        8928
       ],
       "size": [
         340,
@@ -6290,7 +6335,7 @@
       "type": "VAEEncode",
       "pos": [
         780,
-        8808
+        8928
       ],
       "size": [
         220,
@@ -6332,7 +6377,7 @@
       "type": "ForgeNeoHiresFix",
       "pos": [
         1040,
-        8808
+        8928
       ],
       "size": [
         400,
@@ -6701,7 +6746,7 @@
       "type": "VAEDecode",
       "pos": [
         1480,
-        8808
+        8928
       ],
       "size": [
         220,
@@ -6744,7 +6789,7 @@
       "type": "ForgeNeoSAM3Mask",
       "pos": [
         1740,
-        8808
+        8928
       ],
       "size": [
         400,
@@ -7021,7 +7066,7 @@
       "type": "ForgeNeoSAM3Detailer",
       "pos": [
         2180,
-        8808
+        8928
       ],
       "size": [
         400,
@@ -7404,7 +7449,7 @@
       "type": "AIStudioSaveForge",
       "pos": [
         2620,
-        8808
+        8928
       ],
       "size": [
         400,
@@ -7452,7 +7497,7 @@
         "aistudio_role": "post_save"
       },
       "widgets_values": [
-        "{\"version\": 1, \"tab\": \"t2i\", \"i2i_mode\": \"img2img\", \"prompt\": \"\", \"negative\": \"\", \"prompt_prefix\": \"\", \"prompt_char_count\": \"\", \"prompt_character\": \"\", \"prompt_copyright\": \"\", \"prompt_artist\": \"\", \"prompt_suffix\": \"\", \"prompt_prefix_on\": true, \"prompt_char_count_on\": true, \"prompt_character_on\": true, \"prompt_copyright_on\": true, \"prompt_artist_on\": true, \"prompt_on\": true, \"prompt_suffix_on\": true, \"negative_on\": true, \"unet\": \"\", \"te\": \"\", \"vae\": \"\", \"sampler\": \"exp_heun_2_x0_sde\", \"scheduler\": \"flow_cosmos_dynamic\", \"steps\": 32, \"cfg\": 3.0, \"shift\": 3.0, \"seed\": -1, \"width\": 832, \"height\": 1216, \"batch\": 1, \"loras\": [], \"lora_base\": 0, \"lora_cross_attn\": \"\\ub054\", \"lora_mix\": {\"on\": false, \"norm\": \"l2\", \"limit\": 1.0, \"equalize\": false, \"emphasis\": false, \"fit\": false, \"order_free_dora\": true, \"apply_all\": true, \"groups\": {}, \"shares\": {}, \"blocks\": {}, \"steps_on\": false, \"steps\": {}}, \"negpip\": true, \"moss_negpip\": false, \"attention\": \"launch\", \"moss_stream\": true, \"moss_layer_skip\": true, \"family_memory\": {}, \"dora_mode\": \"LyCORIS fp32 (as trained)\", \"forge_like\": {\"master\": false, \"noise\": true, \"prompt_syntax\": true, \"dora\": true, \"attention\": true}, \"hires\": {\"on\": false, \"upscaler\": \"4x-UltraSharp.pth\", \"sampler\": \"\", \"scale\": 1.5, \"steps\": 16, \"denoise\": 0.4, \"scheduler\": \"\", \"cfg\": 0.0, \"shift\": 0.0, \"resize_width\": 0, \"resize_height\": 0, \"size_step\": 64, \"tile_size\": 512, \"tile_overlap\": 32, \"vae\": \"\", \"prompt\": \"\", \"negative\": \"\"}, \"upscale\": {\"on\": false, \"model\": \"\", \"scale\": 2.0, \"mode\": \"Scale by\", \"max_side\": 0, \"width\": 1024, \"height\": 1024, \"crop\": true, \"model_2\": \"\", \"visibility\": 0.0, \"color_correction\": false, \"tile_size\": 512, \"tile_overlap\": 32}, \"sam3\": {\"on\": false, \"checkpoint\": \"\", \"prompt\": \"face\", \"denoise\": 0.4, \"mode\": \"Inpaint\", \"exclude_prompt\": \"\", \"threshold\": 0.4, \"detection_limit\": -1, \"mask_mode\": \"Individual\", \"mask_dilation\": 0, \"convex_hull\": false, \"mask_outline_px\": 0, \"mask_blur\": 4, \"invert\": false, \"face_crop\": false, \"face_crop_model\": \"\", \"face_crop_confidence\": 0.3, \"inpaint_prompt\": \"\", \"negative_prompt\": \"\", \"fill_mode\": \"original\", \"only_masked\": true, \"mask_padding\": 32, \"grow_mask_by\": 6, \"use_custom_size\": false, \"custom_width\": 512, \"custom_height\": 512, \"steps\": 0, \"cfg\": 0.0, \"sampler\": \"\", \"scheduler\": \"\", \"seed\": -1, \"noise_multiplier\": 1.0, \"cn_enable\": false, \"cn_model\": \"\", \"cn_module\": \"inpaint_only\", \"cn_strength\": 1.0, \"cn_start\": 0.0, \"cn_end\": 1.0, \"cn_pixel_perfect\": true, \"cn_control_mode\": \"Balanced\", \"cn_processor_res\": 512, \"cn_threshold_a\": -1.0, \"cn_threshold_b\": -1.0, \"device\": \"auto\", \"precision\": \"bf16\", \"unload_after\": true, \"keep_in_ram\": true, \"save_artifacts\": true, \"overlay\": false}, \"i2i\": {\"image\": \"\", \"width\": 832, \"height\": 1216, \"denoise\": 0.55, \"mask_blur\": 4, \"inpaint_area\": \"whole\", \"inpaint_padding\": 32, \"inpaint_fill\": \"original\"}, \"reference\": {\"on\": false, \"image\": \"\", \"image_2\": \"\", \"image_3\": \"\", \"characters\": \"one\", \"image_right\": \"\", \"pair\": {\"left_text\": \"\", \"right_text\": \"\", \"left_kind\": \"girl\", \"right_kind\": \"girl\", \"count_tag\": false}, \"style_image_1\": \"\", \"style_image_2\": \"\", \"style_image_3\": \"\", \"style_weight_1\": 1.0, \"style_weight_2\": 1.0, \"style_weight_3\": 1.0, \"method\": \"snapref\", \"megapixels\": 1.0, \"snapref\": {\"file\": \"\", \"mode\": \"cs\", \"strength\": 0.0, \"fidelity\": 1.0, \"weight_1\": 1.0, \"weight_2\": 1.0, \"weight_3\": 1.0, \"multi_layout\": \"separate\", \"guidance_on\": true, \"guidance\": 4.5, \"correction\": \"apg\", \"ref_end\": 1.0, \"caption\": \"\"}, \"ref_adapter\": {\"file\": \"\", \"strength\": 1.0, \"guidance\": 4.5, \"correction\": \"apg\", \"ref_end\": 1.0}, \"krea2\": {\"file\": \"\", \"strength\": 1.0, \"grounding_px\": 768, \"boost\": 1.0, \"position\": \"aligned (trained)\"}}, \"camera\": {\"on\": false, \"azimuth\": 0.0, \"elevation\": 0.0, \"distance\": 0.0, \"roll\": 0.0, \"weights\": true, \"w_azimuth\": 5.0, \"w_elevation\": 5.0, \"w_distance\": 5.0, \"position\": \"front\", \"lora\": {\"on\": true, \"name\": \"\", \"strength\": 0.8}}, \"routed\": {\"on\": false, \"cap\": \"auto\", \"limit\": 1.0, \"files\": []}, \"ext\": {\"guidance\": {\"on\": false, \"guid_enabled\": false, \"guid_attn_method\": \"PAG\", \"guid_scale\": 4.0, \"guid_block_indices\": \"18\", \"guid_head_indices\": \"\", \"guid_official_strength\": 0.75, \"guid_legacy_attn\": false, \"guid_legacy_strength\": 0.75, \"guid_seg_sigma\": 100.0, \"guid_start_percent\": 0.0, \"guid_end_percent\": 0.7, \"guid_rescale\": 0.2, \"guid_rescale_mode\": \"full\", \"guid_auto_decay\": false, \"guid_slg_on\": false, \"guid_slg_scale\": 3.0, \"guid_slg_blocks\": \"18\", \"guid_slg_mode\": \"Fixed\", \"guid_s2_scale\": 0.25, \"guid_s2_ratio\": 0.05, \"guid_s2_blocks\": \"\", \"guid_s2_start\": 0.1, \"guid_s2_end\": 0.9, \"guid_cfg_mode\": \"Preserve incoming\", \"guid_experimental_stack\": false, \"guid_apg_enabled\": false, \"guid_apg_eta\": 0.0, \"guid_apg_norm\": 15.0, \"guid_apg_momentum\": 0.0, \"guid_apg_autooff\": true, \"guid_adg_enabled\": false, \"guid_adg_start\": 0.5, \"guid_adg_interval\": 0, \"guid_smc_master_enabled\": false, \"guid_smc_enabled\": false, \"guid_smc_preset\": \"Auto\", \"guid_smc_lambda\": 6.0, \"guid_smc_k\": 0.1, \"guid_smc_mode\": \"Unit-L2\", \"guid_smc_adaptive_alpha\": 0.2, \"guid_smc_adaptive_lambda\": 5.0, \"guid_cwm_enabled\": false, \"guid_cwm_alpha_low\": 0.0, \"guid_cwm_alpha_high\": 0.0, \"guid_dcw_enabled\": false, \"guid_dcw_lambda_low\": 0.05, \"guid_dcw_lambda_high\": 0.01, \"guid_rdc_enabled\": false, \"guid_rdc_tau\": 0.0, \"guid_rdc_alpha_ll\": 0.03, \"guid_rdc_alpha_hh\": 0.0, \"guid_dave_enabled\": false, \"guid_dave_strength\": 0.3, \"guid_dave_tau\": 0.1, \"guid_dave_blocks\": \"8-18\", \"guid_cns_enabled\": false, \"guid_cns_strength\": 1.0, \"guid_cns_gamma_power\": 0.5, \"guid_cns_gamma_scale\": 2.0, \"guid_mod_enabled\": false, \"guid_mod_clip_model\": \"\", \"guid_mod_weight\": 3.0, \"guid_mod_start_layer\": 0, \"guid_mod_end_layer\": -1, \"guid_mod_base_source\": \"Main positive\", \"guid_mod_base_prompt\": \"\", \"guid_mod_positive_prompt\": \"masterpiece, best quality, highres\", \"guid_mod_negative_source\": \"Main negative\", \"guid_mod_negative_prompt\": \"worst quality, low quality\", \"guid_mod_adapter_mode\": \"Auto-download official\", \"guid_mod_adapter_path\": \"\", \"guid_tsr_enabled\": false, \"guid_tsr_k\": 0.95, \"guid_tsr_sigma\": 1.0, \"guid_mg_enabled\": false, \"guid_mg_alpha\": 0.5, \"guid_mg_beta\": 0.6, \"guid_mg_normalize\": false, \"guid_mg_min\": 0.3, \"guid_mg_max\": 0.95, \"guid_higs_enabled\": false, \"guid_higs_weight\": 1.75, \"guid_higs_eta\": 0.0, \"guid_higs_alpha\": 0.75, \"guid_higs_cutoff\": 0.05, \"guid_higs_t_min\": 0.4, \"guid_higs_t_max\": 1.0, \"guid_hiflow_enabled\": false, \"guid_hiflow_alpha\": 1.0, \"guid_hiflow_beta\": 0.5, \"guid_hiflow_cutoff\": 0.2}, \"optimal_scale\": {\"on\": false, \"ocfg_blend\": 0.25, \"ocfg_start\": 0.0, \"ocfg_end\": 1.0}, \"skim\": {\"on\": false, \"skim_skimming_cfg\": 7.0, \"skim_full_skim_negative\": false, \"skim_disable_flipping_filter\": false, \"skim_start_percent\": 0.0, \"skim_end_percent\": 1.0, \"skim_flip_at\": 0.0}, \"cfg_schedule\": {\"on\": false, \"start_cfg\": 5.0, \"end_percent\": 40, \"curve\": \"\\ucf54\\uc0ac\\uc778\"}, \"emphasis\": {\"on\": false, \"words\": \"\", \"multiplier\": 2.0, \"start_percent\": 0, \"end_percent\": 40}, \"detail_daemon\": {\"on\": false, \"dd_amount\": 0.1, \"dd_start\": 0.2, \"dd_end\": 0.8, \"dd_bias\": 0.5, \"dd_exponent\": 1.0, \"dd_start_offset\": 0.0, \"dd_end_offset\": 0.0, \"dd_fade\": 0.0, \"dd_smooth\": true, \"dd_hires\": false}, \"lora_block\": {\"on\": false, \"lora_name\": \"\", \"strength_model\": 1.0, \"strength_clip\": 1.0, \"inverse\": false, \"A\": 4.0, \"B\": 1.0, \"block_vector\": \"\"}, \"speed\": {\"on\": false, \"mode\": \"transition\", \"threshold\": \"neo_shift\", \"preset\": \"anima\", \"scales\": \"0.5,1.0\", \"delta\": 0.01, \"sigma_divisor\": 1.03, \"manual_sigmas\": \"0.7\", \"adaptive\": true, \"transform\": \"dct\", \"spectrum_A\": 203.615097, \"spectrum_beta\": 1.915461, \"seed\": -1, \"hires\": false, \"apply_img2img\": false}, \"er_sde\": {\"on\": false, \"xsamp_max_stage\": 3, \"xsamp_eta\": 1.0, \"xsamp_noise_window\": false, \"xsamp_noise_start\": 0.2, \"xsamp_noise_end\": 0.8}, \"vae_2x\": {\"on\": false, \"vae_name\": \"\", \"output_mode\": \"1x refined (downsample)\", \"blur_sigma\": 0.5, \"latent_renorm\": false}, \"degrid\": {\"on\": false, \"engine\": \"NAFNet\", \"model\": \"auto\", \"mode\": \"Full\", \"strength\": 1.0, \"tile\": 512, \"apply_img2img\": false}, \"pid\": {\"on\": false, \"ckpt_name\": \"\", \"steps\": 4, \"sigma\": 0.0, \"seed\": -1}, \"sam3_refine\": {\"on\": false, \"denoise\": 0.4, \"mask_mode\": \"Individual\", \"fill_mode\": \"original\", \"only_masked\": true, \"mask_padding\": 32, \"grow_mask_by\": 6, \"noise_multiplier\": 1.0, \"use_custom_size\": false, \"custom_width\": 512, \"custom_height\": 512, \"inpaint_prompt\": \"\", \"negative_prompt\": \"\"}, \"sam3_tile\": {\"on\": false, \"mask_mode\": \"Individual\", \"tile_width\": 512, \"tile_height\": 512, \"tile_padding\": 64, \"denoise\": 0.4, \"noise_multiplier\": 1.0, \"fill_mode\": \"original\", \"grow_mask_by\": 6, \"inpaint_prompt\": \"\", \"negative_prompt\": \"\"}}, \"prompt_template\": \"\", \"negative_template\": \"\"}",
+        "{\"version\": 1, \"tab\": \"t2i\", \"i2i_mode\": \"img2img\", \"prompt\": \"\", \"negative\": \"\", \"prompt_prefix\": \"\", \"prompt_char_count\": \"\", \"prompt_character\": \"\", \"prompt_copyright\": \"\", \"prompt_artist\": \"\", \"prompt_suffix\": \"\", \"prompt_prefix_on\": true, \"prompt_char_count_on\": true, \"prompt_character_on\": true, \"prompt_copyright_on\": true, \"prompt_artist_on\": true, \"prompt_on\": true, \"prompt_suffix_on\": true, \"negative_on\": true, \"unet\": \"\", \"te\": \"\", \"vae\": \"\", \"sampler\": \"exp_heun_2_x0_sde\", \"scheduler\": \"flow_cosmos_dynamic\", \"steps\": 32, \"cfg\": 3.0, \"shift\": 3.0, \"seed\": -1, \"width\": 832, \"height\": 1216, \"batch\": 1, \"loras\": [], \"lora_base\": 0, \"lora_cross_attn\": \"\\ub054\", \"lora_mix\": {\"on\": false, \"norm\": \"l2\", \"limit\": 1.0, \"equalize\": false, \"emphasis\": false, \"fit\": false, \"order_free_dora\": true, \"apply_all\": true, \"groups\": {}, \"shares\": {}, \"blocks\": {}, \"steps_on\": false, \"steps\": {}}, \"negpip\": true, \"moss_negpip\": false, \"attention\": \"launch\", \"moss_stream\": true, \"moss_layer_skip\": true, \"moss_slg\": {\"mode\": \"uncond\", \"layers\": [22], \"scale\": 3.0, \"start\": 0.01, \"end\": 1.0}, \"family_memory\": {}, \"dora_mode\": \"LyCORIS fp32 (as trained)\", \"forge_like\": {\"master\": false, \"noise\": true, \"prompt_syntax\": true, \"dora\": true, \"attention\": true}, \"hires\": {\"on\": false, \"upscaler\": \"4x-UltraSharp.pth\", \"sampler\": \"\", \"scale\": 1.5, \"steps\": 16, \"denoise\": 0.4, \"scheduler\": \"\", \"cfg\": 0.0, \"shift\": 0.0, \"resize_width\": 0, \"resize_height\": 0, \"size_step\": 64, \"tile_size\": 512, \"tile_overlap\": 32, \"vae\": \"\", \"prompt\": \"\", \"negative\": \"\"}, \"upscale\": {\"on\": false, \"model\": \"\", \"scale\": 2.0, \"mode\": \"Scale by\", \"max_side\": 0, \"width\": 1024, \"height\": 1024, \"crop\": true, \"model_2\": \"\", \"visibility\": 0.0, \"color_correction\": false, \"tile_size\": 512, \"tile_overlap\": 32}, \"sam3\": {\"on\": false, \"checkpoint\": \"\", \"prompt\": \"face\", \"denoise\": 0.4, \"mode\": \"Inpaint\", \"exclude_prompt\": \"\", \"threshold\": 0.4, \"detection_limit\": -1, \"mask_mode\": \"Individual\", \"mask_dilation\": 0, \"convex_hull\": false, \"mask_outline_px\": 0, \"mask_blur\": 4, \"invert\": false, \"face_crop\": false, \"face_crop_model\": \"\", \"face_crop_confidence\": 0.3, \"inpaint_prompt\": \"\", \"negative_prompt\": \"\", \"fill_mode\": \"original\", \"only_masked\": true, \"mask_padding\": 32, \"grow_mask_by\": 6, \"use_custom_size\": false, \"custom_width\": 512, \"custom_height\": 512, \"steps\": 0, \"cfg\": 0.0, \"sampler\": \"\", \"scheduler\": \"\", \"seed\": -1, \"noise_multiplier\": 1.0, \"cn_enable\": false, \"cn_model\": \"\", \"cn_module\": \"inpaint_only\", \"cn_strength\": 1.0, \"cn_start\": 0.0, \"cn_end\": 1.0, \"cn_pixel_perfect\": true, \"cn_control_mode\": \"Balanced\", \"cn_processor_res\": 512, \"cn_threshold_a\": -1.0, \"cn_threshold_b\": -1.0, \"device\": \"auto\", \"precision\": \"bf16\", \"unload_after\": true, \"keep_in_ram\": true, \"save_artifacts\": true, \"overlay\": false}, \"i2i\": {\"image\": \"\", \"width\": 832, \"height\": 1216, \"denoise\": 0.55, \"mask_blur\": 4, \"inpaint_area\": \"whole\", \"inpaint_padding\": 32, \"inpaint_fill\": \"original\"}, \"reference\": {\"on\": false, \"image\": \"\", \"image_2\": \"\", \"image_3\": \"\", \"characters\": \"one\", \"image_right\": \"\", \"pair\": {\"left_text\": \"\", \"right_text\": \"\", \"left_kind\": \"girl\", \"right_kind\": \"girl\", \"count_tag\": false}, \"style_image_1\": \"\", \"style_image_2\": \"\", \"style_image_3\": \"\", \"style_weight_1\": 1.0, \"style_weight_2\": 1.0, \"style_weight_3\": 1.0, \"method\": \"snapref\", \"megapixels\": 1.0, \"snapref\": {\"file\": \"\", \"mode\": \"cs\", \"strength\": 0.0, \"fidelity\": 1.0, \"weight_1\": 1.0, \"weight_2\": 1.0, \"weight_3\": 1.0, \"multi_layout\": \"separate\", \"guidance_on\": true, \"guidance\": 4.5, \"correction\": \"apg\", \"ref_end\": 1.0, \"caption\": \"\"}, \"ref_adapter\": {\"file\": \"\", \"strength\": 1.0, \"guidance\": 4.5, \"correction\": \"apg\", \"ref_end\": 1.0}, \"krea2\": {\"file\": \"\", \"strength\": 1.0, \"grounding_px\": 768, \"boost\": 1.0, \"position\": \"aligned (trained)\"}}, \"camera\": {\"on\": false, \"azimuth\": 0.0, \"elevation\": 0.0, \"distance\": 0.0, \"roll\": 0.0, \"weights\": true, \"w_azimuth\": 5.0, \"w_elevation\": 5.0, \"w_distance\": 5.0, \"position\": \"front\", \"lora\": {\"on\": true, \"name\": \"\", \"strength\": 0.8}}, \"routed\": {\"on\": false, \"cap\": \"auto\", \"limit\": 1.0, \"files\": []}, \"ext\": {\"guidance\": {\"on\": false, \"guid_enabled\": false, \"guid_attn_method\": \"PAG\", \"guid_scale\": 4.0, \"guid_block_indices\": \"18\", \"guid_head_indices\": \"\", \"guid_official_strength\": 0.75, \"guid_legacy_attn\": false, \"guid_legacy_strength\": 0.75, \"guid_seg_sigma\": 100.0, \"guid_start_percent\": 0.0, \"guid_end_percent\": 0.7, \"guid_rescale\": 0.2, \"guid_rescale_mode\": \"full\", \"guid_auto_decay\": false, \"guid_slg_on\": false, \"guid_slg_scale\": 3.0, \"guid_slg_blocks\": \"18\", \"guid_slg_mode\": \"Fixed\", \"guid_s2_scale\": 0.25, \"guid_s2_ratio\": 0.05, \"guid_s2_blocks\": \"\", \"guid_s2_start\": 0.1, \"guid_s2_end\": 0.9, \"guid_cfg_mode\": \"Preserve incoming\", \"guid_experimental_stack\": false, \"guid_apg_enabled\": false, \"guid_apg_eta\": 0.0, \"guid_apg_norm\": 15.0, \"guid_apg_momentum\": 0.0, \"guid_apg_autooff\": true, \"guid_adg_enabled\": false, \"guid_adg_start\": 0.5, \"guid_adg_interval\": 0, \"guid_smc_master_enabled\": false, \"guid_smc_enabled\": false, \"guid_smc_preset\": \"Auto\", \"guid_smc_lambda\": 6.0, \"guid_smc_k\": 0.1, \"guid_smc_mode\": \"Unit-L2\", \"guid_smc_adaptive_alpha\": 0.2, \"guid_smc_adaptive_lambda\": 5.0, \"guid_cwm_enabled\": false, \"guid_cwm_alpha_low\": 0.0, \"guid_cwm_alpha_high\": 0.0, \"guid_dcw_enabled\": false, \"guid_dcw_lambda_low\": 0.05, \"guid_dcw_lambda_high\": 0.01, \"guid_rdc_enabled\": false, \"guid_rdc_tau\": 0.0, \"guid_rdc_alpha_ll\": 0.03, \"guid_rdc_alpha_hh\": 0.0, \"guid_dave_enabled\": false, \"guid_dave_strength\": 0.3, \"guid_dave_tau\": 0.1, \"guid_dave_blocks\": \"8-18\", \"guid_cns_enabled\": false, \"guid_cns_strength\": 1.0, \"guid_cns_gamma_power\": 0.5, \"guid_cns_gamma_scale\": 2.0, \"guid_mod_enabled\": false, \"guid_mod_clip_model\": \"\", \"guid_mod_weight\": 3.0, \"guid_mod_start_layer\": 0, \"guid_mod_end_layer\": -1, \"guid_mod_base_source\": \"Main positive\", \"guid_mod_base_prompt\": \"\", \"guid_mod_positive_prompt\": \"masterpiece, best quality, highres\", \"guid_mod_negative_source\": \"Main negative\", \"guid_mod_negative_prompt\": \"worst quality, low quality\", \"guid_mod_adapter_mode\": \"Auto-download official\", \"guid_mod_adapter_path\": \"\", \"guid_tsr_enabled\": false, \"guid_tsr_k\": 0.95, \"guid_tsr_sigma\": 1.0, \"guid_mg_enabled\": false, \"guid_mg_alpha\": 0.5, \"guid_mg_beta\": 0.6, \"guid_mg_normalize\": false, \"guid_mg_min\": 0.3, \"guid_mg_max\": 0.95, \"guid_higs_enabled\": false, \"guid_higs_weight\": 1.75, \"guid_higs_eta\": 0.0, \"guid_higs_alpha\": 0.75, \"guid_higs_cutoff\": 0.05, \"guid_higs_t_min\": 0.4, \"guid_higs_t_max\": 1.0, \"guid_hiflow_enabled\": false, \"guid_hiflow_alpha\": 1.0, \"guid_hiflow_beta\": 0.5, \"guid_hiflow_cutoff\": 0.2}, \"optimal_scale\": {\"on\": false, \"ocfg_blend\": 0.25, \"ocfg_start\": 0.0, \"ocfg_end\": 1.0}, \"skim\": {\"on\": false, \"skim_skimming_cfg\": 7.0, \"skim_full_skim_negative\": false, \"skim_disable_flipping_filter\": false, \"skim_start_percent\": 0.0, \"skim_end_percent\": 1.0, \"skim_flip_at\": 0.0}, \"cfg_schedule\": {\"on\": false, \"start_cfg\": 5.0, \"end_percent\": 40, \"curve\": \"\\ucf54\\uc0ac\\uc778\"}, \"emphasis\": {\"on\": false, \"words\": \"\", \"multiplier\": 2.0, \"start_percent\": 0, \"end_percent\": 40}, \"detail_daemon\": {\"on\": false, \"dd_amount\": 0.1, \"dd_start\": 0.2, \"dd_end\": 0.8, \"dd_bias\": 0.5, \"dd_exponent\": 1.0, \"dd_start_offset\": 0.0, \"dd_end_offset\": 0.0, \"dd_fade\": 0.0, \"dd_smooth\": true, \"dd_hires\": false}, \"lora_block\": {\"on\": false, \"lora_name\": \"\", \"strength_model\": 1.0, \"strength_clip\": 1.0, \"inverse\": false, \"A\": 4.0, \"B\": 1.0, \"block_vector\": \"\"}, \"speed\": {\"on\": false, \"mode\": \"transition\", \"threshold\": \"neo_shift\", \"preset\": \"anima\", \"scales\": \"0.5,1.0\", \"delta\": 0.01, \"sigma_divisor\": 1.03, \"manual_sigmas\": \"0.7\", \"adaptive\": true, \"transform\": \"dct\", \"spectrum_A\": 203.615097, \"spectrum_beta\": 1.915461, \"seed\": -1, \"hires\": false, \"apply_img2img\": false}, \"er_sde\": {\"on\": false, \"xsamp_max_stage\": 3, \"xsamp_eta\": 1.0, \"xsamp_noise_window\": false, \"xsamp_noise_start\": 0.2, \"xsamp_noise_end\": 0.8}, \"vae_2x\": {\"on\": false, \"vae_name\": \"\", \"output_mode\": \"1x refined (downsample)\", \"blur_sigma\": 0.5, \"latent_renorm\": false}, \"degrid\": {\"on\": false, \"engine\": \"NAFNet\", \"model\": \"auto\", \"mode\": \"Full\", \"strength\": 1.0, \"tile\": 512, \"apply_img2img\": false}, \"pid\": {\"on\": false, \"ckpt_name\": \"\", \"steps\": 4, \"sigma\": 0.0, \"seed\": -1}, \"sam3_refine\": {\"on\": false, \"denoise\": 0.4, \"mask_mode\": \"Individual\", \"fill_mode\": \"original\", \"only_masked\": true, \"mask_padding\": 32, \"grow_mask_by\": 6, \"noise_multiplier\": 1.0, \"use_custom_size\": false, \"custom_width\": 512, \"custom_height\": 512, \"inpaint_prompt\": \"\", \"negative_prompt\": \"\"}, \"sam3_tile\": {\"on\": false, \"mask_mode\": \"Individual\", \"tile_width\": 512, \"tile_height\": 512, \"tile_padding\": 64, \"denoise\": 0.4, \"noise_multiplier\": 1.0, \"fill_mode\": \"original\", \"grow_mask_by\": 6, \"inpaint_prompt\": \"\", \"negative_prompt\": \"\"}}, \"prompt_template\": \"\", \"negative_template\": \"\"}",
         0,
         "fixed",
         "AIStudio/anima"
@@ -8537,7 +8582,7 @@
         0,
         1268,
         1400,
-        188
+        308
       ],
       "font_size": 24,
       "flags": {}
@@ -8547,7 +8592,7 @@
       "title": "② 시프트·LoRA",
       "bounding": [
         0,
-        1496,
+        1616,
         3400,
         500
       ],
@@ -8559,7 +8604,7 @@
       "title": "③ 프롬프트",
       "bounding": [
         0,
-        2036,
+        2156,
         2280,
         268
       ],
@@ -8571,7 +8616,7 @@
       "title": "③b 레퍼런스",
       "bounding": [
         0,
-        2344,
+        2464,
         1900,
         680
       ],
@@ -8583,7 +8628,7 @@
       "title": "④ 확장",
       "bounding": [
         0,
-        3064,
+        3184,
         3800,
         548
       ],
@@ -8595,7 +8640,7 @@
       "title": "⑤ 잠재·샘플링",
       "bounding": [
         0,
-        3652,
+        3772,
         1580,
         1408
       ],
@@ -8607,7 +8652,7 @@
       "title": "⑥ Hires",
       "bounding": [
         0,
-        5100,
+        5220,
         1720,
         1280
       ],
@@ -8619,7 +8664,7 @@
       "title": "⑦ 업스케일",
       "bounding": [
         0,
-        6420,
+        6540,
         380,
         452
       ],
@@ -8631,7 +8676,7 @@
       "title": "⑧ SAM3",
       "bounding": [
         0,
-        6912,
+        7032,
         1640,
         1336
       ],
@@ -8643,7 +8688,7 @@
       "title": "⑨ 저장",
       "bounding": [
         0,
-        8288,
+        8408,
         820,
         400
       ],
@@ -8655,7 +8700,7 @@
       "title": "⑩ 후처리",
       "bounding": [
         0,
-        8728,
+        8848,
         3040,
         1336
       ],
