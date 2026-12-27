@@ -489,6 +489,10 @@ unchanged, the node's inputs, and the check by which the SPEED and Dy guards fin
 
 This notice does not replace or modify the upstream license.
 
+Pack 1.33.0 adds ComfyUI's own MOSS-Image model: `core_moss_head` in `moss_spectrum.py` follows `head` of the same repository's
+`model_patch_moss.py` (version 2.13.7, MIT, the same licence file). It calls ComfyUI's `timestep_embedding` and
+`modulated_rms_norm` at run time; none of ComfyUI's GPL-3.0 code is in the pack.
+
 ## MOSS-Image head (pack 1.9.0)
 
 `moss_spectrum.moss_head` restates the head of `MOSSImageTransformer.forward` from the `moss-image` ComfyUI node

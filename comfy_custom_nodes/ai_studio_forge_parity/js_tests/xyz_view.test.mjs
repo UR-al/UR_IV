@@ -42,6 +42,14 @@ test("XYZ_AXES mirrors xyz_axes.py (ids, Forge labels, kinds, choices, order)", 
   assert.deepEqual(forge, python);
 });
 
+test("the switch axes are the planner's (golden), yes/no, in a group of their own", () => {
+  const golden = JSON.parse(readFileSync(new URL("./fixtures/studio_logic_golden.json", import.meta.url), "utf-8"));
+  const found = XYZ_AXES.filter((axis) => axis.group === "켜기 / 끄기");
+  assert.deepEqual(found.map(({ id, label }) => [id, label]), golden.switch_axes);
+  assert.ok(found.every((axis) => axis.kind === "bool"));
+  assert.equal(new Set(XYZ_AXES.map((axis) => axis.id)).size, XYZ_AXES.length);
+});
+
 test("an axis with a list of its own offers the planner's values (golden)", () => {
   const golden = JSON.parse(readFileSync(new URL("./fixtures/studio_logic_golden.json", import.meta.url), "utf-8"));
   const listed = XYZ_AXES.filter((axis) => !axis.group && axis.values.length).map(({ id, values }) => [id, values]);

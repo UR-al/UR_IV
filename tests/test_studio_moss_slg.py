@@ -86,7 +86,8 @@ class MossSlgInfotextTests(unittest.TestCase):
 class MossLayersNodeTests(unittest.TestCase):
     def test_the_new_inputs_come_after_the_two_switches_and_default_to_what_a_saved_graph_ran(self):
         optional = nodes.AIStudioMossStream.INPUT_TYPES()["optional"]
-        self.assertEqual(list(optional), ["stream", "layer_skip", "skip_layers", "slg_mode", "slg_scale", "slg_start", "slg_end"])
+        self.assertEqual(list(optional), ["stream", "layer_skip", "skip_layers", "slg_mode", "slg_scale", "slg_start", "slg_end",
+                                          "spectrum", "spectrum_flex"])
         self.assertEqual(optional["skip_layers"][1]["default"], "22")
         self.assertEqual((optional["slg_mode"][0], optional["slg_mode"][1]["default"]), (["uncond", "standard"], "uncond"))
         self.assertEqual([optional[key][1]["default"] for key in ("slg_scale", "slg_start", "slg_end")], [3.0, 0.01, 1.0])

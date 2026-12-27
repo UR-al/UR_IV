@@ -17,6 +17,7 @@ from .studio_camera import CAMERA_DEFAULT, camera_lora_tag, normalize_camera, wi
 from .studio_lora_tags import MIX_NORMS
 from .studio_moss_reference import MOSS_BACKGROUNDS, MOSS_REFERENCE_DEFAULT, MOSS_REFERENCE_MODES
 from .studio_moss_slg import MOSS_SLG_DEFAULT, normalize_moss_slg
+from .studio_moss_spectrum import MOSS_SPECTRUM_DEFAULT, normalize_moss_spectrum
 from .studio_routed import (ROUTED_DEFAULT, card_runs_for, normalize_routed, packed_triggers, routed_lora_tag, routed_plan,
                             run_key, run_of)
 from .studio_post_schema import POST_SCHEMA, post_defaults
@@ -109,6 +110,7 @@ DEFAULT_STATE: dict = {
     "moss_layer_skip": True,
     # Which blocks, and the guide's other variant, standard SLG (pack 1.31.0, studio_moss_slg.py); the switch above is both's
     "moss_slg": {**MOSS_SLG_DEFAULT, "layers": list(MOSS_SLG_DEFAULT["layers"])},
+    "moss_spectrum": dict(MOSS_SPECTRUM_DEFAULT),  # pack 1.33.0, MOSS only: forecasts steps, changes the picture's details
     "family_memory": {},  # family -> the model picks and sampling numbers it had when the checkpoint left it
     "dora_mode": DORA_MODES[0],
     "forge_like": {"master": False, "noise": True, "prompt_syntax": True, "dora": True, "attention": True},
@@ -518,6 +520,7 @@ def normalize_state(raw: object) -> dict:
         "moss_stream": _bool(raw.get("moss_stream"), d["moss_stream"]),
         "moss_layer_skip": _bool(raw.get("moss_layer_skip"), d["moss_layer_skip"]),
         "moss_slg": normalize_moss_slg(raw.get("moss_slg")),
+        "moss_spectrum": normalize_moss_spectrum(raw.get("moss_spectrum")),
         "family_memory": _family_memory(raw.get("family_memory")),
         "dora_mode": _enum(raw.get("dora_mode"), d["dora_mode"], "dora_mode"),
         "forge_like": _section(raw.get("forge_like"), d["forge_like"],
@@ -594,6 +597,11 @@ def effective_cross_attn(state: dict) -> str:
 def effective_layer_skip(state: dict) -> bool:
     """Does a run use MOSS's layer skip, either variant (``moss_slg``)? MOSS only; a state without the key has it on."""
     return _family_by_name(state.get("unet", "")) == "moss" and state.get("moss_layer_skip") is not False
+
+
+def effective_moss_spectrum(state: dict) -> bool:
+    """Does a run forecast steps with MOSS Spectrum? MOSS only."""
+    return _family_by_name(state.get("unet", "")) == "moss" and (state.get("moss_spectrum") or {}).get("on") is True
 
 
 def lora_split_steps(state: dict) -> int:

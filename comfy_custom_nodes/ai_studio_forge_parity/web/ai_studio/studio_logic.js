@@ -10,6 +10,7 @@ import { CAMERA_DEFAULT, cameraLora, normalizeCamera, withCamera } from "./camer
 import { LORA_MIX_DEFAULT, effectiveMixBlock, effectiveMixGroup, effectiveMixSteps, effectiveMixWeight, loraMixDoraInputs, loraMixNodeInputs, normalizeLoraMix } from "./lora_mix_plan.js";
 import { MOSS_BACKGROUNDS, MOSS_REFERENCE_DEFAULT, MOSS_REFERENCE_MODES, linkReferenceMasks, mossReferencePlan } from "./moss_reference_plan.js";
 import { MOSS_SLG_DEFAULT, mossSlgInputs, normalizeMossSlg } from "./moss_slg_plan.js";
+import { MOSS_SPECTRUM_DEFAULT, mossSpectrumInputs, normalizeMossSpectrum } from "./moss_spectrum_plan.js";
 import { ROUTED_DEFAULT, cardRunsFor, normalizeRouted, packedTriggers, routedLoraTag, routedPlan, runOf, withPackedTriggers, withoutCardRunTags } from "./routed_plan.js";
 
 export const DORA_MODES = Object.freeze([
@@ -103,6 +104,7 @@ export const DEFAULT_STATE = deepFreeze({
   moss_stream: true, // MOSS-Image only: the fp32 residual stream
   moss_layer_skip: true, // MOSS-Image only: the uncond pass skips block 22 (OpenMOSS's sampling); an older panel gets it too
   moss_slg: MOSS_SLG_DEFAULT, // which blocks, and standard SLG in its place (moss_slg_plan.js); the switch above is both's
+  moss_spectrum: MOSS_SPECTRUM_DEFAULT, // MOSS-Image only (pack 1.33.0): forecasts steps, changes the picture's details
   family_memory: {}, // family -> the model picks and sampling numbers it had when the checkpoint left it
   dora_mode: DORA_MODES[0],
   forge_like: { master: false, noise: true, prompt_syntax: true, dora: true, attention: true },
@@ -235,6 +237,7 @@ export function withDefaults(state) {
     else if (key === "lora_cross_attn") out.lora_cross_attn = CROSS_ATTN_MODES.includes(value) ? value : CROSS_ATTN_MODES[0];
     else if (key === "lora_mix") out.lora_mix = normalizeLoraMix(value);
     else if (key === "moss_slg") out.moss_slg = normalizeMossSlg(value);
+    else if (key === "moss_spectrum") out.moss_spectrum = normalizeMossSpectrum(value);
     else if (SWITCHES.has(key)) out[key] = typeof value === "boolean" ? value : DEFAULT_STATE[key];
     else out[key] = structuredClone(value);
   }
@@ -787,7 +790,7 @@ function mainInputs(s, options) {
     family_switch_model: select,
     family_switch_pos: select,
     family_switch_neg: select,
-    moss_stream: { stream: Boolean(s.moss_stream), layer_skip: s.moss_layer_skip !== false, ...mossSlgInputs(s.moss_slg) }, // the node runs on MOSS only (stageModes)
+    moss_stream: { stream: Boolean(s.moss_stream), layer_skip: s.moss_layer_skip !== false, ...mossSlgInputs(s.moss_slg), ...mossSpectrumInputs(s.moss_spectrum) }, // the node runs on MOSS only (stageModes)
     shift: { shift: s.shift },
     lora_stack: { positive: effectivePrompt(s), negative: effectiveNegative(s), ...loraMixNodeInputs(s.lora_mix) }, // every pass takes its conds from here
     lora_ctl: { base_percent: effectiveLoraBase(s), cross_attn: effectiveCrossAttn(s) },
@@ -884,7 +887,7 @@ export function stageModes(state, postAction = null, options = {}) {
       ? ["unet", "pos_encode", "neg_encode"]
       : ["unet38", "qwen35", "pos_encode38", "neg_encode38"],
   );
-  if (family !== "moss" || (!s.moss_stream && !layerSkipOn(s))) bypass.add("moss_stream"); // one node carries both MOSS switches
+  if (family !== "moss" || (!s.moss_stream && !layerSkipOn(s) && !s.moss_spectrum.on)) bypass.add("moss_stream"); // one node carries MOSS's switches
   // LoRA step ranges resolve in the LoRA control node (it hands every later pass the LoRAs that reach the end)
   if (!effectiveLoraBase(s) && effectiveCrossAttn(s) === CROSS_ATTN_MODES[0] && !loraStepRanges(s)) bypass.add("lora_ctl");
   const reference = s.reference.on;

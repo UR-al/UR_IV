@@ -113,6 +113,29 @@ model chain as they are (they already handle the 28/40/52-block layouts) and
 remaps only a core `LoraLoader` to `ForgeNeoAnimaLoraLoader`. Other LoRA nodes
 (including core `LoraLoaderModelOnly`) are rejected before queueing.
 
+## 1.33.0 changes
+
+- **MOSS Spectrum 스위치** (스튜디오 모델 · 샘플링 카드의 "Spectrum" 줄, MOSS 를 골랐을 때만 보임, 기본 끔). 앞쪽 6스텝과 마지막
+  3스텝은 늘 계산하고, 그 사이 스텝 일부를 앞 스텝들로 예측한다. 터보 LoRA 와 달리 모델과 스텝 수는 그대로다. 구도는 거의 같고
+  디테일은 다시 그려진다.
+  - 강도: 세밀하게(0.25, 기본), 보통(0.5), 빠르게(1). 줄에 "50스텝 중 22 계산" 처럼 실제로 계산하는 스텝 수가 나온다.
+  - 전에는 `moss-image` 로더의 모델에서만 됐다. 이제 스튜디오가 쓰는 ComfyUI 기본 로더(`UNETLoader`)의 MOSS 에서도 된다
+    (`ForgeNeoMossSpectrum` 도 같다). 출력부와 특징의 정의는 ComfyUI-Spectrum-KSampler 2.13.7 의 `model_patch_moss.py`(MIT)를
+    따르고, ComfyUI 함수는 복사하지 않고 부른다. 특징은 훅이 아니라 `patches_replace` 로 받아서 torch.compile 과 같이 쓸 수 있다.
+  - fp32 stream, 레이어 스킵, 표준 SLG, MOSS 레퍼런스와 같이 쓸 수 있다. 켜 두면 Hires 등 뒤 패스에도 걸린다.
+  - 예측에 쓸 특징을 VRAM 에 둔다: 1536x2048, 50스텝, 세밀하게에서 약 3.3GB. fp32 stream 의 특징은 bf16 으로 줄여서 담고, 자리가
+    모자라면 첫 스텝 뒤에 ComfyUI 에 비워 달라고 한다(글자 인코더가 RAM 으로 내려간다).
+  - 저장 정보 `MOSS Spectrum: 0.25`. 설정 가져오기가 되돌린다.
+  - 노드: `AIStudioMossStream` 뒤쪽 선택 입력 `spectrum`, `spectrum_flex`.
+- **켜고 끄는 것은 모두 X/Y/Z 로 비교한다** (`xyz_switches.py`, 축 목록의 "켜기 / 끄기" 묶음 35개): 프롬프트 칸 7개와 네거티브, NegPiP,
+  MOSS fp32 stream, 레퍼런스(인원 태그, SnapRef 가이던스), 카메라(가중치, LoRA), Routed, LoRA Mix 의 자동 묶기와 스텝 구간, Hires,
+  업스케일, SAM3 세부 스위치, Forge처럼과 그 네 항목. MOSS 묶음에는 `[MOSS] Spectrum 켜기`, `[MOSS] Spectrum 강도` 가 생겼다.
+  - 프롬프트 칸, 네거티브, 카메라, 레퍼런스, Routed 는 프롬프트의 글을 바꾸므로 켠 칸과 끈 칸의 프롬프트를 따로 만든다. 그 축과 Prompt S/R
+    을 같이 쓰면 찾을 글이 없는 칸은 그대로 둔다.
+  - 모든 칸이 같은 그림이 될 축(다른 계열의 스위치, 빈 프롬프트 칸, i2i 의 Hires 등)은 이유를 말하고 멈춘다.
+  - 축이 켠 기능에 필요한 파일이나 그림이 없으면 하나도 넣기 전에 알린다.
+  - 뺀 것: SAM3 의 VRAM 비우기, RAM 에 남기기, 마스크 저장, 오버레이로 보기(그림이 같다).
+
 ## 1.32.1 changes
 
 - **torch.compile 과 MOSS 레퍼런스를 같이 쓸 때의 오류**: 그래프에 `TorchCompileModelAdvanced`(KJNodes)나 앱의 torch.compile 이 있으면

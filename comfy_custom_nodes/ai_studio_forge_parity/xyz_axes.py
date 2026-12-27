@@ -9,7 +9,8 @@ heavy model reloads happen least often.
 
 ``EXT_AXES`` are not Forge's: one axis per setting of the extension table (``web/ai_studio/ext_schema.json``), which
 ``studio_ext.js extAxes`` lists the same way.  ``values`` are a choice axis' fixed values.  ``switches`` are the state
-keys a value turns on as well, so a column never shows a setting whose switch is off.
+keys a value turns on as well, so a column never shows a setting whose switch is off. ``SWITCH_AXES`` are the panel's
+on/off switches (``xyz_switches``).
 """
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ from .studio_adherence import CROSS_ATTN_MODES
 from .studio_lora_tags import MIX_NORMS
 from .studio_moss_slg import SKIP_AXIS_VALUES, SLG_MODE_LABELS
 from .studio_state import EXT_SCHEMA
+from .xyz_switches import SWITCH_GROUP, SWITCHES
 
 Fmt = Literal["label_value", "value", "basename", "joined", "empty"]
 
@@ -99,7 +101,13 @@ AXES: tuple[AxisSpec, ...] = (
     _axis("moss_skip", "[MOSS] 레이어 스킵", "choice", "moss_slg.layers", _SKIP_COST, values=SKIP_AXIS_VALUES),
     _axis("moss_skip_mode", "[MOSS] 스킵 방식", "choice", "moss_slg.mode", _SKIP_COST, values=SLG_MODE_LABELS.values(), switches=_SKIP_ON),
     _axis("moss_slg_scale", "[MOSS] SLG 세기", "float", "moss_slg.scale", _SKIP_COST, switches=_SLG_ON),
+    # pack 1.33.0: MOSS Spectrum, off against on and how far it goes (studio_moss_spectrum)
+    _axis("moss_spectrum", "[MOSS] Spectrum 켜기", "bool", "moss_spectrum.on", _SKIP_COST),
+    _axis("moss_spectrum_flex", "[MOSS] Spectrum 강도", "float", "moss_spectrum.flex", _SKIP_COST, switches=(("moss_spectrum.on", True),)),
 )
+
+SWITCH_AXES = tuple(AxisSpec(switch.id, switch.label, "bool", switch.field, switch.cost, "label_value", group=SWITCH_GROUP)
+                    for switch in SWITCHES)
 
 EXT_COST = 0.2  # as _SKIP_COST
 _S2_MODE = "Stochastic (S²)"
@@ -153,7 +161,7 @@ def _ext_axes() -> tuple[AxisSpec, ...]:
 
 
 EXT_AXES = _ext_axes()
-_BY_ID = {axis.id: axis for axis in (*AXES, *EXT_AXES)}
+_BY_ID = {axis.id: axis for axis in (*AXES, *SWITCH_AXES, *EXT_AXES)}
 
 
 def ext_key(axis: AxisSpec) -> Optional[str]:

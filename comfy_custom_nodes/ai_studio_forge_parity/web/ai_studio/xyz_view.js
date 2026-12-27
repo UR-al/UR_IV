@@ -7,6 +7,7 @@ import { rowFace } from "./lora_rows.js";
 import { SKIP_AXIS_VALUES, SLG_MODE_LABELS } from "./moss_slg_plan.js";
 import { extAxes } from "./studio_ext.js";
 import { CROSS_ATTN_MODES } from "./studio_logic.js";
+import { SWITCH_AXES } from "./xyz_switch_axes.js";
 import { BLOCK_AXES, addBlockStyles, blockField } from "./xyz_blocks.js";
 import { addChipStyles, chipField, joinValues, knownValue, splitValues } from "./xyz_chips.js";
 import { baseItems, columnList, fileItems, loraAxisBody, loraWithDefaults, newLoraBlock, refaceFiles, refillFiles } from "./xyz_lora_view.js";
@@ -62,9 +63,12 @@ const FORGE_AXES = Object.freeze([
   ["moss_skip", "[MOSS] 레이어 스킵", "choice", null, SKIP_AXIS_VALUES],
   ["moss_skip_mode", "[MOSS] 스킵 방식", "choice", null, Object.values(SLG_MODE_LABELS)],
   ["moss_slg_scale", "[MOSS] SLG 세기", "float", null],
+  // pack 1.33.0: MOSS Spectrum (studio_moss_spectrum.py)
+  ["moss_spectrum", "[MOSS] Spectrum 켜기", "bool", null],
+  ["moss_spectrum_flex", "[MOSS] Spectrum 강도", "float", null],
 ].map(([id, label, kind, choices, values = []]) => Object.freeze({ id, label, kind, choices, values: [...values], group: "" })));
 
-export const XYZ_AXES = Object.freeze([...FORGE_AXES, ...extAxes().map(Object.freeze)]);
+export const XYZ_AXES = Object.freeze([...FORGE_AXES, ...SWITCH_AXES, ...extAxes().map(Object.freeze)]);
 
 const AXIS_BY_ID = new Map(XYZ_AXES.map((axis) => [axis.id, axis]));
 const LETTERS = ["X", "Y", "Z"];
@@ -90,6 +94,7 @@ const TYPED_PLACEHOLDERS = {
   lora_mix_steps: "이름=시작-끝 (스텝 %): all, 묵밥=0-40, 묵밥=0-40+illus=60-100, #3=60-100\n순서대로: 0-100:0-100:0-40 (적지 않은 LoRA 는 카드의 구간 그대로)",
   moss_skip: "끔, 22, 24, 26, 22+24+26",
   moss_slg_scale: "2, 3, 4 (공식 값 3, 표준 SLG 로 그림)",
+  moss_spectrum_flex: "0.25, 0.5, 1 (클수록 빠름, Spectrum 을 켜고 그림)",
 };
 const TYPED_TITLE = "블록 대신 글자로 고치기 (한 줄에 하나, 쉼표로도 나눔)";
 const ESTIMATE_DELAY_MS = 400;

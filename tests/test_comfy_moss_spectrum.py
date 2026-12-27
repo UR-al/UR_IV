@@ -334,11 +334,11 @@ class RegistrationTests(unittest.TestCase):
 
     def test_module_names(self):
         names = sorted(path.name for path in PACK_DIR.glob("*spectrum*.py"))
-        self.assertEqual(names, ["moss_spectrum.py", "moss_spectrum_nodes.py"])
+        self.assertEqual(names, ["moss_spectrum.py", "moss_spectrum_nodes.py", "studio_moss_spectrum.py"])
         self.assertFalse(any(name.startswith("speed_") for name in names))   # not a sam-extra SPEED port module
 
     def test_version_lockstep(self):
-        self.assertEqual(bundled_pack.__version__, "1.32.1")
+        self.assertEqual(bundled_pack.__version__, "1.33.0")
         self.assertEqual(PACK_VERSION, bundled_pack.__version__)
         source = (Path(__file__).resolve().parent.parent / "core" / "comfy_node_pack.py").read_text(encoding="utf-8")
         self.assertIn("# 1.9.0: new ForgeNeoMossSpectrum", source)

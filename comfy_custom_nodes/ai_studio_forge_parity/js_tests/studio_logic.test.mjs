@@ -1272,13 +1272,13 @@ test("the MOSS node runs for the stream, the layer skip or both, and is told whi
   assert.equal(mode({ moss_stream: false, moss_layer_skip: false }), 4);
   for (const unet of ["anima.safetensors", "krea2.safetensors"]) assert.equal(stageModes(state({ unet })).moss_stream, 4);
   const node = (overrides) => applyStateToPrompt(familyPrompt(), FAMILY_ROLES, ready({ ...moss, ...overrides }), { rng: fixedRng })[3].inputs;
-  const official = { skip_layers: "22", slg_mode: "uncond", slg_scale: 3, slg_start: 0.01, slg_end: 1 };
+  const official = { skip_layers: "22", slg_mode: "uncond", slg_scale: 3, slg_start: 0.01, slg_end: 1, spectrum: false, spectrum_flex: 0.25 };
   assert.deepEqual(node({}), { stream: true, layer_skip: true, ...official });
   assert.deepEqual(node({ moss_stream: false }), { stream: false, layer_skip: true, ...official });
   assert.deepEqual(node({ moss_layer_skip: false }), { stream: true, layer_skip: false, ...official });
   // 1.31.0: which layers, and standard SLG with its own numbers
   assert.deepEqual(node({ moss_slg: { mode: "standard", layers: [26, 22], scale: 2.5, start: 0.05, end: 0.9 } }),
-    { stream: true, layer_skip: true, skip_layers: "22, 26", slg_mode: "standard", slg_scale: 2.5, slg_start: 0.05, slg_end: 0.9 });
+    { stream: true, layer_skip: true, skip_layers: "22, 26", slg_mode: "standard", slg_scale: 2.5, slg_start: 0.05, slg_end: 0.9, spectrum: false, spectrum_flex: 0.25 });
 });
 
 test("MOSS's skip-layer settings are cleaned as Python cleans them (golden, pack 1.31.0)", () => {

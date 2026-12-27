@@ -17,6 +17,7 @@ import sys
 from .compat import clone_model, filename_choices, folder_paths_module, invoke_provider, provider_class, require_torch
 from .guidance_common import ASYM_REFERENCE_KEY
 from .moss_lora_layout import is_moss_model
+from .moss_spectrum import SpectrumSettings, apply_moss_spectrum, is_moss_model as has_moss_head
 from .reference_layout import adapter_for_model
 from .snapref_style import BRANCH_MODES as SNAPREF_BRANCH_MODES, adapter_modes, balance_images, mode_error
 from .studio_nodes import scheduled_encode
@@ -24,6 +25,7 @@ from .studio_moss_reference import (MOSS_BACKGROUNDS, MOSS_REFERENCE_DEFAULT, MO
                                     moss_reference)
 from .studio_moss_slg import (MOSS_SKIP_LAYER, MOSS_SLG_DEFAULT, MOSS_SLG_MODES, MOSS_SLG_SCALE_MAX, SLG_PASS_KEY, layers_text,
                               parse_layers)
+from .studio_moss_spectrum import MOSS_SPECTRUM_DEFAULT, MOSS_SPECTRUM_FLEX_MAX
 from .studio_state import (ATTENTION_MODES, KREA2_POSITIONS, REFERENCE_CORRECTIONS, REFERENCE_LAYOUTS,
                            REFERENCE_METHODS, REFERENCE_MODES)
 
@@ -320,16 +322,22 @@ class AIStudioMossStream:
             "slg_scale": ("FLOAT", {"default": slg["scale"], "min": 0.0, "max": MOSS_SLG_SCALE_MAX, "step": 0.1}),
             "slg_start": ("FLOAT", {"default": slg["start"], "min": 0.0, "max": 1.0, "step": 0.01}),
             "slg_end": ("FLOAT", {"default": slg["end"], "min": 0.0, "max": 1.0, "step": 0.01}),
+            "spectrum": ("BOOLEAN", {"default": MOSS_SPECTRUM_DEFAULT["on"], "tooltip": (
+                "MOSS Spectrum (1.33.0): after a warmup most steps are forecast instead of run, about twice as fast; the "
+                "picture's details are drawn anew")}),
+            "spectrum_flex": ("FLOAT", {"default": MOSS_SPECTRUM_DEFAULT["flex"], "min": 0.0, "max": MOSS_SPECTRUM_FLEX_MAX,
+                                        "step": 0.05, "tooltip": "At 50 steps 0.25 / 0.5 / 1.0 run the model on 22 / 19 / 16 steps"}),
         }}
 
     RETURN_TYPES = ("MODEL",)
     FUNCTION = "patch"
     CATEGORY = CATEGORY
     DESCRIPTION = ("MOSS-Image: the fp32 stream around its block GEMMs (ComfyUI-MOSS-Toolkit) and the official layer skip "
-                   f"(block {MOSS_SKIP_LAYER}, uncond pass only) or standard SLG.")
+                   f"(block {MOSS_SKIP_LAYER}, uncond pass only) or standard SLG, and MOSS Spectrum.")
 
     def patch(self, model, stream=True, layer_skip=False, skip_layers=str(MOSS_SKIP_LAYER), slg_mode=MOSS_SLG_MODES[0],
-              slg_scale=MOSS_SLG_DEFAULT["scale"], slg_start=MOSS_SLG_DEFAULT["start"], slg_end=MOSS_SLG_DEFAULT["end"]):
+              slg_scale=MOSS_SLG_DEFAULT["scale"], slg_start=MOSS_SLG_DEFAULT["start"], slg_end=MOSS_SLG_DEFAULT["end"],
+              spectrum=False, spectrum_flex=MOSS_SPECTRUM_DEFAULT["flex"]):
         if stream:
             model = invoke_provider("MOSSStreamFP32", method="patch", feature="MOSS fp32 stream", args=(model,))[0]
             model = moss_fp32_text_attention(model)
@@ -339,6 +347,8 @@ class AIStudioMossStream:
             layers = _node_layers(model, skip_layers)
             model = (moss_layer_skip(model, layers) if slg_mode == "uncond"
                      else moss_standard_slg(model, layers, float(slg_scale), float(slg_start), float(slg_end)))
+        if spectrum and has_moss_head(model):  # after the stream: its wrapper then holds the head's fp32 casts for a forecast
+            model = apply_moss_spectrum(model, SpectrumSettings(flex_window=float(spectrum_flex)))
         return (model,)
 
 

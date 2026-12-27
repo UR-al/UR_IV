@@ -11,7 +11,6 @@ import {
   mayHaveWildcards,
   missingLoras,
   missingPicks,
-  missingSam3Picks,
   modelFamily,
   negpipOn,
   ownPromptOn38,
@@ -257,6 +256,12 @@ export class RunController {
     return missingPicks(state, action, { ...picks, loras: this.deps.loras?.() }) || (oldTe ? NOTICES.oldTeNode : "");
   }
 
+  /** What a plot's cell lacks that the panel does not: an axis may switch on a stage the panel has off, picks and all. */
+  cellRefusal(cell) {
+    const { unet, te, vae } = this.deps.getState();
+    return this.refusal({ ...cell, unet: cell.unet || unet, te: cell.te || te, vae: cell.vae || vae }); // generate() saw to these
+  }
+
   /** The notices `state` alone gives: `(x:-1)` without NegPiP, `(x:1.2)` on MOSS or Krea2, what Ref Adapter drops, files of switched-on extensions. */
   stateWarnings(state, action = null) {
     const texts = [];
@@ -336,7 +341,7 @@ export class RunController {
     if (plan?.wildcards_missing?.length) this.notice(`${NOTICES.noWildcard}: ${plan.wildcards_missing.join(", ")}`);
     const cells = plan?.cells || [];
     if (!cells.length) return this.notice(NOTICES.noCells);
-    const missing = cells.map((cell) => missingSam3Picks(cell.state)).find(Boolean);
+    const missing = cells.map((cell) => this.cellRefusal(cell.state)).find(Boolean);
     if (missing) return this.notice(missing);
     return this.run("xyz", cells.length, async (job) => {
       job.plan = plan;

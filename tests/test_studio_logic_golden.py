@@ -108,6 +108,17 @@ class StudioLogicGoldenTests(unittest.TestCase):
             with self.subTest(moss_slg=case["moss_slg"]):
                 self.assertEqual(normalize_state({"moss_slg": case["moss_slg"]})["moss_slg"], case["expected"])
 
+    def test_moss_spectrum_cases(self):
+        """1.33.0 MOSS Spectrum: the normalizer and how many steps run the model, as web/ai_studio/moss_spectrum_plan.js."""
+        from comfy_custom_nodes.ai_studio_forge_parity.moss_spectrum import SpectrumSettings, planned_actual_steps
+
+        for case in self.golden["moss_spectrum_normalize"]:
+            with self.subTest(moss_spectrum=case["moss_spectrum"]):
+                self.assertEqual(normalize_state({"moss_spectrum": case["moss_spectrum"]})["moss_spectrum"], case["expected"])
+        self.assertGreater(len(self.golden["moss_spectrum_steps"]), 50)
+        for steps, flex, count in self.golden["moss_spectrum_steps"]:
+            self.assertEqual(len(planned_actual_steps(steps, SpectrumSettings(flex_window=flex))), count, (steps, flex))
+
     def test_fixed_axis_values(self):
         """The X/Y/Z axes whose values are a list of their own: xyz_view.js lists the same ones."""
         from comfy_custom_nodes.ai_studio_forge_parity.xyz_axes import AXES

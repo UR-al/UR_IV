@@ -175,7 +175,9 @@ PACK_ID = "ai_studio_forge_parity"
 # AIStudioMossReferenceStream lets a SnapRef Moss node run beside the fp32 stream; the app's MOSS workspace graph uses it.
 # 1.32.1: a MOSS reference beside torch.compile (KJNodes TorchCompileModelAdvanced): SnapRef Moss patched the compiled modules
 # and broke the model until a restart. A reference run now gets the plain blocks; runs without one stay compiled.
-PACK_VERSION = "1.32.1"
+# 1.33.0: MOSS Spectrum in the studio (AIStudioMossStream spectrum, spectrum_flex) and on ComfyUI's own MOSS-Image model, also in
+# ForgeNeoMossSpectrum; X/Y/Z axes for every on/off switch of the panel (xyz_switches), "[MOSS] Spectrum 켜기" and "강도".
+PACK_VERSION = "1.33.0"
 OWNER_ID = "ai-studio-pro.bundled-comfy-nodes"
 OWNER_MARKER = ".aistudio-owned.json"
 

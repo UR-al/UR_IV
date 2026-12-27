@@ -282,6 +282,17 @@ test("xyz plan errors are shown and nothing is queued (R13)", async () => {
   assert.equal(controller.running, false);
 });
 
+test("a plot whose cells switch on a stage without its pick is refused before anything is queued", async () => {
+  for (const [cell, notice] of [[{ upscale: { on: true, model: "" } }, "업스케일 모델 고르기"], [{ reference: { on: true } }, "레퍼런스 이미지 고르기"],
+    [{ sam3: { on: true, checkpoint: "" } }, "SAM3 모델 고르기"]]) {
+    const plan = plan2x2((index) => (index % 2 === 1 ? { ...PICKS, ...cell } : PICKS));
+    const { api, controller, emitted } = setup({ plan, xyz: { on: true, axes: [], options: {} } });
+    await controller.generate();
+    assert.equal(api.queued.length, 0);
+    assert.ok(JSON.stringify(emitted).includes(notice), notice);
+  }
+});
+
 test("xyz cells get the stage modes of their own state (R16)", async () => {
   const plan = plan2x2((index) => ({ sam3: { on: index % 2 === 1, checkpoint: "C:/sam3.pt" } }));
   const { api, controller, baseCalls } = setup({ plan, xyz: XYZ_ON });

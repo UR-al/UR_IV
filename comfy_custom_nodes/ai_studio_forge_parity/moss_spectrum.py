@@ -52,6 +52,19 @@ patched MODEL):
   without Spectrum.
 * :func:`is_moss_model`: a MODEL without the MOSS head (upstream's ``_require_moss`` names) is left unchanged.
 
+ComfyUI's own MOSS-Image model (pack 1.33.0; ``UNETLoader``, what the studio loads) needs its own two ends, as upstream's
+``model_patch_moss.py`` has them since 2.13 (MIT; origin: the installed 2.13.7, ``head``, ``extract_features``):
+
+* the head is fused with the final norm (``modulated_rms_norm``), so :func:`core_moss_head` calls core's functions, and the
+  timestep is sigma itself;
+* ``final_norm_video.forward`` never runs, so the features are the last block's output. They are taken through
+  ``patches_replace`` on that block, not by a forward hook as upstream does: compiled blocks (KJNodes'
+  ``TorchCompileModelAdvanced``) do not run hooks added later. A replace already on that block runs first.
+* The fp32 stream makes the features fp32: at 1536x2048 that is 151 MB per step and branch. They are kept in bf16 (what a
+  bf16 model gives anyway) and the head gets the forecast back in the features' own dtype. ComfyUI's estimate knows
+  nothing of them, so the first one makes room (``SpectrumRun.make_room``): it would otherwise run into the text encoder
+  that still lies in VRAM.
+
 torch and ComfyUI are imported when a run starts, never at import (the app imports this module without them).
 """
 
@@ -115,6 +128,8 @@ _APPLY_MODEL_FALLBACK, _OUTER_SAMPLE_FALLBACK = MOSS_SPECTRUM_WRAPPER_TYPES
 
 # origin: moss.py:47-54 — the diffusion_model attributes the cached step uses.
 MOSS_HEAD = ("layers", "time_embedding", "video_head_modulation", "final_norm_video", "final_linear_video", "freq_dim")
+
+CORE_MODULE = "comfy.ldm.moss_image.model"  # ComfyUI's own MOSS-Image model (no ``freq_dim``)
 
 ACTUAL = "actual"
 CACHED = "cached"
@@ -344,14 +359,14 @@ class Forecaster:
             c = (1 - self.w) * taylor + self.w * c
         return c
 
-    def predict(self, t_star: float) -> Any:
+    def predict(self, t_star: float, dtype: Any = None) -> Any:
         torch = _torch()
         with torch.no_grad():
             c = self.weights(t_star).tolist()
             out = torch.zeros(self.h[0].shape, dtype=torch.float32, device=self.h[0].device)
             for ck, hk in zip(c, self.h):
                 out.add_(hk, alpha=ck)
-            return out.to(self.h[0].dtype)
+            return out.to(dtype or self.h[0].dtype)
 
     def clear(self) -> None:
         self.t.clear()
@@ -380,11 +395,48 @@ def moss_head(dit: Any, timestep: Any, feat: Any, height: int, width: int) -> An
     return x.transpose(1, 2).reshape(batch, -1, height, width)
 
 
-def _is_moss_base(base: Any) -> bool:
+def core_moss_head(dit: Any, timestep: Any, feat: Any, height: int, width: int) -> Any:
+    """The same for ComfyUI's own model, through its functions. origin: ComfyUI-Spectrum-KSampler 2.13.7
+    model_patch_moss.py ``head`` (MIT)."""
+    torch = _torch()
+    core = importlib.import_module(CORE_MODULE)
+    batch = feat.shape[0]
+    times = timestep.to(feat.device, torch.float32).reshape(-1).expand(batch)
+    vec = dit.time_embedding(core.timestep_embedding(times, 256).to(feat.dtype))
+    shift, scale = dit.video_head_modulation(vec).unflatten(-1, (2, -1)).unsqueeze(2).unbind(1)
+    out = dit.final_linear_video(core.modulated_rms_norm(feat, dit.final_norm_video, scale, shift))
+    return out.transpose(1, 2).reshape(batch, -1, height, width)
+
+
+def moss_kind(base: Any) -> str:
+    """``"node"`` for the moss-image node's DiT, ``"core"`` for ComfyUI's own MOSS-Image model, "" for anything else."""
     dit = getattr(base, "diffusion_model", None)
     if dit is None or getattr(base, "model_sampling", None) is None:
-        return False
-    return all(hasattr(dit, name) for name in MOSS_HEAD)
+        return ""
+    if all(hasattr(dit, name) for name in MOSS_HEAD):
+        return "node"
+    core = (*(name for name in MOSS_HEAD if name != "freq_dim"), "shared_block_modulation", "video_embedder")
+    return "core" if all(hasattr(dit, name) for name in core) else ""
+
+
+def _is_moss_base(base: Any) -> bool:
+    return bool(moss_kind(base))
+
+
+def _capture_last_block(options: Mapping, last: int, tokens: int, feats: list) -> dict:
+    """``options`` with the last block's image tokens copied into ``feats``, after a replace already on that block."""
+    replaces = dict(options.get("patches_replace") or {})
+    dit = dict(replaces.get("dit") or {})
+    previous = dit.get(("single_block", last))
+
+    def capture(args, extra):
+        out = previous(args, extra) if previous is not None else extra["original_block"](args)
+        feats.append(out["img"][:, :tokens].detach().clone())  # the blocks write their stream in place
+        return out
+
+    dit[("single_block", last)] = capture
+    replaces["dit"] = dit
+    return {**options, "patches_replace": replaces}
 
 
 def is_moss_model(model: Any) -> bool:
@@ -456,6 +508,8 @@ class SpectrumRun:
         self._grid: list[float] = []
         self._start: float | None = None     # the run's first sigma when the sampler moved it below grid[0]
         self._observed: set = set()          # branches that gave the current step its observation
+        self.feature_dtype: Any = None       # core: what the head gets a forecast in (the kept features may be bf16)
+        self._room_made = False
 
     # -- the run's sigma list ---------------------------------------------------------------------
 
@@ -581,12 +635,59 @@ class SpectrumRun:
         base = executor.class_obj
         dit, model_sampling = base.diffusion_model, base.model_sampling
         step = float(self.schedule.step_idx)
-        feat = torch.cat([self.forecasters[key].predict(step) for key in keys])
+        wanted = () if self.feature_dtype is None else (self.feature_dtype,)
+        feat = torch.cat([self.forecasters[key].predict(step, *wanted) for key in keys])
         t_internal = model_sampling.timestep(t).float()
-        out = moss_head(dit, t_internal, feat, x.shape[-2], x.shape[-1])
+        if moss_kind(base) == "core":
+            out = core_moss_head(dit, t_internal, feat, x.shape[-2], x.shape[-1])
+        else:
+            out = moss_head(dit, t_internal, feat, x.shape[-2], x.shape[-1])
         return model_sampling.calculate_denoised(t, out.float(), x)
 
+    def make_room(self, base: Any, feat: Any, x: Any) -> None:
+        """Asks ComfyUI once per run for the VRAM the features will take beside a model call. Its estimate has the model
+        call alone, and what lies in VRAM besides (the text encoder) would leave none for them."""
+        if self._room_made:
+            return
+        self._room_made = True
+        if feat.device.type == "cpu":
+            return
+        try:
+            management = importlib.import_module("comfy.model_management")
+            steps = len(planned_actual_steps(self.schedule.num_steps, self.settings))
+            kept = feat.numel() // feat.shape[0] * feat.element_size() * steps * 2  # the positive's and the negative's
+            needed = kept + base.memory_required([x.shape[0], *x.shape[1:]]) + management.extra_reserved_memory()
+            mine = [loaded for loaded in management.current_loaded_models if getattr(loaded.model, "model", None) is base]
+            management.free_memory(needed, feat.device, keep_loaded=mine)
+        except Exception as exc:  # a guess that failed: the run goes on, as it did without it
+            LOGGER.debug("%s could not reserve VRAM: %s", LOG_PREFIX, exc)
+
+    def _actual_core(self, executor: Any, args: tuple, kwargs: dict, x: Any, keys: Sequence[Hashable], valid: bool) -> Any:
+        torch = _torch()
+        base = executor.class_obj
+        feats: list = []
+        options = args[5] if len(args) > 5 else kwargs.get("transformer_options")
+        options = _capture_last_block(options or {}, len(base.diffusion_model.layers) - 1, x.shape[-2] * x.shape[-1], feats)
+        if len(args) > 5:
+            args = (*args[:5], options, *args[6:])
+        else:
+            kwargs = {**kwargs, "transformer_options": options}
+        result = executor(*args, **kwargs)
+        try:
+            if valid and len(feats) == 1 and feats[0].shape[0] == int(x.shape[0]):
+                feat = feats[0]
+                self.feature_dtype = feat.dtype
+                if feat.dtype == torch.float32:
+                    feat = feat.to(torch.bfloat16)
+                self.make_room(base, feat, x)
+                self.update(feat, x, keys)
+        except Exception as exc:
+            self._fail(exc)
+        return result
+
     def _actual(self, executor: Any, args: tuple, kwargs: dict, x: Any, keys: Sequence[Hashable], valid: bool) -> Any:
+        if moss_kind(executor.class_obj) == "core":
+            return self._actual_core(executor, args, kwargs, x, keys, valid)
         norm = executor.class_obj.diffusion_model.final_norm_video
         feats: list = []
 

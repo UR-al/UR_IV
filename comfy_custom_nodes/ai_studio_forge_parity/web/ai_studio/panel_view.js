@@ -10,6 +10,7 @@ import { createAutocomplete } from "./studio_autocomplete.js";
 import { addSession, listedStem, replaceRow, rowFace } from "./lora_rows.js";
 import { hiresCard, hiresSizeText, postCard } from "./post_view.js";
 import { mossSlgRows } from "./moss_slg_view.js";
+import { mossSpectrumRow } from "./moss_spectrum_view.js";
 import { labelMark } from "./preset_logic.js";
 import { FAMILY_LABELS } from "./studio_ext.js";
 import { BOX_LABELS, BOX_SWITCHES, CROSS_ATTN_MODES, DORA_MODES, INPAINT_FILLS, LORA_BASE_MAX, PROMPT_SWITCHES, defaultModel, fileStem, inpaintByDetailer, familyHasNegpip, imageSize, modelFamily, negpipKey, pickCheckpoint, sizeStep, withDefaults } from "./studio_logic.js";
@@ -144,7 +145,7 @@ export class PanelView {
     return this.ctx.hasRole && !this.ctx.hasRole("moss_stream") ? SKIP_OLD_GRAPH : "";
   }
 
-  /** What the layer skip's row (moss_slg_view.js) works with: why they are greyed, and the write (drawn again unless told not to). */
+  /** What the layer skip's and Spectrum's rows (moss_slg_view.js, moss_spectrum_view.js) work with: why they are greyed, and the write (drawn again unless told not to). */
   layerSkipControl() {
     return { blocked: this.layerSkipBlock(), set: (write, rerender = true) => this.set(write, rerender) };
   }
@@ -222,7 +223,7 @@ export class PanelView {
     if (image) state.i2i.image = image;
     if (this.negpipBlock()) Object.assign(state, { negpip: false, moss_negpip: false });
     if (this.streamBlock()) state.moss_stream = false;
-    if (this.layerSkipBlock()) state.moss_layer_skip = false;
+    if (this.layerSkipBlock()) Object.assign(state, { moss_layer_skip: false, moss_spectrum: { ...state.moss_spectrum, on: false } });
     if (this.loraCtlBlock()) Object.assign(state, { lora_base: 0, lora_cross_attn: CROSS_ATTN_MODES[0] });
     if (this.attentionBlock()) {
       state.attention = "launch";
@@ -431,6 +432,7 @@ export class PanelView {
         }))
         : null,
       this.family === "moss" ? mossSlgRows(s, this.layerSkipControl()) : null,
+      this.family === "moss" ? mossSpectrumRow(s, this.layerSkipControl()) : null,
       this.forgeOpen ? this.forgeItems(s) : null,
       row("샘플러", pick("samplers", "sampler")),
       row("스케줄러", pick("schedulers", "scheduler")),

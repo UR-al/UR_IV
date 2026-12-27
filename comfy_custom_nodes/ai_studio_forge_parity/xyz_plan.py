@@ -14,6 +14,8 @@ the pack carries no Forge code.
   search text aborts the plan too (Forge would put the replacement between every two characters).
 - Prompt order: the given tokens are cut out of the positive prompt and put back into the same slots in each
   permutation's order.
+- On/off switches (``xyz_switches``): most write the cell's state. The ones that decide the prompt's words are applied
+  before the prompt is written into the cells, once per side; Prompt S/R then leaves a column without its text alone.
 - LoRA: the axis has a block of settings instead of a value box; ``xyz_lora`` turns it into columns.
 - Extension axes also turn on what their setting needs (``AxisSpec.switches``), before any axis writes its value, so a
   switch axis keeps its columns; a family that cannot run the extension aborts the plan.
@@ -35,6 +37,7 @@ epoch x strength grid a mistyped epoch would read as a bad epoch (Forge tells th
 from __future__ import annotations
 
 import copy
+import itertools
 import random
 import re
 from dataclasses import dataclass, field
@@ -49,7 +52,7 @@ from .studio_state import (ATTENTION_MODES, EXT_SCHEMA, NEGATIVE_SWITCH, effecti
                            effective_mix_steps, effective_mix_weight, effective_negative, effective_prompt, generation_size,
                            inpaint_by_detailer, normalize_state, single_prompt, without_pair_words)
 from .studio_wildcards import expand_state, uses_wildcards
-from . import xyz_lora, xyz_lora_mix, xyz_routed
+from . import xyz_lora, xyz_lora_mix, xyz_routed, xyz_switches
 from .xyz_axes import AxisSpec, axis_by_id, ext_key
 from .xyz_values import parse_axis_values
 
@@ -58,7 +61,7 @@ SEED_RANGE = 4294967294  # random seeds are drawn from [0, SEED_RANGE)
 MAX_GRID_MP = 100
 MIXED_FAMILIES = "모델 계열이 다르면 한 격자에 섞을 수 없음 (2.9B·base / 3.8B / MOSS / Krea2)"
 SCRIPT_NAME = "X/Y/Z plot"
-_MOSS_SKIP_AXIS_IDS = frozenset({"moss_skip", "moss_skip_mode", "moss_slg_scale"})
+_MOSS_AXIS_IDS = frozenset({"moss_skip", "moss_skip_mode", "moss_slg_scale", "moss_spectrum", "moss_spectrum_flex"})
 
 
 @dataclass
@@ -191,13 +194,26 @@ def _check_ext_family(base: dict, axes: list[_Axis], families: dict) -> None:
             raise _PlanError(f"{axis.spec.label}: 이 모델 계열에서는 못 씀")
 
 
-def _check_moss_skip(base: dict, axes: list[_Axis], families: dict) -> None:
-    """MOSS's skip-layer axes on another family would draw the same picture in every column."""
+def _base_family(base: dict, families: dict) -> str:
     unet = base["unet"]
-    family = _model_family(families.get(unet) or unet_family(unet)) if unet else "anima"
+    return _model_family(families.get(unet) or unet_family(unet)) if unet else "anima"
+
+
+def _check_moss(base: dict, axes: list[_Axis], families: dict) -> None:
+    """MOSS's own axes on another family would draw the same picture in every column."""
+    family = _base_family(base, families)
     for axis in axes:
-        if axis.spec.id in _MOSS_SKIP_AXIS_IDS and family != "moss":
+        if axis.spec.id in _MOSS_AXIS_IDS and family != "moss":
             raise _PlanError(f"{axis.spec.label}: 이 모델 계열에서는 못 씀 (MOSS 전용)")
+
+
+def _check_switches(raw: dict, axes: list[_Axis], families: dict) -> None:
+    """A switch that cannot act on this panel; ``raw``: the panel's state, its boxes not joined yet."""
+    ids = [axis.spec.id for axis in axes]
+    for axis in axes:
+        why = xyz_switches.refusal(axis.spec.id, raw, _base_family(raw, families), ids)
+        if why:
+            raise _PlanError(f"{axis.spec.label}: {why}")
 
 
 def _check_adherence(base: dict, axes: list[_Axis], families: dict) -> None:
@@ -302,18 +318,16 @@ def _seed_offset(ix: int, iy: int, iz: int, counts: dict, options: dict) -> int:
 
 # ---------------------------------------------------------------------------------------------- applying values
 
-def _set_path(state: dict, path: str, value) -> None:
-    *parents, last = path.split(".")
-    node = state
-    for part in parents:
-        node = node[part]
-    node[last] = value
+_set_path = xyz_switches.set_path
 
 
-def _search_replace(state: dict, search: str, value: str) -> None:
+def _search_replace(state: dict, search: str, value: str, elsewhere: bool = False) -> None:
+    """``elsewhere``: another column's prompt holds the text (a prompt box switched per column); this one stays."""
     if not search:
         raise _PlanError("Prompt S/R: the first value (the text to search for) is empty")
     if search not in state["prompt"] and search not in state["negative"]:
+        if elsewhere:
+            return
         raise _PlanError(f'Prompt S/R did not find "{search}" in either prompt or negative prompt')
     state["prompt"] = state["prompt"].replace(search, value)
     state["negative"] = state["negative"].replace(search, value)
@@ -338,12 +352,14 @@ def _reorder(prompt: str, tokens: tuple) -> str:
     return "".join(gap + token for gap, token in zip(gaps, tokens)) + rest
 
 
-def _apply(state: dict, axis: _Axis, value, search) -> None:
+def _apply(state: dict, axis: _Axis, value, search, elsewhere: bool = False) -> None:
     spec = axis.spec
-    if spec.kind == "nothing":
+    if spec.kind == "nothing" or xyz_switches.bakes(spec.id):  # a baked switch is in the cell's state already
         return
     if spec.id == "prompt_sr":
-        _search_replace(state, search, value)
+        _search_replace(state, search, value, elsewhere)
+    elif spec.id.startswith(xyz_switches.ID_PREFIX):
+        xyz_switches.write(state, spec.id, value, _model_family(unet_family(state["unet"])))
     elif spec.id == "prompt_order":
         state["prompt"] = _reorder(state["prompt"], value)
     elif spec.id == "lora":
@@ -495,7 +511,7 @@ _CELL_LORA_TAG = re.compile(r"<lora:([^:>]+):([^>]+)>")
 _LORA_MIX_AXIS_IDS = frozenset({
     "lora_mix_on", "lora_mix_shares", "lora_mix_blocks", "lora_mix_norm", "lora_mix_limit", "lora_mix_equalize",
     "lora_mix_emphasis", "lora_mix_fit", "lora_mix_dora", "lora_mix_steps",
-})
+}) | xyz_switches.MIX_AXIS_IDS
 _DERIVED_TAG_PARTS = ("mix=", "blk=", "st=")  # what the LoRA Mix card writes after a list LoRA's strength
 
 
@@ -565,6 +581,26 @@ def _expand_wildcards(cells: list, wildcards, rng: random.Random) -> list:
     return missing
 
 
+def _written_prompt(base: dict, *, keep_routed: bool, has_mix_axis: bool) -> str:
+    """The prompt the cells start from. "[Routed] 작가" / "[Routed] 상한" (``keep_routed``): the cells keep the card on and
+    add its tags themselves, so the other axes see the prompt without them (the card runs' rows and typed tags still
+    leave)."""
+    baked = base
+    if has_mix_axis:  # a LoRA whose card range is empty keeps its tag here: a column may give it a range or
+        live = {name: pair for name, pair in base["lora_mix"]["steps"].items() if pair[1] > pair[0]}
+        baked = {**base, "lora_mix": {**base["lora_mix"], "steps": live}}  # switch the card off; else its cell drops it
+    return effective_prompt(baked, card_additions=not keep_routed)
+
+
+def _start_cell(base: dict, prompt: str, *, keep_routed: bool) -> dict:
+    """``base`` with ``prompt`` written in, and the cards whose words it holds quiet."""
+    cell = {**base, **single_prompt(prompt), "loras": []}
+    cell = without_pair_words(cell)  # the 2인 words are in the baked prompt: the cells add none again
+    cell = without_camera(cell)  # so are the camera card's words and LoRA tag (pack 1.27.0)
+    # and the Routed card's tags and packed triggers (pack 1.28.0), unless its own axis keeps the card on
+    return cell if keep_routed else without_routed(cell)
+
+
 def plan_xyz(state: dict, axes: list, options: dict, *, rng: random.Random, families: dict, loras=None, lora_epoch=None,
              wildcards=None) -> XyzPlan:
     """Plan an X/Y/Z grid: ``axes`` is ``[{"axis": AxisSpec.id, "text": value box, "lora": LoRA axis settings}]`` for X, Y, Z (missing = Nothing),
@@ -597,13 +633,10 @@ def plan_xyz(state: dict, axes: list, options: dict, *, rng: random.Random, fami
             for item in base.get("loras") or []
             if item.get("on") and item.get("name")
         }
-        # "[Routed] 작가" / "[Routed] 상한": the cells keep the card on and add its tags themselves, so the other axes
-        # see the prompt without them (the card runs' rows and typed tags still leave)
-        baked = base
-        if has_mix_axis:  # a LoRA whose card range is empty keeps its tag here: a column may give it a range or
-            live = {name: pair for name, pair in base["lora_mix"]["steps"].items() if pair[1] > pair[0]}
-            baked = {**base, "lora_mix": {**base["lora_mix"], "steps": live}}  # switch the card off; else its cell drops it
-        prompt = effective_prompt(baked, card_additions=not keep_routed)
+        raw = copy.deepcopy(base)  # the panel's own boxes and switches: what a baked switch axis starts from
+        family = _base_family(raw, families or {})
+        writing = {"keep_routed": keep_routed, "has_mix_axis": has_mix_axis}
+        prompt = _written_prompt(base, **writing)
         if keep_routed:
             xyz_routed.check_other_axes(base, [xyz_lora.base_lora(axis.block) for axis in parsed if axis.spec.id == "lora"])
         if routed_limit_axis:
@@ -618,7 +651,8 @@ def plan_xyz(state: dict, axes: list, options: dict, *, rng: random.Random, fami
         resolved = _resolve(parsed, families or {})
         _check_panel_family(base, parsed, resolved, families or {})
         _check_ext_family(base, parsed, families or {})
-        _check_moss_skip(base, parsed, families or {})
+        _check_moss(base, parsed, families or {})
+        _check_switches(raw, parsed, families or {})
         _check_adherence(base, parsed, families or {})
         width, height = generation_size(base)
         grid_mp = round(nx * ny * nz * width * height / 1e6)
@@ -639,26 +673,39 @@ def plan_xyz(state: dict, axes: list, options: dict, *, rng: random.Random, fami
                 elif axis.spec.id == xyz_lora_mix.STEPS_AXIS_ID:
                     members = xyz_lora_mix.check_steps_columns(base_snapshot, values, loras=loras)
                     axis.block = {**axis.block, "_base": base_snapshot, "_members": members}
-        base.update(single_prompt(prompt), loras=[])
-        base = without_pair_words(base)  # the 2인 words are in the baked prompt: the cells add none again
-        base = without_camera(base)  # so are the camera card's words and LoRA tag (pack 1.27.0)
+        base = _start_cell(base, prompt, keep_routed=keep_routed)
         if routed_axis:  # the cells keep the card on, each with its column's artists (xyz_routed)
             xyz_routed.check_columns(base, next(values for axis, values in zip(parsed, resolved)
                                                 if axis.spec.id == xyz_routed.AXIS_ID))
-        elif not keep_routed:
-            base = without_routed(base)  # and the Routed card's tags and packed triggers (pack 1.28.0)
+        # The switches that decide the prompt's words: one written prompt per combination of their sides
+        baked_axes = [index for index, axis in enumerate(parsed) if xyz_switches.bakes(axis.spec.id)]
+        starts = {}
+        for sides in itertools.product(*(dict.fromkeys(resolved[index]) for index in baked_axes)):
+            start = base
+            if baked_axes:
+                start = copy.deepcopy(raw)
+                for index, side in zip(baked_axes, sides):
+                    xyz_switches.write(start, parsed[index].spec.id, side, family)
+                start["seed"] = base["seed"]
+                words = _written_prompt(start, **writing)
+                start.update(negative=effective_negative(start), **{NEGATIVE_SWITCH: True})
+                start = _start_cell(start, words, keep_routed=keep_routed)
+            starts[sides] = start
         searches = [values[0] if axis.spec.id == "prompt_sr" else None for axis, values in zip(parsed, resolved)]
+        found = [bool(search) and any(search in start["prompt"] or search in start["negative"] for start in starts.values())
+                 for search in searches]
         find_file = xyz_lora.file_finder(_lora_file_list(loras)()) if any(axis.spec.id == "lora" for axis in parsed) else None
         cells = []
         for iz in range(nz):
             for iy in range(ny):
                 for ix in range(nx):
-                    cell = copy.deepcopy(base)
+                    at = (ix, iy, iz)
+                    cell = copy.deepcopy(starts[tuple(resolved[index][at[index]] for index in baked_axes)])
                     for axis in parsed:
                         for path, switch in axis.spec.switches:
                             _set_path(cell, path, switch)
-                    for axis, values, search, i in zip(parsed, resolved, searches, (ix, iy, iz)):
-                        _apply(cell, axis, values[i], search)
+                    for axis, values, search, elsewhere, i in zip(parsed, resolved, searches, found, at):
+                        _apply(cell, axis, values[i], search, elsewhere)
                     if has_mix_axis:
                         renamed = {values[i].name.casefold(): (xyz_lora.base_lora(axis.block), values[i].strength)
                                    for axis, values, i in zip(parsed, resolved, (ix, iy, iz)) if axis.spec.id == "lora"}

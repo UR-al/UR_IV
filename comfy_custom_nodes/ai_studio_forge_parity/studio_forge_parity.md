@@ -149,6 +149,9 @@ xformers > PyTorch 순, 실행 옵션으로 정함). 위 비교의 ComfyUI는 Sa
 - SnapRef V3(1.29.0)는 2인일 때 `two_characters=true`와 `separate`로 인물별 이미지를 보낸다.
   V2에 지정된 워크플로는 기존 `stitch`를 유지한다. 그림체만 모드에서는 캐릭터 사진과 인원 문구를 제외한다.
   Mix는 `SnapRefMixSockets`에 캐릭터와 그림체를 따로 보낸다. 2인 Mix는 V3가 필요하다.
+- MOSS Spectrum(1.33.0): 같은 노드의 `spectrum`, `spectrum_flex`(기본 0.25). 웜업 6스텝과 마지막 3스텝은 계산하고 나머지 일부를 예측한다.
+  50스텝에서 0.25 / 0.5 / 1 은 22 / 19 / 16스텝을 계산한다. LoRA 스텝 구간이나 Base 먼저가 샘플링을 자르면 조각마다 새로 시작하므로
+  덜 빨라진다.
 - MOSS 레퍼런스(1.32.0): SnapRef Moss `SnapRefMossAdvanced`(4.0 이상, 가중치는 `models/snapref_moss`). 그래프에서는 Anima 레퍼런스
   노드의 `method=snapref_moss` 다. 모드 이름을 항상 보내고(`Auto` 는 v4 를 그림체로 읽는다), Mix 는 `mix_roles` 로 캐릭터를 앞에,
   그림체를 뒤에 둔다. 비중은 그림마다 절대값으로 듣게 보낸다(노드 자체 패널과 같다). fp32 stream 을 켜면 SnapRef Moss 의 계산만

@@ -20,6 +20,7 @@ STUDIO_LABELS = [
     "[LoRA Mix] 항상 상한 맞춤 (fit)", "[DoRA] 순서 무관 합산",
     "[LoRA Mix] 스텝 구간",  # per-LoRA step ranges of the main sampler (1.30.0)
     "[MOSS] 레이어 스킵", "[MOSS] 스킵 방식", "[MOSS] SLG 세기",  # MOSS's skip-layer guidance (1.31.0)
+    "[MOSS] Spectrum 켜기", "[MOSS] Spectrum 강도",  # MOSS Spectrum (1.33.0); the other switches: test_xyz_switches
 ]
 # The studio's own: the app's X/Y/Z (core.xyz_capabilities) has no LoRA step ranges yet.
 STUDIO_ONLY_MIX_AXES = {"lora_mix_steps"}

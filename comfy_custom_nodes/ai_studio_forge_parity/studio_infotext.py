@@ -16,7 +16,8 @@ from .studio_camera import camera_infotext, camera_runs
 from .studio_routed import routed_infotext, routed_plan
 from .studio_choices import unet_family
 from .studio_moss_slg import moss_slg_infotext, normalize_moss_slg
-from .studio_state import (effective_attention, effective_cross_attn, effective_layer_skip, effective_negative,
+from .studio_moss_spectrum import moss_spectrum_infotext
+from .studio_state import (effective_attention, effective_cross_attn, effective_layer_skip, effective_moss_spectrum, effective_negative,
                            effective_prompt, generation_size, lora_split_steps, size_grid)
 from .studio_upscale import hires_size
 
@@ -272,6 +273,8 @@ def build_infotext(state: dict, *, seed: int, extra: dict[str, str] | None = Non
         params["Attention"] = effective_attention(state)
     if effective_layer_skip(state):
         params.update(moss_slg_infotext(normalize_moss_slg(state.get("moss_slg"))))
+    if effective_moss_spectrum(state):
+        params.update(moss_spectrum_infotext(state["moss_spectrum"]))
     params.update(_adherence_params(state))
     if camera_runs(state.get("camera"), state.get("unet") or ""):
         params[CAMERA_KEY] = camera_infotext(state["camera"])
