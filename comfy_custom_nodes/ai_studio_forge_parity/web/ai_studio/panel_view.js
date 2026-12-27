@@ -9,6 +9,8 @@ import { renderLoraMix } from "./lora_mix_view.js";
 import { createAutocomplete } from "./studio_autocomplete.js";
 import { addSession, listedStem, replaceRow, rowFace } from "./lora_rows.js";
 import { hiresCard, hiresSizeText, postCard } from "./post_view.js";
+import { renderMossLayout } from "./moss_layout_view.js";
+import { renderMossPose } from "./moss_pose_view.js";
 import { mossSlgRows } from "./moss_slg_view.js";
 import { mossSpectrumRow } from "./moss_spectrum_view.js";
 import { labelMark } from "./preset_logic.js";
@@ -74,6 +76,7 @@ export class PanelView {
    * toggle()}, `i2i` {get(), set(value), url(value), upload(file) -> {name, width, height}, maskEditor()},
    * `reference`, `reference2`, `reference3` {url(value), upload(file) -> {name}} (the reference images' nodes),
    * `loraBrowser({mode, current, strength, onPick, onUnpick, onPickMany, routedOnly})` (the LoRA picker window; studio_main adds the rest),
+   * optional `pickedImage()` -> URL of the image picked in the gallery, "" for none (under the layout boxes),
    * optional `loraRouted(entry)` -> Promise of the `/loras/routed` answer of a LoRA list entry (the Routed LoRA card),
    * optional `boxLabel(key, anchorEl)`: a prompt-card name was pressed (`key`: a box of studio_logic BOX_SWITCHES, `anchorEl`:
    * the name's button). With it the names are buttons, without it plain text.
@@ -212,6 +215,7 @@ export class PanelView {
       this.sizeText?.replaceChildren(hiresSizeText(this.state)); // no redraw: it would take the focus from the size boxes
       this.extMemory.cameraRefresh?.(); // the camera card's prompt line follows the prompt boxes and the LoRA card
       this.extMemory.routedRefresh?.(); // the Routed LoRA card's notes follow the prompt boxes
+      this.extMemory.mossLayoutRefresh?.(); // the layout card's picture follows the size boxes
       this.extMemory.loraMixRefresh?.(); // the LoRA Mix card's preview follows the LoRA card's strength edits
     }
   }
@@ -281,6 +285,9 @@ export class PanelView {
       const step = payload.max > 0 ? payload.value / payload.max : 0;
       this.percent = payload.cell ? ((payload.cell.index - 1 + step) * 100) / payload.cell.total : step * 100;
       if (this.bar) this.bar.style.width = `${Math.min(100, this.percent)}%`;
+    } else if (type === "pose") {
+      this.extMemory.mossPoseSkeleton = payload;
+      this.scheduleRender();
     }
   }
 
@@ -659,7 +666,24 @@ export class PanelView {
         refreshLoras: () => this.refreshLoras(),
         loraCtlBlocked: Boolean(this.loraCtlBlock()), // an old graph has no LoRA control: nothing holds the camera LoRA back
         runState: () => this.getState(), // the card's prompt line: exactly what a run sends
-      }), renderRouted(s, this.routedView())],
+      }), renderRouted(s, this.routedView()), renderMossLayout(s, {
+        set: (mutate, rerender) => this.set(mutate, rerender),
+        family: this.family,
+        memory: this.extMemory,
+        rerender: () => this.scheduleRender(),
+        attachText: (box) => this.autocomplete?.attach(box),
+        picture: this.ctx.pickedImage,
+      }), renderMossPose(s, {
+        set: (mutate, rerender) => this.set(mutate, rerender),
+        family: this.family,
+        memory: this.extMemory,
+        rerender: () => this.scheduleRender(),
+        loras: this.choices.loras || [],
+        picture: this.ctx.posePicture,
+        galleryPicture: this.ctx.galleryPicture,
+        preview: this.ctx.previewPose,
+        imageUrl: this.ctx.imageUrl,
+      })],
     });
   }
 

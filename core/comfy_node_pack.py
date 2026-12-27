@@ -177,7 +177,12 @@ PACK_ID = "ai_studio_forge_parity"
 # and broke the model until a restart. A reference run now gets the plain blocks; runs without one stay compiled.
 # 1.33.0: MOSS Spectrum in the studio (AIStudioMossStream spectrum, spectrum_flex) and on ComfyUI's own MOSS-Image model, also in
 # ForgeNeoMossSpectrum; X/Y/Z axes for every on/off switch of the panel (xyz_switches), "[MOSS] Spectrum 켜기" and "강도".
-PACK_VERSION = "1.33.0"
+# 1.34.0: MOSS-Image layout boxes in the studio (배치 박스 card, studio_moss_layout): AIStudioPromptEncode gets the input layout and
+# writes OpenMOSS's layout JSON; Hires encodes it again for its size, a crop pass gets the plain prompt. Axis "[MOSS] 배치 박스".
+# 1.35.0: MOSS-Image pose control in the studio (포즈 card, studio_moss_pose, studio_pose_nodes): AIStudioPoseSkeleton (DWPose of
+# comfyui_controlnet_aux) and AIStudioMossPose, written before the main sampler when a run is queued. Axes "[MOSS] 포즈", "포즈: 손",
+# "포즈: 얼굴", "포즈 세기". The pose control LoRA is not bundled.
+PACK_VERSION = "1.35.0"
 OWNER_ID = "ai-studio-pro.bundled-comfy-nodes"
 OWNER_MARKER = ".aistudio-owned.json"
 

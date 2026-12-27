@@ -47,10 +47,11 @@ from .studio_lora_tags import collapse_duplicates, parse_lora_tags, resolve_lora
 from .studio_camera import without_camera
 from .studio_routed import without_routed
 from .studio_choices import unet_family
+from .studio_moss_layout import usable_boxes
 from .studio_moss_slg import slg_mode, write_skip_column
 from .studio_state import (ATTENTION_MODES, EXT_SCHEMA, NEGATIVE_SWITCH, effective_mix_block, effective_mix_group,
-                           effective_mix_steps, effective_mix_weight, effective_negative, effective_prompt, generation_size,
-                           inpaint_by_detailer, normalize_state, single_prompt, without_pair_words)
+                           effective_mix_steps, effective_mix_weight, effective_moss_layout, effective_negative, effective_prompt,
+                           generation_size, inpaint_by_detailer, normalize_state, single_prompt, without_pair_words)
 from .studio_wildcards import expand_state, uses_wildcards
 from . import xyz_lora, xyz_lora_mix, xyz_routed, xyz_switches
 from .xyz_axes import AxisSpec, axis_by_id, ext_key
@@ -61,7 +62,7 @@ SEED_RANGE = 4294967294  # random seeds are drawn from [0, SEED_RANGE)
 MAX_GRID_MP = 100
 MIXED_FAMILIES = "모델 계열이 다르면 한 격자에 섞을 수 없음 (2.9B·base / 3.8B / MOSS / Krea2)"
 SCRIPT_NAME = "X/Y/Z plot"
-_MOSS_AXIS_IDS = frozenset({"moss_skip", "moss_skip_mode", "moss_slg_scale", "moss_spectrum", "moss_spectrum_flex"})
+_MOSS_AXIS_IDS = frozenset({"moss_skip", "moss_skip_mode", "moss_slg_scale", "moss_spectrum", "moss_spectrum_flex", "moss_pose_strength"})
 
 
 @dataclass
@@ -205,6 +206,8 @@ def _check_moss(base: dict, axes: list[_Axis], families: dict) -> None:
     for axis in axes:
         if axis.spec.id in _MOSS_AXIS_IDS and family != "moss":
             raise _PlanError(f"{axis.spec.label}: 이 모델 계열에서는 못 씀 (MOSS 전용)")
+        if axis.spec.id == "moss_pose_strength" and (reason := xyz_switches.pose_refusal(base)):
+            raise _PlanError(f"{axis.spec.label}: {reason}")
 
 
 def _check_switches(raw: dict, axes: list[_Axis], families: dict) -> None:
@@ -325,12 +328,16 @@ def _search_replace(state: dict, search: str, value: str, elsewhere: bool = Fals
     """``elsewhere``: another column's prompt holds the text (a prompt box switched per column); this one stays."""
     if not search:
         raise _PlanError("Prompt S/R: the first value (the text to search for) is empty")
-    if search not in state["prompt"] and search not in state["negative"]:
+    boxes = effective_moss_layout(state)  # the card's own dicts: a box's words are part of the prompt
+    in_boxes = [(box, key) for box in boxes for key in ("desc", "text") if search in box[key]]
+    if search not in state["prompt"] and search not in state["negative"] and not in_boxes:
         if elsewhere:
             return
         raise _PlanError(f'Prompt S/R did not find "{search}" in either prompt or negative prompt')
     state["prompt"] = state["prompt"].replace(search, value)
     state["negative"] = state["negative"].replace(search, value)
+    for box, key in in_boxes:
+        box[key] = box[key].replace(search, value)
 
 
 def _reorder(prompt: str, tokens: tuple) -> str:
@@ -692,8 +699,10 @@ def plan_xyz(state: dict, axes: list, options: dict, *, rng: random.Random, fami
                 start = _start_cell(start, words, keep_routed=keep_routed)
             starts[sides] = start
         searches = [values[0] if axis.spec.id == "prompt_sr" else None for axis, values in zip(parsed, resolved)]
-        found = [bool(search) and any(search in start["prompt"] or search in start["negative"] for start in starts.values())
-                 for search in searches]
+        texts = [start[key] for start in starts.values() for key in ("prompt", "negative")]
+        if any(axis.spec.id == xyz_switches.MOSS_LAYOUT for axis in parsed):  # the columns with the boxes hold their words
+            texts += [box[key] for box in usable_boxes(base["moss_layout"]["boxes"]) for key in ("desc", "text")]
+        found = [bool(search) and any(search in text for text in texts) for search in searches]
         find_file = xyz_lora.file_finder(_lora_file_list(loras)()) if any(axis.spec.id == "lora" for axis in parsed) else None
         cells = []
         for iz in range(nz):

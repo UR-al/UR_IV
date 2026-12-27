@@ -9,6 +9,8 @@ import { ROLES } from "./studio_roles.js";
 import { CAMERA_DEFAULT, cameraLora, normalizeCamera, withCamera } from "./camera_plan.js";
 import { LORA_MIX_DEFAULT, effectiveMixBlock, effectiveMixGroup, effectiveMixSteps, effectiveMixWeight, loraMixDoraInputs, loraMixNodeInputs, normalizeLoraMix } from "./lora_mix_plan.js";
 import { MOSS_BACKGROUNDS, MOSS_REFERENCE_DEFAULT, MOSS_REFERENCE_MODES, linkReferenceMasks, mossReferencePlan } from "./moss_reference_plan.js";
+import { LAYOUT_TEXT_KEY, MOSS_LAYOUT_DEFAULT, effectiveBoxes, layoutRequest, normalizeMossLayout, readMossLayout } from "./moss_layout_plan.js";
+import { MOSS_POSE_DEFAULT, POSE_TEXT_KEY, linkPose, normalizeMossPose, poseLora, readMossPose } from "./moss_pose_plan.js";
 import { MOSS_SLG_DEFAULT, mossSlgInputs, normalizeMossSlg } from "./moss_slg_plan.js";
 import { MOSS_SPECTRUM_DEFAULT, mossSpectrumInputs, normalizeMossSpectrum } from "./moss_spectrum_plan.js";
 import { ROUTED_DEFAULT, cardRunsFor, normalizeRouted, packedTriggers, routedLoraTag, routedPlan, runOf, withPackedTriggers, withoutCardRunTags } from "./routed_plan.js";
@@ -105,6 +107,8 @@ export const DEFAULT_STATE = deepFreeze({
   moss_layer_skip: true, // MOSS-Image only: the uncond pass skips block 22 (OpenMOSS's sampling); an older panel gets it too
   moss_slg: MOSS_SLG_DEFAULT, // which blocks, and standard SLG in its place (moss_slg_plan.js); the switch above is both's
   moss_spectrum: MOSS_SPECTRUM_DEFAULT, // MOSS-Image only (pack 1.33.0): forecasts steps, changes the picture's details
+  moss_layout: MOSS_LAYOUT_DEFAULT, // MOSS-Image only (pack 1.34.0): the 배치 박스 card (moss_layout_plan.js)
+  moss_pose: MOSS_POSE_DEFAULT, // MOSS-Image only (pack 1.35.0): the 포즈 card (moss_pose_plan.js)
   family_memory: {}, // family -> the model picks and sampling numbers it had when the checkpoint left it
   dora_mode: DORA_MODES[0],
   forge_like: { master: false, noise: true, prompt_syntax: true, dora: true, attention: true },
@@ -238,6 +242,8 @@ export function withDefaults(state) {
     else if (key === "lora_mix") out.lora_mix = normalizeLoraMix(value);
     else if (key === "moss_slg") out.moss_slg = normalizeMossSlg(value);
     else if (key === "moss_spectrum") out.moss_spectrum = normalizeMossSpectrum(value);
+    else if (key === "moss_layout") out.moss_layout = normalizeMossLayout(value);
+    else if (key === "moss_pose") out.moss_pose = normalizeMossPose(value);
     else if (SWITCHES.has(key)) out[key] = typeof value === "boolean" ? value : DEFAULT_STATE[key];
     else out[key] = structuredClone(value);
   }
@@ -461,6 +467,9 @@ export const PICK_NOTICES = Object.freeze({
   faceModel: "얼굴 모델 고르기",
   controlnet: "ControlNet 모델 고르기",
   referenceImage: "레퍼런스 이미지 고르기",
+  poseImage: "포즈 카드에 그림을 넣거나 포즈를 끄기",
+  poseLora: "포즈 LoRA 가 목록에 없음: moss_image_sft_pose_control_lora.safetensors 를 LoRA 폴더에 넣거나 포즈를 끄기",
+  poseReference: "포즈와 레퍼런스는 같이 못 씀: 하나를 끄기",
   referenceFile: "레퍼런스 파일 고르기",
   referenceStyleFile: "그림체 레퍼런스에는 SnapRef V3 또는 v2s 파일이 필요합니다.",
   referenceMixDuo: "2인 Mix에는 SnapRef V3 파일이 필요합니다.",
@@ -487,6 +496,14 @@ export function missingSam3Picks(state, action = null) {
   return detailer && !sam3MaskOnly(s) && s.sam3.cn_enable && !s.sam3.cn_model ? PICK_NOTICES.controlnet : "";
 }
 
+/** What the pose of a generation lacks, else "". An inpaint run does not use it (run_controller.js says so). */
+function missingPose(s, loras) {
+  if (!s.moss_pose.on || modelFamily(s.unet) !== "moss" || inpaintByDetailer(s)) return "";
+  if (!s.moss_pose.image) return PICK_NOTICES.poseImage;
+  if (s.reference.on) return PICK_NOTICES.poseReference;
+  return poseLora(s.moss_pose, loras) ? "" : PICK_NOTICES.poseLora;
+}
+
 /** What a MOSS reference run lacks, else "". No file pick is needed: the node takes the newest adapter, or says there is none. */
 function missingMossReference(plan) {
   if (!plan.images[0]) return PICK_NOTICES.referenceImage;
@@ -508,6 +525,8 @@ export function missingPicks(state, action = null, { sam3 = true, loras } = {}) 
   if (upscale && !s.upscale.model) return PICK_NOTICES.upscale;
   const sam3Pick = sam3 ? missingSam3Picks(s, action) : "";
   if (sam3Pick) return sam3Pick;
+  const posePick = action === null ? missingPose(s, loras) : "";
+  if (posePick) return posePick;
   const family = modelFamily(s.unet);
   if (draws && s.reference.on) {
     const plan = snaprefRun(s, family, loras);
@@ -593,10 +612,21 @@ function passPrompts(s, action) {
   ].filter(Boolean);
 }
 
+/** The layout boxes a run of `s` sends (MOSS with the card on). */
+export const layoutBoxes = (s) => effectiveBoxes(s.moss_layout, modelFamily(s.unet));
+
+/** The pose card when the main sampler of a run of `s` follows it, else null (studio_state.effective_moss_pose). */
+export function mossPose(s) {
+  const runs = s.moss_pose.on && s.moss_pose.image && modelFamily(s.unet) === "moss" && !s.reference.on && !inpaintByDetailer(s);
+  return runs ? s.moss_pose : null;
+}
+
+const boxWords = (s) => layoutBoxes(s).map((box) => box.desc);
+
 /** True when a prompt has an explicit `(x:1.2)`: Krea2's encoder reads it as words, and MOSS's without NegPiP. `action`: as in missingPicks. */
 export function hasPromptWeights(state, action = null) {
   const s = withDefaults(state);
-  return [assembledPrompt(s), effectiveNegative(s), ...passPrompts(s, action)].filter(Boolean).some(hasWeight);
+  return [assembledPrompt(s), effectiveNegative(s), ...boxWords(s), ...passPrompts(s, action)].filter(Boolean).some(hasWeight);
 }
 
 /** True when a Hires or SAM3 pass has a prompt of its own on 3.8B: the node encodes it without the v2 connector. */
@@ -623,7 +653,7 @@ const MAYBE_WILDCARD = /__|~\/|\{[^{}]*\|/;
 export function mayHaveWildcards(state) {
   const s = withDefaults(state);
   return [assembledPrompt(s), effectiveNegative(s), s.hires.prompt, s.hires.negative, s.sam3.inpaint_prompt, s.sam3.negative_prompt,
-    s.ext.sam3_refine.inpaint_prompt, s.ext.sam3_refine.negative_prompt, s.ext.sam3_tile.inpaint_prompt, s.ext.sam3_tile.negative_prompt]
+    s.ext.sam3_refine.inpaint_prompt, s.ext.sam3_refine.negative_prompt, s.ext.sam3_tile.inpaint_prompt, s.ext.sam3_tile.negative_prompt, ...boxWords(s)]
     .some((text) => MAYBE_WILDCARD.test(text || ""));
 }
 
@@ -797,7 +827,7 @@ function mainInputs(s, options) {
     negpip: { enabled: negpipOn(s) },
     dora: { enabled: true, mode: effectiveDoraMode(s), ...loraMixDoraInputs(s.lora_mix) },
     attention: { mode: effectiveAttention(s) },
-    pos_encode: encode,
+    pos_encode: { ...encode, layout: layoutRequest(layoutBoxes(s), generation) || undefined }, // the node's own default is no layout
     neg_encode: encode,
     reference_image: { image: choice(pictures[0]) },
     reference_image_2: { image: choice(pictures[1]) },
@@ -871,6 +901,8 @@ export function applyStateToPrompt(apiPrompt, roleIds, state, options = {}) {
   const out = structuredClone(apiPrompt);
   writeRoles(out, roleIds, mainInputs(s, options));
   linkReferenceMasks(out, roleIds.anima_ref);
+  const pose = mossPose(s);
+  if (pose) linkPose(out, roleIds, { pose, lora: poseLora(pose, options.loras), size: generationSize(s) });
   if (sam3MaskRuns(s)) relink(out, roleIds.sam3_detailer, roleIds.sam3_mask, MASK_OVERLAY_SLOT);
   return out;
 }
@@ -921,7 +953,9 @@ export function postRunState(record, currentState, action) {
   // already: the panel's card stays off. A session record brings its own card with its unbaked prompt.
   const camera = { ...current.camera, on: false };
   const routed = { ...current.routed, on: false }; // the Routed card the same way (pack 1.28.0): its tags are in the prompt
-  const merged = withDefaults({ ...current, loras: [], ...EMPTY_PROMPT_BOXES, ...BOX_SWITCHES_ON, camera, routed, ...generation });
+  const moss_layout = { ...current.moss_layout, on: false }; // and the layout boxes: without them in its record it had none (pack 1.34.0)
+  const moss_pose = { ...current.moss_pose, on: false }; // the pose too (pack 1.35.0)
+  const merged = withDefaults({ ...current, loras: [], ...EMPTY_PROMPT_BOXES, ...BOX_SWITCHES_ON, camera, routed, moss_layout, moss_pose, ...generation });
   for (const section of Object.values(POST_SECTIONS)) {
     merged[section] = { ...current[section], on: POST_SECTIONS[action] === section };
   }
@@ -997,6 +1031,8 @@ export function recordFromParameters(text) {
   const negativeLines = negativeAt < 0 ? [] : [lines[negativeAt].slice("Negative prompt:".length), ...lines.slice(negativeAt + 1)];
   const record = { prompt: promptLines.join("\n").trim(), negative: negativeLines.join("\n").trim(), seed, steps };
   if (params.Model) record.model = params.Model; // not a state key: it only tells which family made the image
+  if (params[LAYOUT_TEXT_KEY]) record.moss_layout = readMossLayout(params);
+  if (params[POSE_TEXT_KEY]) record.moss_pose = readMossPose(params);
   const cfg = Number.parseFloat(params["CFG scale"]);
   if (Number.isFinite(cfg)) record.cfg = cfg;
   const size = /^(\d+)x(\d+)$/.exec(params.Size ?? "");

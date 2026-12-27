@@ -15,6 +15,8 @@ from .studio_adherence import CROSS_ATTN_MODES, CROSS_ATTN_OFF, LORA_BASE_MAX, b
 from .lora_block_roles import sanitize_block_role
 from .studio_camera import CAMERA_DEFAULT, camera_lora_tag, normalize_camera, with_camera
 from .studio_lora_tags import MIX_NORMS
+from .studio_moss_layout import MOSS_LAYOUT_DEFAULT, normalize_moss_layout, usable_boxes
+from .studio_moss_pose import MOSS_POSE_DEFAULT, normalize_moss_pose
 from .studio_moss_reference import MOSS_BACKGROUNDS, MOSS_REFERENCE_DEFAULT, MOSS_REFERENCE_MODES
 from .studio_moss_slg import MOSS_SLG_DEFAULT, normalize_moss_slg
 from .studio_moss_spectrum import MOSS_SPECTRUM_DEFAULT, normalize_moss_spectrum
@@ -111,6 +113,8 @@ DEFAULT_STATE: dict = {
     # Which blocks, and the guide's other variant, standard SLG (pack 1.31.0, studio_moss_slg.py); the switch above is both's
     "moss_slg": {**MOSS_SLG_DEFAULT, "layers": list(MOSS_SLG_DEFAULT["layers"])},
     "moss_spectrum": dict(MOSS_SPECTRUM_DEFAULT),  # pack 1.33.0, MOSS only: forecasts steps, changes the picture's details
+    "moss_layout": {**MOSS_LAYOUT_DEFAULT, "boxes": []},  # pack 1.34.0, MOSS only: the 배치 박스 card (studio_moss_layout.py)
+    "moss_pose": dict(MOSS_POSE_DEFAULT),  # pack 1.35.0, MOSS only: the 포즈 card (studio_moss_pose.py)
     "family_memory": {},  # family -> the model picks and sampling numbers it had when the checkpoint left it
     "dora_mode": DORA_MODES[0],
     "forge_like": {"master": False, "noise": True, "prompt_syntax": True, "dora": True, "attention": True},
@@ -521,6 +525,8 @@ def normalize_state(raw: object) -> dict:
         "moss_layer_skip": _bool(raw.get("moss_layer_skip"), d["moss_layer_skip"]),
         "moss_slg": normalize_moss_slg(raw.get("moss_slg")),
         "moss_spectrum": normalize_moss_spectrum(raw.get("moss_spectrum")),
+        "moss_layout": normalize_moss_layout(raw.get("moss_layout")),
+        "moss_pose": normalize_moss_pose(raw.get("moss_pose")),
         "family_memory": _family_memory(raw.get("family_memory")),
         "dora_mode": _enum(raw.get("dora_mode"), d["dora_mode"], "dora_mode"),
         "forge_like": _section(raw.get("forge_like"), d["forge_like"],
@@ -602,6 +608,21 @@ def effective_layer_skip(state: dict) -> bool:
 def effective_moss_spectrum(state: dict) -> bool:
     """Does a run forecast steps with MOSS Spectrum? MOSS only."""
     return _family_by_name(state.get("unet", "")) == "moss" and (state.get("moss_spectrum") or {}).get("on") is True
+
+
+def effective_moss_layout(state: dict) -> list:
+    """The layout boxes a run sends: none on another family, with the card off, or when no box says anything."""
+    layout = state.get("moss_layout") or {}
+    return usable_boxes(layout["boxes"]) if layout.get("on") is True and _family_by_name(state.get("unet", "")) == "moss" else []
+
+
+def effective_moss_pose(state: dict) -> dict | None:
+    """The pose a run's main sampler follows: None on another family, without a picture, for a run the inpaint detailer draws,
+    and beside a reference (SnapRef Moss stops at a second reference; the panel does not start such a run)."""
+    pose = state.get("moss_pose") or {}
+    runs = (pose.get("on") is True and pose.get("image") and _family_by_name(state.get("unet", "")) == "moss"
+            and not state["reference"]["on"] and not inpaint_by_detailer(state))
+    return pose if runs else None
 
 
 def lora_split_steps(state: dict) -> int:

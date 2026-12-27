@@ -152,6 +152,15 @@ xformers > PyTorch 순, 실행 옵션으로 정함). 위 비교의 ComfyUI는 Sa
 - MOSS Spectrum(1.33.0): 같은 노드의 `spectrum`, `spectrum_flex`(기본 0.25). 웜업 6스텝과 마지막 3스텝은 계산하고 나머지 일부를 예측한다.
   50스텝에서 0.25 / 0.5 / 1 은 22 / 19 / 16스텝을 계산한다. LoRA 스텝 구간이나 Base 먼저가 샘플링을 자르면 조각마다 새로 시작하므로
   덜 빨라진다.
+- MOSS 배치 박스(1.34.0): Forge 에 없는 항목이다. `AIStudioPromptEncode` 의 `layout` 에 박스와 생성 크기를 보내면 프롬프트를 OpenMOSS 의 레이아웃 JSON
+  (`abs_centralized`, `yxyx`, 가운데가 원점인 픽셀)으로 바꿔 인코딩한다. 프롬프트 편집은 먼저 풀고 조각마다 JSON 을 만든다. `\(` 는 JSON 안에서도
+  글자 괄호로 남고, 짝이 안 맞는 괄호가 든 박스 설명은 괄호를 전부 글자로 본다. conditioning 에 재료를 같이 실어서 Hires 가 자기 크기로 다시
+  인코딩하고, 잘라서 그리는 SAM3 패스는 원래 프롬프트로 되돌린다.
+- MOSS 포즈(1.35.0): Forge 에 없는 항목이다. 그래프에는 노드가 없고, 생성할 때 `moss_pose_plan.linkPose` 가 메인 샘플러 앞에 세 노드를 넣는다:
+  `AIStudioPoseSkeleton`(뼈대) → `AIStudioMossPose`(양쪽 프롬프트를 ComfyUI 의 `TextEncodeMOSSImageEdit`, `edit_format=ai-toolkit` 으로 인코딩)와
+  `LoraLoaderModelOnly`(포즈 LoRA). MOSS 실행이 늘 비워 두는 역할(`krea2_ref`, `unet38`, …)의 id 를 빌리므로 ComfyUI 화면의 진행 표시가 그
+  노드에 뜬다. MOSS 는 참고 그림과 결과를 가운데끼리 1:1 로 겹쳐 보므로 뼈대는 생성 크기 그대로 만든다. 뼈대의 latent 는 양쪽 프롬프트와 편집
+  조각이 하나를 같이 쓴다. LoRA Base 먼저의 앞부분에도 포즈 LoRA 는 걸린다.
 - MOSS 레퍼런스(1.32.0): SnapRef Moss `SnapRefMossAdvanced`(4.0 이상, 가중치는 `models/snapref_moss`). 그래프에서는 Anima 레퍼런스
   노드의 `method=snapref_moss` 다. 모드 이름을 항상 보내고(`Auto` 는 v4 를 그림체로 읽는다), Mix 는 `mix_roles` 로 캐릭터를 앞에,
   그림체를 뒤에 둔다. 비중은 그림마다 절대값으로 듣게 보낸다(노드 자체 패널과 같다). fp32 stream 을 켜면 SnapRef Moss 의 계산만

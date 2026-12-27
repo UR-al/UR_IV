@@ -36,6 +36,7 @@ from .guidance_detail import PASS_BASE, PASS_HIRES, with_pass_tag
 from .studio_adherence_nodes import (STEPS_REFUSED, base_model_of, has_wrapper, phased_lora_sample, planned_split,
                                      split_lora_sample, split_refusal)
 from .studio_lora_phases import lora_step_phases
+from .studio_moss_layout import carries_layout, layout_for_size
 from .studio_forge_noise import forge_image_seeds, forge_initial_noise, forge_step_noise_seed
 from .anima_lora_nodes import (
     AnimaLoraStateCache,
@@ -537,6 +538,16 @@ def upscale_method_choices() -> list[str]:
     ]))
 
 
+def hires_layout(positive, clip, width: int, height: int):
+    """MOSS-Image layout boxes are pixels of the canvas: the pass gets them for its own size (``studio_moss_layout``)."""
+    if not carries_layout(positive, (width, height)):
+        return positive
+    if clip is None:
+        raise RuntimeError("Hi-res with MOSS-Image layout boxes requires a CLIP input: the boxes are encoded for the new size.")
+    return layout_for_size(positive, lambda text: invoke_provider(
+        "CLIPTextEncode", method="encode", feature="hires layout prompt", args=(clip, text))[0], width, height)
+
+
 class ForgeNeoHiresFix:
     @classmethod
     def INPUT_TYPES(cls):
@@ -650,6 +661,7 @@ class ForgeNeoHiresFix:
             int(resize_width), int(resize_height), int(size_step) or spatial_ratio, spatial_ratio,
         )
         target_w, target_h = pixel_width // spatial_ratio, pixel_height // spatial_ratio
+        positive = hires_layout(positive, active_clip, target_w * spatial_ratio, target_h * spatial_ratio)
         if str(upscale_method).startswith("latent:"):
             method = str(upscale_method).split(":", 1)[1]
             resized = dict(samples)

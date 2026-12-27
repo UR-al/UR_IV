@@ -80,7 +80,7 @@ inspector recognises them.
 - `AIStudioPromptEncode` (Anima studio: `forge_syntax` off is `CLIPTextEncode`; on, Forge's prompt editing
   `[a:b:step]` / `[a::step]` / `[:b:step]` / `[a|b]` (nested, `\[` escapes) is worked out for `steps` and each segment
   is encoded once and set to its share of the steps with `ConditioningSetTimestepRange`; weights `(x:1.2)` are left to
-  the Anima tokenizer, which reads them as Forge's Anima path does. What matches Forge and what does not:
+  the Anima tokenizer, which reads them as Forge's Anima path does; `layout` holds MOSS-Image's boxes, see "1.34.0 changes". What matches Forge and what does not:
   `studio_forge_parity.md`)
 - `AIStudioPanel`, `AIStudioResultView`, `AIStudioXYZView`, `AIStudioExifView` (Anima studio: the control panel, the
   result/gallery view, the X/Y/Z panel and the EXIF panel; the studio JS in `web/ai_studio` draws them, each keeps its state in one hidden `STRING`; no outputs,
@@ -97,6 +97,8 @@ inspector recognises them.
   ComfyUI-MOSS-Toolkit, SnapRef, SnapRef Moss, ComfyUI-Anima-Ref-Adapter and comfyui-krea2edit packs; bypassed unless the
   panel uses them. `AIStudioAnimaReference` is MOSS-Image's reference too, see "1.32.0 changes".
   `AIStudioMossStream` also carries MOSS-Image's layer skip, which needs no other pack; see "1.20.0 changes")
+- `AIStudioPoseSkeleton` (a picture in the input folder -> its DWPose skeleton at the generation's size) and `AIStudioMossPose`
+  (both prompts with that skeleton, for MOSS-Image with the pose control LoRA; pack 1.35.0+, see "1.35.0 changes")
 - `AIStudioMossReferenceStream` (MODEL -> MODEL, pack 1.32.0+: right after a SnapRef Moss node, so its read works beside the
   fp32 stream and torch.compile (1.32.1); the app's MOSS workspace graph (`core/comfy_workflows/families/moss.py`) puts it there)
 - `AIStudioLoraControl`, `AIStudioCFGSchedule`, `AIStudioWordEmphasis` (Anima studio, 1.17.0: LoRA Base 먼저 / 교차 어텐션 제외,
@@ -112,6 +114,36 @@ When the app generates from an ANIMA custom workflow it keeps
 model chain as they are (they already handle the 28/40/52-block layouts) and
 remaps only a core `LoraLoader` to `ForgeNeoAnimaLoraLoader`. Other LoRA nodes
 (including core `LoraLoaderModelOnly`) are rejected before queueing.
+
+## 1.35.0 changes
+
+- **포즈 카드** (스튜디오 확장기능 묶음, MOSS-Image 전용, 기본 끔). 그림 속 인물의 자세를 따라 그린다. 넣은 그림에서 DWPose 로 뼈대를 뽑고,
+  포즈 LoRA 가 그 뼈대를 따른다. 검은 바탕의 OpenPose·DWPose 뼈대 그림은 그대로 쓸 수 있다.
+  - 필요한 것(팩에 들어 있지 않다): [thedeoxen/MOSS-Image-pose-control-lora](https://huggingface.co/thedeoxen/MOSS-Image-pose-control-lora) 의
+    `moss_image_sft_pose_control_lora.safetensors` 를 LoRA 폴더에(하위 폴더도 된다, 이름으로 찾는다). 사진에서 뽑으려면
+    [comfyui_controlnet_aux](https://github.com/Fannovel16/comfyui_controlnet_aux). 이 노드가 처음 쓸 때 DWPose 모델 약 350MB 를 받는다.
+  - 뼈대는 생성 크기의 검은 화면에 맞춰 넣는다: 전체 보이게(비율이 다르면 여백) 또는 꽉 채우기(가장자리 자름). 손과 얼굴은 따로 끌 수 있다.
+    "뼈대 보기" 는 모델 없이 뼈대만 뽑아 보여 준다. "갤러리 그림 쓰기" 는 갤러리에서 고른 그림을 넣는다.
+  - 메인 샘플러에만 건다. Hires, SAM3, 디테일러는 포즈 LoRA 와 뼈대 없이 돈다. 인페인트에서는 듣지 않고, 켜져 있으면 알린다.
+  - 배치 박스, 프롬프트 편집, NegPiP, fp32 stream, 레이어 스킵, Spectrum 과 같이 된다. MOSS 레퍼런스(SnapRef)와는 같이 못 쓴다: SnapRef
+    Moss 가 다른 참고 그림이 있으면 멈추기 때문이고, 둘 다 켜면 생성하지 않고 알린다.
+  - LoRA 는 MOSS-Image-SFT 로 학습됐다. 이름에 sft 가 없는 체크포인트면 카드가 알린다. 권장은 세기 1, 굳어 보이면 0.7 쪽, 30스텝, CFG 4.
+  - 저장 정보 `MOSS pose`. 설정 가져오기가 되돌린다. X/Y/Z 축: `[MOSS] 포즈`, `포즈: 손`, `포즈: 얼굴`, `포즈 세기`.
+  - 노드: `AIStudioPoseSkeleton`, `AIStudioMossPose`. 생성할 때 요청에 끼워 넣으므로 저장된 워크플로를 고칠 필요는 없다.
+
+## 1.34.0 changes
+
+- **배치 박스 카드** (스튜디오 확장기능 묶음, MOSS-Image 전용, 기본 끔). 그림 위에 박스를 그려서 인물, 물체, 글자의 자리를 정한다.
+  MOSS-Image 의 레이아웃 프롬프트(OpenMOSS USERGUIDE 의 "Layout Prompts (Experimental)")를 쓰므로 모델, LoRA, 외부 노드가 더 필요 없다.
+  - 프롬프트에는 장면 전체를, 박스에는 그 자리에 올 것을 적는다. 글자 박스는 그림에 쓸 글자를 따로 적는다. 박스는 20개까지고, 번호가
+    클수록 앞에 있다. 설명(글자 박스는 글자)이 없는 박스는 점선으로 보이고 빼고 생성한다.
+  - 자리는 그림에 대한 비율로 저장한다. 크기를 바꾸면 박스가 따라가고, Hires 는 커진 크기로 좌표를 다시 계산해서 인코딩한다.
+    자체 프롬프트를 쓰는 Hires 는 그 프롬프트만 쓴다.
+  - SAM3 디테일러, Refine, 타일, 인페인트 "마스크만" 은 잘라 낸 부분만 보므로 박스 없이 프롬프트만 받는다.
+  - 와일드카드, 프롬프트 편집(`[a:b:0.5]`), Prompt S/R 이 같이 된다. 박스 설명의 `<lora:...>` 는 듣지 않고, 있으면 알린다.
+  - 저장 정보 `MOSS layout`. 설정 가져오기가 되돌린다. X/Y/Z 축 `[MOSS] 배치 박스` 로 켠 것과 끈 것을 비교한다.
+  - 공식 문서가 실험 기능이라고 적은 것이라 자리가 어긋날 수 있다. 일반 캡션으로 배운 LoRA 는 이 형식에서 약해질 수 있다.
+  - 노드: `AIStudioPromptEncode` 의 숨은 선택 입력 `layout`(비면 전과 같다). 저장된 워크플로를 고칠 필요는 없다.
 
 ## 1.33.0 changes
 

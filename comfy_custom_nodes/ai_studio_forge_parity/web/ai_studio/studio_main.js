@@ -192,6 +192,7 @@ const i2i = { ...imageNode("i2i_image"), maskEditor: () => openMaskEditor() };
 const reference = imageNode("reference_image");
 const reference2 = imageNode("reference_image_2");
 const reference3 = imageNode("reference_image_3");
+const posePicture = imageNode(""); // the 포즈 card's: no node of the graph holds it (moss_pose_plan.js writes it into the run)
 
 /** `{width, height}` of a picked image file (Forge's send-to size), or `{}` when the browser cannot decode it. */
 async function fileImageSize(file) {
@@ -271,6 +272,23 @@ async function pickedSeed() {
   return record ? record.seed : notice(NOTICES.noInfo);
 }
 
+/** The picked gallery image's URL, "" when there is none (the layout card lays it under its boxes). */
+function pickedImage() {
+  const item = viewOf(RESULT)?.selectedItem();
+  return item ? imageUrl(item.image) : "";
+}
+
+/** The picked gallery image copied into input/, by name; "" with a notice when there is none. */
+async function galleryPicture() {
+  const item = viewOf(RESULT)?.selectedItem();
+  if (!item) return notice(NOTICES.noImage) || "";
+  try {
+    return (await route("/to_input", item.image)).name || "";
+  } catch (error) {
+    return notice(String(error?.message || error)) || "";
+  }
+}
+
 /** The EXIF panel's 설정 가져오기: `settings` (studio_settings.imageSettings) into the control panel and the XYZ panel. */
 async function pullSettings(settings) {
   const panel = viewOf(PANEL);
@@ -294,6 +312,11 @@ function contextFor(comfyClass) {
       fetchChoices: nodeInputs,
       generate,
       pickedSeed,
+      pickedImage,
+      galleryPicture,
+      posePicture,
+      previewPose: () => controller.previewPose().catch((error) => notice(String(error?.message || error))),
+      imageUrl,
       stop: () => controller.stop(),
       changed: () => emit("state", null),
       engineRoom,

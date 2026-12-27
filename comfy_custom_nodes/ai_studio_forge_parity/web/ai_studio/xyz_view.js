@@ -66,6 +66,8 @@ const FORGE_AXES = Object.freeze([
   // pack 1.33.0: MOSS Spectrum (studio_moss_spectrum.py)
   ["moss_spectrum", "[MOSS] Spectrum 켜기", "bool", null],
   ["moss_spectrum_flex", "[MOSS] Spectrum 강도", "float", null],
+  // pack 1.35.0: the 포즈 card's LoRA (studio_moss_pose.py)
+  ["moss_pose_strength", "[MOSS] 포즈 세기", "float", null],
 ].map(([id, label, kind, choices, values = []]) => Object.freeze({ id, label, kind, choices, values: [...values], group: "" })));
 
 export const XYZ_AXES = Object.freeze([...FORGE_AXES, ...SWITCH_AXES, ...extAxes().map(Object.freeze)]);
@@ -95,6 +97,7 @@ const TYPED_PLACEHOLDERS = {
   moss_skip: "끔, 22, 24, 26, 22+24+26",
   moss_slg_scale: "2, 3, 4 (공식 값 3, 표준 SLG 로 그림)",
   moss_spectrum_flex: "0.25, 0.5, 1 (클수록 빠름, Spectrum 을 켜고 그림)",
+  moss_pose_strength: "0.7, 0.85, 1 (클수록 뼈대를 그대로, 포즈를 켜고 그림)",
 };
 const TYPED_TITLE = "블록 대신 글자로 고치기 (한 줄에 하나, 쉼표로도 나눔)";
 const ESTIMATE_DELAY_MS = 400;

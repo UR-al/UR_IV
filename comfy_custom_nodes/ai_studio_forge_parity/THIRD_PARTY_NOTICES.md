@@ -507,6 +507,22 @@ forecast image-token features instead of the last block's output.
 The pack neither includes nor imports `moss-image`: the MODEL comes from the user's moss-image loader. No
 MOSS-Image weight, text encoder or VAE is included. This notice does not replace or modify the Apache-2.0 license.
 
+## MOSS-Image layout prompt (pack 1.34.0)
+
+`studio_moss_layout.layout_prompt` writes the layout JSON that OpenMOSS describes in `USERGUIDE.md` ("Layout Prompts
+(Experimental)") and in `skills/moss-image-prompt-enhancer` of [OpenMOSS/MOSS-Image](https://github.com/OpenMOSS/MOSS-Image)
+(Apache License, Version 2.0; `LICENSES/moss-image-Apache-2.0.txt`): the field names, the item labels, and the box as pixels from
+the canvas centre with the near edges rounded down and the far edges up. The code is the pack's own. ComfyUI core has nodes for the
+same format (`MOSSImageLayoutPrompt`, GPL-3.0); nothing of them is used or copied.
+
+## MOSS-Image pose control (pack 1.35.0)
+
+The 포즈 card uses, when the user has installed them: the LoRA
+[thedeoxen/MOSS-Image-pose-control-lora](https://huggingface.co/thedeoxen/MOSS-Image-pose-control-lora) (Apache License, Version 2.0),
+the node `DWPreprocessor` of [comfyui_controlnet_aux](https://github.com/Fannovel16/comfyui_controlnet_aux) (Apache License, Version
+2.0) with the DWPose weights that node downloads, and ComfyUI core's `TextEncodeMOSSImageEdit` and `LoraLoaderModelOnly` (GPL-3.0).
+They are called by their node names. The pack includes none of their code or weights.
+
 ## DoRA inference mode (pack 1.9.0)
 
 `dora_infer_mode.py` and `dora_infer_mode_nodes.py` (`ForgeNeoDoraInferenceMode`) bring the "DoRA 추론 방식" (DoRA

@@ -1,5 +1,62 @@
 {
   "_comment": "Shared golden cases: tests/test_studio_logic_golden.py (Python) and js_tests/studio_logic.test.mjs (JS) both assert against this file.",
+  "moss_pose_normalize": [
+    {"moss_pose": null, "expected": {"on": false, "image": "", "source": "photo", "fit": "contain", "hands": true, "face": true, "strength": 1.0, "file": ""}},
+    {"moss_pose": [], "expected": {"on": false, "image": "", "source": "photo", "fit": "contain", "hands": true, "face": true, "strength": 1.0, "file": ""}},
+    {"moss_pose": "x", "expected": {"on": false, "image": "", "source": "photo", "fit": "contain", "hands": true, "face": true, "strength": 1.0, "file": ""}},
+    {"moss_pose": {}, "expected": {"on": false, "image": "", "source": "photo", "fit": "contain", "hands": true, "face": true, "strength": 1.0, "file": ""}},
+    {"moss_pose": {"on": 1, "hands": "no", "face": 0}, "expected": {"on": false, "image": "", "source": "photo", "fit": "contain", "hands": true, "face": true, "strength": 1.0, "file": ""}},
+    {"moss_pose": {"on": true, "hands": false, "face": false}, "expected": {"on": true, "image": "", "source": "photo", "fit": "contain", "hands": false, "face": false, "strength": 1.0, "file": ""}},
+    {"moss_pose": {"image": "  a b.png ", "file": " x\\p.safetensors "}, "expected": {"on": false, "image": "a b.png", "source": "photo", "fit": "contain", "hands": true, "face": true, "strength": 1.0, "file": "x\\p.safetensors"}},
+    {"moss_pose": {"image": 3, "file": null}, "expected": {"on": false, "image": "", "source": "photo", "fit": "contain", "hands": true, "face": true, "strength": 1.0, "file": ""}},
+    {"moss_pose": {"source": "skeleton", "fit": "cover"}, "expected": {"on": false, "image": "", "source": "skeleton", "fit": "cover", "hands": true, "face": true, "strength": 1.0, "file": ""}},
+    {"moss_pose": {"source": "Photo", "fit": "stretch"}, "expected": {"on": false, "image": "", "source": "photo", "fit": "contain", "hands": true, "face": true, "strength": 1.0, "file": ""}},
+    {"moss_pose": {"strength": 0.7}, "expected": {"on": false, "image": "", "source": "photo", "fit": "contain", "hands": true, "face": true, "strength": 0.7, "file": ""}},
+    {"moss_pose": {"strength": "0.7"}, "expected": {"on": false, "image": "", "source": "photo", "fit": "contain", "hands": true, "face": true, "strength": 0.7, "file": ""}},
+    {"moss_pose": {"strength": 0}, "expected": {"on": false, "image": "", "source": "photo", "fit": "contain", "hands": true, "face": true, "strength": 0.0, "file": ""}},
+    {"moss_pose": {"strength": 9}, "expected": {"on": false, "image": "", "source": "photo", "fit": "contain", "hands": true, "face": true, "strength": 2.0, "file": ""}},
+    {"moss_pose": {"strength": -3}, "expected": {"on": false, "image": "", "source": "photo", "fit": "contain", "hands": true, "face": true, "strength": 0.0, "file": ""}},
+    {"moss_pose": {"strength": ""}, "expected": {"on": false, "image": "", "source": "photo", "fit": "contain", "hands": true, "face": true, "strength": 1.0, "file": ""}},
+    {"moss_pose": {"strength": null}, "expected": {"on": false, "image": "", "source": "photo", "fit": "contain", "hands": true, "face": true, "strength": 1.0, "file": ""}},
+    {"moss_pose": {"strength": true}, "expected": {"on": false, "image": "", "source": "photo", "fit": "contain", "hands": true, "face": true, "strength": 1.0, "file": ""}},
+    {"moss_pose": {"strength": [2]}, "expected": {"on": false, "image": "", "source": "photo", "fit": "contain", "hands": true, "face": true, "strength": 1.0, "file": ""}},
+    {"moss_pose": {"strength": "x"}, "expected": {"on": false, "image": "", "source": "photo", "fit": "contain", "hands": true, "face": true, "strength": 1.0, "file": ""}},
+    {"moss_pose": {"junk": 1}, "expected": {"on": false, "image": "", "source": "photo", "fit": "contain", "hands": true, "face": true, "strength": 1.0, "file": ""}}
+  ],
+  "moss_pose_runs": [
+    {"state": {"unet": "moss_image_sft_bf16.safetensors", "moss_pose": {"on": true, "image": "p.png"}}, "pose": {"on": true, "image": "p.png", "source": "photo", "fit": "contain", "hands": true, "face": true, "strength": 1.0, "file": ""}, "infotext": {"MOSS pose": "{\"image\":\"p.png\"}"}},
+    {"state": {"unet": "moss_image_sft_bf16.safetensors", "moss_pose": {"on": true, "image": "p.png", "source": "skeleton", "strength": 0.7, "file": "a\\b.safetensors"}}, "pose": {"on": true, "image": "p.png", "source": "skeleton", "fit": "contain", "hands": true, "face": true, "strength": 0.7, "file": "a\\b.safetensors"}, "infotext": {"MOSS pose": "{\"image\":\"p.png\",\"source\":\"skeleton\",\"strength\":0.7,\"file\":\"a\\\\b.safetensors\"}"}},
+    {"state": {"unet": "moss_image_sft_bf16.safetensors", "moss_pose": {"on": true, "image": "포즈/그림 1.png [output]", "hands": false}}, "pose": {"on": true, "image": "포즈/그림 1.png [output]", "source": "photo", "fit": "contain", "hands": false, "face": true, "strength": 1.0, "file": ""}, "infotext": {"MOSS pose": "{\"image\":\"포즈/그림 1.png [output]\",\"hands\":false}"}},
+    {"state": {"unet": "moss_image_sft_bf16.safetensors", "moss_pose": {"on": false, "image": "p.png"}}, "pose": null, "infotext": {}},
+    {"state": {"unet": "moss_image_sft_bf16.safetensors", "moss_pose": {"on": true}}, "pose": null, "infotext": {}},
+    {"state": {"unet": "anima-2.9b.safetensors", "moss_pose": {"on": true, "image": "p.png"}}, "pose": null, "infotext": {}},
+    {"state": {"unet": "moss_image_sft_bf16.safetensors", "moss_pose": {"on": true, "image": "p.png"}, "reference": {"on": true}}, "pose": null, "infotext": {}},
+    {"state": {"unet": "moss_image_sft_bf16.safetensors", "moss_pose": {"on": true, "image": "p.png"}, "tab": "i2i", "i2i_mode": "inpaint"}, "pose": null, "infotext": {}},
+    {"state": {"unet": "moss_image_sft_bf16.safetensors", "moss_pose": {"on": true, "image": "p.png"}, "tab": "i2i", "i2i_mode": "img2img"}, "pose": {"on": true, "image": "p.png", "source": "photo", "fit": "contain", "hands": true, "face": true, "strength": 1.0, "file": ""}, "infotext": {"MOSS pose": "{\"image\":\"p.png\"}"}}
+  ],
+  "moss_layout_normalize": [
+    {"moss_layout": null, "expected": {"on": false, "boxes": []}},
+    {"moss_layout": "bad", "expected": {"on": false, "boxes": []}},
+    {"moss_layout": [], "expected": {"on": false, "boxes": []}},
+    {"moss_layout": {}, "expected": {"on": false, "boxes": []}},
+    {"moss_layout": {"on": 1}, "expected": {"on": false, "boxes": []}},
+    {"moss_layout": {"on": true}, "expected": {"on": true, "boxes": []}},
+    {"moss_layout": {"on": true, "boxes": "x"}, "expected": {"on": true, "boxes": []}},
+    {"moss_layout": {"on": true, "boxes": [{"kind": "character", "x0": 100, "y0": 0, "x1": 500, "y1": 1000, "desc": "a man"}]}, "expected": {"on": true, "boxes": [{"kind": "character", "x0": 100, "y0": 0, "x1": 500, "y1": 1000, "desc": "a man", "text": "", "colors": []}]}},
+    {"moss_layout": {"boxes": [{"kind": "who", "x0": 900.5, "y0": -3, "x1": 100, "y1": 2000, "desc": 3, "text": null, "colors": ["#AABBCC", "red", 1, "#12345"]}]}, "expected": {"on": false, "boxes": [{"kind": "object", "x0": 100, "y0": 0, "x1": 901, "y1": 1000, "desc": "", "text": "", "colors": ["#aabbcc"]}]}},
+    {"moss_layout": {"boxes": ["x", null, {"kind": "text"}, {"kind": "text", "x0": 0, "y0": 0, "x1": true, "y1": 5}, {"kind": "text", "x0": "1", "y0": 0, "x1": 5, "y1": 5}]}, "expected": {"on": false, "boxes": []}},
+    {"moss_layout": {"boxes": [{"kind": "text", "x0": 995, "y0": 500, "x1": 996, "y1": 501, "text": "HI"}]}, "expected": {"on": false, "boxes": [{"kind": "text", "x0": 980, "y0": 500, "x1": 1000, "y1": 520, "desc": "", "text": "HI", "colors": []}]}},
+    {"moss_layout": {"boxes": [{"kind": "object", "x0": 0, "y0": 0, "x1": 3, "y1": 3}]}, "expected": {"on": false, "boxes": [{"kind": "object", "x0": 0, "y0": 0, "x1": 20, "y1": 20, "desc": "", "text": "", "colors": []}]}},
+    {"moss_layout": {"boxes": [{"kind": "object", "x0": 499.49, "y0": 10.5, "x1": 520, "y1": 30.49}]}, "expected": {"on": false, "boxes": [{"kind": "object", "x0": 499, "y0": 11, "x1": 520, "y1": 31, "desc": "", "text": "", "colors": []}]}},
+    {"moss_layout": {"boxes": [{"kind": "object", "x0": 0, "y0": 0, "x1": 50, "y1": 50, "colors": ["#000000", "#000000", "#000000", "#000000", "#000000", "#000000", "#000000"]}]}, "expected": {"on": false, "boxes": [{"kind": "object", "x0": 0, "y0": 0, "x1": 50, "y1": 50, "desc": "", "text": "", "colors": ["#000000", "#000000", "#000000", "#000000", "#000000"]}]}},
+    {"moss_layout": {"boxes": [{"kind": "object", "x0": 0, "y0": 0, "x1": 500, "y1": 500}, {"kind": "object", "x0": 1, "y0": 0, "x1": 500, "y1": 500}, {"kind": "object", "x0": 2, "y0": 0, "x1": 500, "y1": 500}, {"kind": "object", "x0": 3, "y0": 0, "x1": 500, "y1": 500}, {"kind": "object", "x0": 4, "y0": 0, "x1": 500, "y1": 500}, {"kind": "object", "x0": 5, "y0": 0, "x1": 500, "y1": 500}, {"kind": "object", "x0": 6, "y0": 0, "x1": 500, "y1": 500}, {"kind": "object", "x0": 7, "y0": 0, "x1": 500, "y1": 500}, {"kind": "object", "x0": 8, "y0": 0, "x1": 500, "y1": 500}, {"kind": "object", "x0": 9, "y0": 0, "x1": 500, "y1": 500}, {"kind": "object", "x0": 10, "y0": 0, "x1": 500, "y1": 500}, {"kind": "object", "x0": 11, "y0": 0, "x1": 500, "y1": 500}, {"kind": "object", "x0": 12, "y0": 0, "x1": 500, "y1": 500}, {"kind": "object", "x0": 13, "y0": 0, "x1": 500, "y1": 500}, {"kind": "object", "x0": 14, "y0": 0, "x1": 500, "y1": 500}, {"kind": "object", "x0": 15, "y0": 0, "x1": 500, "y1": 500}, {"kind": "object", "x0": 16, "y0": 0, "x1": 500, "y1": 500}, {"kind": "object", "x0": 17, "y0": 0, "x1": 500, "y1": 500}, {"kind": "object", "x0": 18, "y0": 0, "x1": 500, "y1": 500}, {"kind": "object", "x0": 19, "y0": 0, "x1": 500, "y1": 500}, {"kind": "object", "x0": 20, "y0": 0, "x1": 500, "y1": 500}, {"kind": "object", "x0": 21, "y0": 0, "x1": 500, "y1": 500}, {"kind": "object", "x0": 22, "y0": 0, "x1": 500, "y1": 500}, {"kind": "object", "x0": 23, "y0": 0, "x1": 500, "y1": 500}, {"kind": "object", "x0": 24, "y0": 0, "x1": 500, "y1": 500}]}, "expected": {"on": false, "boxes": [{"kind": "object", "x0": 0, "y0": 0, "x1": 500, "y1": 500, "desc": "", "text": "", "colors": []}, {"kind": "object", "x0": 1, "y0": 0, "x1": 500, "y1": 500, "desc": "", "text": "", "colors": []}, {"kind": "object", "x0": 2, "y0": 0, "x1": 500, "y1": 500, "desc": "", "text": "", "colors": []}, {"kind": "object", "x0": 3, "y0": 0, "x1": 500, "y1": 500, "desc": "", "text": "", "colors": []}, {"kind": "object", "x0": 4, "y0": 0, "x1": 500, "y1": 500, "desc": "", "text": "", "colors": []}, {"kind": "object", "x0": 5, "y0": 0, "x1": 500, "y1": 500, "desc": "", "text": "", "colors": []}, {"kind": "object", "x0": 6, "y0": 0, "x1": 500, "y1": 500, "desc": "", "text": "", "colors": []}, {"kind": "object", "x0": 7, "y0": 0, "x1": 500, "y1": 500, "desc": "", "text": "", "colors": []}, {"kind": "object", "x0": 8, "y0": 0, "x1": 500, "y1": 500, "desc": "", "text": "", "colors": []}, {"kind": "object", "x0": 9, "y0": 0, "x1": 500, "y1": 500, "desc": "", "text": "", "colors": []}, {"kind": "object", "x0": 10, "y0": 0, "x1": 500, "y1": 500, "desc": "", "text": "", "colors": []}, {"kind": "object", "x0": 11, "y0": 0, "x1": 500, "y1": 500, "desc": "", "text": "", "colors": []}, {"kind": "object", "x0": 12, "y0": 0, "x1": 500, "y1": 500, "desc": "", "text": "", "colors": []}, {"kind": "object", "x0": 13, "y0": 0, "x1": 500, "y1": 500, "desc": "", "text": "", "colors": []}, {"kind": "object", "x0": 14, "y0": 0, "x1": 500, "y1": 500, "desc": "", "text": "", "colors": []}, {"kind": "object", "x0": 15, "y0": 0, "x1": 500, "y1": 500, "desc": "", "text": "", "colors": []}, {"kind": "object", "x0": 16, "y0": 0, "x1": 500, "y1": 500, "desc": "", "text": "", "colors": []}, {"kind": "object", "x0": 17, "y0": 0, "x1": 500, "y1": 500, "desc": "", "text": "", "colors": []}, {"kind": "object", "x0": 18, "y0": 0, "x1": 500, "y1": 500, "desc": "", "text": "", "colors": []}, {"kind": "object", "x0": 19, "y0": 0, "x1": 500, "y1": 500, "desc": "", "text": "", "colors": []}]}}
+  ],
+  "moss_layout_boxes": [
+    {"state": {"unet": "moss_x.safetensors", "moss_layout": {"on": true, "boxes": [{"kind": "character", "x0": 100, "y0": 0, "x1": 500, "y1": 1000, "desc": "a man"}, {"kind": "object", "x0": 0, "y0": 0, "x1": 50, "y1": 50, "desc": " "}, {"kind": "object", "x0": 0, "y0": 0, "x1": 50, "y1": 50, "desc": "<lora:x:1> "}, {"kind": "text", "x0": 0, "y0": 0, "x1": 900, "y1": 100, "desc": "blue"}, {"kind": "text", "x0": 0, "y0": 0, "x1": 900, "y1": 100, "text": "HI\n둘", "colors": ["#ff0000"]}]}}, "boxes": [{"kind": "character", "x0": 100, "y0": 0, "x1": 500, "y1": 1000, "desc": "a man", "text": "", "colors": []}, {"kind": "text", "x0": 0, "y0": 0, "x1": 900, "y1": 100, "desc": "", "text": "HI\n둘", "colors": ["#ff0000"]}], "infotext": {"MOSS layout": "[[\"character\",100,0,500,1000,\"a man\"],[\"text\",0,0,900,100,\"\",\"HI\\n둘\",[\"#ff0000\"]]]"}},
+    {"state": {"unet": "moss_x.safetensors", "moss_layout": {"on": false, "boxes": [{"kind": "object", "x0": 0, "y0": 0, "x1": 50, "y1": 50, "desc": "a"}]}}, "boxes": [], "infotext": {}},
+    {"state": {"unet": "moss_x.safetensors", "moss_layout": {"on": true, "boxes": []}}, "boxes": [], "infotext": {}},
+    {"state": {"unet": "anima.safetensors", "moss_layout": {"on": true, "boxes": [{"kind": "object", "x0": 0, "y0": 0, "x1": 50, "y1": 50, "desc": "a"}]}}, "boxes": [], "infotext": {}}
+  ],
   "moss_spectrum_normalize": [
     {"moss_spectrum": null, "expected": {"on": false, "flex": 0.25}},
     {"moss_spectrum": "bad", "expected": {"on": false, "flex": 0.25}},
@@ -38,6 +95,10 @@
     ["sw.negative_on", "[프롬프트] 네거티브 칸"],
     ["sw.negpip", "[NegPiP] 켜기"],
     ["sw.moss_stream", "[MOSS] fp32 stream"],
+    ["sw.moss_layout.on", "[MOSS] 배치 박스"],
+    ["sw.moss_pose.on", "[MOSS] 포즈"],
+    ["sw.moss_pose.hands", "[MOSS] 포즈: 손"],
+    ["sw.moss_pose.face", "[MOSS] 포즈: 얼굴"],
     ["sw.reference.on", "[레퍼런스] 켜기"],
     ["sw.reference.pair.count_tag", "[레퍼런스] 인원 태그 넣기"],
     ["sw.reference.snapref.guidance_on", "[레퍼런스] SnapRef 가이던스"],
@@ -156,6 +217,11 @@
       "on": false,
       "flex": 0.25
     },
+    "moss_layout": {
+      "on": false,
+      "boxes": []
+    },
+    "moss_pose": {"on": false, "image": "", "source": "photo", "fit": "contain", "hands": true, "face": true, "strength": 1.0, "file": ""},
     "family_memory": {},
     "dora_mode": "LyCORIS fp32 (as trained)",
     "forge_like": {

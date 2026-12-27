@@ -104,6 +104,8 @@ AXES: tuple[AxisSpec, ...] = (
     # pack 1.33.0: MOSS Spectrum, off against on and how far it goes (studio_moss_spectrum)
     _axis("moss_spectrum", "[MOSS] Spectrum 켜기", "bool", "moss_spectrum.on", _SKIP_COST),
     _axis("moss_spectrum_flex", "[MOSS] Spectrum 강도", "float", "moss_spectrum.flex", _SKIP_COST, switches=(("moss_spectrum.on", True),)),
+    # pack 1.35.0: how strictly MOSS follows the pose card's skeleton (studio_moss_pose)
+    _axis("moss_pose_strength", "[MOSS] 포즈 세기", "float", "moss_pose.strength", 0.5, switches=(("moss_pose.on", True),)),
 )
 
 SWITCH_AXES = tuple(AxisSpec(switch.id, switch.label, "bool", switch.field, switch.cost, "label_value", group=SWITCH_GROUP)

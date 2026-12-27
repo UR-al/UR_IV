@@ -17,7 +17,7 @@ import random
 import re
 from pathlib import Path
 
-from .studio_state import assembled_prompt, effective_negative, single_prompt
+from .studio_state import assembled_prompt, effective_moss_layout, effective_negative, single_prompt
 
 SEED_RANGE = 4294967294  # xyz_plan.SEED_RANGE
 MAX_DEPTH = 10
@@ -142,6 +142,7 @@ def _running_pass(state: dict, path: tuple):
 def uses_wildcards(state: dict) -> bool:
     texts = [assembled_prompt(state), effective_negative(state)]
     texts += [node.get(path[-1]) or "" for path in _PASS_PROMPTS if (node := _running_pass(state, path))]
+    texts += [box["desc"] for box in effective_moss_layout(state)]
     return any(map(has_wildcard, texts))
 
 
@@ -167,6 +168,8 @@ def expand_state(state: dict, seed: int, lookup) -> tuple[dict, list]:
         node = _running_pass(out, path)
         if node is not None and node.get(path[-1]):
             node[path[-1]] = drawn(node[path[-1]], "/".join(path))
+    for index, box in enumerate(effective_moss_layout(out)):  # a box's description; its lettering stays as typed
+        box["desc"] = drawn(box["desc"], f"moss_layout/{index}")
     return out, missing
 
 

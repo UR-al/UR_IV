@@ -40,6 +40,7 @@ from .mask_ops import (
 from . import anima_lllite as _anima_lllite
 from . import sam3_face_detect as _face_detect
 from .extra_samplers_register import impact_scheduler_func
+from .studio_moss_layout import without_layout
 
 
 CATEGORY = "AI Studio/Forge parity/SAM3"
@@ -2007,6 +2008,10 @@ class ForgeNeoSAM3Detailer:
     FUNCTION = "detail"
     CATEGORY = CATEGORY
 
+    def _pass_positive(self, positive, clip, only_masked):
+        """MOSS-Image layout boxes are places in the whole picture: a pass over a part of it gets the plain prompt."""
+        return without_layout(positive, functools.partial(_encode_prompt, clip))
+
     def detail(
         self,
         image,
@@ -2113,7 +2118,7 @@ class ForgeNeoSAM3Detailer:
         positive_value = (
             _encode_prompt(clip, str(inpaint_prompt))
             if needs_conditioning and str(inpaint_prompt).strip()
-            else positive
+            else self._pass_positive(positive, clip, bool(only_masked)) if needs_conditioning else positive
         )
         negative_value = (
             _encode_prompt(clip, str(negative_prompt))
@@ -2505,6 +2510,9 @@ class AIStudioInpaintDetailer(ForgeNeoSAM3Detailer):
             "batch_size": ("INT", {"default": 1, "min": 1, "max": 64}),
             "tell_empty_mask": ("BOOLEAN", {"default": False}),
         }}
+
+    def _pass_positive(self, positive, clip, only_masked):
+        return super()._pass_positive(positive, clip, only_masked) if only_masked else positive  # the whole picture is the canvas
 
     def detail(self, image, mask, *args, **kwargs):
         if not kwargs.get("only_masked", True) and kwargs.get("target_width") and kwargs.get("target_height"):

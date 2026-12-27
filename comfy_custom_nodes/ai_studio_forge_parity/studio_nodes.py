@@ -16,6 +16,7 @@ from .studio_adherence import LORA_SCHEDULE_KEY, lora_spans
 from .studio_lora_phases import flat_lengths, load_span, lora_steps, with_step_plan
 from .studio_lora_steps import STEPS_OPTION, plan_step_segments, segment_label, tag_steps
 from .studio_lora_tags import MIX_NORMS, collapse_duplicates, parse_lora_tags, resolve_lora_name
+from .studio_moss_layout import encode_layout, read_request
 from .studio_prompt_schedule import schedule_prompt
 from .studio_state import inpaint_by_detailer, normalize_state
 
@@ -506,7 +507,11 @@ class AIStudioPromptEncode:
                 "text": ("STRING", {"multiline": True, "default": "", "dynamicPrompts": False}),
                 "steps": ("INT", {"default": 32, "min": 1, "max": 10000}),
                 "forge_syntax": ("BOOLEAN", {"default": True}),
-            }
+            },
+            "optional": {
+                # The studio's 배치 박스 card (MOSS-Image only), written at queue time: studio_moss_layout.read_request
+                "layout": ("STRING", {"default": "", "hidden": True, "socketless": True, "dynamicPrompts": False}),
+            },
         }
 
     RETURN_TYPES = ("CONDITIONING",)
@@ -515,8 +520,14 @@ class AIStudioPromptEncode:
     DESCRIPTION = ("Encodes a prompt; with forge_syntax on, Forge's [a:b:step] / [a|b] prompt editing becomes timestep "
                    "ranges over the given steps (off = the same as CLIP Text Encode).")
 
-    def encode(self, clip, text, steps, forge_syntax=True):
-        return (scheduled_encode(lambda segment: _plain_encode(clip, segment), text, steps, forge_syntax),)
+    def encode(self, clip, text, steps, forge_syntax=True, layout=""):
+        request = read_request(layout)
+
+        def plain(segment):
+            return _plain_encode(clip, segment)
+
+        encode_one = (lambda segment: encode_layout(plain, segment, request)) if request else plain
+        return (scheduled_encode(encode_one, text, steps, forge_syntax),)
 
 
 def _ui_node(class_name: str, widget: str, description: str) -> type:

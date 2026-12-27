@@ -13,12 +13,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .studio_moss_layout import usable_boxes
 from .studio_post_schema import POST_SCHEMA
 from .studio_state import PROMPT_SWITCHES
 
 SWITCH_GROUP = "켜기 / 끄기"
 ID_PREFIX = "sw."
 NEGPIP = "negpip"
+MOSS_LAYOUT = "sw.moss_layout.on"
+MOSS_POSE = "sw.moss_pose.on"
 
 # Switches that no two columns would show, or that another axis has already.
 WITHOUT_AXIS = {
@@ -53,6 +56,7 @@ _FORGE_LABELS = {"noise": "노이즈", "prompt_syntax": "프롬프트 편집", "
 _MIX = (("lora_mix.on", True),)
 _REFERENCE = (("reference.on", True),)
 _CAMERA = (("camera.on", True),)
+_POSE = (("moss_pose.on", True),)
 
 
 def _post_switches(section: str, label: str) -> list[Switch]:
@@ -75,6 +79,10 @@ SWITCHES: tuple[Switch, ...] = (
     Switch("negative_on", "[프롬프트] 네거티브 칸", cost=_WORDS, bake=True),
     Switch(NEGPIP, "[NegPiP] 켜기", ("anima", "moss"), cost=_PATCH),
     Switch("moss_stream", "[MOSS] fp32 stream", ("moss",), cost=_PATCH),
+    Switch("moss_layout.on", "[MOSS] 배치 박스", ("moss",), cost=_WORDS),
+    Switch("moss_pose.on", "[MOSS] 포즈", ("moss",), cost=_LORAS),
+    Switch("moss_pose.hands", "[MOSS] 포즈: 손", ("moss",), _POSE, _WORDS),
+    Switch("moss_pose.face", "[MOSS] 포즈: 얼굴", ("moss",), _POSE, _WORDS),
     Switch("reference.on", "[레퍼런스] 켜기", cost=_PATCH, bake=True),
     Switch("reference.pair.count_tag", "[레퍼런스] 인원 태그 넣기", ("anima", "moss"), _REFERENCE, _WORDS, bake=True),
     Switch("reference.snapref.guidance_on", "[레퍼런스] SnapRef 가이던스", ("anima",), _REFERENCE, _PATCH),
@@ -117,6 +125,13 @@ def write(state: dict, axis_id: str, value: bool, family: str) -> None:
     set_path(state, "moss_negpip" if switch.field == NEGPIP and family == "moss" else switch.field, bool(value))
 
 
+def pose_refusal(state: dict) -> str:
+    """Why no column of a pose axis could have a pose on this panel."""
+    if not state["moss_pose"]["image"]:
+        return "포즈 카드에 그림이 없음"
+    return "레퍼런스와 같이 못 씀: 레퍼런스를 끄기" if state["reference"]["on"] else ""
+
+
 def refusal(axis_id: str, state: dict, family: str, axis_ids: list) -> str:
     """Why an axis would draw the same picture in every column on this panel ("" = it would not)."""
     switch = _BY_ID.get(axis_id)
@@ -127,6 +142,10 @@ def refusal(axis_id: str, state: dict, family: str, axis_ids: list) -> str:
     box = _BOX_OF.get(axis_id)
     if (box and not (state.get(box) or "").strip()) or (switch.field == "negative_on" and not (state.get("negative") or "").strip()):
         return "칸이 비어 있어서 켜도 꺼도 같음"
+    if switch.field.startswith("moss_pose."):
+        return pose_refusal(state) or ("뼈대 그림을 그대로 쓰는 중이라 켜도 꺼도 같음" if switch.id != MOSS_POSE and state["moss_pose"]["source"] == "skeleton" else "")
+    if switch.id == MOSS_LAYOUT and not usable_boxes(state["moss_layout"]["boxes"]):
+        return "배치 박스 카드에 설명을 적은 박스가 없음"
     if switch.field == "hires.on" and state["tab"] == "i2i":
         return "i2i 탭에는 Hires 가 없음"
     if switch.field == "routed.on":

@@ -4,10 +4,13 @@
 // Pure ES module without side effects (ComfyUI also loads every .js under web/ as an extension).
 import {
   CROSS_ATTN_MODES,
+  PICK_NOTICES,
   applyStateToPrompt,
+  generationSize,
   hasNegativeWeights,
   hasPromptWeights,
   inpaintByDetailer,
+  layoutBoxes,
   mayHaveWildcards,
   missingLoras,
   missingPicks,
@@ -24,6 +27,8 @@ import {
   withDefaults,
 } from "./studio_logic.js";
 import { emphasisPhrases, idleExtensions } from "./studio_ext.js";
+import { hasLoraTag } from "./moss_layout_plan.js";
+import { SKELETON_NODE, skeletonId, skeletonInputs } from "./moss_pose_plan.js";
 import { withExtraParams } from "./studio_pnginfo.js";
 
 const SAM3_EMPTY = "aistudio.sam3_empty"; // sam3_nodes.py
@@ -67,6 +72,9 @@ export const NOTICES = Object.freeze({
   loraBaseInpaint: "LoRA Base 먼저: 인페인트는 메인 샘플러를 안 써서 듣지 않음",
   crossAttnFamily: "LoRA 교차 어텐션 제외: Anima 에서만 들음",
   emphasis38: "단어 주목: 3.8B 에서는 듣지 않음",
+  layoutEmpty: "배치 박스: 설명(글자 박스는 글자)이 없는 박스는 빼고 생성",
+  layoutLora: "배치 박스: 박스 설명의 <lora:…> 는 듣지 않음. LoRA 카드나 프롬프트에 넣기",
+  poseInpaint: "포즈: 인페인트는 메인 샘플러를 안 써서 듣지 않음",
   emphasisEmpty: "단어 주목: 단어가 비어 있어 빼고 생성",
 });
 const TE_LOADER = "AIStudioTextEncoderLoader";
@@ -272,6 +280,11 @@ export class RunController {
     if (dropped.length) texts.push(`${NOTICES.refAdapterDrops}: ${dropped.join(", ")}`);
     const idle = idleExtensions(state, action, this.deps.extFiles?.());
     if (idle.length) texts.push(`${NOTICES.noExtFile}: ${idle.join(", ")}`);
+    if (!action && modelFamily(state.unet) === "moss" && state.moss_layout?.on) {
+      if (layoutBoxes(state).length < state.moss_layout.boxes.length) texts.push(NOTICES.layoutEmpty);
+      if (state.moss_layout.boxes.some(hasLoraTag)) texts.push(NOTICES.layoutLora);
+    }
+    if (!action && modelFamily(state.unet) === "moss" && state.moss_pose?.on && inpaintByDetailer(state)) texts.push(NOTICES.poseInpaint);
     texts.push(...adherenceWarnings(state, this.deps.families?.(), action));
     return texts;
   }
@@ -325,6 +338,17 @@ export class RunController {
           await this.queueSlot(job, slot, prompt, undefined, String(this.deps.roleIds().save));
         }
       });
+    });
+  }
+
+  /** 뼈대 보기: the pose card's skeleton node alone, no model. What it drew comes back as the "pose" event. */
+  previewPose() {
+    return this.claim(async () => {
+      const state = withDefaults(this.deps.getState());
+      if (!state.moss_pose.image) return this.notice(PICK_NOTICES.poseImage);
+      const id = skeletonId(this.deps.roleIds());
+      const output = { [id]: { class_type: SKELETON_NODE, inputs: skeletonInputs(state.moss_pose, generationSize(state)) } };
+      return this.run("pose", 1, (job) => this.queueSlot(job, 0, { output, workflow: {} }, undefined, id));
     });
   }
 
@@ -643,6 +667,7 @@ export class RunController {
       entry.startedAt = this.now();
       this.progressBase = null;
     } else if (name === "executed") {
+      if (detail.output?.aistudio_pose?.[0]) this.emit("pose", detail.output.aistudio_pose[0]); // the skeleton, for the 포즈 card
       if ([detail.node, detail.display_node].some((node) => String(node) === entry.outputId)) {
         entry.images.push(...(detail.output?.images || []).filter((image) => image?.filename).map(imageRef));
       }

@@ -119,6 +119,34 @@ class StudioLogicGoldenTests(unittest.TestCase):
         for steps, flex, count in self.golden["moss_spectrum_steps"]:
             self.assertEqual(len(planned_actual_steps(steps, SpectrumSettings(flex_window=flex))), count, (steps, flex))
 
+    def test_moss_layout_cases(self):
+        """1.34.0 MOSS layout boxes: the normalizer, the boxes a run sends and their text, as web/ai_studio/moss_layout_plan.js."""
+        from comfy_custom_nodes.ai_studio_forge_parity.studio_moss_layout import moss_layout_infotext
+        from comfy_custom_nodes.ai_studio_forge_parity.studio_state import effective_moss_layout
+
+        self.assertGreater(len(self.golden["moss_layout_normalize"]), 12)
+        for case in self.golden["moss_layout_normalize"]:
+            with self.subTest(moss_layout=case["moss_layout"]):
+                self.assertEqual(normalize_state({"moss_layout": case["moss_layout"]})["moss_layout"], case["expected"])
+        for case in self.golden["moss_layout_boxes"]:
+            with self.subTest(state=case["state"]):
+                boxes = effective_moss_layout(normalize_state(case["state"]))
+                self.assertEqual((boxes, moss_layout_infotext(boxes)), (case["boxes"], case["infotext"]))
+
+    def test_moss_pose_cases(self):
+        """1.35.0 MOSS pose: the normalizer, when a run follows it and its text, as web/ai_studio/moss_pose_plan.js."""
+        from comfy_custom_nodes.ai_studio_forge_parity.studio_moss_pose import moss_pose_infotext
+        from comfy_custom_nodes.ai_studio_forge_parity.studio_state import effective_moss_pose
+
+        self.assertGreater(len(self.golden["moss_pose_normalize"]), 12)
+        for case in self.golden["moss_pose_normalize"]:
+            with self.subTest(moss_pose=case["moss_pose"]):
+                self.assertEqual(normalize_state({"moss_pose": case["moss_pose"]})["moss_pose"], case["expected"])
+        for case in self.golden["moss_pose_runs"]:
+            with self.subTest(state=case["state"]):
+                pose = effective_moss_pose(normalize_state(case["state"]))
+                self.assertEqual((pose, moss_pose_infotext(pose)), (case["pose"], case["infotext"]))
+
     def test_fixed_axis_values(self):
         """The X/Y/Z axes whose values are a list of their own: xyz_view.js lists the same ones."""
         from comfy_custom_nodes.ai_studio_forge_parity.xyz_axes import AXES
