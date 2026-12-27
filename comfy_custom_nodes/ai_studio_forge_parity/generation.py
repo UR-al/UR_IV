@@ -35,6 +35,7 @@ from .guidance_common import DY_SUBSTEPS_OFF_KEY, set_transformer_option
 from .guidance_detail import PASS_BASE, PASS_HIRES, with_pass_tag
 from .studio_adherence_nodes import (STEPS_REFUSED, base_model_of, has_wrapper, phased_lora_sample, planned_split,
                                      split_lora_sample, split_refusal)
+from .studio_control_steps import LABEL as CONTROL_LABEL, REFUSED as CONTROL_REFUSED, control_phases, cut_step, on_both
 from .studio_lora_phases import lora_step_phases
 from .studio_moss_layout import carries_layout, layout_for_size
 from .studio_forge_noise import forge_image_seeds, forge_initial_noise, forge_step_noise_seed
@@ -318,13 +319,23 @@ def _common_sample(model, seed, steps, cfg, sampler_name, scheduler, positive, n
     else:
         noise = comfy.sample.prepare_noise(latent_image, int(seed), batch_inds)
     callback = latent_preview.prepare_callback(model, int(steps))
-    phases = lora_step_phases(model, steps, latent) if lora_split else None  # LoRA step ranges: [(MODEL, end step)]
+    controlled = control_phases(model, steps, latent, positive, negative) if lora_split else None  # a control LoRA's own steps
+    if controlled and len(controlled) == 1:
+        model, _end, positive, negative = controlled[0]  # on every step, or on none: one run of that MODEL
+        lora_split = False  # its own ranges are in it already
+    phases = lora_step_phases(model, steps, latent) if lora_split and not controlled else None  # LoRA step ranges: [(MODEL, end step)]
     if phases is not None and len(phases) == 1:
         model, phases = phases[0][0], None  # nothing to cut: one plain run of that MODEL
-    schedule, split = planned_split(model, steps, latent) if lora_split and not phases else (None, 0)
+    schedule, split = planned_split(model, steps, latent) if lora_split and not phases and not controlled else (None, 0)
     if split >= int(steps):
         model, split = base_model_of(model, schedule), 0  # every step without the LoRAs
-    if phases:
+    if controlled and len(controlled) > 1:
+        samples = phased_lora_sample(
+            [part[:2] for part in controlled], noise, int(steps), float(cfg), sampler_name, scheduler, positive, negative,
+            latent_image, float(denoise), callback=callback, disable_pbar=not comfy.utils.PROGRESS_BAR_ENABLED,
+            seed=sampler_seed, label=CONTROL_LABEL, refused=CONTROL_REFUSED, conds=[part[2:] for part in controlled],
+        )
+    elif phases:
         samples = phased_lora_sample(
             phases, noise, int(steps), float(cfg), sampler_name, scheduler, positive, negative, latent_image,
             float(denoise), callback=callback, disable_pbar=not comfy.utils.PROGRESS_BAR_ENABLED, seed=sampler_seed,
@@ -404,9 +415,10 @@ class ForgeNeoKSamplerCNS:
     CATEGORY = CATEGORY
 
     def sample(self, model, positive, negative, latent_image, seed, steps, cfg, sampler_name, scheduler, denoise=1.0, cns_enabled=False, cns_strength=1.0, cns_gamma_power=0.5, cns_gamma_scale=2.0, spectrum_enabled=False, spectrum_window_size=2.0, spectrum_flex_window=0.25, spectrum_warmup_steps=6, spectrum_tail_actual_steps=3, spectrum_blend_w=0.3, spectrum_cheby_degree=3, spectrum_ridge_lambda=0.1, spectrum_history_size=100, spectrum_one_sampler_only=False, spectrum_verbose=False, speed_enabled=False, speed_split_mode="single", speed_spd_scale=0.5, speed_spd_sigma=0.7, speed_adaptive_smc_alpha=0.0, forge_noise=False):
-        model = _with_cns(model, cns_enabled, cns_strength, cns_gamma_power, cns_gamma_scale)
-        # The base pass of the generation: HiFlow records here, S² draws with the 'base' tag (guidance_detail).
-        model = with_pass_tag(model, PASS_BASE)
+        # The base pass of the generation: HiFlow records here, S² draws with the 'base' tag (guidance_detail). ``on_both``: a
+        # control LoRA for the first steps only brings the MODEL of the steps after them along (studio_control_steps).
+        model = on_both(model, lambda one: with_pass_tag(
+            _with_cns(one, cns_enabled, cns_strength, cns_gamma_power, cns_gamma_scale), PASS_BASE))
         # Imported here: importing speed_nodes registers its names, and __init__ fixes that order (extra schedulers first).
         from .speed_nodes import SPEED_WRAPPER_KEY
 
@@ -415,6 +427,8 @@ class ForgeNeoKSamplerCNS:
             # SPEED and Spectrum segment the sampler themselves; the split and the LoRA step ranges cut it as well.
             if 0 < split < int(steps):
                 raise RuntimeError(split_refusal(_schedule).format(what="SPEED·Spectrum"))
+            if cut_step(model, steps, latent_image) not in (None, int(steps)):
+                raise RuntimeError(CONTROL_REFUSED.format(what="SPEED·Spectrum"))
             ranged = lora_step_phases(model, steps, latent_image, warn=False) or ()
             if len(ranged) > 1:
                 raise RuntimeError(STEPS_REFUSED.format(what="SPEED·Spectrum"))

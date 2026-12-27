@@ -74,7 +74,7 @@ export const NOTICES = Object.freeze({
   emphasis38: "단어 주목: 3.8B 에서는 듣지 않음",
   layoutEmpty: "배치 박스: 설명(글자 박스는 글자)이 없는 박스는 빼고 생성",
   layoutLora: "배치 박스: 박스 설명의 <lora:…> 는 듣지 않음. LoRA 카드나 프롬프트에 넣기",
-  poseInpaint: "포즈: 인페인트는 메인 샘플러를 안 써서 듣지 않음",
+  poseInpaint: "구도 제어: 인페인트는 메인 샘플러를 안 써서 듣지 않음",
   emphasisEmpty: "단어 주목: 단어가 비어 있어 빼고 생성",
 });
 const TE_LOADER = "AIStudioTextEncoderLoader";
@@ -341,7 +341,7 @@ export class RunController {
     });
   }
 
-  /** 뼈대 보기: the pose card's skeleton node alone, no model. What it drew comes back as the "pose" event. */
+  /** The control card's 미리 보기 (뼈대·깊이·윤곽선 보기): its picture node alone, no image model. What it drew comes back as the "pose" event. */
   previewPose() {
     return this.claim(async () => {
       const state = withDefaults(this.deps.getState());

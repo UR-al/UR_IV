@@ -5,12 +5,13 @@
 export const BOX_KINDS = Object.freeze(["character", "object", "text"]);
 export const GRID = 1000;
 export const MIN_SIDE = 20;
-export const MAX_BOXES = 20;
+export const MAX_BOXES = 50;
 export const MAX_COLORS = 5;
-export const MOSS_LAYOUT_DEFAULT = Object.freeze({ on: false, boxes: Object.freeze([]) });
+export const CANVASES = Object.freeze(["single", "multi_panel", "collage"]);
+export const MOSS_LAYOUT_DEFAULT = Object.freeze({ on: false, boxes: Object.freeze([]), meta: "", canvas: "", colors: Object.freeze([]) }); // the last three: the whole picture (1.36.0)
 export const LAYOUT_TEXT_KEY = "MOSS layout";
 const COLOR = /^#[0-9a-f]{6}$/;
-const LORA_TAG = /<lora:[^<>\n]*>/gi;
+export const LORA_TAG = /<lora:[^<>\n]*>/gi;
 const SNAP = 12; // how near an edge catches the picture's edges and middle
 const CATCHES = [0, GRID / 2, GRID];
 
@@ -26,18 +27,25 @@ function side(first, second) {
   return [end - MIN_SIDE, end];
 }
 
+const cleanColors = (value) => (Array.isArray(value) ? value : []).map((color) => text(color).toLowerCase()).filter((color) => COLOR.test(color)).slice(0, MAX_COLORS);
+
 function cleanBox(raw) {
   if (!isObject(raw) || !["x0", "y0", "x1", "y1"].every((key) => Number.isFinite(raw[key]))) return null;
   const [x0, x1] = side(inGrid(raw.x0), inGrid(raw.x1));
   const [y0, y1] = side(inGrid(raw.y0), inGrid(raw.y1));
-  const colors = (Array.isArray(raw.colors) ? raw.colors : []).map((color) => text(color).toLowerCase()).filter((color) => COLOR.test(color));
-  return { kind: BOX_KINDS.includes(raw.kind) ? raw.kind : "object", x0, y0, x1, y1, desc: text(raw.desc), text: text(raw.text), colors: colors.slice(0, MAX_COLORS) };
+  return { kind: BOX_KINDS.includes(raw.kind) ? raw.kind : "object", x0, y0, x1, y1, desc: text(raw.desc), text: text(raw.text), colors: cleanColors(raw.colors) };
 }
 
 export function normalizeMossLayout(value) {
   const raw = isObject(value) ? value : {};
   const boxes = (Array.isArray(raw.boxes) ? raw.boxes : []).map(cleanBox).filter(Boolean);
-  return { on: raw.on === true, boxes: boxes.slice(0, MAX_BOXES) };
+  return { on: raw.on === true, boxes: boxes.slice(0, MAX_BOXES), meta: text(raw.meta), canvas: CANVASES.includes(raw.canvas) ? raw.canvas : "", colors: cleanColors(raw.colors) };
+}
+
+/** What a layout says about the whole picture; {} for nothing. */
+export function layoutScene({ meta = "", canvas = "", colors = [] } = {}) {
+  const scene = { meta: meta.replace(/^[ ,\t\r\n]+|[ ,\t\r\n]+$/g, ""), canvas, colors };
+  return Object.fromEntries(Object.entries(scene).filter(([, value]) => value.length));
 }
 
 /** Does a run send this box? One that says nothing is left out (a text box needs its letters). */
@@ -49,31 +57,34 @@ export const hasLoraTag = (box) => box.desc.search(LORA_TAG) >= 0;
 export const effectiveBoxes = (layout, family) => (family === "moss" && layout.on ? layout.boxes.filter(usableBox) : []);
 
 /** AIStudioPromptEncode's `layout`; "" = the plain prompt. `size`: the generation size. */
-export const layoutRequest = (boxes, { width, height }) => (boxes.length ? JSON.stringify({ width, height, boxes }) : "");
+export const layoutRequest = (boxes, { width, height }, layout) => (boxes.length ? JSON.stringify({ width, height, boxes, ...layoutScene(layout) }) : "");
 
 const ROW = ["kind", "x0", "y0", "x1", "y1", "desc", "text", "colors"];
 
-/** The infotext's value: one row a box, empty ends left out; "" without boxes. */
-export function mossLayoutText(boxes) {
+/** The infotext's value: one row a box, empty ends left out, in an object with what `layout` says of the whole picture; "" without boxes. */
+export function mossLayoutText(boxes, layout) {
   const rows = boxes.map((box) => {
     const values = ROW.map((key) => box[key]);
     while (values[values.length - 1].length === 0) values.pop();
     return values;
   });
-  return rows.length ? JSON.stringify(rows) : "";
+  const scene = layoutScene(layout);
+  return rows.length ? JSON.stringify(Object.keys(scene).length ? { ...scene, boxes: rows } : rows) : "";
 }
 
 /** The card of an image read from its text (`params`: its keys); off without the key. */
 export function readMossLayout(params) {
-  let rows = [];
+  let told = [];
   try {
-    rows = JSON.parse(params[LAYOUT_TEXT_KEY] || "[]");
+    told = JSON.parse(params[LAYOUT_TEXT_KEY] || "[]");
   } catch {
     // not ours, or cut: the image counts as one without boxes
   }
+  const [scene, rows] = isObject(told) ? [told, told.boxes] : [{}, told];
   const raw = (Array.isArray(rows) ? rows : []).filter(Array.isArray).map((values) => Object.fromEntries(ROW.map((key, index) => [key, values[index]])));
-  const boxes = normalizeMossLayout({ boxes: raw }).boxes.filter(usableBox);
-  return { on: boxes.length > 0, boxes };
+  const layout = normalizeMossLayout({ ...scene, boxes: raw });
+  const boxes = layout.boxes.filter(usableBox);
+  return { ...layout, on: boxes.length > 0, boxes };
 }
 
 // ---------------------------------------------------------------------------------------------------- the geometry

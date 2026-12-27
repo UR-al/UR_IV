@@ -20,6 +20,7 @@ from typing import Literal, Optional
 
 from .studio_adherence import CROSS_ATTN_MODES
 from .studio_lora_tags import MIX_NORMS
+from .studio_moss_pose import CONTROL_KINDS
 from .studio_moss_slg import SKIP_AXIS_VALUES, SLG_MODE_LABELS
 from .studio_state import EXT_SCHEMA
 from .xyz_switches import SWITCH_GROUP, SWITCHES
@@ -49,6 +50,7 @@ _MIX_ON = (("lora_mix.on", True),)
 _MIX_STEPS_ON = _MIX_ON + (("lora_mix.steps_on", True),)
 _SKIP_ON = (("moss_layer_skip", True),)
 _SLG_ON = _SKIP_ON + (("moss_slg.mode", "standard"),)
+_CONTROL_ON = (("moss_pose.on", True),)
 _SKIP_COST = 0.2  # a model patch to redo, no file to load
 
 
@@ -104,8 +106,10 @@ AXES: tuple[AxisSpec, ...] = (
     # pack 1.33.0: MOSS Spectrum, off against on and how far it goes (studio_moss_spectrum)
     _axis("moss_spectrum", "[MOSS] Spectrum 켜기", "bool", "moss_spectrum.on", _SKIP_COST),
     _axis("moss_spectrum_flex", "[MOSS] Spectrum 강도", "float", "moss_spectrum.flex", _SKIP_COST, switches=(("moss_spectrum.on", True),)),
-    # pack 1.35.0: how strictly MOSS follows the pose card's skeleton (studio_moss_pose)
-    _axis("moss_pose_strength", "[MOSS] 포즈 세기", "float", "moss_pose.strength", 0.5, switches=(("moss_pose.on", True),)),
+    # pack 1.35.0: how strictly MOSS follows the control picture (studio_moss_pose); 1.36.0: which kind, and for how many steps
+    _axis("moss_pose_strength", "[MOSS] 구도 세기", "float", "moss_pose.strength", 0.5, switches=_CONTROL_ON),
+    _axis("moss_pose_kind", "[MOSS] 구도 종류", "choice", "moss_pose.kind", 0.5, values=CONTROL_KINDS.values(), switches=_CONTROL_ON),
+    _axis("moss_pose_end", "[MOSS] 구도 거는 구간 %", "int", "moss_pose.end", 0.1, switches=_CONTROL_ON),
 )
 
 SWITCH_AXES = tuple(AxisSpec(switch.id, switch.label, "bool", switch.field, switch.cost, "label_value", group=SWITCH_GROUP)

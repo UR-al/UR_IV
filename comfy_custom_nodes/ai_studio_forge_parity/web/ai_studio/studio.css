@@ -319,6 +319,11 @@ textarea.ais-negative { min-height: 34px; overflow: hidden; }
 .ais-lay-place { flex: 1; color: #a8a8a8; font-size: 11px; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .ais-lay-warn { color: #f0b37a; }
 .ais-lay-hint { font-size: 10.5px; color: #8a8a8a; }
+.ais-lay-scene select { flex: 0 1 auto; width: auto; }
+.ais-lay-meta { flex: 1 1 180px; min-width: 0; }
+.ais-lay-json { display: flex; flex-direction: column; gap: 6px; }
+.ais-lay-json-text { width: 100%; box-sizing: border-box; min-height: 120px; resize: vertical; font: 11px/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ais-lay-json-said { overflow-wrap: anywhere; }
 /* the 포즈 card (pack 1.35.0): the picture and its skeleton, the settings beside them */
 .ais-ext-body.ais-pose-body { flex-direction: row; flex-wrap: wrap; gap: 10px; align-items: flex-start; }
 .ais-pose-body.ais-pose-idle .ais-pose-pictures { opacity: 0.6; }

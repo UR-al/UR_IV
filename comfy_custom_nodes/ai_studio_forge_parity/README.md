@@ -97,8 +97,10 @@ inspector recognises them.
   ComfyUI-MOSS-Toolkit, SnapRef, SnapRef Moss, ComfyUI-Anima-Ref-Adapter and comfyui-krea2edit packs; bypassed unless the
   panel uses them. `AIStudioAnimaReference` is MOSS-Image's reference too, see "1.32.0 changes".
   `AIStudioMossStream` also carries MOSS-Image's layer skip, which needs no other pack; see "1.20.0 changes")
-- `AIStudioPoseSkeleton` (a picture in the input folder -> its DWPose skeleton at the generation's size) and `AIStudioMossPose`
-  (both prompts with that skeleton, for MOSS-Image with the pose control LoRA; pack 1.35.0+, see "1.35.0 changes")
+- `AIStudioPoseSkeleton` (a picture in the input folder -> its DWPose skeleton, its depth or its outlines at the generation's size),
+  `AIStudioMossPose` (both prompts with that control picture, for MOSS-Image with the control LoRA of its kind) and
+  `AIStudioControlSteps` (the control LoRA and its prompts for the first steps only, then the MODEL and the prompts without them);
+  pack 1.35.0+, see "1.35.0 changes" and "1.36.0 changes"
 - `AIStudioMossReferenceStream` (MODEL -> MODEL, pack 1.32.0+: right after a SnapRef Moss node, so its read works beside the
   fp32 stream and torch.compile (1.32.1); the app's MOSS workspace graph (`core/comfy_workflows/families/moss.py`) puts it there)
 - `AIStudioLoraControl`, `AIStudioCFGSchedule`, `AIStudioWordEmphasis` (Anima studio, 1.17.0: LoRA Base 먼저 / 교차 어텐션 제외,
@@ -114,6 +116,33 @@ When the app generates from an ANIMA custom workflow it keeps
 model chain as they are (they already handle the 28/40/52-block layouts) and
 remaps only a core `LoraLoader` to `ForgeNeoAnimaLoraLoader`. Other LoRA nodes
 (including core `LoraLoaderModelOnly`) are rejected before queueing.
+
+## 1.36.0 changes
+
+- **포즈 카드가 구도 제어 카드가 됐다** (MOSS-Image 전용, 기본 끔). 종류를 고른다.
+  - **포즈**: 관절, 손, 얼굴 방향만 따라간다(1.35.0 과 같다). **깊이**: 입체감과 앞뒤를 따라간다. 원근이 센 구도나 겹친 두 사람에 맞다.
+    **윤곽선**: 선을 그대로 따라간다. 같은 그림을 다른 그림체로 바꿀 때 맞다. 깊이와 윤곽선은 체형과 옷 모양까지 따라온다.
+  - 필요한 LoRA(팩에 들어 있지 않다, 이름으로 찾는다): `moss_image_sft_depth_control_lora.safetensors`
+    ([깊이](https://huggingface.co/thedeoxen/MOSS-Image-depth-control-lora)), `moss_image_sft_canny_control_lora.safetensors`
+    ([윤곽선](https://huggingface.co/thedeoxen/MOSS-Image-canny-control-lora)). 사진에서 뽑는 노드는 comfyui_controlnet_aux 의 것이다. 깊이는
+    [Depth Anything V2 Large](https://huggingface.co/depth-anything/Depth-Anything-V2-Large)(약 1.3GB, CC BY-NC 4.0 비상업용)를 쓴다. 윤곽선은 모델이 필요 없다.
+  - 이미 뽑아 둔 깊이 그림(가까울수록 흰 흑백)이나 윤곽선 그림(검은 바탕에 흰 선)도 그대로 쓸 수 있다. 종류에 안 맞는 그림이면 생성을 멈추고 알린다.
+  - 전체 보이게에서 남는 자리: 포즈와 윤곽선은 검게 비우고, 깊이는 가장자리 값을 이어서 채운다(검정은 "아주 먼 벽" 이 된다).
+  - 윤곽선은 문턱값 두 개로 선의 양을 정한다. 생성 크기에서 바로 뽑으므로 선이 흐려지지 않는다.
+- **거는 구간**: 구도 LoRA 와 구도 그림을 앞쪽 몇 % 의 스텝에만 건다(5~100, 기본 100 = 끝까지). 그 뒤 스텝은 LoRA 도 그림도 없이 프롬프트로
+  그린다. 노이즈와 스케줄은 하나로 이어진다. 원본과 너무 같게 나오거나 깊이에서 그림이 어두울 때 줄여 본다. 구간 경계에서 모델 가중치를 한 번 더 합친다.
+  - LoRA 스텝 구간, Base 먼저와 같이 된다. 중간에서 자를 수 없는 샘플러(Restart 등)는 멈추고 알린다. 마스크가 있는 latent 는 나누지 않고 끝까지 건다.
+  - Spectrum 은 구간이 바뀔 때 새로 시작하므로 덜 빨라진다.
+- X/Y/Z 축: `[MOSS] 구도 종류`, `[MOSS] 구도 거는 구간 %` 가 새로 생겼다. 1.35.0 의 `포즈` 축들은 `구도 제어`, `구도 세기`, `구도 포즈: 손`, `구도 포즈: 얼굴` 로
+  이름만 바뀌었다. 저장 정보는 그대로 `MOSS pose` 다.
+- **배치 박스 카드의 JSON** ("JSON 열기"). 카드가 보내는 MOSS 레이아웃 JSON 을 보여 준다. 한 줄로 복사하거나 `.json` 으로 저장한다(저장은 크기가
+  적힌 공식 초안 형식).
+  - 다른 빌더, 노드, 챗봇이 만든 JSON 을 붙여 넣거나 파일로 열어 "카드에 넣기" 를 누르면 박스가 된다. 모델용 형식(`abs_centralized`, `yxyx`)과 초안
+    형식(`abs`, `xyxy`)을 둘 다 읽고, `layout_json` 으로 감싼 작업 파일과 앞뒤에 다른 말이 붙은 답도 읽는다. 프롬프트와 크기는 고른 때만 바꾼다.
+    "넣기 전으로" 로 되돌린다.
+  - 카드에 자리가 없는 것(모르는 항목, 색 이름, 그림 밖의 박스)은 무엇을 뺐는지 알린다. 박스의 `tags` 는 설명 뒤에 붙인다.
+  - 그림 전체 줄: 구성(`summary.canvas`: 한 장면, 여러 칸, 콜라주), 매체·장르(`summary.meta`), 전체 색(`summary.palette`). 비우면 보내지 않고, 전과 같은
+    JSON 이 나간다. 박스는 50개까지로 늘었다.
 
 ## 1.35.0 changes
 

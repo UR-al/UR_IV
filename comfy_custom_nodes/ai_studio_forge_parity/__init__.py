@@ -78,7 +78,7 @@ from .studio_nodes import (
     NODE_CLASS_MAPPINGS as _STUDIO_NODES,
     NODE_DISPLAY_NAME_MAPPINGS as _STUDIO_DISPLAY_NAMES,
 )
-# MOSS-Image pose control (pack 1.35.0): the skeleton and the prompts with it. Registers nothing at import.
+# MOSS-Image pose, depth and outline control (pack 1.35.0, 1.36.0): the control picture, the prompts with it, its steps. Registers nothing at import.
 from .studio_pose_nodes import (
     NODE_CLASS_MAPPINGS as _STUDIO_POSE_NODES,
     NODE_DISPLAY_NAME_MAPPINGS as _STUDIO_POSE_DISPLAY_NAMES,
@@ -87,7 +87,7 @@ from .studio_routes import register_routes as _register_studio_routes
 from .lora_routes import register_lora_handlers as _register_lora_handlers
 
 
-__version__ = "1.35.0"
+__version__ = "1.36.0"
 
 # ComfyUI's unload-all-models (/free, OOM recovery, --disable-smart-memory)
 # also releases the SAM3 bundle this pack keeps between runs. No-op outside

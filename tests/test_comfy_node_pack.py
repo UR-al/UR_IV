@@ -111,8 +111,9 @@ CUSTOM_WORKFLOW_NODES = frozenset({
     "AIStudioMossStream",         # studio: MOSS fp32 stream (ComfyUI-MOSS-Toolkit)
     "AIStudioAnimaReference",     # studio: Anima reference (SnapRef / Anima Ref Adapter), 1.32.0: MOSS's (SnapRef Moss)
     "AIStudioMossReferenceStream",  # 1.32.0: SnapRef Moss beside the fp32 stream (the app's MOSS workspace graph)
-    "AIStudioPoseSkeleton",       # 1.35.0: a picture's pose as a skeleton (DWPose of comfyui_controlnet_aux)
-    "AIStudioMossPose",           # 1.35.0: MOSS-Image prompts with the skeleton (ComfyUI's TextEncodeMOSSImageEdit)
+    "AIStudioPoseSkeleton",       # 1.35.0: a picture's pose, 1.36.0: depth or outlines (comfyui_controlnet_aux)
+    "AIStudioMossPose",           # 1.35.0: MOSS-Image prompts with the control picture (ComfyUI's TextEncodeMOSSImageEdit)
+    "AIStudioControlSteps",       # 1.36.0: a control LoRA and its prompts for the first steps only
     "AIStudioKrea2Reference",     # studio: Krea2 reference (comfyui-krea2edit)
     "AIStudioSwitch",             # Anima studio: lazy a/b switch between the 2.9B/base and 3.8B paths
     "AIStudioLoraControl",        # 1.17.0: LoRA Base 먼저 / 교차 어텐션 제외
@@ -132,7 +133,8 @@ def _source(root: Path, body: str = "VALUE = 1\n") -> Path:
 MODEL_NODES_1_11 = ("AIStudioTextEncoderLoader", "AIStudioMossStream", "AIStudioAnimaReference", "AIStudioKrea2Reference")
 NODES_AFTER_1_10 = ("AIStudioRelight", "AIStudioExifView", "AIStudioAttention", "AIStudioInpaintDetailer",
                     "AIStudioLoraControl", "AIStudioCFGSchedule", "AIStudioWordEmphasis", "AIStudioRoutedLora",
-                    "AIStudioMossReferenceStream", "AIStudioPoseSkeleton", "AIStudioMossPose")
+                    "AIStudioMossReferenceStream", "AIStudioPoseSkeleton", "AIStudioMossPose",
+                    "AIStudioControlSteps")
 
 
 class TestBundledComfyNodePack(unittest.TestCase):
@@ -202,7 +204,7 @@ class TestBundledComfyNodePack(unittest.TestCase):
 
     def test_expected_snapshot_matches_every_exported_bundled_node(self):
         self.assertFalse(COMPILER_BUILT_NODES & CUSTOM_WORKFLOW_NODES)
-        self.assertEqual(len(EXPECTED_BUNDLED_NODES), 66)
+        self.assertEqual(len(EXPECTED_BUNDLED_NODES), 67)
         self.assertEqual(EXPECTED_BUNDLED_NODES, frozenset(NODE_CLASS_MAPPINGS))
 
     def test_compiler_node_split_matches_app_sources(self):
@@ -251,7 +253,7 @@ class TestBundledComfyNodePack(unittest.TestCase):
         self.assertEqual(PACK_VERSION, bundled_pack.__version__)
 
     def test_adherence_release_is_1_17_0(self):
-        self.assertEqual(bundled_pack.__version__, "1.35.0")
+        self.assertEqual(bundled_pack.__version__, "1.36.0")
         root = Path(__file__).resolve().parent.parent
         source = (root / "core" / "comfy_node_pack.py").read_text(encoding="utf-8")
         self.assertIn("# 1.17.0: the studio's prompt adherence controls", source)
@@ -277,7 +279,7 @@ class TestBundledComfyNodePack(unittest.TestCase):
 
     def test_routed_card_release_is_1_28_0(self):
         """1.28.0 = the studio's Routed LoRA card, routed files keeping their trigger, no DoRA magnitude floor."""
-        self.assertEqual(PACK_VERSION, "1.35.0")
+        self.assertEqual(PACK_VERSION, "1.36.0")
         root = Path(__file__).resolve().parent.parent
         source = (root / "core" / "comfy_node_pack.py").read_text(encoding="utf-8")
         self.assertIn("# 1.28.0: the studio's Routed LoRA card (studio_routed.py / routed_plan.js / routed_view.js)", source)

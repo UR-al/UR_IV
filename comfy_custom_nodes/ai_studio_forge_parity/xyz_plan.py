@@ -48,6 +48,7 @@ from .studio_camera import without_camera
 from .studio_routed import without_routed
 from .studio_choices import unet_family
 from .studio_moss_layout import usable_boxes
+from .studio_moss_pose import write_kind_column
 from .studio_moss_slg import slg_mode, write_skip_column
 from .studio_state import (ATTENTION_MODES, EXT_SCHEMA, NEGATIVE_SWITCH, effective_mix_block, effective_mix_group,
                            effective_mix_steps, effective_mix_weight, effective_moss_layout, effective_negative, effective_prompt,
@@ -62,7 +63,8 @@ SEED_RANGE = 4294967294  # random seeds are drawn from [0, SEED_RANGE)
 MAX_GRID_MP = 100
 MIXED_FAMILIES = "모델 계열이 다르면 한 격자에 섞을 수 없음 (2.9B·base / 3.8B / MOSS / Krea2)"
 SCRIPT_NAME = "X/Y/Z plot"
-_MOSS_AXIS_IDS = frozenset({"moss_skip", "moss_skip_mode", "moss_slg_scale", "moss_spectrum", "moss_spectrum_flex", "moss_pose_strength"})
+_CONTROL_AXIS_IDS = ("moss_pose_strength", "moss_pose_kind", "moss_pose_end")
+_MOSS_AXIS_IDS = frozenset({"moss_skip", "moss_skip_mode", "moss_slg_scale", "moss_spectrum", "moss_spectrum_flex", *_CONTROL_AXIS_IDS})
 
 
 @dataclass
@@ -206,8 +208,10 @@ def _check_moss(base: dict, axes: list[_Axis], families: dict) -> None:
     for axis in axes:
         if axis.spec.id in _MOSS_AXIS_IDS and family != "moss":
             raise _PlanError(f"{axis.spec.label}: 이 모델 계열에서는 못 씀 (MOSS 전용)")
-        if axis.spec.id == "moss_pose_strength" and (reason := xyz_switches.pose_refusal(base)):
+        if axis.spec.id in _CONTROL_AXIS_IDS and (reason := xyz_switches.pose_refusal(base)):
             raise _PlanError(f"{axis.spec.label}: {reason}")
+        if axis.spec.id == "moss_pose_kind" and base["moss_pose"]["source"] == "skeleton":
+            raise _PlanError(f"{axis.spec.label}: 넣은 그림이 이미 한 종류의 구도 그림임. 카드에서 '사진·그림' 을 고르고 원본 그림을 넣기")
 
 
 def _check_switches(raw: dict, axes: list[_Axis], families: dict) -> None:
@@ -398,6 +402,8 @@ def _apply(state: dict, axis: _Axis, value, search, elsewhere: bool = False) -> 
         state["forge_like"]["attention"] = False  # the same
     elif spec.id == "moss_skip":
         write_skip_column(state, value)
+    elif spec.id == "moss_pose_kind":
+        write_kind_column(state, value)
     elif spec.id == "moss_skip_mode":
         state["moss_slg"]["mode"] = slg_mode(value)
     else:

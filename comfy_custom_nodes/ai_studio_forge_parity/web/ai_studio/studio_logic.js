@@ -10,7 +10,7 @@ import { CAMERA_DEFAULT, cameraLora, normalizeCamera, withCamera } from "./camer
 import { LORA_MIX_DEFAULT, effectiveMixBlock, effectiveMixGroup, effectiveMixSteps, effectiveMixWeight, loraMixDoraInputs, loraMixNodeInputs, normalizeLoraMix } from "./lora_mix_plan.js";
 import { MOSS_BACKGROUNDS, MOSS_REFERENCE_DEFAULT, MOSS_REFERENCE_MODES, linkReferenceMasks, mossReferencePlan } from "./moss_reference_plan.js";
 import { LAYOUT_TEXT_KEY, MOSS_LAYOUT_DEFAULT, effectiveBoxes, layoutRequest, normalizeMossLayout, readMossLayout } from "./moss_layout_plan.js";
-import { MOSS_POSE_DEFAULT, POSE_TEXT_KEY, linkPose, normalizeMossPose, poseLora, readMossPose } from "./moss_pose_plan.js";
+import { MOSS_POSE_DEFAULT, POSE_TEXT_KEY, linkPose, missingControlLora, normalizeMossPose, poseLora, readMossPose } from "./moss_pose_plan.js";
 import { MOSS_SLG_DEFAULT, mossSlgInputs, normalizeMossSlg } from "./moss_slg_plan.js";
 import { MOSS_SPECTRUM_DEFAULT, mossSpectrumInputs, normalizeMossSpectrum } from "./moss_spectrum_plan.js";
 import { ROUTED_DEFAULT, cardRunsFor, normalizeRouted, packedTriggers, routedLoraTag, routedPlan, runOf, withPackedTriggers, withoutCardRunTags } from "./routed_plan.js";
@@ -108,7 +108,7 @@ export const DEFAULT_STATE = deepFreeze({
   moss_slg: MOSS_SLG_DEFAULT, // which blocks, and standard SLG in its place (moss_slg_plan.js); the switch above is both's
   moss_spectrum: MOSS_SPECTRUM_DEFAULT, // MOSS-Image only (pack 1.33.0): forecasts steps, changes the picture's details
   moss_layout: MOSS_LAYOUT_DEFAULT, // MOSS-Image only (pack 1.34.0): the 배치 박스 card (moss_layout_plan.js)
-  moss_pose: MOSS_POSE_DEFAULT, // MOSS-Image only (pack 1.35.0): the 포즈 card (moss_pose_plan.js)
+  moss_pose: MOSS_POSE_DEFAULT, // MOSS-Image only (pack 1.35.0): the 구도 제어 card (moss_pose_plan.js)
   family_memory: {}, // family -> the model picks and sampling numbers it had when the checkpoint left it
   dora_mode: DORA_MODES[0],
   forge_like: { master: false, noise: true, prompt_syntax: true, dora: true, attention: true },
@@ -467,9 +467,8 @@ export const PICK_NOTICES = Object.freeze({
   faceModel: "얼굴 모델 고르기",
   controlnet: "ControlNet 모델 고르기",
   referenceImage: "레퍼런스 이미지 고르기",
-  poseImage: "포즈 카드에 그림을 넣거나 포즈를 끄기",
-  poseLora: "포즈 LoRA 가 목록에 없음: moss_image_sft_pose_control_lora.safetensors 를 LoRA 폴더에 넣거나 포즈를 끄기",
-  poseReference: "포즈와 레퍼런스는 같이 못 씀: 하나를 끄기",
+  poseImage: "구도 제어 카드에 그림을 넣거나 구도 제어를 끄기",
+  poseReference: "구도 제어와 레퍼런스는 같이 못 씀: 하나를 끄기",
   referenceFile: "레퍼런스 파일 고르기",
   referenceStyleFile: "그림체 레퍼런스에는 SnapRef V3 또는 v2s 파일이 필요합니다.",
   referenceMixDuo: "2인 Mix에는 SnapRef V3 파일이 필요합니다.",
@@ -501,7 +500,7 @@ function missingPose(s, loras) {
   if (!s.moss_pose.on || modelFamily(s.unet) !== "moss" || inpaintByDetailer(s)) return "";
   if (!s.moss_pose.image) return PICK_NOTICES.poseImage;
   if (s.reference.on) return PICK_NOTICES.poseReference;
-  return poseLora(s.moss_pose, loras) ? "" : PICK_NOTICES.poseLora;
+  return poseLora(s.moss_pose, loras) ? "" : `${missingControlLora(s.moss_pose)}. 아니면 구도 제어를 끄기`;
 }
 
 /** What a MOSS reference run lacks, else "". No file pick is needed: the node takes the newest adapter, or says there is none. */
@@ -827,7 +826,7 @@ function mainInputs(s, options) {
     negpip: { enabled: negpipOn(s) },
     dora: { enabled: true, mode: effectiveDoraMode(s), ...loraMixDoraInputs(s.lora_mix) },
     attention: { mode: effectiveAttention(s) },
-    pos_encode: { ...encode, layout: layoutRequest(layoutBoxes(s), generation) || undefined }, // the node's own default is no layout
+    pos_encode: { ...encode, layout: layoutRequest(layoutBoxes(s), generation, s.moss_layout) || undefined }, // the node's own default is no layout
     neg_encode: encode,
     reference_image: { image: choice(pictures[0]) },
     reference_image_2: { image: choice(pictures[1]) },

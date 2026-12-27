@@ -16,6 +16,7 @@ installFakeDom();
 const golden = JSON.parse(readFileSync(new URL("./fixtures/studio_logic_golden.json", import.meta.url), "utf-8"));
 const MOSS = "moss_image_base_bf16.safetensors";
 const box = (over = {}) => ({ kind: "character", x0: 100, y0: 0, x1: 500, y1: 1000, desc: "a man", text: "", colors: [], ...over });
+const NO_SCENE = { meta: "", canvas: "", colors: [] };
 const sides = ({ x0, y0, x1, y1 }) => [x0, y0, x1, y1];
 
 test("the boxes are cleaned, chosen and written as the planner does (golden)", () => {
@@ -27,7 +28,7 @@ test("the boxes are cleaned, chosen and written as the planner does (golden)", (
     const s = withDefaults(state);
     const used = effectiveBoxes(s.moss_layout, s.unet.startsWith("moss") ? "moss" : "anima");
     assert.deepEqual(used, boxes);
-    assert.equal(mossLayoutText(used), infotext["MOSS layout"] ?? "");
+    assert.equal(mossLayoutText(used, s.moss_layout), infotext["MOSS layout"] ?? "");
   }
 });
 
@@ -36,6 +37,8 @@ test("the prompt node gets the boxes with the size of the picture, and nothing w
   const on = { width: 832, height: 1210, moss_layout: { on: true, boxes: [box(), box({ desc: "" })] } };
   assert.deepEqual(JSON.parse(inputs(on)[3].inputs.layout), { width: 832, height: 1216, boxes: [box()] }); // the latent's own 16 grid
   assert.equal("layout" in inputs(on)[4].inputs, false);
+  const scene = { ...on, moss_layout: { ...on.moss_layout, meta: " poster, ", canvas: "single" } };
+  assert.deepEqual(JSON.parse(inputs(scene)[3].inputs.layout), { width: 832, height: 1216, boxes: [box()], meta: "poster", canvas: "single" });
   assert.equal(JSON.parse(inputs({ ...on, tab: "i2i", i2i: { width: 1024, height: 512 } })[3].inputs.layout).width, 1024);
   for (const off of [{}, { moss_layout: { on: false, boxes: [box()] } }, { ...on, unet: "anima.safetensors" }]) assert.equal(inputs(off)[3].inputs.layout, "");
   assert.equal(layoutRequest([], { width: 1, height: 1 }), "");
@@ -44,11 +47,13 @@ test("the prompt node gets the boxes with the size of the picture, and nothing w
 test("an image's text brings its boxes back for the same seed; an image without them is run without", () => {
   const boxes = [box({ desc: 'red, "tall": man' }), box({ kind: "text", desc: "", text: "A\nB", colors: ["#112233"] })];
   const text = `two men\nSteps: 30, Seed: 5, Size: 832x1216, MOSS layout: ${JSON.stringify(mossLayoutText(boxes))}, Version: x`;
-  assert.deepEqual(recordFromParameters(text).moss_layout, { on: true, boxes });
-  const panel = { unet: MOSS, moss_layout: { on: true, boxes: [box({ desc: "other" })] } };
-  assert.deepEqual(postRunState(recordFromParameters(text), panel, null).moss_layout, { on: true, boxes });
+  assert.deepEqual(recordFromParameters(text).moss_layout, { on: true, boxes, ...NO_SCENE });
+  const panel = { unet: MOSS, moss_layout: { on: true, boxes: [box({ desc: "other" })], meta: "other" } };
+  assert.deepEqual(postRunState(recordFromParameters(text), panel, null).moss_layout, { on: true, boxes, ...NO_SCENE });
   assert.equal(postRunState(recordFromParameters("two men\nSteps: 30, Seed: 5"), panel, null).moss_layout.on, false);
-  assert.deepEqual(readMossLayout({ "MOSS layout": "[broken" }), { on: false, boxes: [] });
+  assert.deepEqual(readMossLayout({ "MOSS layout": "[broken" }), { on: false, boxes: [], ...NO_SCENE });
+  const scene = { meta: "poster, flat", canvas: "collage", colors: ["#abcdef"] };
+  assert.deepEqual(readMossLayout({ "MOSS layout": mossLayoutText(boxes, scene) }), { on: true, boxes, ...scene });
 });
 
 test("the words of a box count as prompt words", () => {

@@ -80,9 +80,9 @@ SWITCHES: tuple[Switch, ...] = (
     Switch(NEGPIP, "[NegPiP] 켜기", ("anima", "moss"), cost=_PATCH),
     Switch("moss_stream", "[MOSS] fp32 stream", ("moss",), cost=_PATCH),
     Switch("moss_layout.on", "[MOSS] 배치 박스", ("moss",), cost=_WORDS),
-    Switch("moss_pose.on", "[MOSS] 포즈", ("moss",), cost=_LORAS),
-    Switch("moss_pose.hands", "[MOSS] 포즈: 손", ("moss",), _POSE, _WORDS),
-    Switch("moss_pose.face", "[MOSS] 포즈: 얼굴", ("moss",), _POSE, _WORDS),
+    Switch("moss_pose.on", "[MOSS] 구도 제어", ("moss",), cost=_LORAS),
+    Switch("moss_pose.hands", "[MOSS] 구도 포즈: 손", ("moss",), _POSE, _WORDS),
+    Switch("moss_pose.face", "[MOSS] 구도 포즈: 얼굴", ("moss",), _POSE, _WORDS),
     Switch("reference.on", "[레퍼런스] 켜기", cost=_PATCH, bake=True),
     Switch("reference.pair.count_tag", "[레퍼런스] 인원 태그 넣기", ("anima", "moss"), _REFERENCE, _WORDS, bake=True),
     Switch("reference.snapref.guidance_on", "[레퍼런스] SnapRef 가이던스", ("anima",), _REFERENCE, _PATCH),
@@ -126,9 +126,9 @@ def write(state: dict, axis_id: str, value: bool, family: str) -> None:
 
 
 def pose_refusal(state: dict) -> str:
-    """Why no column of a pose axis could have a pose on this panel."""
+    """Why no column of a control axis could have a control picture on this panel."""
     if not state["moss_pose"]["image"]:
-        return "포즈 카드에 그림이 없음"
+        return "구도 제어 카드에 그림이 없음"
     return "레퍼런스와 같이 못 씀: 레퍼런스를 끄기" if state["reference"]["on"] else ""
 
 
@@ -143,7 +143,11 @@ def refusal(axis_id: str, state: dict, family: str, axis_ids: list) -> str:
     if (box and not (state.get(box) or "").strip()) or (switch.field == "negative_on" and not (state.get("negative") or "").strip()):
         return "칸이 비어 있어서 켜도 꺼도 같음"
     if switch.field.startswith("moss_pose."):
-        return pose_refusal(state) or ("뼈대 그림을 그대로 쓰는 중이라 켜도 꺼도 같음" if switch.id != MOSS_POSE and state["moss_pose"]["source"] == "skeleton" else "")
+        if (reason := pose_refusal(state)) or switch.id == MOSS_POSE:
+            return reason
+        if state["moss_pose"]["kind"] != "pose":
+            return "구도 제어의 종류가 포즈일 때만 다름"
+        return "뼈대 그림을 그대로 쓰는 중이라 켜도 꺼도 같음" if state["moss_pose"]["source"] == "skeleton" else ""
     if switch.id == MOSS_LAYOUT and not usable_boxes(state["moss_layout"]["boxes"]):
         return "배치 박스 카드에 설명을 적은 박스가 없음"
     if switch.field == "hires.on" and state["tab"] == "i2i":

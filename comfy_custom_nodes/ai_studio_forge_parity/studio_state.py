@@ -113,7 +113,7 @@ DEFAULT_STATE: dict = {
     # Which blocks, and the guide's other variant, standard SLG (pack 1.31.0, studio_moss_slg.py); the switch above is both's
     "moss_slg": {**MOSS_SLG_DEFAULT, "layers": list(MOSS_SLG_DEFAULT["layers"])},
     "moss_spectrum": dict(MOSS_SPECTRUM_DEFAULT),  # pack 1.33.0, MOSS only: forecasts steps, changes the picture's details
-    "moss_layout": {**MOSS_LAYOUT_DEFAULT, "boxes": []},  # pack 1.34.0, MOSS only: the 배치 박스 card (studio_moss_layout.py)
+    "moss_layout": {**MOSS_LAYOUT_DEFAULT, "boxes": [], "colors": []},  # pack 1.34.0, MOSS only: the 배치 박스 card (studio_moss_layout.py)
     "moss_pose": dict(MOSS_POSE_DEFAULT),  # pack 1.35.0, MOSS only: the 포즈 card (studio_moss_pose.py)
     "family_memory": {},  # family -> the model picks and sampling numbers it had when the checkpoint left it
     "dora_mode": DORA_MODES[0],

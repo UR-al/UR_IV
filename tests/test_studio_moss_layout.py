@@ -14,6 +14,7 @@ from comfy_custom_nodes.ai_studio_forge_parity.studio_infotext_read import parse
 from comfy_custom_nodes.ai_studio_forge_parity.xyz_plan import plan_xyz
 
 MOSS = "moss_image_base_bf16.safetensors"
+NO_SCENE = {"meta": "", "canvas": "", "colors": []}
 
 
 def box(kind="character", area=(100, 0, 500, 1000), desc="a man", **more):
@@ -25,8 +26,8 @@ def state(boxes=None, on=True, **more):
     return ss.normalize_state({"unet": MOSS, "prompt": "two men", "moss_layout": {"on": on, "boxes": [box()] if boxes is None else boxes}, **more})
 
 
-def request(boxes, width=1024, height=1024):
-    return json.dumps({"width": width, "height": height, "boxes": boxes})
+def request(boxes, width=1024, height=1024, **scene):
+    return json.dumps({"width": width, "height": height, "boxes": boxes, **scene})
 
 
 def encode(text):
@@ -36,7 +37,7 @@ def encode(text):
 
 class SettingsTests(unittest.TestCase):
     def test_the_card_starts_off_and_empty(self):
-        self.assertEqual(ss.normalize_state({})["moss_layout"], {"on": False, "boxes": []})
+        self.assertEqual(ss.normalize_state({})["moss_layout"], {"on": False, "boxes": [], **NO_SCENE})
 
     def test_a_box_is_cleaned(self):
         raw = {"on": True, "junk": 1, "boxes": [
@@ -45,8 +46,11 @@ class SettingsTests(unittest.TestCase):
             {"kind": "text", "x0": 995, "y0": 500, "x1": 996, "y1": 501, "text": "HI"}]}
         self.assertEqual(ml.normalize_moss_layout(raw), {"on": True, "boxes": [
             box("object", (100, 0, 900, 1000), "", colors=["#aabbcc"]),
-            box("text", (980, 500, 1000, 520), "", text="HI")]})
-        many = ml.normalize_moss_layout({"boxes": [box(colors=["#000000"] * 9)] * 50})["boxes"]
+            box("text", (980, 500, 1000, 520), "", text="HI")], **NO_SCENE})
+        got = ml.normalize_moss_layout({"meta": " poster, flyer ", "canvas": "collage", "colors": ["#ABCDEF", "red"]})
+        self.assertEqual({key: got[key] for key in NO_SCENE}, {"meta": " poster, flyer ", "canvas": "collage", "colors": ["#abcdef"]})
+        self.assertEqual(ml.normalize_moss_layout({"meta": 3, "canvas": "Single", "colors": "red"}), {"on": False, "boxes": [], **NO_SCENE})
+        many = ml.normalize_moss_layout({"boxes": [box(colors=["#000000"] * 9)] * 70})["boxes"]
         self.assertEqual((len(many), len(many[0]["colors"])), (ml.MAX_BOXES, ml.MAX_COLORS))
 
     def test_a_box_that_says_nothing_stays_out(self):
@@ -74,6 +78,13 @@ class PromptTests(unittest.TestCase):
         self.assertEqual(list(json.loads(text)["items"][0]), ["label", "caption", "text", "palette", "bbox"])
         self.assertNotIn('": ', text)  # one compact line, as the official compiler writes it
         self.assertNotIn("\n", text)
+
+    def test_what_the_whole_picture_is_goes_into_the_summary(self):
+        scene = {"meta": "poster, (big:1.2),, flat art ", "canvas": "multi_panel", "colors": ["#112233"]}
+        text = ml.layout_prompt("two men", [box()], 1024, 1024, scene)
+        self.assertEqual(list(json.loads(text)["summary"].items()), [("meta", ["poster", "(big:1.2)", "flat art"]), ("canvas", "multi_panel"),
+                                                                     ("caption", "two men"), ("palette", ["#112233"])])
+        self.assertEqual(ml.layout_prompt("two men", [box()], 1024, 1024, {"meta": " , ", "canvas": "", "colors": []}), ml.layout_prompt("two men", [box()], 1024, 1024))
 
     def test_the_whole_canvas_and_an_uneven_size(self):
         items = json.loads(ml.layout_prompt("", [box(area=(0, 0, 1000, 1000)), box(area=(0, 500, 333, 1000))], 832, 1216))["items"]
@@ -116,6 +127,10 @@ class EncodeTests(unittest.TestCase):
         self.assertEqual(node.encode("clip", "two men", 30, False, ""), (encode("two men"),))
         with self.assertRaises(ValueError):
             node.encode("clip", "two men", 30, False, "{broken")
+        scene = {"meta": "poster", "canvas": "single", "colors": []}
+        (cond,) = node.encode("clip", "two men", 30, False, request([box()], **scene))
+        self.assertEqual(cond[0][0], ml.layout_prompt("two men", [box()], 1024, 1024, scene))
+        self.assertEqual(ml.layout_for_size(cond, encode, 1536, 1536)[0][0], ml.layout_prompt("two men", [box()], 1536, 1536, scene))
 
     def test_the_new_input_is_last_optional_and_out_of_sight(self):
         spec = nodes.AIStudioPromptEncode.INPUT_TYPES()
@@ -183,7 +198,11 @@ class AroundTheRunTests(unittest.TestCase):
         text = build_infotext(state(boxes), seed=7)
         self.assertIn("MOSS layout: ", text)
         self.assertEqual(text.count("\n"), 1)  # the prompt's line and the settings' one
-        self.assertEqual(parse_infotext(text)["settings"]["moss_layout"], {"on": True, "boxes": boxes[:2]})
+        self.assertEqual(parse_infotext(text)["settings"]["moss_layout"], {"on": True, "boxes": boxes[:2], **NO_SCENE})
+        scene = {"meta": 'poster, "A"', "canvas": "collage", "colors": ["#112233"]}
+        given = state(boxes)
+        given["moss_layout"].update(scene)
+        self.assertEqual(parse_infotext(build_infotext(given, seed=7))["settings"]["moss_layout"], {"on": True, "boxes": boxes[:2], **scene})
         self.assertTrue(text.startswith("two men\n"))  # the prompt itself stays readable
         for other in (state(on=False), state([]), state(unet="anima.safetensors")):
             self.assertNotIn("MOSS layout", build_infotext(other, seed=7))

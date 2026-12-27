@@ -278,9 +278,10 @@ def split_sampler_functions(function, split: int, total: int):
 
 def phased_lora_sample(phases, noise, steps, cfg, sampler_name, scheduler, positive, negative, latent_image, denoise,
                        *, callback=None, disable_pbar=False, seed=None, label: str = STEPS_FEATURE,
-                       refused: str = STEPS_REFUSED):
+                       refused: str = STEPS_REFUSED, conds=None):
     """One sampling run cut into ``phases`` (``[(MODEL, end step)]``, the last one ending at ``steps``): a ComfyUI
-    sampling run per phase, each with its MODEL (see the module docstring)."""
+    sampling run per phase, each with its MODEL (see the module docstring). ``conds``: a (positive, negative) per phase
+    in place of ``positive`` and ``negative`` (``studio_control_steps``)."""
     from .speed_nodes import UNSUPPORTED_SAMPLERS
 
     samplers = importlib.import_module("comfy.samplers")
@@ -303,7 +304,8 @@ def phased_lora_sample(phases, noise, steps, cfg, sampler_name, scheduler, posit
     inpaint = dict(getattr(inner, "inpaint_options", None) or {})
     LOGGER.info("%s %s: steps %s", LOG_PREFIX, label, phase_lines(phases))
     samples = None
-    for index, ((model, _end), run) in enumerate(zip(phases, runs)):
+    conds = conds or [(positive, negative)] * len(phases)
+    for index, ((model, _end), run, (positive, negative)) in enumerate(zip(phases, runs, conds)):
         samples = sample.sample_custom(model, noise if index == 0 else torch.zeros_like(noise), cfg,
                                        samplers.KSAMPLER(run, options, inpaint), sigmas, positive, negative,
                                        latent_image, callback=callback, disable_pbar=disable_pbar, seed=seed)

@@ -277,7 +277,7 @@ def build_infotext(state: dict, *, seed: int, extra: dict[str, str] | None = Non
         params.update(moss_slg_infotext(normalize_moss_slg(state.get("moss_slg"))))
     if effective_moss_spectrum(state):
         params.update(moss_spectrum_infotext(state["moss_spectrum"]))
-    params.update(moss_layout_infotext(effective_moss_layout(state)))
+    params.update(moss_layout_infotext(effective_moss_layout(state), state.get("moss_layout")))
     params.update(moss_pose_infotext(effective_moss_pose(state)))
     params.update(_adherence_params(state))
     if camera_runs(state.get("camera"), state.get("unet") or ""):

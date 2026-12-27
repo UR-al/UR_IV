@@ -121,7 +121,8 @@ class StudioLogicGoldenTests(unittest.TestCase):
 
     def test_moss_layout_cases(self):
         """1.34.0 MOSS layout boxes: the normalizer, the boxes a run sends and their text, as web/ai_studio/moss_layout_plan.js."""
-        from comfy_custom_nodes.ai_studio_forge_parity.studio_moss_layout import moss_layout_infotext
+        from comfy_custom_nodes.ai_studio_forge_parity.studio_moss_layout import (
+            layout_prompt, layout_scene, moss_layout_infotext, normalize_moss_layout, usable_boxes)
         from comfy_custom_nodes.ai_studio_forge_parity.studio_state import effective_moss_layout
 
         self.assertGreater(len(self.golden["moss_layout_normalize"]), 12)
@@ -131,7 +132,13 @@ class StudioLogicGoldenTests(unittest.TestCase):
         for case in self.golden["moss_layout_boxes"]:
             with self.subTest(state=case["state"]):
                 boxes = effective_moss_layout(normalize_state(case["state"]))
-                self.assertEqual((boxes, moss_layout_infotext(boxes)), (case["boxes"], case["infotext"]))
+                layout = normalize_state(case["state"])["moss_layout"]
+                self.assertEqual((boxes, moss_layout_infotext(boxes, layout)), (case["boxes"], case["infotext"]))
+        for case in self.golden["moss_layout_json"]:  # the JSON the card shows is the one a run sends
+            with self.subTest(moss_layout_json=case["caption"]):
+                layout = normalize_moss_layout(case["layout"])
+                text = layout_prompt(case["caption"], usable_boxes(layout["boxes"]), case["width"], case["height"], layout_scene(layout))
+                self.assertEqual(json.dumps(json.loads(text)), json.dumps(case["json"]))  # the order of the keys as well
 
     def test_moss_pose_cases(self):
         """1.35.0 MOSS pose: the normalizer, when a run follows it and its text, as web/ai_studio/moss_pose_plan.js."""

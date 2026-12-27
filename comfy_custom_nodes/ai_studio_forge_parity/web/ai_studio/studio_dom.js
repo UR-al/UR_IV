@@ -145,7 +145,7 @@ export function select(items, value, onChange, props = {}) {
 }
 
 /** A number box; `onChange` gets a finite number (an empty or bad entry is ignored). `live`: on every key, not only when it is left. */
-export function numberBox(value, onChange, { min, max, step = "any", width, title, live = false, disabled = false } = {}) {
+export function numberBox(value, onChange, { min, max, step = "any", width, title, label, live = false, disabled = false } = {}) {
   const write = (event) => {
     const number = Number(event.target.value);
     if (event.target.value !== "" && Number.isFinite(number)) onChange(number);
@@ -158,6 +158,7 @@ export function numberBox(value, onChange, { min, max, step = "any", width, titl
     max,
     step,
     title,
+    "aria-label": label,
     disabled: disabled || undefined,
     style: width ? `width:${width}px` : undefined,
     onChange: write,

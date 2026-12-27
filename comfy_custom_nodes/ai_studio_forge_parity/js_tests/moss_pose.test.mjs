@@ -1,4 +1,4 @@
-// node:test for the studio's MOSS-Image pose card (pack 1.35.0): moss_pose_plan.js, the 포즈 card, the run.
+// node:test for the studio's MOSS-Image control card (pack 1.35.0, depth and outlines 1.36.0): moss_pose_plan.js, the 구도 제어 card, the run.
 // Run: cd frontend && npm run test:pack
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -16,9 +16,11 @@ installFakeDom();
 const golden = JSON.parse(readFileSync(new URL("./fixtures/studio_logic_golden.json", import.meta.url), "utf-8"));
 const MOSS = "moss_image_sft_bf16.safetensors";
 const LORA = "MOSS\\Control\\moss_image_sft_pose_control_lora.safetensors";
-const LORAS = ["a.safetensors", "MOSS\\moss_pose_man.safetensors", LORA];
+const DEPTH = "MOSS\\Control\\moss_image_sft_depth_control_lora.safetensors";
+const CANNY = "MOSS\\Control\\moss_image_sft_canny_control_lora.safetensors";
+const LORAS = ["a.safetensors", "MOSS\\moss_pose_man.safetensors", CANNY, DEPTH, LORA];
 const PICKS = { unet: MOSS, te: "te", vae: "vae" };
-const pose = (over = {}) => ({ on: true, image: "p.png", ...over });
+const pose = (over = {}) => normalizeMossPose({ on: true, image: "p.png", ...over });
 const state = (over = {}, more = {}) => withDefaults({ ...PICKS, seed: 5, moss_pose: pose(over), ...more });
 const IDS = Object.fromEntries(ROLES.map((role, index) => [role, String(index + 1)]));
 
@@ -55,13 +57,29 @@ test("a run draws the skeleton, loads the LoRA and gives both to the main sample
   const [skeletonId, skeleton] = of("AIStudioPoseSkeleton");
   const [loraId, lora] = of("LoraLoaderModelOnly");
   const [promptsId, prompts] = of("AIStudioMossPose");
-  assert.deepEqual(skeleton.inputs, { image: "p.png", source: "photo", hands: true, face: false, fit: "contain", width: 832, height: 1216 }); // the latent's own 16 grid
+  assert.deepEqual(skeleton.inputs, { image: "p.png", kind: "pose", source: "photo", hands: true, face: false, low: 100, high: 200, fit: "contain", width: 832, height: 1216 }); // the latent's own 16 grid
   assert.deepEqual(lora.inputs, { model: [IDS.ext_emphasis, 0], lora_name: LORA, strength_model: 0.8 });
   assert.deepEqual(prompts.inputs, { clip: [IDS.negpip, 1], vae: [IDS.vae, 0], skeleton: [skeletonId, 0], text: [IDS.lora_stack, 2], negative_text: [IDS.lora_stack, 3], steps: 24, forge_syntax: false, layout: "" });
   const { model, positive, negative } = out[IDS.sampler].inputs;
   assert.deepEqual([model, positive, negative], [[loraId, 0], [promptsId, 0], [promptsId, 1]]);
   for (const role of ["hires", "sam3_detailer"]) assert.deepEqual(out[IDS[role]].inputs.model, [IDS.ext_emphasis, 0], role); // no pose there
   assert.ok(added.every(([id]) => Object.values(IDS).includes(id))); // nodes the graph has and this run does not use: ComfyUI marks them as it works
+});
+
+test("a control for the first steps goes over to the model and the prompts without it", () => {
+  const s = state({ kind: "depth", end: 40 }, { width: 832, height: 1216 });
+  const before = graph(s);
+  const out = applyStateToPrompt(before, IDS, s, { loras: LORAS });
+  const find = (type) => Object.entries(out).find(([id, node]) => !before[id] && node.class_type === type);
+  const [loraId, lora] = find("LoraLoaderModelOnly");
+  const [stepsId, steps] = find("AIStudioControlSteps");
+  const [promptsId] = find("AIStudioMossPose");
+  assert.equal(lora.inputs.lora_name, DEPTH);
+  assert.equal(find("AIStudioPoseSkeleton")[1].inputs.kind, "depth");
+  assert.deepEqual(steps.inputs, { model: [loraId, 0], after_model: [IDS.ext_emphasis, 0], after_positive: [IDS.family_switch_pos, 0], after_negative: [IDS.family_switch_neg, 0], end_percent: 40 });
+  const { model, positive, negative } = out[IDS.sampler].inputs;
+  assert.deepEqual([model, positive, negative], [[stepsId, 0], [promptsId, 0], [promptsId, 1]]);
+  assert.equal(new Set(Object.keys(out)).size, Object.keys(before).length + 4);
 });
 
 test("layout boxes go with the pose", () => {
@@ -93,6 +111,7 @@ test("the pose LoRA is found by its name, and a picked one wins", () => {
   assert.equal(poseLora(pose(), LORAS), LORA);
   assert.equal(poseLora(pose({ file: "a.safetensors" }), LORAS), "a.safetensors");
   assert.equal(poseLora(pose({ file: "old\\moss_image_sft_pose_control_lora.safetensors" }), LORAS), LORA); // moved to another folder
+  assert.deepEqual([poseLora(pose({ kind: "depth" }), LORAS), poseLora(pose({ kind: "canny" }), LORAS), poseLora(pose({ kind: "canny" }), [LORA])], [DEPTH, CANNY, ""]);
   assert.deepEqual([poseLora(pose({ file: "gone.safetensors" }), LORAS), poseLora(pose(), ["a.safetensors"]), poseLora(pose(), undefined)], ["", "", ""]);
 });
 
@@ -100,7 +119,8 @@ test("a run that lacks something does not start, and says what", () => {
   const why = (s, loras = LORAS) => missingPicks(s, null, { loras });
   assert.equal(why(state()), "");
   assert.equal(why(state({ image: "" })), PICK_NOTICES.poseImage);
-  assert.equal(why(state(), ["a.safetensors"]), PICK_NOTICES.poseLora);
+  assert.match(why(state(), ["a.safetensors"]), /moss_image_sft_pose_control_lora/);
+  assert.match(why(state({ kind: "canny" }), [LORA]), /moss_image_sft_canny_control_lora/);
   assert.equal(why(state({}, { reference: { on: true, image: "r.png" } })), PICK_NOTICES.poseReference);
   assert.equal(why(state({ image: "" }, { tab: "i2i", i2i_mode: "inpaint" })), ""); // the pose is not used there
   assert.equal(why(state({ image: "", on: false })), "");
@@ -197,7 +217,7 @@ test("the card takes the gallery's picture and asks for the skeleton", async () 
 
 test("the card shows the skeleton while it is the one a run would use", () => {
   const ui = card();
-  const drawn = { filename: "s.png", type: "temp", subfolder: "", image: "p.png", source: "photo", fit: "contain", hands: true, face: true, width: 832, height: 1216 };
+  const drawn = { filename: "s.png", type: "temp", subfolder: "", image: "p.png", kind: "pose", low: 100, high: 200, source: "photo", fit: "contain", hands: true, face: true, width: 832, height: 1216 };
   ui.s.width = 832;
   ui.s.height = 1216;
   ui.memory.mossPoseSkeleton = drawn;
@@ -205,13 +225,46 @@ test("the card shows the skeleton while it is the one a run would use", () => {
   const sources = () => ui.root.byTag("img").map((img) => img.getAttribute("src"));
   assert.deepEqual(sources(), ["/view/p.png", "/temp/s.png"]);
   assert.ok(sameSkeleton(drawn, ui.s.moss_pose, { width: 832, height: 1216 }));
+  ui.s.moss_pose.low = 50; // canny's: the skeleton is the same
+  assert.ok(sameSkeleton(drawn, ui.s.moss_pose, { width: 832, height: 1216 }));
   ui.s.moss_pose.face = false;
   ui.draw();
   assert.deepEqual(sources(), ["/view/p.png"]);
+  ui.s.moss_pose.kind = "canny";
+  const size = { width: 832, height: 1216 };
+  assert.deepEqual([sameSkeleton({ ...drawn, kind: "canny" }, ui.s.moss_pose, size), sameSkeleton({ ...drawn, kind: "canny", low: 50 }, ui.s.moss_pose, size)], [false, true]);
+});
+
+test("the card's kinds: each has its own settings, picture and LoRA", () => {
+  const ui = card({ file: "a.safetensors" });
+  ui.button("깊이").fire("click");
+  assert.deepEqual([ui.s.moss_pose.kind, ui.s.moss_pose.file, ui.s.moss_pose.image], ["depth", "", "p.png"]); // the photo stays, the LoRA was the pose's
+  ui.draw();
+  assert.ok(ui.button("깊이 보기") && ui.button("깊이 그림") && !ui.button("손"));
+  ui.button("윤곽선").fire("click");
+  ui.draw();
+  const low = ui.root.byTag("input").find((input) => input.getAttribute("aria-label") === "윤곽선 낮은 문턱");
+  low.value = "60";
+  low.fire("change");
+  assert.equal(ui.s.moss_pose.low, 60);
+  ui.button("윤곽선 그림").fire("click");
+  ui.draw();
+  assert.ok(!ui.root.byTag("input").some((input) => input.getAttribute("aria-label") === "윤곽선 낮은 문턱")); // a ready picture is used as it is
+  ui.button("포즈").fire("click");
+  assert.deepEqual([ui.s.moss_pose.kind, ui.s.moss_pose.image], ["pose", ""]); // an outline picture is no skeleton
+});
+
+test("the card sets for how many of the steps the control is on", () => {
+  const ui = card();
+  const end = ui.root.byTag("input").find((input) => input.getAttribute("aria-label") === "거는 구간 %");
+  end.value = "3";
+  end.fire("change");
+  assert.equal(ui.s.moss_pose.end, 5);
+  assert.match(card({ kind: "depth", end: 40 }).text(), /구도 · 깊이 · 세기 1 · 앞 40%/);
 });
 
 test("the card says what stands in the way", () => {
-  assert.match(card({}, {}, { loras: ["a.safetensors"] }).text(), /포즈 LoRA 가 목록에 없음/);
+  assert.match(card({}, {}, { loras: ["a.safetensors"] }).text(), /LoRA 가 목록에 없음: moss_image_sft_pose_control_lora/);
   assert.match(card({}, { reference: { on: true } }).text(), /레퍼런스/);
   assert.match(card({}, { unet: "moss_image_base_bf16.safetensors" }).text(), /SFT/);
   assert.doesNotMatch(card().text(), /SFT 가 아님/);

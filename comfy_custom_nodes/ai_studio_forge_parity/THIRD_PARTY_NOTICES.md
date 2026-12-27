@@ -513,14 +513,19 @@ MOSS-Image weight, text encoder or VAE is included. This notice does not replace
 (Experimental)") and in `skills/moss-image-prompt-enhancer` of [OpenMOSS/MOSS-Image](https://github.com/OpenMOSS/MOSS-Image)
 (Apache License, Version 2.0; `LICENSES/moss-image-Apache-2.0.txt`): the field names, the item labels, and the box as pixels from
 the canvas centre with the near edges rounded down and the far edges up. The code is the pack's own. ComfyUI core has nodes for the
-same format (`MOSSImageLayoutPrompt`, GPL-3.0); nothing of them is used or copied.
+same format (`MOSSImageLayoutPrompt`, GPL-3.0); nothing of them is used or copied. The card's JSON part (pack 1.36.0,
+`web/ai_studio/moss_layout_json.js`) writes and reads the same format and the editable draft of the skill's `references/layout.md`, and
+reads the task file of [mossimage-json-builder](https://github.com/SHNrml-spec/mossimage-json-builder) (MIT); no code of either is used.
 
-## MOSS-Image pose control (pack 1.35.0)
+## MOSS-Image pose, depth and outline control (pack 1.35.0, 1.36.0)
 
-The 포즈 card uses, when the user has installed them: the LoRA
-[thedeoxen/MOSS-Image-pose-control-lora](https://huggingface.co/thedeoxen/MOSS-Image-pose-control-lora) (Apache License, Version 2.0),
-the node `DWPreprocessor` of [comfyui_controlnet_aux](https://github.com/Fannovel16/comfyui_controlnet_aux) (Apache License, Version
-2.0) with the DWPose weights that node downloads, and ComfyUI core's `TextEncodeMOSSImageEdit` and `LoraLoaderModelOnly` (GPL-3.0).
+The 구도 제어 card uses, when the user has installed them: the LoRAs
+[thedeoxen/MOSS-Image-pose-control-lora](https://huggingface.co/thedeoxen/MOSS-Image-pose-control-lora),
+[MOSS-Image-depth-control-lora](https://huggingface.co/thedeoxen/MOSS-Image-depth-control-lora) and
+[MOSS-Image-canny-control-lora](https://huggingface.co/thedeoxen/MOSS-Image-canny-control-lora) (Apache License, Version 2.0),
+the nodes `DWPreprocessor`, `DepthAnythingV2Preprocessor` and `CannyEdgePreprocessor` of
+[comfyui_controlnet_aux](https://github.com/Fannovel16/comfyui_controlnet_aux) (Apache License, Version 2.0) with the weights those nodes
+download (DWPose; Depth Anything V2 Large, CC BY-NC 4.0: not for commercial use), and ComfyUI core's `TextEncodeMOSSImageEdit` and `LoraLoaderModelOnly` (GPL-3.0).
 They are called by their node names. The pack includes none of their code or weights.
 
 ## DoRA inference mode (pack 1.9.0)

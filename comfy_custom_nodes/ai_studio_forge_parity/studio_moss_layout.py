@@ -3,7 +3,8 @@
 MOSS-Image reads a prompt that is a JSON object as well: the scene's caption and a list of items, each with its own caption
 and box (OpenMOSS's USERGUIDE.md, "Layout Prompts (Experimental)"). No extra model, LoRA or node pack takes part. The card
 keeps the boxes as parts of a 1000 x 1000 grid, back to front, so they follow the picture's size; ``AIStudioPromptEncode``
-gets them with that size (its ``layout`` input) and encodes ``layout_prompt`` in place of the plain text.
+gets them with that size (its ``layout`` input) and encodes ``layout_prompt`` in place of the plain text. What the whole picture is (medium and genre, one scene or panels, its colours) goes into the JSON's summary; the
+card shows, copies and reads the JSON itself (``web/ai_studio/moss_layout_json.js``).
 
 The boxes are pixels from the canvas centre, so a prompt is right for one size only. The conditioning therefore carries what
 it was made of (``CARRIED``): Hires has it encoded again at its own size, and a SAM3 pass, which sees a crop, gets the plain
@@ -18,9 +19,10 @@ import re
 BOX_KINDS = ("character", "object", "text")  # the item labels MOSS knows
 GRID = 1000
 MIN_SIDE = 20
-MAX_BOXES = 20
+MAX_BOXES = 50
 MAX_COLORS = 5
-MOSS_LAYOUT_DEFAULT = {"on": False, "boxes": []}
+CANVASES = ("single", "multi_panel", "collage")
+MOSS_LAYOUT_DEFAULT = {"on": False, "boxes": [], "meta": "", "canvas": "", "colors": []}  # the last three: the whole picture (1.36.0)
 LAYOUT_TEXT_KEY = "MOSS layout"  # the infotext: the boxes of a run with them
 CARRIED = "ai_studio_moss_layout"  # a conditioning entry's own key
 _RANGE_KEYS = ("start_percent", "end_percent")  # Forge prompt editing: what an entry keeps when it is encoded again
@@ -46,6 +48,11 @@ def _side(first: int, second: int) -> tuple[int, int]:
     return high - MIN_SIDE, high
 
 
+def _colors(raw: dict) -> list[str]:
+    colors = raw.get("colors") if isinstance(raw.get("colors"), list) else []
+    return [color.lower() for color in colors if isinstance(color, str) and _COLOR.fullmatch(color.lower())][:MAX_COLORS]
+
+
 def _box(raw):
     if not isinstance(raw, dict):
         return None
@@ -53,16 +60,22 @@ def _box(raw):
     if None in corners:
         return None
     (x0, x1), (y0, y1) = _side(corners[0], corners[2]), _side(corners[1], corners[3])
-    colors = raw.get("colors") if isinstance(raw.get("colors"), list) else []
-    colors = [color.lower() for color in colors if isinstance(color, str) and _COLOR.fullmatch(color.lower())]
     return {"kind": raw.get("kind") if raw.get("kind") in BOX_KINDS else "object", "x0": x0, "y0": y0, "x1": x1, "y1": y1,
-            **{key: raw[key] if isinstance(raw.get(key), str) else "" for key in ("desc", "text")}, "colors": colors[:MAX_COLORS]}
+            **{key: raw[key] if isinstance(raw.get(key), str) else "" for key in ("desc", "text")}, "colors": _colors(raw)}
 
 
 def normalize_moss_layout(raw) -> dict:
     raw = raw if isinstance(raw, dict) else {}
     boxes = raw.get("boxes") if isinstance(raw.get("boxes"), list) else []
-    return {"on": raw.get("on") is True, "boxes": [box for box in map(_box, boxes) if box][:MAX_BOXES]}
+    return {"on": raw.get("on") is True, "boxes": [box for box in map(_box, boxes) if box][:MAX_BOXES],
+            "meta": raw["meta"] if isinstance(raw.get("meta"), str) else "", "canvas": raw.get("canvas") if raw.get("canvas") in CANVASES else "",
+            "colors": _colors(raw)}
+
+
+def layout_scene(layout: dict) -> dict:
+    """What a layout says about the whole picture; {} for nothing."""
+    scene = {"meta": layout["meta"].strip(" ,\t\r\n"), "canvas": layout["canvas"], "colors": layout["colors"]}
+    return {key: value for key, value in scene.items() if value}
 
 
 def _described(box: dict) -> str:
@@ -100,8 +113,21 @@ def _worded(text: str) -> str:
     return _literal(text) if depth else _held(text)
 
 
-def layout_prompt(caption: str, boxes: list, width: int, height: int) -> str:
-    """The model-facing JSON, one compact line. ComfyUI's tokenizer reads ``\\(`` as a parenthesis before anything else, so
+def _summary(caption: str, scene: dict) -> dict:
+    """In the order of the guide's example."""
+    out: dict = {}
+    if tags := [_worded(tag.strip()) for tag in scene.get("meta", "").split(",") if tag.strip()]:
+        out["meta"] = tags
+    if scene.get("canvas"):
+        out["canvas"] = scene["canvas"]
+    out["caption"] = _worded(caption.strip())
+    if scene.get("colors"):
+        out["palette"] = scene["colors"]
+    return out
+
+
+def layout_prompt(caption: str, boxes: list, width: int, height: int, scene: dict | None = None) -> str:
+    """The model-facing JSON, one compact line. ``scene``: ``layout_scene``. ComfyUI's tokenizer reads ``\\(`` as a parenthesis before anything else, so
     those are put back after the JSON is written (its own escape would leave a stray backslash)."""
     items = []
     for box in boxes:
@@ -112,14 +138,14 @@ def layout_prompt(caption: str, boxes: list, width: int, height: int) -> str:
             item["palette"] = box["colors"]
         (x0, x1), (y0, y1) = _pixels(box["x0"], box["x1"], width), _pixels(box["y0"], box["y1"], height)
         items.append({**item, "bbox": [y0, x0, y1, x1]})
-    layout = {"summary": {"caption": _worded(caption.strip())}, "items": items, "bbox_coord_space": "abs_centralized", "bbox_format": "yxyx"}
+    layout = {"summary": _summary(caption, scene or {}), "items": items, "bbox_coord_space": "abs_centralized", "bbox_format": "yxyx"}
     return json.dumps(layout, ensure_ascii=False, separators=(",", ":")).replace(_OPEN, "\\(").replace(_CLOSE, "\\)")
 
 
 # ---------------------------------------------------------------------------------------------------- the conditioning
 
 def read_request(text: str) -> dict | None:
-    """``AIStudioPromptEncode``'s ``layout``: ``{"width", "height", "boxes"}``, None for an empty one."""
+    """``AIStudioPromptEncode``'s ``layout``: ``{"width", "height", "boxes"}`` with ``layout_scene``, None for an empty one."""
     if not (text or "").strip():
         return None
     try:
@@ -127,14 +153,15 @@ def read_request(text: str) -> dict | None:
         width, height = int(raw["width"]), int(raw["height"])
     except (ValueError, TypeError, KeyError) as error:
         raise ValueError(f"배치 박스를 읽지 못함: {error}") from error
-    boxes = usable_boxes(normalize_moss_layout(raw)["boxes"])
-    return {"width": width, "height": height, "boxes": boxes} if boxes and width > 0 and height > 0 else None
+    layout = normalize_moss_layout(raw)
+    boxes = usable_boxes(layout["boxes"])
+    return {"width": width, "height": height, "boxes": boxes, **layout_scene(layout)} if boxes and width > 0 and height > 0 else None
 
 
 def encode_layout(encode, caption: str, request: dict) -> list:
     """``encode(text)`` of the layout prompt; every entry carries what it was made of."""
     made = {"caption": caption, **request}
-    conditioning = encode(layout_prompt(caption, request["boxes"], request["width"], request["height"]))
+    conditioning = encode(layout_prompt(caption, request["boxes"], request["width"], request["height"], request))
     return [[tensor, {**meta, CARRIED: made}] for tensor, meta in conditioning]
 
 
@@ -184,23 +211,28 @@ def without_layout(conditioning, encode):
 _ROW = ("kind", "x0", "y0", "x1", "y1", "desc", "text", "colors")
 
 
-def moss_layout_infotext(boxes: list) -> dict[str, str]:
-    """The key of a MOSS image made with ``boxes`` (those its run sent): one row a box, empty ends left out."""
+def moss_layout_infotext(boxes: list, layout: dict | None = None) -> dict[str, str]:
+    """The key of a MOSS image made with ``boxes`` (those its run sent): one row a box, empty ends left out; with what
+    ``layout`` says about the whole picture an object that holds the rows."""
     rows = []
     for box in boxes:
         row = [box[key] for key in _ROW]
         while not isinstance(row[-1], int) and not row[-1]:
             row.pop()
         rows.append(row)
-    return {LAYOUT_TEXT_KEY: json.dumps(rows, ensure_ascii=False, separators=(",", ":"))} if rows else {}
+    scene = layout_scene(layout) if layout else {}
+    told = {**scene, "boxes": rows} if scene else rows
+    return {LAYOUT_TEXT_KEY: json.dumps(told, ensure_ascii=False, separators=(",", ":"))} if rows else {}
 
 
 def read_moss_layout(params: dict) -> dict:
     """What a MOSS image's text says; without the key it was made without (the panel's boxes stay under the switch)."""
     try:
-        rows = json.loads(params.get(LAYOUT_TEXT_KEY) or "[]")
+        told = json.loads(params.get(LAYOUT_TEXT_KEY) or "[]")
     except (ValueError, TypeError):
-        rows = []
+        told = []
+    scene, rows = (told, told.get("boxes")) if isinstance(told, dict) else ({}, told)
     rows = [dict(zip(_ROW, row)) for row in rows if isinstance(row, list)] if isinstance(rows, list) else []
-    boxes = usable_boxes(normalize_moss_layout({"boxes": rows})["boxes"])
-    return {"on": True, "boxes": boxes} if boxes else {"on": False}
+    layout = normalize_moss_layout({**scene, "boxes": rows})
+    boxes = usable_boxes(layout["boxes"])
+    return {**layout, "on": True, "boxes": boxes} if boxes else {"on": False}

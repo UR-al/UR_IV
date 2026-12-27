@@ -4,6 +4,7 @@
 import { guardCanvasKeys, h, keepScroll, numberBox, optionItems, pill, select } from "./studio_dom.js";
 import { LORA_MIX_NORMS, effectiveMixGroup, normalizeLoraMix } from "./lora_mix_plan.js";
 import { rowFace } from "./lora_rows.js";
+import { CONTROL_KINDS } from "./moss_pose_plan.js";
 import { SKIP_AXIS_VALUES, SLG_MODE_LABELS } from "./moss_slg_plan.js";
 import { extAxes } from "./studio_ext.js";
 import { CROSS_ATTN_MODES } from "./studio_logic.js";
@@ -66,8 +67,10 @@ const FORGE_AXES = Object.freeze([
   // pack 1.33.0: MOSS Spectrum (studio_moss_spectrum.py)
   ["moss_spectrum", "[MOSS] Spectrum 켜기", "bool", null],
   ["moss_spectrum_flex", "[MOSS] Spectrum 강도", "float", null],
-  // pack 1.35.0: the 포즈 card's LoRA (studio_moss_pose.py)
-  ["moss_pose_strength", "[MOSS] 포즈 세기", "float", null],
+  // pack 1.35.0: the 구도 제어 card (studio_moss_pose.py)
+  ["moss_pose_strength", "[MOSS] 구도 세기", "float", null],
+  ["moss_pose_kind", "[MOSS] 구도 종류", "choice", null, Object.values(CONTROL_KINDS).map(({ label }) => label)],
+  ["moss_pose_end", "[MOSS] 구도 거는 구간 %", "int", null],
 ].map(([id, label, kind, choices, values = []]) => Object.freeze({ id, label, kind, choices, values: [...values], group: "" })));
 
 export const XYZ_AXES = Object.freeze([...FORGE_AXES, ...SWITCH_AXES, ...extAxes().map(Object.freeze)]);
@@ -97,7 +100,8 @@ const TYPED_PLACEHOLDERS = {
   moss_skip: "끔, 22, 24, 26, 22+24+26",
   moss_slg_scale: "2, 3, 4 (공식 값 3, 표준 SLG 로 그림)",
   moss_spectrum_flex: "0.25, 0.5, 1 (클수록 빠름, Spectrum 을 켜고 그림)",
-  moss_pose_strength: "0.7, 0.85, 1 (클수록 뼈대를 그대로, 포즈를 켜고 그림)",
+  moss_pose_strength: "0.7, 0.85, 1 (클수록 구도 그림을 그대로, 구도 제어를 켜고 그림)",
+  moss_pose_end: "30, 50, 100 (앞쪽 몇 % 의 스텝에 걸지, 구도 제어를 켜고 그림)",
 };
 const TYPED_TITLE = "블록 대신 글자로 고치기 (한 줄에 하나, 쉼표로도 나눔)";
 const ESTIMATE_DELAY_MS = 400;

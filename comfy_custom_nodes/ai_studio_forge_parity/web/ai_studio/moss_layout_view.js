@@ -3,8 +3,9 @@
 // Pointer events stop at the picture: the ComfyUI canvas under the panel would drag the graph.
 // Pure ES module: nothing runs at import (ComfyUI also loads this file as an extension).
 import { extLine, flip } from "./ext_view.js";
-import { BOX_KINDS, GRID, MAX_BOXES, MAX_COLORS, boxAt, drawnBox, effectiveBoxes, freeBox, handleAt, movedBox, resizedBox, usableBox } from "./moss_layout_plan.js";
-import { h, pill, row } from "./studio_dom.js";
+import { jsonPart } from "./moss_layout_json_view.js";
+import { BOX_KINDS, CANVASES, GRID, MAX_BOXES, MAX_COLORS, boxAt, drawnBox, effectiveBoxes, freeBox, handleAt, movedBox, resizedBox, usableBox } from "./moss_layout_plan.js";
+import { h, pill, row, select } from "./studio_dom.js";
 import { generationSize, inpaintByDetailer } from "./studio_logic.js";
 
 const CARD_KEY = "moss_layout";
@@ -21,6 +22,9 @@ const TRIAL = "MOSS 의 실험 기능이라 자리가 어긋날 수 있고, 이 
 const MASKED_NOTE = "인페인트 '마스크만' 은 잘라 그리므로 박스 없이 프롬프트만 들어감";
 const PICTURE_TITLE = "갤러리에서 고른 그림을 박스 아래에 깔아 자리를 비교 (생성에는 쓰지 않음)";
 const COLOR_TITLE = "이 박스의 주된 색. 공식 형식에 있는 항목이지만 효과는 문서에 없음";
+const CANVAS_LABELS = { single: "한 장면", multi_panel: "여러 칸 (만화)", collage: "콜라주" };
+const SCENE_TITLE = "공식 형식의 summary.meta: 그림의 매체와 장르 (영어, 쉼표). 비우면 안 보냄";
+const SCENE_COLOR = "그림 전체의 주된 색 (summary.palette)";
 const STAGE = { width: 380, height: 420 };
 const REACH = 9; // screen pixels around an edge that take hold of it
 const STEP = 10; // an arrow key: 1 % of the picture
@@ -136,6 +140,24 @@ function removePicked(memory, edit) {
   edit((boxes) => { boxes.splice(index, 1); }, true);
 }
 
+/** Colour wells for a list of colours; `listIn(layout)` finds the live list. */
+function colorWells(colors, edit, listOf, { name, add, title }) {
+  const wells = colors.map((color, slot) => h("span", { class: "ais-lay-color" },
+    h("input", { type: "color", value: color, "aria-label": `${name} ${slot + 1}`, onInput: (event) => edit((boxes, layout) => { listOf(layout)[slot] = event.target.value.toLowerCase(); }) }),
+    h("button", { type: "button", class: "ais-mini", title: "색 빼기", "aria-label": `${name} ${slot + 1} 빼기`, onClick: () => edit((boxes, layout) => { listOf(layout).splice(slot, 1); }, true) }, "✕")));
+  return [wells, colors.length < MAX_COLORS ? h("button", { type: "button", class: "ais-mini", title, onClick: () => edit((boxes, layout) => { listOf(layout).push("#ffffff"); }, true) }, add) : null];
+}
+
+/** What the whole picture is: the summary of the JSON beside the prompt. */
+function sceneOf(layout, edit) {
+  const items = [{ value: "", label: "구성: 안 적음" }, ...CANVASES.map((value) => ({ value, label: CANVAS_LABELS[value] }))];
+  return h("div", { class: "ais-lay-line ais-lay-scene" }, h("span", { class: "ais-lay-name" }, "그림 전체"),
+    select(items, layout.canvas, (value) => edit((boxes, live) => { live.canvas = value; }), { "aria-label": "그림 구성", title: "공식 형식의 summary.canvas" }),
+    h("input", { type: "text", class: "ais-f ais-lay-meta", value: layout.meta, placeholder: "매체·장르. 예: poster, flat illustration", title: SCENE_TITLE, "aria-label": "매체·장르",
+      "data-focus-key": "moss-layout-meta", onInput: (event) => edit((boxes, live) => { live.meta = event.target.value; }) }),
+    colorWells(layout.colors, edit, (live) => live.colors, { name: "전체 색", add: "+ 전체 색", title: SCENE_COLOR }));
+}
+
 /** The picked box's fields; `refs.place` is its place's text, kept up to date by the card. */
 function fieldsOf(box, index, count, view, memory, edit, refs) {
   const typed = (key) => (event) => edit((boxes) => { boxes[index][key] = event.target.value; });
@@ -148,11 +170,7 @@ function fieldsOf(box, index, count, view, memory, edit, refs) {
     memory.kind = kind;
     edit((boxes) => { boxes[index].kind = kind; }, true);
   }, { on: KIND_LABELS[kind], off: KIND_LABELS[kind], focusKey: `moss-layout-kind-${kind}` }));
-  const colors = box.colors.map((color, slot) => h("span", { class: "ais-lay-color" },
-    h("input", { type: "color", value: color, "aria-label": `색 ${slot + 1}`, onInput: (event) => edit((boxes) => { boxes[index].colors[slot] = event.target.value.toLowerCase(); }) }),
-    h("button", { type: "button", class: "ais-mini", title: "색 빼기", "aria-label": `색 ${slot + 1} 빼기`, onClick: () => edit((boxes) => { boxes[index].colors.splice(slot, 1); }, true) }, "✕")));
-  const addColor = box.colors.length < MAX_COLORS
-    ? h("button", { type: "button", class: "ais-mini", title: COLOR_TITLE, onClick: () => edit((boxes) => { boxes[index].colors.push("#ffffff"); }, true) }, "+ 색") : null;
+  const colors = colorWells(box.colors, edit, (live) => live.boxes[index].colors, { name: "색", add: "+ 색", title: COLOR_TITLE });
   const swap = (by, label, title) => h("button", { type: "button", class: "ais-mini", title, disabled: index + by < 0 || index + by >= count,
     onClick: () => edit((boxes) => {
       [boxes[index], boxes[index + by]] = [boxes[index + by], boxes[index]];
@@ -164,7 +182,7 @@ function fieldsOf(box, index, count, view, memory, edit, refs) {
   return h("div", { class: "ais-lay-fields" },
     row(`${index + 1}번 박스`, kinds),
     letters, description,
-    h("div", { class: "ais-lay-line", title: COLOR_TITLE }, h("span", { class: "ais-lay-name" }, "색"), colors, addColor, refs.place),
+    h("div", { class: "ais-lay-line", title: COLOR_TITLE }, h("span", { class: "ais-lay-name" }, "색"), colors, refs.place),
     h("div", { class: "ais-lay-line" }, swap(-1, "뒤로", "한 칸 뒤로 보내기"), swap(1, "앞으로", "한 칸 앞으로 꺼내기"),
       h("span", { class: "ais-lay-gap" }),
       h("button", { type: "button", class: "ais-mini", title: "이 박스 지우기 (Delete)", onClick: () => removePicked(memory, edit) }, "박스 지우기")));
@@ -184,6 +202,7 @@ function body(state, view, label) {
   const refs = { place: null, list: [] };
   const live = () => latest;
   let picture = null;
+  let json = null;
 
   const refresh = () => {
     picture.draw();
@@ -191,11 +210,12 @@ function body(state, view, label) {
     if (refs.place && boxes[memory.selected]) refs.place.textContent = place(boxes[memory.selected]);
     refs.list.forEach(([button, index]) => { if (boxes[index]) button.querySelector("span").textContent = words(boxes[index]); });
     if (label()) label().textContent = status(latest, view.family);
+    json?.refresh();
   };
   const edit = (write, rerender = false) => {
     writing = true;
     try {
-      view.set((s) => { write(s.moss_layout.boxes); latest = s; }, rerender);
+      view.set((s) => { write(s.moss_layout.boxes, s.moss_layout); latest = s; }, rerender);
     } finally {
       writing = false;
     }
@@ -226,6 +246,7 @@ function body(state, view, label) {
   });
   const list = items.length ? h("div", { class: "ais-lay-list" }, items) : null;
   if (picked) queueMicrotask(() => { showItem(list, items[memory.selected]); });
+  json = jsonPart(live, { set: (write, rerender) => view.set((s) => { write(s); latest = s; }, rerender), rerender: view.rerender }, memory);
   const masked = inpaintByDetailer(state) && state.i2i.inpaint_area === "masked";
   const out = h("div", { class: `ais-ext-body ais-lay-body${state.moss_layout.on ? "" : " ais-lay-idle"}` },
     h("div", { class: "ais-lay-grid" },
@@ -237,7 +258,8 @@ function body(state, view, label) {
           : h("div", { class: "ais-note" }, boxes.length ? "고칠 박스를 누르기" : "왼쪽 그림에 드래그하거나 위 단추로 박스를 만들기"),
         h("div", { class: "ais-note" }, NOTE), h("div", { class: "ais-note" }, TRIAL),
         masked ? h("div", { class: "ais-note ais-lay-warn" }, MASKED_NOTE) : null)),
-    h("div", { class: "ais-lay-hint" }, HINT));
+    h("div", { class: "ais-lay-hint" }, HINT),
+    sceneOf(state.moss_layout, edit), json.node);
   picture.draw();
   return out;
 }

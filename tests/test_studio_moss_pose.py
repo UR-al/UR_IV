@@ -1,4 +1,5 @@
-"""The studio's MOSS-Image pose card (pack 1.35.0): its settings, the skeleton, the prompts with it, the image's text."""
+"""The studio's MOSS-Image control card (pack 1.35.0: a pose; 1.36.0: depth and outlines, and for how many of the steps): its
+settings, the control picture, the prompts with it, the image's text."""
 import json
 import random
 import sys
@@ -30,13 +31,17 @@ def state(pose=None, **more):
 class SettingsTests(unittest.TestCase):
     def test_the_card_starts_off_as_the_lora_was_trained(self):
         self.assertEqual(ss.normalize_state({})["moss_pose"], {
-            "on": False, "image": "", "source": "photo", "fit": "contain", "hands": True, "face": True, "strength": 1.0, "file": ""})
+            "on": False, "kind": "pose", "image": "", "source": "photo", "fit": "contain", "hands": True, "face": True, "low": 100, "high": 200,
+            "strength": 1.0, "end": 100, "file": ""})
 
     def test_what_is_out_of_range_goes_back(self):
         got = mp.normalize_moss_pose({"on": 1, "image": 3, "source": "x", "fit": None, "hands": "no", "face": False, "strength": 9, "file": " a.safetensors ", "junk": 1})
         self.assertEqual(got, {**mp.MOSS_POSE_DEFAULT, "face": False, "strength": 2.0, "file": "a.safetensors"})
         for strength, want in ((True, 1.0), ("0.7", 0.7), (float("nan"), 1.0), (-1, 0.0), (None, 1.0)):
             self.assertEqual(mp.normalize_moss_pose({"strength": strength})["strength"], want, strength)
+        got = mp.normalize_moss_pose({"kind": "canny", "low": 40.5, "high": 900, "end": 0})
+        self.assertEqual([got[key] for key in ("kind", "low", "high", "end")], ["canny", 41, 255, 5])
+        self.assertEqual(mp.normalize_moss_pose({"kind": "hed", "low": True, "high": "x", "end": None}), mp.MOSS_POSE_DEFAULT)
 
     def test_when_a_run_has_it(self):
         self.assertEqual(ss.effective_moss_pose(state())["image"], "p.png")
@@ -51,6 +56,8 @@ class InfotextTests(unittest.TestCase):
         self.assertIn('MOSS pose: "{\\"image\\":\\"p.png\\"}"', plain)
         self.assertEqual(parse_infotext(plain)["settings"]["moss_pose"], {**mp.MOSS_POSE_DEFAULT, "on": True, "image": "p.png"})
         changed = {"image": 'sub/그림, "1".png [output]', "source": "skeleton", "fit": "cover", "face": False, "strength": 0.7, "file": "x\\pose.safetensors"}
+        self.assertEqual(parse_infotext(build_infotext(state(changed), seed=5))["settings"]["moss_pose"], {**mp.MOSS_POSE_DEFAULT, "on": True, **changed})
+        changed = {"image": "a.png", "kind": "canny", "low": 60, "end": 40}
         self.assertEqual(parse_infotext(build_infotext(state(changed), seed=5))["settings"]["moss_pose"], {**mp.MOSS_POSE_DEFAULT, "on": True, **changed})
 
     def test_an_image_without_it(self):
@@ -72,7 +79,19 @@ class PlotTests(unittest.TestCase):
         out = self.plan(state(), ("sw.moss_pose.face", "True, False"))
         self.assertEqual([cell.state["moss_pose"]["face"] for cell in out.cells], [True, False])
 
+    def test_the_kinds_and_the_steps(self):
+        given = state({"on": False, "file": "x\\pose.safetensors"})
+        out = self.plan(given, ("moss_pose_kind", "포즈, 깊이, 윤곽선"), ("moss_pose_end", "40, 100"))
+        self.assertEqual(out.errors, [])
+        self.assertEqual([[cell.state["moss_pose"][key] for key in ("on", "kind", "file", "end")] for cell in out.cells], [
+            [True, kind, file, end] for end in (40, 100) for kind, file in (("pose", "x\\pose.safetensors"), ("depth", ""), ("canny", ""))])
+
     def test_columns_that_would_be_the_same_are_refused(self):
+        for given, axis, values, says in ((state({"source": "skeleton"}), "moss_pose_kind", "포즈, 깊이", "사진"), (state({"image": ""}), "moss_pose_end", "40, 100", "그림"),
+                                          (state({"kind": "depth"}), "sw.moss_pose.hands", "True, False", "포즈"), (state(unet=ANIMA), "moss_pose_kind", "포즈, 깊이", "못 씀")):
+            out = self.plan(given, (axis, values))
+            self.assertEqual(out.cells, [], axis)
+            self.assertIn(says, out.errors[0])
         for given, axis, says in ((state({"image": ""}), "sw.moss_pose.on", "그림"), (state({"image": ""}), "moss_pose_strength", "그림"),
                                   (state({"source": "skeleton"}), "sw.moss_pose.hands", "뼈대"), (state(unet=ANIMA), "sw.moss_pose.on", "못 씀"),
                                   (state(unet=ANIMA), "moss_pose_strength", "못 씀"), (state(reference={"on": True}), "sw.moss_pose.on", "레퍼런스")):
@@ -131,7 +150,8 @@ class SkeletonTests(unittest.TestCase):
         self.assertEqual(float(canvas[0, :, :45].max()), 0.0)  # 50x100 on 200x200: twice as big in the middle, black beside it
         self.assertAlmostEqual(float(canvas[0, 100, 100, 0]), 1.0, places=3)
         self.assertEqual({key: value for key, value in shown.items() if key != "filename"}, {
-            "subfolder": "", "type": "temp", "image": "p.png", "source": "skeleton", "hands": True, "face": True, "fit": "contain", "width": 200, "height": 200})
+            "subfolder": "", "type": "temp", "image": "p.png", "kind": "pose", "source": "skeleton", "hands": True, "face": True, "low": 100, "high": 200,
+            "fit": "contain", "width": 200, "height": 200})
         self.assertTrue((self.temp / shown["filename"]).is_file())
 
     def test_cover_fills_the_canvas(self):
@@ -160,6 +180,39 @@ class SkeletonTests(unittest.TestCase):
         self.picture[:] = 0.8
         with self.assertRaisesRegex(ValueError, "뼈대"):
             self.build(source="skeleton")
+
+    def test_depth_is_drawn_by_depth_anything_and_goes_on_beside_the_picture(self):
+        self.drawn = torch.full((1, 100, 50, 3), 0.25)
+        self.drawn[:, :, 40:] = 0.75
+        canvas, shown = self.build(kind="depth")
+        name, given = self.calls[1]
+        self.assertEqual((name, given["ckpt_name"], given["resolution"]), ("DepthAnythingV2Preprocessor", "depth_anything_v2_vitl.pth", 1024))
+        self.assertEqual(shown["kind"], "depth")
+        left, right = float(canvas[0, 100, 5, 0]), float(canvas[0, 100, 195, 0])
+        self.assertAlmostEqual(left, 0.25, places=3)  # black there would be a far wall with a hard edge
+        self.assertAlmostEqual(right, 0.75, places=3)
+
+    def test_outlines_are_found_at_the_size_they_are_used_at(self):
+        self.picture[:, 0] = 1.0
+        canvas, _ = self.build(kind="canny", low=60, high=120, fit="cover")
+        name, given = self.calls[1]
+        self.assertEqual((name, given["low_threshold"], given["high_threshold"], given["resolution"]), ("CannyEdgePreprocessor", 60, 120, 200))
+        self.assertEqual(tuple(given["image"].shape), (1, 400, 200, 3))  # fills the canvas: no later scaling greys the lines
+        self.assertEqual(tuple(canvas.shape), (1, 200, 200, 3))
+
+    def test_what_a_kind_cannot_use_is_said_in_its_own_words(self):
+        self.drawn = self.picture * 0
+        with self.assertRaisesRegex(ValueError, "윤곽선이 잡히지 않음"):
+            self.build(kind="canny")
+        with self.assertRaisesRegex(ValueError, "깊이"):
+            self.build(kind="depth")
+        self.picture[:] = 0.8
+        self.build(kind="depth", source="skeleton")  # grey all over is a depth picture's look
+        with self.assertRaisesRegex(ValueError, "검은 바탕"):
+            self.build(kind="canny", source="skeleton")
+        self.picture[..., 0] = 0.1
+        with self.assertRaisesRegex(ValueError, "흑백"):
+            self.build(kind="depth", source="skeleton")
 
     def test_a_changed_file_is_read_again_and_a_missing_one_is_said_at_once(self):
         class LoadImage:
