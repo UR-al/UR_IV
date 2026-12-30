@@ -117,6 +117,13 @@ model chain as they are (they already handle the 28/40/52-block layouts) and
 remaps only a core `LoraLoader` to `ForgeNeoAnimaLoraLoader`. Other LoRA nodes
 (including core `LoraLoaderModelOnly`) are rejected before queueing.
 
+## 1.36.1 changes
+
+- **X/Y/Z 격자의 긴 범례를 줄인다.** Prompt S/R 값으로 프롬프트를 통째로 넣으면 전문이 범례로 그려져서, 2048x2048 9장짜리 격자의 89 % 가
+  글자였다(6144x55527). 이제 범례가 여섯 줄을 넘는 값은 `#2 Prompt S/R: 1boy, solo…` 처럼 번호와 앞부분 세 줄로 줄인다. 번호는 그
+  축에서 몇 번째 값인지다.
+  - 여섯 줄까지는 전과 똑같이 그린다. 전문은 전처럼 격자 PNG 의 `X Values`, `Y Values`, `Z Values` 에 남는다.
+
 ## 1.36.0 changes
 
 - **포즈 카드가 구도 제어 카드가 됐다** (MOSS-Image 전용, 기본 끔). 종류를 고른다.

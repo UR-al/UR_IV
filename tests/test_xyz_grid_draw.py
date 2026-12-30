@@ -1,6 +1,7 @@
 """X/Y/Z grid drawing: cell boxes, legend padding, margins, Z sub-grids, Row Count and the label font (PIL only)."""
 import math
 import unittest
+from unittest import mock
 
 from PIL import Image
 
@@ -230,6 +231,87 @@ class WrapTests(unittest.TestCase):
 
     def test_empty_label_has_no_lines(self):
         self.assertEqual(gd.layout_label("  ", 20, 100), [])
+
+
+class LongLabelTests(unittest.TestCase):
+    """pack 1.36.1: a whole prompt as a value must not become a legend taller than the pictures (1500 letters were 61 lines)."""
+
+    PROMPT = "Prompt S/R: " + ", ".join(f"tag number {i}" for i in range(120))
+    SIZE = (512, 512)
+    FS = (512 + 512) // 25
+
+    def _texts(self, lines):
+        return [text for text, _font, _height in lines]
+
+    def test_a_long_label_is_three_lines_with_its_number_and_an_ellipsis(self):
+        self.assertGreater(len(gd.layout_label(self.PROMPT, self.FS, 512)), 50)
+        lines = gd.legend_label(self.PROMPT, 7, self.FS, 512)
+        texts = self._texts(lines)
+        self.assertEqual(len(texts), 3)
+        self.assertTrue(texts[0].startswith("#7 Prompt S/R: tag number"), texts)
+        self.assertTrue(texts[-1].endswith("…"), texts)
+        self.assertFalse(texts[-1].endswith(",…"), texts)
+        for text, font, _height in lines:
+            self.assertLessEqual(font.getlength(text), 512)
+            self.assertEqual(font.size, self.FS)
+
+    def test_a_label_of_up_to_six_lines_stays_as_it_is(self):
+        words = "[LoRA Mix] 비중: first_style_name_e18 0.5 second_style_name_e20 0.3 third_style_name_e24 0.2".split()
+        seen = set()
+        for count in range(1, len(words) + 1):
+            for width in (384, 512, 832):
+                text = " ".join(words[:count])
+                plain = gd.layout_label(text, self.FS, width)
+                if len(plain) <= 6:
+                    seen.add(len(plain))
+                    self.assertEqual(self._texts(gd.legend_label(text, 1, self.FS, width)), self._texts(plain))
+        self.assertGreaterEqual(max(seen), 4)
+        exact = " ".join(["wwwwwwwwwwwwwwwww"] * 6)
+        self.assertEqual(len(gd.layout_label(exact, self.FS, 512)), 6)
+        self.assertEqual(len(gd.legend_label(exact, 1, self.FS, 512)), 6)
+        self.assertEqual(len(gd.legend_label(exact + " wwwwwwwwwwwwwwwww", 1, self.FS, 512)), 3)
+
+    def test_a_last_line_of_one_overlong_word_still_fits(self):
+        text = " ".join(["w" * 60] * 9)
+        lines = gd.legend_label(text, 12, self.FS, 512)
+        self.assertEqual(len(lines), 3)
+        self.assertEqual(lines[0][0], "#12")
+        self.assertTrue(lines[-1][0].endswith("…"))
+        for line, font, _height in lines:
+            self.assertLessEqual(font.getlength(line), 512)
+
+    def test_korean_prompts_are_shortened_too(self):
+        lines = gd.legend_label("프롬프트: " + " ".join(["어두운 방에 앉은 사람"] * 40), 2, self.FS, 512)
+        self.assertEqual(len(lines), 3)
+        self.assertTrue(lines[0][0].startswith("#2 프롬프트:"))
+        self.assertTrue(lines[-1][0].endswith("…"))
+
+    def test_nine_whole_prompts_make_a_grid_that_is_mostly_pictures(self):
+        prompts = [f"Prompt S/R: picture {i}, " + self.PROMPT for i in range(9)]
+        main, _ = _draw(_cells(9, 1, size=self.SIZE), 9, 1, labels={"x": prompts, "y": [""], "z": [""]})
+        self.assertEqual(main.width, 512 * 3)
+        self.assertLess(main.height, 512 * 3 * 1.6)  # three strips, each with its header
+
+    def test_every_axis_numbers_its_own_values(self):
+        seen = []
+        real = gd.legend_label
+
+        def spy(text, number, *rest):
+            seen.append((text.split()[0], number))
+            return real(text, number, *rest)
+
+        labels = {axis: [f"{axis}{i} " + self.PROMPT for i in range(2)] for axis in "xyz"}
+        with mock.patch.object(gd, "legend_label", spy):
+            main, subs = _draw(_cells(2, 2, 2, size=self.SIZE), 2, 2, 2, labels=labels)
+        self.assertEqual(set(seen), {(f"{axis}{i}", i + 1) for axis in "xyz" for i in range(2)})
+        self.assertLess(subs[0].height, 512 * 2 * 1.3)
+        self.assertLess(main.height, subs[0].height * 1.6)
+
+    def test_long_labels_of_two_columns_never_touch_the_pictures(self):
+        main, _ = _draw(_cells(2, 1, size=self.SIZE), 2, 1, row_count=1,
+                        labels={"x": [self.PROMPT, "CFG: 1"], "y": [""], "z": [""]})
+        top = main.height - 512
+        self.assertTrue(all(main.getpixel((x, top + 1)) == RED for x in range(0, 1024, 8)))
 
 
 if __name__ == "__main__":

@@ -10,6 +10,8 @@ Follows the layout of Forge Neo's X/Y/Z plot as the recon memo describes it; the
   is empty), the top padding the tallest X header block plus two line spacings (0 when every X label is empty).
   Words wrap greedily to the column width (X) or the left padding (Y); a word that is wider than that gets its own
   line and its font shrinks 1 px at a time until it fits.
+- A label of more than ``FULL_LABEL_LINES`` lines (a whole prompt as a Prompt S/R value) is cut to ``SHORT_LABEL_LINES``
+  lines with its number on the axis in front: ``#2 Prompt S/R: 1boy, solo…``.  The infotext keeps the whole value.
 - ``margin`` pixels separate the X/Y cells only (never the outer edge); without the legend neither labels, padding
   nor margin exist.
 - Z: the sub-grids sit side by side in one row, each with its Z label as a column title (margin 0, font size from the
@@ -30,6 +32,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 BACKGROUND = "#ffffff"
 TEXT_COLOR = "#000000"
+FULL_LABEL_LINES = 6  # up to here a label is drawn whole: a setting such as a LoRA Mix column can need four or five
+SHORT_LABEL_LINES = 3
 ROBOTO_PATH = Path(__file__).resolve().parent / "fonts" / "Roboto-Regular.ttf"
 FALLBACK_FONT_NAMES = ("malgun.ttf", "NotoSansKR-VF.ttf")
 _NOTDEF_PROBE = "￿"  # a noncharacter no font maps: its mask is the font's "missing glyph" box
@@ -119,6 +123,20 @@ def layout_label(text: str, font_size: int, allowed_width: int) -> list[tuple[st
     return result
 
 
+def legend_label(text: str, number: int, font_size: int, allowed_width: int) -> list[tuple[str, object, int]]:
+    """``layout_label``, but a very long ``text`` becomes ``#number`` and its first words on a few lines, ending in "…"."""
+    lines = layout_label(text, font_size, allowed_width)
+    if len(lines) <= FULL_LABEL_LINES:
+        return lines
+    kept = layout_label(f"#{number} {text}", font_size, allowed_width)[:SHORT_LABEL_LINES]
+    last = kept.pop()[0]
+    while True:  # drop words until the "…" fits; a single word shrinks to fit
+        end = layout_label(last.rstrip(" ,") + "…", font_size, allowed_width)
+        if len(end) == 1:
+            return [*kept, *end]
+        last = last.rsplit(" ", 1)[0]
+
+
 def _block_height(lines, spacing: int) -> int:
     return sum(h for _t, _f, h in lines) + max(0, len(lines) - 1) * spacing
 
@@ -135,8 +153,8 @@ def _compose(images, cols, rows, box_w, box_h, hor_texts, ver_texts, margin) -> 
     fs = (box_w + box_h) // 25
     spacing = fs // 2
     left = box_w * 3 // 4 if any(ver_texts) else 0
-    hor = [layout_label(t, fs, box_w) for t in hor_texts]
-    ver = [layout_label(t, fs, left) for t in ver_texts]
+    hor = [legend_label(t, number, fs, box_w) for number, t in enumerate(hor_texts, start=1)]
+    ver = [legend_label(t, number, fs, left) for number, t in enumerate(ver_texts, start=1)]
     top = max((_block_height(lines, spacing) for lines in hor), default=0)
     top = top + 2 * spacing if any(hor_texts) else 0
     canvas = Image.new("RGB", (left + cols * box_w + margin * (cols - 1), top + rows * box_h + margin * (rows - 1)),
