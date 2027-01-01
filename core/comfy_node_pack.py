@@ -196,7 +196,8 @@ PACK_ID = "ai_studio_forge_parity"
 # this PC's Ollama and Strata. A switch takes the LLMs out before every run.
 # 1.41.0: the panel takes a list of prompts and draws them one after the other (web only: prompt_list, prompt_line), an LLM's answer
 # is pasted into it; size presets, the time left, pictures grouped by prompt, folded settings, nodes as tall as the window.
-PACK_VERSION = "1.41.0"
+# 1.41.1: "LLM 내리기" finds the models that Strata's app has started too (each with a port and an API key of its own).
+PACK_VERSION = "1.41.1"
 OWNER_ID = "ai-studio-pro.bundled-comfy-nodes"
 OWNER_MARKER = ".aistudio-owned.json"
 

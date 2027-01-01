@@ -119,6 +119,14 @@ model chain as they are (they already handle the 28/40/52-block layouts) and
 remaps only a core `LoraLoader` to `ForgeNeoAnimaLoraLoader`. Other LoRA nodes
 (including core `LoraLoaderModelOnly`) are rejected before queueing.
 
+## 1.41.1 changes
+
+- `LLM 내리기` 와 `LLM 자동 내리기` 가 Strata 앱에서 켠 모델도 내린다. 전에는 모델이 올라와 있어도 "올라와 있는 LLM 이 없음" 이라고 했다.
+  앱은 모델을 켤 때 등록된 포트 대신 새 포트(18500 부터)와 임의로 만든 API 키를 쓰는데, 버튼은 등록된 포트만 물어봤다.
+  - 포트와 키는 앱이 만든 실행 설정(`%USERPROFILE%\.strata\data\native-instances\*.json`, `STRATA_HOME` 이 있으면 그 아래)에서 읽는다.
+    키는 그 서버에 내리라고 할 때만 보내고, 화면이나 기록에 남기지 않는다.
+- 실행 설정에 `api_key` 를 적어 둔 Strata 서버도 내린다.
+
 ## 1.41.0 changes
 
 - **프롬프트 목록** (제어판 프롬프트 카드 맨 위). 프롬프트를 여러 개 적어 두고 `생성` 을 한 번 누르면 켜진 줄을 위에서부터 차례로 뽑는다.
@@ -168,7 +176,7 @@ remaps only a core `LoraLoader` to `ForgeNeoAnimaLoraLoader`. Other LoRA nodes
 - ComfyUI 쪽은 ComfyUI 의 `/free` 와 같은 길이다. 작업 스레드가 그림과 그림 사이에 내리므로 샘플링 도중에 끼어들지 않는다.
 - Ollama 주소는 `OLLAMA_HOST` 를 따르고, 없으면 `127.0.0.1:11434` 다. Strata 는 앱에 등록된 모델의 실행 설정
   (`%LOCALAPPDATA%\Strata\install\strata-*.json`)에서 포트를 읽고, 그 포트가 Strata 라고 답할 때만(`/health`) `POST /unload` 를 보낸다.
-  Strata 에 API 키를 걸어 두면 거절되어 내리지 못한다.
+  Strata 앱이 켠 모델과 API 키를 건 서버는 1.41.1 부터 내린다.
 - VRAM 사용량은 드라이버가 센 값(NVML, `nvidia-smi` 와 같음)이고, `nvidia-ml-py` 가 없으면 빠진다. Windows 에서 CUDA 가 세는 값에는 다른
   프로그램 몫이 빠진다: LLM 까지 31GB 가 차 있을 때 2.9GB 로 나왔다. ComfyUI 도 그 값을 보고 모델을 올리므로 LLM 이 있는 줄 모른다.
   그래서 생성하기 전에 LLM 을 먼저 내린다.

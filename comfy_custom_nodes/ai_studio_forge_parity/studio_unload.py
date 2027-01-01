@@ -4,8 +4,8 @@ MOSS-Image and a 24 GB LLM do not fit one card together, so going from one to th
 
 - ComfyUI's models go the way its own ``/free`` takes them out: the prompt worker does it between two prompts, never during
   one. They stay in RAM, so the next picture reads no file again.
-- Ollama drops a model on a request with ``keep_alive: 0``, Strata (one server a model) on ``POST /unload``; both after the
-  answer they are writing.
+- Ollama drops a model on a request with ``keep_alive: 0``, Strata (one server a model) on ``POST /unload``, with that
+  server's API key if it has one; both after the answer they are writing.
 """
 from __future__ import annotations
 
@@ -101,22 +101,39 @@ def ollama_url() -> str:
     return _url((os.environ.get("OLLAMA_HOST") or "").strip().rstrip("/"), 11434)
 
 
-def strata_urls() -> list[str]:
-    """The servers registered in the Strata app, from its run configs (one a model)."""
-    data = os.environ.get("LOCALAPPDATA")
-    urls = []
-    for path in sorted(Path(data, "Strata", "install").glob("strata-*.json")) if data else ():
+def _strata_configs() -> list[Path]:
+    """Strata's run configs: of the models registered on this PC, and of those its app has started.
+
+    The app runs a copy of a model's config, with a port of its own (18500 and up) and an API key it makes up.
+    """
+    local = os.environ.get("LOCALAPPDATA")
+    home = os.environ.get("STRATA_HOME") or os.path.expanduser("~/.strata")
+    registered = sorted(Path(local, "Strata", "install").glob("strata-*.json")) if local else []
+    return [*registered, *sorted(Path(home, "data", "native-instances").glob("*.json"))]
+
+
+def _first_key(value) -> str:
+    """One of the keys in a config's ``api_key``, which may hold several (a list, or commas): the server takes any of them."""
+    keys = value if isinstance(value, list) else str(value or "").split(",")
+    return next((key.strip() for key in map(str, keys) if key.strip()), "")
+
+
+def strata_servers() -> dict[str, str]:
+    """``{address: API key, "" without one}`` of the servers in Strata's run configs, running or not."""
+    servers = {}
+    for path in _strata_configs():
         try:
             config = json.loads(path.read_text(encoding="utf-8"))
-            urls.append(_url(f"{config.get('host') or ''}:{int(config['port'])}", 0))
+            url = _url(f"{config.get('host') or ''}:{int(config['port'])}", 0)
+            servers[url] = _first_key(config.get("api_key")) or servers.get(url, "")
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             continue  # not a run config, or one without an address
-    return list(dict.fromkeys(urls))
+    return servers
 
 
-def _ask(url: str, body: dict | None = None, timeout: float = HTTP_S) -> dict:
+def _ask(url: str, body: dict | None = None, timeout: float = HTTP_S, key: str = "") -> dict:
     data = None if body is None else json.dumps(body).encode("utf-8")
-    request = urllib.request.Request(url, data, {"Content-Type": "application/json"})
+    request = urllib.request.Request(url, data, {"Content-Type": "application/json", **({"Authorization": f"Bearer {key}"} if key else {})})
     with _DIRECT.open(request, timeout=timeout) as answer:
         return json.load(answer)
 
@@ -134,15 +151,15 @@ class _Ollama:
 
 
 class _Strata:
-    def __init__(self, url: str):
-        self.url = url
+    def __init__(self, url: str, key: str):
+        self.url, self.key = url, key
 
     def loaded(self) -> list[str]:
         health = _ask(f"{self.url}/health")
         return [health["model"]] if health.get("service") == "strata" and health.get("loaded") else []
 
     def drop(self, names: list[str]) -> None:
-        _ask(f"{self.url}/unload?wait={ANSWER_S}", {}, ANSWER_S + HTTP_S)  # answers when it is done
+        _ask(f"{self.url}/unload?wait={ANSWER_S}", {}, ANSWER_S + HTTP_S, self.key)  # answers when it is done
 
 
 def _listens(url: str) -> bool:
@@ -163,7 +180,7 @@ def _loaded(server) -> list[str]:
 
 def unload_llms() -> dict:
     """``{names, later}``: the models that were loaded, and whether one is still busy with an answer (it goes after that)."""
-    known = [_Ollama(ollama_url()), *map(_Strata, strata_urls())]
+    known = [_Ollama(ollama_url()), *(_Strata(url, key) for url, key in strata_servers().items())]
     with ThreadPoolExecutor(len(known)) as pool:
         held = {server: names for server, names in zip(known, pool.map(lambda server: _loaded(server) if _listens(server.url) else [], known)) if names}
     failed = []

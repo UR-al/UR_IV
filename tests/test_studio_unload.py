@@ -153,8 +153,10 @@ class _Strata(_Llm):
 
     def do_POST(self):
         self.server.asked.append((self.path, self.body()))
-        if self.server.key or self.headers["Content-Type"] != "application/json" or self.headers["Origin"]:
-            return self.answer({"error": {"message": "refused"}}, 401 if self.server.key else 403)
+        if self.server.key and self.headers["Authorization"] != f"Bearer {self.server.key}":
+            return self.answer({"error": {"message": "missing or wrong API key"}}, 401)
+        if self.headers["Content-Type"] != "application/json" or self.headers["Origin"]:
+            return self.answer({"error": {"message": "refused"}}, 403)
         while self.server.busy:
             time.sleep(0.02)
         time.sleep(0.15)
@@ -169,16 +171,18 @@ class LlmTests(unittest.TestCase):
         self.ollama, self.strata = self.serve(_Ollama), self.serve(_Strata)
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
+        self.home = Path(folder.name, "home")
         self.install = Path(folder.name, "Strata", "install")
         self.install.mkdir(parents=True)
         self.register("muse", self.strata.server_port)
         for patch in (
             mock.patch.dict(os.environ, {"OLLAMA_HOST": f"127.0.0.1:{self.ollama.server_port}", "LOCALAPPDATA": folder.name,
-                                         "http_proxy": "http://127.0.0.1:9"}),
+                                         "USERPROFILE": str(self.home), "HOME": str(self.home), "http_proxy": "http://127.0.0.1:9"}),
             mock.patch.object(studio_unload, "vram_used", lambda: 2.0 + 24 * len(self.ollama.loaded) + 28 * len(self.strata.loaded)),
         ):
             patch.start()
             self.addCleanup(patch.stop)
+        os.environ.pop("STRATA_HOME", None)  # back when the patch stops
 
     def serve(self, handler):
         server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
@@ -189,8 +193,14 @@ class LlmTests(unittest.TestCase):
         self.addCleanup(server.shutdown)
         return server
 
-    def register(self, name, port, host="127.0.0.1"):
-        self.install.joinpath(f"strata-{name}.json").write_text(json.dumps({"model_name": name, "host": host, "port": port}), encoding="utf-8")
+    def register(self, name, port, host="127.0.0.1", **more):
+        self.install.joinpath(f"strata-{name}.json").write_text(json.dumps({"model_name": name, "host": host, "port": port, **more}), encoding="utf-8")
+
+    def start_in_app(self, name, port, key, home=None):
+        """Strata's app runs a copy of the run config, with a port and an API key of its own."""
+        folder = Path(home or self.home / ".strata", "data", "native-instances")
+        folder.mkdir(parents=True, exist_ok=True)
+        folder.joinpath(f"{name}.json").write_text(json.dumps({"model_name": name, "host": "127.0.0.1", "port": port, "api_key": key}), encoding="utf-8")
 
     def unload(self):
         status, done = studio_unload.handle_unload({"what": "llm"})
@@ -237,6 +247,21 @@ class LlmTests(unittest.TestCase):
         self.strata.service, self.strata.loaded = "something else", ["x"]
         self.assertEqual((self.unload()["names"], self.strata.asked), ([], []))
 
+    def test_a_model_that_strata_s_app_started_goes_too(self):
+        self.register("muse", 1)  # nobody listens where it is registered
+        self.start_in_app("c63ee0d4", self.strata.server_port, "the app's key")
+        self.strata.loaded, self.strata.key = ["muse-glimmer"], "the app's key"
+        done = self.unload()
+        self.assertEqual(done, {"what": "llm", "before": 30.0, "after": 2.0, "names": ["muse-glimmer"], "later": False})
+        self.assertEqual(self.strata.asked, [("/unload?wait=3600", {})])
+
+    def test_a_key_in_a_registered_config_is_used(self):
+        self.strata.key = "first"
+        for key in ("first", " first ", "first,second", ["first", "second"]):
+            self.register("muse", self.strata.server_port, api_key=key)
+            self.strata.loaded = ["muse-glimmer"]
+            self.assertEqual((self.unload()["names"], self.strata.loaded), (["muse-glimmer"], []), key)
+
     def test_a_refusal_is_told(self):
         self.strata.loaded, self.strata.key = ["muse-glimmer"], "set"
         with self.assertRaisesRegex(Exception, "401"):
@@ -249,10 +274,16 @@ class LlmTests(unittest.TestCase):
                 self.assertEqual(studio_unload.ollama_url(), url, text)
         self.register("lan", 8084, "0.0.0.0")
         self.register("same", self.strata.server_port)
-        self.assertEqual(studio_unload.strata_urls(), ["http://127.0.0.1:8084", f"http://127.0.0.1:{self.strata.server_port}"])
-        with mock.patch.dict(os.environ):
+        registered = {"http://127.0.0.1:8084": "", f"http://127.0.0.1:{self.strata.server_port}": ""}
+        self.assertEqual(studio_unload.strata_servers(), registered)
+        self.start_in_app("one", 18500, "k1")
+        self.start_in_app("same", 8084, "k2")  # the app was told to use the port it is registered with
+        self.assertEqual(studio_unload.strata_servers(), {**registered, "http://127.0.0.1:18500": "k1", "http://127.0.0.1:8084": "k2"})
+        elsewhere = self.home / "elsewhere"
+        self.start_in_app("two", 18501, "k3", home=elsewhere)
+        with mock.patch.dict(os.environ, {"STRATA_HOME": str(elsewhere)}):
             del os.environ["LOCALAPPDATA"]  # not Windows
-            self.assertEqual(studio_unload.strata_urls(), [])
+            self.assertEqual(studio_unload.strata_servers(), {"http://127.0.0.1:18501": "k3"})
 
 
 class RouteTests(unittest.TestCase):
