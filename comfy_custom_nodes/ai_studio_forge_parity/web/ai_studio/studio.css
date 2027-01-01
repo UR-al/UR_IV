@@ -267,6 +267,8 @@ textarea.ais-negative { min-height: 34px; overflow: hidden; }
   color: #a9a9a9;
 }
 .ais-tab.active { background: #2b2b2b; color: #fff; border-color: #6a6a6a; }
+.ais-tabs-wrap.bare .ais-tab { border: 1px solid #4a4a4a; border-radius: 8px; }
+.ais-tabs-wrap.bare .ais-tab.active { border-color: #6a6a6a; }
 .ais-tabgrp { border-radius: 0 10px 10px 10px; }
 .ais-i2i-box {
   height: 150px;

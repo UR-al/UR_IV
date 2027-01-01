@@ -286,7 +286,7 @@ test("getState leaves out extensions the graph cannot run, and saves their switc
   assert.equal(view.state.ext.skim.on, true);
 });
 
-// ---------------------------------------------------------------------------------------------- 후처리 card, Hires card
+// ---------------------------------------------------------------------------------------------- 후처리 card
 
 const LISTS = {
   samplers: ["euler", "heun"], schedulers: ["simple", "karras"], vaes: ["a.safetensors"], sam3: [{ value: "C:/sam3.pt", label: "sam3.pt" }],
@@ -313,7 +313,7 @@ const section = (view, name) => view.element.byClass("ais-ext-sec").find((button
 const field = (view, key) => view.element.all((element) => element.attrs["data-field"] === key)[0];
 const rowLabelled = (view, label) => view.element.byClass("ais-row").find((row) => row.byClass("ais-label")[0]?.text === label);
 const postNode = (view) => view.element.byClass("ais-node").find((node) => node.byClass("ais-nt")[0]?.text.startsWith("후처리"));
-const hiresNode = (view) => view.element.byClass("ais-node").find((node) => node.byClass("ais-nt")[0]?.text === "Hires fix");
+const postLabels = (view) => postNode(view).byClass("ais-row").map((row) => row.byClass("ais-label")[0]?.text);
 
 test("the SAM3 caret unfolds its sections in the card", async () => {
   const view = await listedPanel();
@@ -329,10 +329,10 @@ test("the SAM3 caret unfolds its sections in the card", async () => {
 test("the common cards and the extension groups stack one per line", async () => {
   const view = await listedPanel();
   const stacks = view.element.byClass("ais-stack");
-  assert.equal(stacks.length, 3); // the tab's between them
+  assert.equal(stacks.length, 2); // the t2i tab between them has nothing in it
   const names = stacks[0].children.map((node) => (node.byClass("ais-nt")[0] || node).children[0]);
   assert.deepEqual(names.map((name) => name.text), ["프롬프트", "크기", "모델 · 샘플링▴", "LoRA", "LoRA Mix", "후처리 (켜면 바로 적용)"]);
-  assert.match(stacks[2].parentElement.className, /ais-ext-root/);
+  assert.match(stacks[1].parentElement.className, /ais-ext-root/);
   assert.equal(view.element.byClass("ais-grid3").length, 0);
 });
 
@@ -463,26 +463,58 @@ test("picking an upscaler sets the factor in its name, and leaves latent methods
   assert.deepEqual([view.state.upscale.model, view.state.upscale.scale], ["Lanczos", 4]);
 });
 
-test("the Hires card shows its result size and follows the size boxes without a redraw", async () => {
+test("off and folded, Hires is one line of the 후처리 card like the upscale and SAM3; its caret unfolds it", async () => {
+  const view = await listedPanel();
+  const folded = ["Hires fix", "업스케일", "SAM3 디테일러"];
+  assert.deepEqual(postLabels(view), folded);
+  assert.equal(view.element.byClass("ais-nt").some((head) => head.text.startsWith("Hires")), false); // it has no card of its own
+  caret(view, "Hires fix").fire("click");
+  await flush();
+  assert.deepEqual(postLabels(view), ["Hires fix", "업스케일러", "배율", "결과 크기", "샘플러", "스케줄러", "CFG", "폭", "크기 단위", "타일", "VAE", "프롬프트", "네거티브", ...folded.slice(1)]);
+  assert.equal(view.state.hires.on, false); // the gallery's Hires button uses them too
+  caret(view, "Hires fix").fire("click");
+  await flush();
+  assert.deepEqual(postLabels(view), folded);
+});
+
+test("with its switch on, Hires shows its main settings and keeps the rest folded", async () => {
+  const view = await listedPanel();
+  rowLabelled(view, "Hires fix").byClass("ais-pill")[0].fire("click");
+  await flush();
+  assert.equal(view.state.hires.on, true);
+  assert.deepEqual(postLabels(view), ["Hires fix", "업스케일러", "배율", "결과 크기", "업스케일", "SAM3 디테일러"]);
+});
+
+test("in the i2i tab Hires says that it does not run there, instead of a result size", async () => {
+  const view = await listedPanel({ tab: "i2i", hires: { on: true } });
+  assert.deepEqual(postLabels(view), ["Hires fix", "업스케일러", "배율", "업스케일", "SAM3 디테일러"]);
+  assert.match(postNode(view).byClass("ais-note")[0].text, /^i2i 생성에는 Hires 가 없음/);
+});
+
+test("Hires shows its result size and follows the size boxes without a redraw", async () => {
   const view = await listedPanel({ width: 832, height: 1216, hires: { scale: 1.5 } });
-  const size = hiresNode(view).byClass("ais-hires-size")[0];
+  caret(view, "Hires fix").fire("click");
+  await flush();
+  const size = postNode(view).byClass("ais-hires-size")[0];
   assert.equal(size.text, "1280 × 1856");
   const width = rowLabelled(view, "폭").byClass("ais-num")[0];
   width.value = "1024";
   width.fire("change");
   assert.equal(view.state.hires.resize_width, 1024);
-  assert.equal(hiresNode(view).byClass("ais-hires-size")[0], size);
+  assert.equal(postNode(view).byClass("ais-hires-size")[0], size);
   assert.equal(size.text, "1024 × 1472");
 });
 
-test("the Hires card writes its new fields", async () => {
+test("the unfolded Hires rows write their fields", async () => {
   const view = await listedPanel();
-  const scheduler = hiresNode(view).byClass("ais-row").find((row) => row.byClass("ais-label")[0]?.text === "스케줄러");
+  caret(view, "Hires fix").fire("click");
+  await flush();
+  const scheduler = postNode(view).byClass("ais-row").find((row) => row.byClass("ais-label")[0]?.text === "스케줄러");
   const pick = scheduler.all((element) => element.tag === "select")[0];
   pick.value = "karras";
   pick.fire("change");
   assert.equal(view.state.hires.scheduler, "karras");
-  const prompt = hiresNode(view).byClass("ais-negative")[0];
+  const prompt = postNode(view).byClass("ais-negative")[0];
   prompt.value = "detail";
   prompt.fire("input");
   assert.equal(view.state.hires.prompt, "detail");

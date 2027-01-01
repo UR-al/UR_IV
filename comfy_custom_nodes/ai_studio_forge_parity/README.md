@@ -119,6 +119,12 @@ model chain as they are (they already handle the 28/40/52-block layouts) and
 remaps only a core `LoraLoader` to `ForgeNeoAnimaLoraLoader`. Other LoRA nodes
 (including core `LoraLoaderModelOnly`) are rejected before queueing.
 
+## 1.41.2 changes
+
+- `Hires fix` 설정이 `후처리` 카드의 스위치 아래로 들어갔다. 업스케일·SAM3 처럼 꺼 두면 한 줄로 접히고, 켜면 주요 설정이, `▾` 를 누르면 전부
+  펼쳐진다. 전에는 t2i 탭에 설정이 늘 펼쳐져 있고 켜짐 표시가 없어서 항상 켜진 것처럼 보였다. 설정값과 나오는 그림은 그대로다.
+- i2i 탭에서는 결과 크기 대신, i2i 생성에는 Hires 가 없다는 안내가 나온다.
+
 ## 1.41.1 changes
 
 - `LLM 내리기` 와 `LLM 자동 내리기` 가 Strata 앱에서 켠 모델도 내린다. 전에는 모델이 올라와 있어도 "올라와 있는 LLM 이 없음" 이라고 했다.

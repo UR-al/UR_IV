@@ -86,6 +86,8 @@ test("control panel: Delete / ⌫ on a prompt box's name (where the preset list 
 
 test("control panel: every button and list is guarded, the text boxes keep their keys", () => {
   const view = new PanelView({ value: "{}" }, PANEL_CTX);
+  for (const fold of ["model", "hires", "upscale", "sam3"]) view.extMemory.open.add(fold);
+  view.render();
   mount(view.element);
   const buttons = view.element.byTag("button");
   const lists = view.element.byTag("select");

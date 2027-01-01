@@ -9,7 +9,7 @@ import { renderLoraMix } from "./lora_mix_view.js";
 import { ATTENTION_LABELS, modelLine } from "./model_line.js";
 import { createAutocomplete } from "./studio_autocomplete.js";
 import { addSession, listedStem, replaceRow, rowFace } from "./lora_rows.js";
-import { hiresCard, hiresSizeText, postCard } from "./post_view.js";
+import { hiresSizeText, postCard } from "./post_view.js";
 import { renderMossLayout } from "./moss_layout_view.js";
 import { renderMossPose } from "./moss_pose_view.js";
 import { mossSlgRows } from "./moss_slg_view.js";
@@ -410,7 +410,7 @@ export class PanelView {
   render() {
     const s = this.state;
     this.autocomplete?.close(); // what it hangs under may move
-    this.sizeText = null; // drawn again with the t2i tab
+    this.sizeText = null; // drawn again with the 후처리 card
     const scrolled = this.scroll.scrollTop;
     const giveFocusBack = this.holdFocus(); // a LoRA button the picker window gave the focus back to keeps it, and a 스텝 row switch its own
     this.drawBoxes(s);
@@ -721,10 +721,8 @@ export class PanelView {
     const tab = (name) =>
       h("button", { type: "button", class: `ais-tab ${s.tab === name ? "active" : ""}`, "aria-pressed": s.tab === name ? "true" : "false",
         onClick: () => this.set((st) => { st.tab = name; }, true) }, name);
-    const body = s.tab === "t2i"
-      ? group(null, "#3f7a52", "ais-tabgrp", h("div", { class: "ais-stack" }, hiresCard(s, this.postView())))
-      : group(null, "#8a5a7a", "ais-tabgrp", h("div", { class: "ais-grid-i2i" }, this.imageBox(), this.i2iCard(s)));
-    return h("div", { class: "ais-tabs-wrap" }, h("div", { class: "ais-tabs" }, tab("t2i"), tab("i2i")), body);
+    const body = s.tab === "i2i" ? group(null, "#8a5a7a", "ais-tabgrp", h("div", { class: "ais-grid-i2i" }, this.imageBox(), this.i2iCard(s))) : null;
+    return h("div", { class: `ais-tabs-wrap ${body ? "" : "bare"}` }, h("div", { class: "ais-tabs" }, tab("t2i"), tab("i2i")), body); // t2i takes nothing else
   }
 
   imageBox() {
