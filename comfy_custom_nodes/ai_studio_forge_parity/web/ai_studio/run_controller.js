@@ -55,6 +55,7 @@ export const NOTICES = Object.freeze({
   pulled: "설정을 가져옴",
   pulledMissing: "없는 파일은 지금 값 유지",
   noCells: "격자로 만들 이미지가 없음",
+  gridSmaller: "격자가 너무 커서 줄여 저장함 (개별 그림은 원래 크기)",
   failed: "실행 오류",
   noLora: "LoRA 없음 (빼고 생성)",
   noNegpip: "NegPiP 꺼짐: 음수 가중치가 그림을 망침",
@@ -122,6 +123,23 @@ function imageSeed(state, index) {
 }
 
 /** Human-readable XYZ cell metadata `{index, total, axes: [{letter, type, value, full}], text}` for gallery & EXIF diffing. */
+/**
+ * The labels and the picture table of a plan's grid. A LoRA axis of epochs and settings (`plan.lora_table`) is drawn as a table;
+ * the grid lays only its X out as one, so an axis that stands on Y or Z (nothing before it) changes places with the empty X:
+ * `cells` are moved along.
+ */
+function gridTable(plan, cells) {
+  const labels = plan.labels || {};
+  const [letter, table] = Object.entries(plan.lora_table || {}).find(([, item]) => !item.flat) || [];
+  if (!table) return { labels, table: null };
+  const texts = (heads) => heads.map((head) => head.text);
+  if (letter !== "x") for (const cell of cells) [cell.ix, cell[`i${letter}`]] = [cell[`i${letter}`], cell.ix];
+  return {
+    labels: letter === "x" ? labels : { ...labels, x: labels[letter], [letter]: labels.x },
+    table: { rows: texts(table.rows), cols: texts(table.cols), at: table.at },
+  };
+}
+
 function xyzCellInfo(job, slot) {
   if (job?.kind !== "xyz" || !job.plan) return null;
   const { cells = [], labels = {}, infotext_extra: extra = {} } = job.plan;
@@ -612,13 +630,14 @@ export class RunController {
       this.notice(NOTICES.noCells);
       return;
     }
-    const labels = plan.labels || {};
+    const { labels, table } = gridTable(plan, cells);
     const count = (letter) => (Array.isArray(labels[letter]) && labels[letter].length) || 1;
     const result = await this.deps.route("/xyz/grid", {
       nx: count("x"),
       ny: count("y"),
       nz: count("z"),
       labels,
+      ...(table ? { table } : {}),
       options: {
         draw_legend: options.draw_legend !== false,
         include_sub_grids: Boolean(options.include_sub_grids),
@@ -630,6 +649,7 @@ export class RunController {
     });
     const subgrids = (result.subgrids || []).map((image) => ({ image, record: null }));
     this.emit("grid", { item: { image: result.grid, record: null }, subgrids, replace: this.takeReplace(job) });
+    if (result.scale < 1) this.notice(`${NOTICES.gridSmaller}: ${Math.round(result.scale * 100)}%`);
   }
 
   // ------------------------------------------------------------------------------------------- events

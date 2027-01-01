@@ -8,7 +8,7 @@ const SIZE_TOKEN = /^\d+(\.\d+)?b$/;
 const BATCH_TOKEN = /^b\d+$/;
 const LR_TOKEN = /^\d+e\d+$/;
 const EPOCH_SUFFIX = /-(\d{6})$/;
-const EPOCH_TAIL = /( · (?:e\d+|최종(?: e\d+)?))$/;
+export const EPOCH_TAIL = /( · (?:e\d+|최종(?: e\d+)?))$/;
 
 export function isRecipeToken(token) {
   const t = token.toLowerCase();

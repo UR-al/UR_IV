@@ -8,7 +8,8 @@ comma-joined; ``ko`` holds Korean search words joined with ``|`` (the first one 
 ``search_tags(query, limit)`` answers ``[{name, category, count, alias?, ko?}]``.  Case, ``_`` and runs of spaces do not
 matter ("Long Hair" = "long_hair").  Order: tags whose name or alias starts with the query, then tags whose name merely
 contains it; each group by use count, highest first.  ``alias`` names the alias that matched when the name did not.  A
-query with Hangul searches the Korean words the same way (prefix before contains).
+query with Hangul searches the Korean words the same way (prefix before contains).  ``mix_tags`` puts the tags that
+``studio_tag_meaning`` found by meaning between those two groups.
 """
 from __future__ import annotations
 
@@ -22,6 +23,9 @@ from typing import Iterable, Sequence
 
 TAGS_FILE = Path(__file__).resolve().parent / "tags" / "danbooru_tags.csv"
 DEFAULT_LIMIT = 12
+NEAR_ROWS = 8  # found by meaning, shown before the weaker letter matches
+PHRASE_PREFIX_ROWS = 3
+NAME_CATEGORIES = (1, 3, 4)  # artist, copyright, character: a name, which has no meaning to search for
 
 _HANGUL = re.compile(r"[ㄱ-ㆎ가-힣]")
 _SPACES = re.compile(r"\s+")
@@ -31,6 +35,10 @@ _HIGH = "\U0010ffff"  # sorts after any key that starts with the query
 def _normalize(text: str) -> str:
     """Lower case, ``_`` as a space, one space per run; leading spaces dropped (a trailing one is kept: "long " != "longing")."""
     return _SPACES.sub(" ", str(text).lstrip().lower().replace("_", " "))
+
+
+def has_hangul(text: str) -> bool:
+    return bool(_HANGUL.search(str(text)))
 
 
 def _whole(row: Sequence[str], index: int) -> str:
@@ -71,6 +79,7 @@ class TagIndex:
             for word in ko.split("|"):
                 if word.strip():
                     korean_keys.append((word.strip().lower(), tag))
+        self._by_name = {name: tag for tag, name in enumerate(self._names)}
         prefix_keys.sort()
         korean_keys.sort()
         self._prefix_keys = [item[0] for item in prefix_keys]
@@ -125,19 +134,55 @@ class TagIndex:
             results += [self._item(tag) for tag in self._rank(contains, limit - len(results))]
         return results
 
-    def _search_korean(self, text: str, limit: int) -> list[dict]:
+    def _korean_prefix(self, text: str) -> set[int]:
         first = bisect.bisect_left(self._korean_keys, text)
         last = bisect.bisect_left(self._korean_keys, text + _HIGH, first)
-        prefixed = {self._korean_owner[position] for position in range(first, last)}
+        return {self._korean_owner[position] for position in range(first, last)}
+
+    def _korean_contains(self, text: str) -> set[int]:
+        return {self._korean_owner[position] for position, key in enumerate(self._korean_keys) if text in key}
+
+    def _search_korean(self, text: str, limit: int) -> list[dict]:
+        prefixed = self._korean_prefix(text)
         results = [self._item(tag) for tag in self._rank(prefixed, limit)]
         if len(results) < limit:
-            contains = {
-                self._korean_owner[position]
-                for position, key in enumerate(self._korean_keys)
-                if text in key and self._korean_owner[position] not in prefixed
-            }
+            contains = self._korean_contains(text) - prefixed
             results += [self._item(tag) for tag in self._rank(contains, limit - len(results))]
         return results
+
+    def mix(self, query: str, near: Sequence[dict], limit: int = DEFAULT_LIMIT) -> list[dict]:
+        """``search`` for a Korean query with the tags found by meaning (``near``: ``{name, count, ko, about}``, best first).
+
+        One word: its prefix matches, the meaning, then the words that contain it.  A phrase: the tags that have it as a word
+        (spaces aside), three prefix matches, the meaning, then the rest; a phrase that is somebody's name has no meaning rows.
+        """
+        text = _normalize(query).strip()
+        if not near or not text or limit < 1:
+            return self.search(query, limit)
+        prefixed = self._korean_prefix(text)
+        groups = [self._rank(prefixed, limit)]
+        if " " in text:
+            compact = text.replace(" ", "")
+            same = [owner for key, owner in zip(self._korean_keys, self._korean_owner) if key.replace(" ", "") == compact]
+            same = self._rank(set(same), limit)
+            if same and self._categories[same[0]] in NAME_CATEGORIES:
+                return self.search(query, limit)
+            groups = [same[:PHRASE_PREFIX_ROWS], groups[0][:PHRASE_PREFIX_ROWS]]
+        known = {self._names[tag]: tag for group in groups for tag in group}
+        rows = {name: self._item(tag) for name, tag in known.items()}
+        for item in near[:NEAR_ROWS]:
+            if item["name"] not in rows:
+                rows[item["name"]] = self._near_item(item)
+        for tag in [*self._rank(prefixed, limit), *self._rank(self._korean_contains(text), limit + len(rows))]:
+            rows.setdefault(self._names[tag], self._item(tag))
+        return list(rows.values())[:limit]
+
+    def _near_item(self, item: dict) -> dict:
+        tag = self._by_name.get(item["name"])
+        own = {"name": item["name"], "category": 0, "count": item["count"]} if tag is None else self._item(tag)
+        if item["ko"]:
+            own.setdefault("ko", item["ko"])
+        return {**own, "near": True, "about": item["about"]}
 
 
 _default: TagIndex | None = None
@@ -158,3 +203,8 @@ def _default_index() -> TagIndex:
 def search_tags(query: str, limit: int = DEFAULT_LIMIT) -> list[dict]:
     """Up to ``limit`` tags for ``query`` from the packed list (read on first use)."""
     return _default_index().search(query, limit)
+
+
+def mix_tags(query: str, near: Sequence[dict], limit: int = DEFAULT_LIMIT) -> list[dict]:
+    """``search_tags`` with the tags found by meaning (``studio_tag_meaning``) put in."""
+    return _default_index().mix(query, near, limit)

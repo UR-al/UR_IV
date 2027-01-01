@@ -196,7 +196,8 @@ class B24StudioRoutesTests(unittest.IsolatedAsyncioTestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def test_load_cells_enforces_total_pixel_budget_before_decode(self):
+    def test_a_grid_keeps_no_more_pixels_than_its_budget(self):
+        """Pack 1.37.0 draws a grid over the budget from smaller copies; the sizes come from the headers, before any decode."""
         _png(self.dirs["temp"] / "a.png", size=(40, 40))  # 1600 px
         _png(self.dirs["temp"] / "b.png", size=(40, 40))  # 1600 px -> total 3200 px
         body = {
@@ -209,14 +210,16 @@ class B24StudioRoutesTests(unittest.IsolatedAsyncioTestCase):
             ],
             "infotext": "",
         }
-        with mock.patch.object(studio_routes, "MAX_GRID_TOTAL_PIXELS", 2000):
+        with mock.patch.object(studio_routes.xyz_plan, "MAX_GRID_MP", 0.002):
             status, payload = studio_routes.handle_grid(body)
-        self.assertEqual(status, 400)
-        self.assertIn("pixel limit", payload["error"])
+        self.assertEqual(status, 200, payload)
+        with Image.open(self.dirs["output"] / "AIStudio" / "xyz" / payload["grid"]["filename"]) as grid:
+            self.assertLessEqual(grid.width * grid.height, 2100)  # each side is rounded to whole pixels
+            self.assertGreater(grid.width * grid.height, 1800)
 
-        # Single image exceeding budget must not decode pixels
-        with mock.patch.object(studio_routes, "MAX_GRID_TOTAL_PIXELS", 1599), \
-                mock.patch.object(ImageFile.ImageFile, "load", side_effect=AssertionError("pixels decoded")):
+        # a picture that cannot be read is found out before the first one is decoded
+        (self.dirs["temp"] / "b.png").write_bytes(b"not a picture")
+        with mock.patch.object(ImageFile.ImageFile, "load", side_effect=AssertionError("pixels decoded")):
             status, _payload = studio_routes.handle_grid(body)
         self.assertEqual(status, 400)
 

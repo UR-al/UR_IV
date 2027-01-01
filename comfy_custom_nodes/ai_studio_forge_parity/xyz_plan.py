@@ -28,8 +28,11 @@ the pack carries no Forge code.
 - Cells are listed with X fastest (index ``ix + iy*nx + iz*nx*ny``); ``order`` lists those indices in generation
   order.  Each cell state is normalized again, so axis values are clamped like the control panel's.
 
-Validation problems (unparsable values, unknown checkpoint or DoRA mode, 3.8B mixed with 2.9B/base, a grid of
-100 MP or more, Prompt S/R or Prompt order text not found, an empty Prompt S/R search text, and - when ``loras`` is given - a ``<lora:...>`` tag of
+A grid whose pictures come to more than ``MAX_GRID_MP`` is drawn smaller (``studio_routes.handle_grid``; ``grid_percent`` says
+about how much), each picture itself keeps its size.
+
+Validation problems (unparsable values, unknown checkpoint or DoRA mode, 3.8B mixed with 2.9B/base, more than
+``MAX_PLAN_CELLS`` pictures, Prompt S/R or Prompt order text not found, an empty Prompt S/R search text, and - when ``loras`` is given - a ``<lora:...>`` tag of
 any cell that matches no LoRA file) come back in ``errors`` with no cells; ``plan_xyz`` never raises for them.
 The LoRA check exists because the LoRA node only logs a missing file and renders the cell without it: in an
 epoch x strength grid a mistyped epoch would read as a bad epoch (Forge tells the user instead).
@@ -38,6 +41,7 @@ from __future__ import annotations
 
 import copy
 import itertools
+import math
 import random
 import re
 from dataclasses import dataclass, field
@@ -60,7 +64,8 @@ from .xyz_values import parse_axis_values
 
 LETTERS = ("x", "y", "z")
 SEED_RANGE = 4294967294  # random seeds are drawn from [0, SEED_RANGE)
-MAX_GRID_MP = 100
+MAX_GRID_MP = 100  # what a grid picture may hold of its cells' pixels: more is drawn smaller
+MAX_PLAN_CELLS = 256  # a slip in a value box must not queue a thousand pictures
 MIXED_FAMILIES = "모델 계열이 다르면 한 격자에 섞을 수 없음 (2.9B·base / 3.8B / MOSS / Krea2)"
 SCRIPT_NAME = "X/Y/Z plot"
 _CONTROL_AXIS_IDS = ("moss_pose_strength", "moss_pose_kind", "moss_pose_end")
@@ -84,6 +89,8 @@ class XyzPlan:
     infotext_extra: dict = field(default_factory=dict)
     errors: list = field(default_factory=list)
     lora_preview: dict = field(default_factory=dict)  # letter -> the LoRA axis' columns, for the panel's list
+    lora_table: dict = field(default_factory=dict)  # letter -> where the LoRA axis' pictures go (xyz_lora_sets.build_table)
+    grid_percent: int = 100  # about how large the pictures are in the grid picture
     wildcards_missing: list = field(default_factory=list)  # wildcard names no file has: they stay as written
 
 
@@ -140,11 +147,25 @@ def _lora_file_list(loras):
     return read
 
 
-def _expand_lora_axes(axes: list[_Axis], prompt: str, negative: str, loras, lora_epoch) -> None:
+def _lora_tables(axes: list[_Axis], counts: tuple, prompt: str, negative: str, family: str) -> dict:
+    """letter -> the LoRA axis' table. The grid lays one axis out as a table, and only with no other axis in front of it: with
+    X in use, a LoRA axis on Y keeps its values down the side."""
+    tables = {}
+    for index, (letter, axis) in enumerate(zip(LETTERS, axes)):
+        if axis.spec.id == "lora":
+            tables[letter] = xyz_lora.axis_table(axis.block, axis.values, prompt, negative, blocks=family == "anima")
+            tables[letter]["flat"] = tables[letter]["flat"] or any(count > 1 for count in counts[:index])
+    return tables
+
+
+def _expand_lora_axes(axes: list[_Axis], prompt: str, base: dict, family: str, loras, lora_epoch) -> None:
     """A LoRA axis' columns need the prompt and the file list, so they come after the value boxes."""
     lora_axes = [axis for axis in axes if axis.spec.id == "lora"]
     for axis in lora_axes:
-        axis.values = xyz_lora.lora_columns(axis.block, prompt, negative, _lora_file_list(loras), lora_epoch)
+        axis.values = xyz_lora.lora_columns(axis.block, prompt, base["negative"], _lora_file_list(loras), lora_epoch,
+                                            blocks=family == "anima")
+        if len({column.steps for column in axis.values if not column.bare}) > 1 and inpaint_by_detailer(base):
+            raise xyz_lora.LoraAxisError("LoRA 축: 거는 때 는 인페인트에서 듣지 않음 (메인 샘플러를 안 씀)")
         axis.text = ", ".join(column.label for column in axis.values)
     names = [xyz_lora.base_lora(axis.block).casefold() for axis in lora_axes]
     if len(set(names)) < len(names):
@@ -658,7 +679,7 @@ def plan_xyz(state: dict, axes: list, options: dict, *, rng: random.Random, fami
             if not card.get("on") or not live_files:
                 raise _PlanError("[Routed] 상한: Routed LoRA 카드를 켜고 routed 파일을 넣어 주세요")
         base.update(negative=effective_negative(base), **{NEGATIVE_SWITCH: True})
-        _expand_lora_axes(parsed, prompt, base["negative"], loras, lora_epoch)
+        _expand_lora_axes(parsed, prompt, base, family, loras, lora_epoch)
         counts = {letter: len(axis.values) for letter, axis in zip(LETTERS, parsed)}
         nx, ny, nz = counts["x"], counts["y"], counts["z"]
         resolved = _resolve(parsed, families or {})
@@ -668,9 +689,9 @@ def plan_xyz(state: dict, axes: list, options: dict, *, rng: random.Random, fami
         _check_switches(raw, parsed, families or {})
         _check_adherence(base, parsed, families or {})
         width, height = generation_size(base)
-        grid_mp = round(nx * ny * nz * width * height / 1e6)
-        if grid_mp >= MAX_GRID_MP:
-            raise _PlanError(f"Resulting grid would be too large ({grid_mp} MPixels, max {MAX_GRID_MP})")
+        if nx * ny * nz > MAX_PLAN_CELLS:
+            raise _PlanError(f"{nx * ny * nz}장은 너무 많음 (한 번에 {MAX_PLAN_CELLS}장까지)")
+        grid_mp = nx * ny * nz * width * height / 1e6
         if base["seed"] == -1 and not keep_minus1:
             base["seed"] = rng.randrange(SEED_RANGE)
         fixed = _fix_seed_axes(parsed, resolved, rng, keep_minus1)
@@ -725,6 +746,8 @@ def plan_xyz(state: dict, axes: list, options: dict, *, rng: random.Random, fami
                         renamed = {values[i].name.casefold(): (xyz_lora.base_lora(axis.block), values[i].strength)
                                    for axis, values, i in zip(parsed, resolved, (ix, iy, iz)) if axis.spec.id == "lora"}
                         _sync_cell_lora_mix(cell, base_lora_strengths, renamed)
+                        cell["prompt"] = xyz_lora.restore_options(
+                            cell["prompt"], [values[i] for axis, values, i in zip(parsed, resolved, at) if axis.spec.id == "lora"])
                     if find_file:
                         picked = [values[i] for axis, values, i in zip(parsed, resolved, (ix, iy, iz)) if axis.spec.id == "lora"]
                         xyz_lora.check_cell(cell, picked, find_file)
@@ -745,5 +768,7 @@ def plan_xyz(state: dict, axes: list, options: dict, *, rng: random.Random, fami
         errors=[],
         lora_preview={letter: [xyz_lora.column_preview(column, axis.block, prompt, base["negative"]) for column in axis.values]
                       for letter, axis in zip(LETTERS, parsed) if axis.spec.id == "lora"},
+        lora_table=_lora_tables(parsed, (nx, ny, nz), prompt, base["negative"], family),
+        grid_percent=round(100 * math.sqrt(MAX_GRID_MP / grid_mp)) if grid_mp > MAX_GRID_MP else 100,
         wildcards_missing=wildcards_missing,
     )

@@ -243,6 +243,33 @@ class StudioGridRouteTests(unittest.TestCase):
             with Image.open(self.dirs.dirs["output"] / "AIStudio" / "xyz" / sub["filename"]) as image:
                 self.assertEqual(image.text["parameters"], INFOTEXT)
 
+    def test_a_table_goes_into_the_grid(self):
+        body = self._body(table={"rows": ["e4", "e6"], "cols": ["d"], "at": [[0, 0], [1, 0]]}, options={"draw_legend": False})
+        status, payload = studio_routes.handle_grid(body)
+        self.assertEqual(status, 200, payload)
+        with Image.open(self.dirs.dirs["output"] / "AIStudio" / "xyz" / payload["grid"]["filename"]) as image:
+            self.assertEqual(image.size, (64, 128))
+
+    def test_a_table_that_does_not_fit_the_axis_is_400(self):
+        good = {"rows": ["a", "b"], "cols": ["c"], "at": [[0, 0], [1, 0]]}
+        for bad in ("x", [], {**good, "at": [[0, 0]]}, {**good, "at": [[0, 0], [2, 0]]}, {**good, "at": [[0, 0], [0, 0]]},
+                    {**good, "at": [[0, 0], [True, 0]]}, {**good, "at": [0, 1]}, {**good, "rows": 5}, {**good, "cols": []}):
+            with self.subTest(bad=bad):
+                self.assertEqual(studio_routes.handle_grid(self._body(table=bad))[0], 400)
+
+    def test_a_large_grid_is_drawn_smaller_and_the_pictures_stay(self):
+        body = self._body()
+        with mock.patch.object(studio_routes, "MAX_GRID_PIXELS", 5000):
+            status, payload = studio_routes.handle_grid(body)
+        self.assertEqual(status, 200, payload)
+        with Image.open(self.dirs.dirs["output"] / "AIStudio" / "xyz" / payload["grid"]["filename"]) as image:
+            self.assertLessEqual(image.width * image.height, 5000)
+            self.assertGreater(image.width, 60)
+        with Image.open(self.dirs.dirs["temp"] / "a.png") as image:
+            self.assertEqual(image.size, (64, 64))
+        self.assertLess(payload["scale"], 1)
+        self.assertEqual(studio_routes.handle_grid(body)[1]["scale"], 1)
+
     def test_failed_cell_is_drawn_black(self):
         body = self._body()
         body["cells"][1]["image"] = None

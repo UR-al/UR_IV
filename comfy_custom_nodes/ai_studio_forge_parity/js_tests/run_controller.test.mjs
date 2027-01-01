@@ -181,6 +181,36 @@ test("xyz run collects images in plan order", async () => {
   assert.equal(emittedOf(emitted, "images").length, 0); // include_images off
 });
 
+const heads = (texts) => texts.map((text) => ({ text, run: "", short: text, parts: [] }));
+
+test("a LoRA axis of epochs and settings goes to the grid as a table, moved to X when it stands on Y", async () => {
+  const table = { rows: heads(["e4", "e6"]), cols: heads(["강도 0.6"]), at: [[0, 0], [1, 0]], flat: false, sum: "" };
+  const base = plan2x2();
+  const cells = base.cells.slice(0, 2).map((cell, index) => ({ ...cell, ix: 0, iy: index, iz: 0 }));
+  const plan = { ...base, cells, order: [0, 1], labels: { x: [""], y: ["e4", "e6"], z: ["a"] }, lora_table: { y: table } };
+  const route = (path) => (path === "/xyz/plan" ? plan : { grid: ref("xyz_grid_00001.png"), subgrids: [], scale: 0.71 });
+  const { api, controller, emitted, routes } = setup({ xyz: XYZ_ON, route });
+  await controller.generate();
+  for (const k of [0, 1]) finishCell(api, `p${k}`, `cell${k}.png`);
+  await controller.whenIdle();
+  const body = gridBody(routes);
+  assert.deepEqual([body.nx, body.ny, body.nz], [2, 1, 1]);
+  assert.deepEqual(body.labels, { x: ["e4", "e6"], y: [""], z: ["a"] });
+  assert.deepEqual(body.table, { rows: ["e4", "e6"], cols: ["강도 0.6"], at: [[0, 0], [1, 0]] });
+  assert.deepEqual(body.cells.map((cell) => [cell.ix, cell.iy, cell.image.filename]), [[0, 0, "cell0.png"], [1, 0, "cell1.png"]]);
+  assert.match(JSON.stringify(emittedOf(emitted, "notice")), /71%/);
+});
+
+test("a LoRA axis that stays a strip has no table", async () => {
+  const plan = { ...plan2x2(), lora_table: { x: { rows: heads(["e4"]), cols: heads(["강도 1"]), at: [[0, 0]], flat: true, sum: "" } } };
+  const { api, controller, emitted, routes } = setup({ plan, xyz: XYZ_ON });
+  await controller.generate();
+  for (const k of [3, 1, 0, 2]) finishCell(api, `p${k}`, `cell${plan.order[k]}.png`);
+  await controller.whenIdle();
+  assert.equal("table" in gridBody(routes), false);
+  assert.deepEqual(emittedOf(emitted, "notice"), []);
+});
+
 test("stop marks remaining cells null", async () => {
   const plan = plan2x2();
   const { api, controller, routes } = setup({ plan, xyz: XYZ_ON });

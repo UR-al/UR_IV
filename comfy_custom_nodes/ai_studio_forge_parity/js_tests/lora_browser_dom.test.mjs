@@ -18,6 +18,7 @@ class FakeElement {
   }
   get ownerDocument() { return globalThis.document; }
   append(...nodes) { this.children.push(...nodes); }
+  replaceChildren(...nodes) { this.children = nodes; }
   setAttribute(name, value) { this.attrs[name] = String(value); }
   getAttribute(name) { return this.attrs[name] ?? null; }
   addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
@@ -44,11 +45,11 @@ test("the action bar leaves the strength controls out for xyz and when asked (a 
   assert.equal(bar.el.byClass("ais-lb-main")[0].textContent, "이걸로 바꾸기");
 });
 
-test("an XYZ row's file button opens the window in replace mode without strength controls (the row keeps its 강도)", () => {
+test("an XYZ row's file button opens the window in replace mode without strength controls (the axis has its own 강도)", () => {
   const block = { find: "", after: false, rows: [
-    { lora: "", strength: null, trigger: "", epoch_mode: "off", epoch: null },
-    { lora: "a_2.9b-000002", strength: 0.7, trigger: "", epoch_mode: "off", epoch: null },
-  ] };
+    { lora: "", epochs: null, own: "", trigger: "" },
+    { lora: "a_2.9b-000002", epochs: null, own: "0.7", trigger: "" },
+  ], sets: { strength: [], more: "", steps: [], word: [], block: [] }, bare: false, flip: false };
   const opened = [];
   const view = {
     block, baseItems: [], loras: ["LoKr\\A\\a_2.9b\\a_2.9b-000002.safetensors"],

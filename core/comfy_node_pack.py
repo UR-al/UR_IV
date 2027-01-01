@@ -186,7 +186,11 @@ PACK_ID = "ai_studio_forge_parity"
 # control LoRA (not bundled), and for the first steps only (AIStudioControlSteps, studio_control_steps). Axes "[MOSS] 구도 종류",
 # "구도 거는 구간 %". The 배치 박스 card shows, copies, saves and reads the layout JSON; summary.meta, canvas and palette.
 # 1.36.1: the X/Y/Z grid's legend cuts a label of more than six lines (a whole prompt as a value) to three, with its number.
-PACK_VERSION = "1.36.1"
+# 1.37.0: the X/Y/Z plot's LoRA axis picks any epochs of a run and compares settings with each (xyz_lora_sets: strength, step range,
+# trigger, block role, none), drawn as a table; a grid over 100 megapixels is drawn smaller instead of refused.
+# 1.38.0: the prompt autocomplete finds tags for a Korean phrase by meaning (studio_tag_meaning: embeddinggemma-2 as ONNX on the CPU,
+# files in models/tag_search written by tools/build_tag_search.py); without the files it is the letter search as before.
+PACK_VERSION = "1.38.0"
 OWNER_ID = "ai-studio-pro.bundled-comfy-nodes"
 OWNER_MARKER = ".aistudio-owned.json"
 

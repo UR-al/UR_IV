@@ -11,7 +11,7 @@ import { CROSS_ATTN_MODES } from "./studio_logic.js";
 import { SWITCH_AXES } from "./xyz_switch_axes.js";
 import { BLOCK_AXES, addBlockStyles, blockField } from "./xyz_blocks.js";
 import { addChipStyles, chipField, joinValues, knownValue, splitValues } from "./xyz_chips.js";
-import { baseItems, columnList, fileItems, loraAxisBody, loraWithDefaults, newLoraBlock, refaceFiles, refillFiles } from "./xyz_lora_view.js";
+import { baseItems, fileItems, gridPreview, loraAxisBody, loraWithDefaults, newLoraBlock, refaceFiles, refillFiles } from "./xyz_lora_view.js";
 
 // Mirror of xyz_axes.py AXES (id, Forge label, value kind, /choices kind); js_tests/xyz_view.test.mjs pins it. The extension
 // table's axes follow (the golden `ext_axes` pins them).
@@ -165,7 +165,9 @@ export class XyzView {
     this.fields = []; // the drawn block fields, by axis index
     this.estimate = "";
     this.error = "";
-    this.loraColumns = {};
+    this.loraColumns = {}; // letter -> the columns a LoRA axis makes, and where their pictures go
+    this.loraTables = {};
+    this.gridPercent = 100;
     this.settings = this.read();
     // Delete / Backspace on a focused switch (직접 입력 keeps the focus after a toggle) must not delete this node.
     this.element = guardCanvasKeys(h("div", { class: "ais-root ais-xyz" }));
@@ -241,6 +243,8 @@ export class XyzView {
       this.estimate = "";
       this.error = "";
       this.loraColumns = {};
+      this.loraTables = {};
+      this.gridPercent = 100;
       this.renderEstimate();
       return;
     }
@@ -250,19 +254,20 @@ export class XyzView {
       const { axes, options } = this.settings;
       let error = "";
       let estimate = "";
-      let loraColumns = {};
+      let plan = null;
       try {
-        const plan = await this.ctx.plan({ state: this.ctx.getState(), axes, options });
+        plan = await this.ctx.plan({ state: this.ctx.getState(), axes, options });
         error = plan?.errors?.length ? plan.errors.join("\n") : "";
         estimate = error ? "" : estimateText(axes, plan?.labels);
-        loraColumns = error ? {} : plan?.lora_preview || {};
       } catch (failure) {
         error = String(failure?.message || failure);
       }
       if (!this.settings.on || request !== this.estimateRequest) return; // switched off, or a newer request ran, meanwhile
       this.error = error;
       this.estimate = estimate;
-      this.loraColumns = loraColumns;
+      this.loraColumns = error ? {} : plan?.lora_preview || {};
+      this.loraTables = error ? {} : plan?.lora_table || {};
+      this.gridPercent = error ? 100 : plan?.grid_percent ?? 100;
       this.renderEstimate();
     }, ESTIMATE_DELAY_MS);
   }
@@ -279,6 +284,7 @@ export class XyzView {
       this.choices.loras = items;
       refillFiles(this.element, fileItems(items));
       refaceFiles(this.element, items);
+      for (const draw of this.epochBoxes || []) draw(items);
     }
     this.syncBaseLoras();
   }
@@ -333,16 +339,21 @@ export class XyzView {
 
   /**
    * Draws the panel anew; its scroll boxes (the column, each value box) keep their place. `fresh`: the content was replaced
-   * (a loaded workflow, 설정 가져오기), so only the column keeps its place.
+   * (a loaded workflow, 설정 가져오기), so only the column keeps its place. The focus goes back to the button that had it (`data-focus-key`).
    */
   render({ fresh = false } = {}) {
+    const active = globalThis.document?.activeElement;
+    const focusKey = active && this.element.contains(active) ? active.getAttribute("data-focus-key") : null;
     keepScroll(this.element, () => this.draw(), fresh ? { only: ["body"] } : undefined);
+    if (focusKey) this.element.querySelector(`[data-focus-key="${focusKey}"]`)?.focus({ preventScroll: true });
     if (globalThis.requestAnimationFrame) requestAnimationFrame(() => this.growBlocks());
   }
 
   draw() {
     const { settings } = this;
     this.fields = [];
+    this.epochBoxes = []; // the LoRA rows' epoch chips, drawn again when the file list arrives
+    this.gridEls = {}; // letter -> where a LoRA axis shows its grid
     this.baseLoras = baseItems(this.ctx.getState());
     const option = (key, text) =>
       h("div", { class: "ais-row" }, h("span", { class: "ais-label" }, text),
@@ -358,7 +369,7 @@ export class XyzView {
       h("button", { type: "button", class: "ais-mini ais-swap", "aria-label": `${LETTERS[a]} ${LETTERS[b]} 축 바꾸기`,
         onClick: () => this.swapAxes(a, b) }, `${LETTERS[a]}↔${LETTERS[b]}`);
     this.estimateEl = h("span", { class: "ais-f ais-estimate" });
-    this.columnsEl = h("div", { class: "ais-lx-lists" });
+    this.smallerEl = h("div", { class: "ais-note ais-xyz-smaller" });
     this.errorEl = h("div", { class: "ais-xyz-error", role: "status" });
     const body = h("div", { class: "ais-xb", "data-scroll": "body" },
       settings.axes.map((_, index) => this.axisBlock(index)),
@@ -372,7 +383,7 @@ export class XyzView {
         number("margin", "여백 (px)", 0, 500, 2),
         number("row_count", "Row Count (0 = 자동)", 0, 8, 1),
         h("div", { class: "ais-row" }, h("span", { class: "ais-label" }, "예상 장수"), this.estimateEl),
-        this.columnsEl,
+        this.smallerEl,
         this.errorEl));
     this.element.replaceChildren(
       h("div", { class: "ais-xh" }, h("span", {}, "XYZ 비교"),
@@ -385,23 +396,38 @@ export class XyzView {
   renderEstimate() {
     if (!this.estimateEl) return;
     this.estimateEl.textContent = this.estimate || "-";
-    this.columnsEl.replaceChildren(...LETTERS.flatMap((letter) => {
-      const columns = this.loraColumns[letter.toLowerCase()];
-      return columns ? [columnList(letter, columns)] : [];
-    }));
+    this.smallerEl.hidden = this.gridPercent >= 100;
+    this.smallerEl.textContent = `격자 그림은 약 ${this.gridPercent}% 크기로 줄여 저장 (개별 그림은 원래 크기)`;
+    for (const [letter, box] of Object.entries(this.gridEls)) keepScroll(box, () => box.replaceChildren(...this.gridBody(letter)));
     this.errorEl.hidden = !this.error;
     this.errorEl.textContent = this.error;
   }
 
+  /** Under a LoRA axis: the grid its pictures make, or why there is none. */
+  gridBody(letter) {
+    const table = this.loraTables[letter];
+    const index = LETTERS.indexOf(letter.toUpperCase());
+    if (table) {
+      const onFlip = () => this.set((s) => { s.axes[index].lora.flip = !s.axes[index].lora.flip; }, { rerender: true });
+      return [gridPreview({ table, columns: this.loraColumns[letter] || [], onFlip, letter })];
+    }
+    if (!this.settings.on) return [h("div", { class: "ais-note" }, "XYZ 비교를 켜면 만들어질 격자가 여기에 보임")];
+    return this.error ? [h("div", { class: "ais-xyz-error" }, this.error)] : [];
+  }
+
   loraBody(index) {
-    return loraAxisBody({
+    const grid = h("div", { class: "ais-lx-grid" });
+    this.gridEls[LETTERS[index].toLowerCase()] = grid;
+    return [loraAxisBody({
+      id: index,
       block: this.settings.axes[index].lora,
       baseItems: this.baseLoras,
       loras: this.choices.loras || [],
       loraBrowser: this.ctx.loraBrowser ? (opts) => this.ctx.loraBrowser(opts) : undefined,
       change: (mutate, rerender = false) => this.set((s) => mutate(s.axes[index].lora), { rerender }),
       refreshFiles: () => this.loadLoraFiles(true),
-    });
+      onFiles: (draw) => this.epochBoxes.push(draw),
+    }), grid];
   }
 
   axisBlock(index) {

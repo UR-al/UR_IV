@@ -164,7 +164,7 @@ export function actionBar(mode, on, opts = {}) {
   const step = (delta, text, label) => h("button", { type: "button", class: "ais-lb-step", "aria-label": label, title: label, onClick: () => on.step(delta) }, text);
   const strength = !withStrength ? null : h("div", { class: "ais-lb-strength" },
     h("span", { class: "ais-lb-dim" }, "세기"), step(-0.05, "−", "세기 0.05 내리기"), range, step(0.05, "+", "세기 0.05 올리기"), num);
-  const note = xyz ? h("div", { class: "ais-lb-dim" }, "체크한 에폭이 XYZ LoRA 줄로 하나씩 들어가요 · 기준 줄은 그대로") : null;
+  const note = xyz ? h("div", { class: "ais-lb-dim" }, "체크한 에폭이 LoRA 마다 한 줄로 들어가요 · 기준 줄은 그대로") : null;
   const main = h("button", { type: "button", class: "ais-lb-main", onClick: () => on.commit() });
   return {
     el: h("div", { class: "ais-lb-actions" }, note, strength, main),

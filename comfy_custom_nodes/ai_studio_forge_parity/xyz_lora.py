@@ -2,15 +2,19 @@
 
 Pure Python (no ComfyUI / torch). The panel keeps one block per axis (``web/ai_studio/xyz_lora_view.js``):
 
-    {"find": text, "after": bool, "rows": [{"lora", "strength", "trigger", "epoch_mode", "epoch"}, ...]}
+    {"find": text, "after": bool, "rows": [{"lora", "epochs", "own", "trigger", "strength", "epoch_mode", "epoch"}, ...],
+     "sets", "bare", "flip": see xyz_lora_sets}
 
 ``rows[0]`` is the base: ``lora`` names a LoRA the prompt loads, exactly, so other LoRAs stay as they are. Tags are read as
-``studio_lora_tags`` reads them. Every row gives one column, or one per epoch:
+``studio_lora_tags`` reads them. Every row gives a column per picked epoch and setting:
 
-- ``epoch_mode``: ``"off"``; ``"last"``, from the row's file to the run's last file, the one without a number; ``"direct"``,
+- ``epochs`` (pack 1.37.0): the picked files of the row's run, by number, ``"last"`` for the one without a number. A file
+  that is gone is left out; an empty list makes no column. None: the row's own file, or what ``epoch_mode`` says.
+- ``own``: the row's own strengths, "0.5, 0.7"; empty takes the block's (``sets``).
+- ``epoch_mode`` (blocks saved before 1.37.0): ``"off"``; ``"last"``, from the row's file to the run's last file; ``"direct"``,
   from the row's file to epoch ``epoch``. An empty ``epoch`` is ``"off"``; one before the row's file or past the run stops
   the plan. The last file's number is what the file says (``read_epoch``), else one saving interval after the others.
-- ``strength``: written into the tag. None takes the base row's, and with none there either the tag keeps its own numbers.
+- ``strength`` (the same): written into the tag. None takes the base row's, and with none there either the tag keeps its own.
 - ``trigger`` (rows after the base): empty keeps the prompt. Otherwise ``find`` says where it goes: it replaces ``find``, or
   with ``after`` goes behind the prompt tag holding ``find``, or without ``find`` to the front of the prompt. ``-`` removes
   ``find``.
@@ -23,9 +27,8 @@ reports them before any image is made.
 """
 from __future__ import annotations
 
-import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 from .studio_lora_tags import (
@@ -37,22 +40,30 @@ from .studio_lora_tags import (
     parse_lora_tags,
     resolve_lora_name,
 )
+from .xyz_lora_sets import (
+    BARE_LABEL,
+    LoraAxisError,
+    Setting,
+    build_table,
+    combinations,
+    digits as _digits,
+    own_strengths,
+    read_sets,
+    setting_names,
+    strength_of as _strength,
+    with_options,
+)
 
 REMOVE = "-"  # a row's trigger that removes the find text
 LAST_LABEL = "last"
 NO_TRIGGER = "없음"
 REMOVED = "지움"
 NOT_MADE = "생성하지 않습니다."
-MAX_STRENGTH = 10.0
 _NUMBERED = re.compile(r"^(.*)-(\d{6})$")
 _NETWORK_TAG = re.compile(r"(<\w+:[^>]+>)")  # studio_lora_tags' extra-network tag, whole
 _NEGATIVE_TAG = re.compile(r"(<lora:[^>]+>)", re.IGNORECASE)  # the only tags of a negative prompt
 _MASK = "\0"  # stands in for the characters of an extra-network tag
 _WEIGHT = r"(?::\s*-?[\d.]+\s*)?"
-
-
-class LoraAxisError(Exception):
-    """Why the axis cannot run; each argument is one line for the user."""
 
 
 @dataclass(frozen=True)
@@ -69,6 +80,16 @@ class Column:
     trigger: str  # the row's new trigger; the base row's is always ""
     label: str = ""
     copies: int = 1  # the base LoRA's tags in the panel's prompts: all of them become this column
+    steps: Optional[str] = None  # the tag's step range and block role; None: as the tag has them
+    block: Optional[str] = None
+    bare: bool = False  # the picture without the base LoRA
+    # where the column goes in the table (xyz_lora_sets.build_table)
+    row: int = field(default=0, compare=False)
+    entry: str = field(default="", compare=False)
+    run: str = field(default="", compare=False)
+    epoch: str = field(default="", compare=False)  # "e4", "last", "" for a file that is alone
+    own_trigger: str = field(default="", compare=False)
+    setting: Setting = field(default=Setting(), compare=False)
 
 
 @dataclass(frozen=True)
@@ -77,6 +98,10 @@ class _Draft:
     epoch: Epoch
     strength: Optional[float]
     trigger: str
+    setting: Setting = Setting()
+    row: int = 0
+    own_trigger: str = ""
+    names: tuple = ()  # the settings' names, for the label
 
 
 def _split(entry: str) -> tuple[str, str]:
@@ -162,14 +187,30 @@ def _epoch_files(row: dict, entry: str, files, where: str, read_epoch: Optional[
     return [(_tag_name(item.entry, files), item) for item in series[start:] if item.number <= target]
 
 
+def _any_of_run(name: str, files) -> Optional[str]:
+    """A file of the run ``name`` belongs to, whichever epoch is still there."""
+    folder, stem = _split(name)
+    for item in files:
+        other = _split(item)
+        same_folder = not folder or f"/{other[0]}".casefold().endswith(f"/{folder}".casefold())
+        if same_folder and _run_of(other[1])[0].casefold() == _run_of(stem)[0].casefold():
+            return item
+    return None
+
+
 def _row_files(row: dict, files, where: str, read_epoch: Optional[Callable]) -> list[tuple[str, Epoch]]:
-    """(tag name, epoch) of each column of a row."""
+    """(tag name, epoch) of each file a row compares."""
     entry = resolve_lora_name(row["lora"], files)
+    if entry is None and row["epochs"] is not None:
+        entry = _any_of_run(row["lora"], files)
     if entry is None:
         raise LoraAxisError(f"{where}: {row['lora']} 파일을 찾지 못했습니다")
     number = _number_of(entry)
     picked = [(row["lora"], Epoch(number or 0, entry, number is None))]
-    if row["epoch_mode"] != "off":
+    if row["epochs"] is not None:
+        picked = [(_tag_name(item.entry, files), item) for item in epoch_series(entry, files)
+                  if (LAST_LABEL if item.last else item.number) in row["epochs"]]
+    elif row["epoch_mode"] != "off":
         picked = _epoch_files(row, entry, files, where, read_epoch)
     for name, _ in picked:
         tag = _lora_tag(name)
@@ -178,22 +219,17 @@ def _row_files(row: dict, files, where: str, read_epoch: Optional[Callable]) -> 
     return picked
 
 
-def _strength(value) -> Optional[float]:
-    try:
-        number = float(value)
-    except (TypeError, ValueError, OverflowError):
-        return None
-    return max(-MAX_STRENGTH, min(MAX_STRENGTH, number)) if math.isfinite(number) else None
-
-
 def _clean_row(raw) -> dict:
     raw = raw if isinstance(raw, dict) else {}
     mode = raw.get("epoch_mode")
     epoch = raw.get("epoch")
+    epochs = raw.get("epochs")
     if mode == "direct" and epoch in (None, ""):
         mode = "off"
     return {
         "lora": str(raw.get("lora") or "").strip(),
+        "epochs": [item for item in epochs if not isinstance(item, bool)] if isinstance(epochs, list) else None,
+        "own": raw.get("own") or "",
         "strength": _strength(raw.get("strength")),
         "trigger": str(raw.get("trigger") or "").strip(),
         "epoch_mode": mode if mode in ("direct", "last") else "off",
@@ -217,10 +253,6 @@ def _find_text(settings: dict) -> str:
 
 def _loaded_names(prompt: str, negative: str) -> list[str]:
     return [tag.name.casefold() for tag in parse_lora_tags(prompt, negative)[0]]
-
-
-def _digits(value: float) -> str:
-    return f"{value:g}"
 
 
 def _masked(text: str) -> str:
@@ -269,7 +301,8 @@ def _label(draft: _Draft, same_run: bool, numbered: bool, several: bool) -> str:
         text = LAST_LABEL if numbered else stem
     else:
         text = f"e{draft.epoch.number}"
-    return f"{text} ({_digits(draft.strength)})" if several and draft.strength is not None else text
+    text = f"{text} ({_digits(draft.strength)})" if several and draft.strength is not None else text
+    return " · ".join([text, *draft.names])
 
 
 def _told_apart(labels: list[str], drafts: list[_Draft], settings: dict) -> list[str]:
@@ -287,10 +320,27 @@ def _told_apart(labels: list[str], drafts: list[_Draft], settings: dict) -> list
     return [told(label, draft) for label, draft in zip(labels, drafts)]
 
 
+def _row_words(settings: dict, words: list, trigger: str) -> list[tuple[Optional[str], str]]:
+    """(``word``, the trigger a column writes) of a row. Taking the trigger out removes the find text; while triggers go behind
+    a word, it leaves the new one out. A row where that is no change has the one column."""
+    if "off" not in words:
+        return [(words[0] if words else None, trigger)]
+    adds = bool(settings.get("after")) or not _find_text(settings)
+    off = "" if adds else REMOVE
+    if _acts(settings, trigger) == _acts(settings, off) and (trigger == off or adds):
+        return [("on", trigger)]
+    return [(word, trigger if word == "on" else off) for word in words]
+
+
+def _uses_own(rows: list[dict]) -> bool:
+    return any(str(row["own"]).strip() for row in rows[1:])
+
+
 def lora_columns(settings: dict, prompt: str, negative: str, read_files: Callable[[], list],
-                 read_epoch: Optional[Callable] = None) -> list[Column]:
+                 read_epoch: Optional[Callable] = None, *, blocks: bool = True) -> list[Column]:
     """The columns of one axis block for a prompt with its LoRAs as tags. ``read_files`` gives the LoRA file list,
-    ``read_epoch`` a file's epoch number (see ``epoch_series``). Raises ``LoraAxisError``."""
+    ``read_epoch`` a file's epoch number (see ``epoch_series``), ``blocks`` whether the checkpoint has block roles.
+    Raises ``LoraAxisError``."""
     rows = _rows(settings)
     if not rows:
         raise LoraAxisError("LoRA 축: 줄이 없습니다")
@@ -300,8 +350,12 @@ def lora_columns(settings: dict, prompt: str, negative: str, read_files: Callabl
     copies = sum(name == base["lora"].casefold() for name in _loaded_names(prompt, negative))
     problems = [] if copies else [f"LoRA 축: 프롬프트에 {base['lora']} 이 없습니다"]
     problems += [f"LoRA 축: {index + 1}번 줄의 LoRA 를 고르세요" for index, row in enumerate(rows) if index and not row["lora"]]
-    if any(_needs_find(settings, row["trigger"]) for row in rows[1:]) and _find_text(settings) not in _masked(prompt):
+    sets = read_sets(settings, blocks=blocks)
+    words = [_row_words(settings, sets["word"], "" if row is base else row["trigger"]) for row in rows]
+    if any(_needs_find(settings, trigger) for row in words for _word, trigger in row) and _find_text(settings) not in _masked(prompt):
         problems.append(_not_found(settings))
+    if "off" in sets["word"] and all(word != "off" for row in words for word, _trigger in row):
+        problems.append("LoRA 축: 트리거 '없음' 은 뺄 말이 있어야 합니다. 찾을 말에 트리거를 적어 주세요")
     if problems:
         raise LoraAxisError(*problems)
 
@@ -309,14 +363,46 @@ def lora_columns(settings: dict, prompt: str, negative: str, read_files: Callabl
     drafts = []
     for index, row in enumerate(rows):
         where = "기준" if index == 0 else f"{index + 1}번"
-        strength = row["strength"] if row["strength"] is not None else base["strength"]
-        drafts += [_Draft(name, epoch, strength, "" if index == 0 else row["trigger"]) for name, epoch in _row_files(row, files, where, read_epoch)]
+        old = row["strength"] if row["strength"] is not None else base["strength"]  # a block saved before 1.37.0
+        strengths = (own_strengths(row["own"], where) if index else []) or sets["strength"] or ([old] if old is not None else [])
+        triggers = dict(words[index])
+        for name, epoch in _row_files(row, files, where, read_epoch):
+            for setting in combinations(sets, strengths, list(triggers)):
+                drafts.append(_Draft(name, epoch, setting.strength, triggers[setting.word], setting, index,
+                                     "" if index == 0 else row["trigger"], tuple(setting_names(setting, sets))))
+    if not drafts:
+        raise LoraAxisError("LoRA 축: 비교할 에폭을 하나 이상 고르세요")
 
     same_run = len({_run_key(draft.epoch.entry) for draft in drafts}) == 1
     numbered = any(not draft.epoch.last for draft in drafts)
     several = len({draft.strength for draft in drafts}) > 1
     labels = _told_apart([_label(draft, same_run, numbered, several) for draft in drafts], drafts, settings)
-    return [Column(draft.name, draft.strength, draft.trigger, label, copies) for draft, label in zip(drafts, labels)]
+    places = _places([draft.epoch for draft in drafts], files)
+    made = [Column(draft.name, draft.strength, draft.trigger, label, copies, draft.setting.steps, draft.setting.block,
+                   row=draft.row, entry=draft.epoch.entry, run=places[draft.epoch.entry][0], epoch=places[draft.epoch.entry][1],
+                   own_trigger=draft.own_trigger, setting=draft.setting)
+            for draft, label in zip(drafts, labels)]
+    return [*made, Column("", None, "", BARE_LABEL, copies, bare=True)] if settings.get("bare") is True else made
+
+
+def _places(epochs: list[Epoch], files) -> dict[str, tuple[str, str]]:
+    """entry -> (its run's name, "e4" / "last" / "" for a file that is alone); a run's folder goes with it where another run has
+    the same name."""
+    runs = {}
+    for epoch in epochs:
+        folder, stem = _split(epoch.entry)
+        alone = epoch.last and len(epoch_series(epoch.entry, files)) == 1
+        runs[epoch.entry] = (folder, stem if epoch.last else _run_of(stem)[0], "" if alone else LAST_LABEL if epoch.last else f"e{epoch.number}")
+    folders: dict = {}
+    for folder, run, _short in runs.values():
+        folders.setdefault(run.casefold(), set()).add(folder.casefold())
+    return {entry: (f"{folder}{run}" if len(folders[run.casefold()]) > 1 else run, short) for entry, (folder, run, short) in runs.items()}
+
+
+def axis_table(settings: dict, columns: list[Column], prompt: str, negative: str, *, blocks: bool = True) -> dict:
+    """Where the axis' pictures go (``xyz_lora_sets.build_table``)."""
+    return build_table(columns, read_sets(settings, blocks=blocks), own=_uses_own(_rows(settings)), flip=settings.get("flip") is True,
+                       kept_strength=_tag_strength(settings, prompt, negative), trigger_text=lambda trigger: _trigger_text(settings, trigger))
 
 
 def _swap_tags(text: str, pattern: re.Pattern, base: str, column: Column) -> str:
@@ -324,17 +410,36 @@ def _swap_tags(text: str, pattern: re.Pattern, base: str, column: Column) -> str
         tag = _lora_tag(match.group(2)) if match.group(1) == "lora" else None
         if tag is None or tag.name.casefold() != base.casefold():
             return match.group(0)
+        if column.bare:
+            return ""
         if column.strength is not None:
             # keep named options other than the strengths (routed-lokr ``era=``) on the new tag
             extras = [part for part in match.group(2).split(":")
                       if len(part.split("=", 2)) == 2 and part.split("=", 1)[0] not in ("te", "unet")]
-            return f"<lora:{column.name}:{_digits(column.strength)}{''.join(':' + extra for extra in extras)}>"
+            args = f"{column.name}:{_digits(column.strength)}{''.join(':' + extra for extra in extras)}"
+            return f"<lora:{with_options(args, column.steps, column.block)}>"
         parts = match.group(2).split(":")
         name_at = next(index for index, part in enumerate(parts) if len(part.split("=", 2)) != 2)
         parts[name_at] = column.name
-        return f"<lora:{':'.join(parts)}>"
+        return f"<lora:{with_options(':'.join(parts), column.steps, column.block)}>"
 
     return pattern.sub(swapped, text)
+
+
+def restore_options(text: str, columns: list[Column]) -> str:
+    """The columns' own step ranges and block roles on their tags again: the LoRA Mix axes write the tags from the card."""
+    for column in columns:
+        if column.steps is None and column.block is None:
+            continue
+
+        def restored(match: re.Match, column: Column = column) -> str:
+            tag = _lora_tag(match.group(2)) if match.group(1) == "lora" else None
+            if tag is None or tag.name.casefold() != column.name.casefold():
+                return match.group(0)
+            return f"<lora:{with_options(match.group(2), column.steps, column.block)}>"
+
+        text = _EXTRA_NET_RE.sub(restored, text)
+    return text
 
 
 def _without(text: str, word: str) -> str:
@@ -385,6 +490,9 @@ def apply_column(state: dict, settings: dict, column: Column) -> None:
         raise LoraAxisError(f"LoRA 축: 프롬프트에 {base} 이 없습니다")
     state["prompt"] = _swap_tags(state["prompt"], _EXTRA_NET_RE, base, column)
     state["negative"] = _swap_tags(state["negative"], _NEGATIVE_LORA_RE, base, column)
+    if column.bare:  # the tag is gone: so is the space in front of it
+        state["prompt"], state["negative"] = state["prompt"].strip(), state["negative"].strip()
+        return
     tags = _tags_in(state)
     _place_trigger(state, settings, column.trigger)
     if _tags_in(state) != tags:
@@ -409,6 +517,8 @@ def check_cell(state: dict, columns: list[Column], find_file: Callable[[str], Op
     column's file with more tags than the base had is not what the column's title says, whichever axis brought it in."""
     tags = parse_lora_tags(state["prompt"], state["negative"])[0]
     for column in columns:
+        if column.bare:
+            continue
         file = find_file(column.name)
         if sum(find_file(tag.name) == file for tag in tags) > column.copies:
             raise LoraAxisError(f"LoRA 축: {column.name} 이 프롬프트에 이미 있습니다")
@@ -425,7 +535,7 @@ def column_preview(column: Column, settings: dict, prompt: str, negative: str) -
     return {
         "label": column.label,
         "name": _split(column.name)[1],
-        "strength": _digits(column.strength) if column.strength is not None else _tag_strength(settings, prompt, negative),
+        "strength": "" if column.bare else _digits(column.strength) if column.strength is not None else _tag_strength(settings, prompt, negative),
         "trigger": _trigger_text(settings, column.trigger),
         "changed": _acts(settings, column.trigger),
     }

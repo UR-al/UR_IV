@@ -314,5 +314,77 @@ class LongLabelTests(unittest.TestCase):
         self.assertTrue(all(main.getpixel((x, top + 1)) == RED for x in range(0, 1024, 8)))
 
 
+class TableTests(unittest.TestCase):
+    """pack 1.37.0: a LoRA axis of epochs x settings on X is drawn as a table, its epochs down and its settings across."""
+
+    TABLE = {"rows": ["e4", "e6", "LoRA 없이"], "cols": ["강도 0.6", "강도 1"], "at": [[0, 0], [0, 1], [1, 0], [1, 1], [2, 0]]}
+
+    def _cells(self, ny=1, nz=1):
+        return {(ix, iy, iz): Image.new("RGB", (40, 60), (10 * ix + 10, 50 * iy, 50 * iz)) for ix in range(5) for iy in range(ny) for iz in range(nz)}
+
+    def test_each_picture_is_where_the_table_says(self):
+        main, subs = _draw(self._cells(), 5, 1, labels={"x": list("abcde"), "y": [""], "z": [""]}, table=self.TABLE, row_count=2)
+        left, top = 40 * 3 // 4, main.height - 3 * 60
+        self.assertEqual(main.width, left + 2 * 40)
+        self.assertGreater(top, 0)
+        reds = [main.getpixel((left + 40 * col + 20, top + 60 * row + 30))[0] for row, col in self.TABLE["at"]]
+        self.assertEqual(reds, [10, 20, 30, 40, 50])
+        self.assertEqual(main.getpixel((left + 40 + 20, top + 2 * 60 + 30)), WHITE)  # no picture there
+        self.assertEqual(len(subs), 1)
+
+    def test_a_failed_picture_is_black_not_missing(self):
+        cells = self._cells()
+        cells[(1, 0, 0)] = None
+        main, _ = _draw(cells, 5, 1, labels={}, table=self.TABLE, draw_legend=False)
+        self.assertEqual(main.size, (80, 180))
+        self.assertEqual(main.getpixel((60, 30)), (0, 0, 0))
+
+    def test_the_other_axes_repeat_the_table_side_by_side(self):
+        labels = {"x": list("abcde"), "y": ["Seed: 1", "Seed: 2"], "z": ["CFG: 3", "CFG: 4"]}
+        main, subs = _draw(self._cells(2, 2), 5, 2, 2, labels=labels, table=self.TABLE)
+        self.assertEqual(len(subs), 2)
+        one, _ = _draw(self._cells(), 5, 1, labels={"x": [], "y": [""], "z": [""]}, table=self.TABLE)
+        self.assertEqual(subs[0].width, 2 * one.width)
+        self.assertGreater(subs[0].height, one.height)  # the Y titles
+        self.assertEqual(main.width, 4 * one.width)
+        plain, _ = _draw(self._cells(2, 2), 5, 2, 2, labels=labels, table=self.TABLE, draw_legend=False)
+        self.assertEqual(plain.size, (4 * 80, 180))
+        self.assertEqual([plain.getpixel((80 * index + 20, 30))[1:] for index in range(4)], [(0, 0), (50, 0), (0, 50), (50, 50)])
+
+
+class FitTests(unittest.TestCase):
+    """pack 1.37.0: pictures that come to more pixels than the limit are drawn smaller, legend included."""
+
+    def _scale(self, size, nx, ny=1, limit=1_000_000, labels=None, **options):
+        sizes = {(ix, iy, 0): size for ix in range(nx) for iy in range(ny)}
+        opts = {"draw_legend": True, "margin": 0, "row_count": 0, **options}
+        return gd.fit_scale(sizes, nx, ny, 1, labels or _labels(nx, ny), limit, **opts), sizes
+
+    def test_a_grid_within_the_limit_keeps_its_size(self):
+        self.assertEqual(self._scale((450, 500), 3, 1)[0], 1.0)
+        self.assertEqual(self._scale((400, 400), 2, 2)[0], 1.0)
+
+    def test_a_larger_one_lands_just_under_the_limit(self):
+        for size, nx, ny in (((832, 1216), 5, 4), ((2048, 2048), 9, 1), ((1216, 832), 12, 3)):
+            with self.subTest(size=size, nx=nx, ny=ny):
+                scale, sizes = self._scale(size, nx, ny)
+                self.assertLess(scale, 1.0)
+                small = {key: Image.new("RGB", gd.scaled(value, scale)) for key, value in sizes.items()}
+                main, _ = _draw(small, nx, ny)
+                self.assertLessEqual(main.width * main.height, 1_000_000)
+                self.assertGreater(main.width * main.height, 800_000)
+
+    def test_a_table_counts_its_empty_places(self):
+        table = {"rows": ["a", "b", "c"], "cols": ["d", "e", "f"], "at": [[0, 0], [1, 1], [2, 2], [0, 1]]}
+        scale, sizes = self._scale((400, 400), 4, table=table)  # 0.64 MP of pictures, 1.44 MP of places
+        self.assertLess(scale, 1.0)
+
+    def test_no_picture_at_all_changes_nothing(self):
+        self.assertEqual(gd.fit_scale({(0, 0, 0): None}, 1, 1, 1, {}, 10, draw_legend=True, margin=0, row_count=0), 1.0)
+
+    def test_a_picture_never_vanishes(self):
+        self.assertEqual(gd.scaled((3000, 4), 0.01), (30, 1))
+
+
 if __name__ == "__main__":
     unittest.main()

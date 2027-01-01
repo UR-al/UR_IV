@@ -3,15 +3,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { addPickedRows, baseItems, epochText, fileItems, loraWithDefaults, newLoraBlock, refillFiles, refaceFiles, rowFaceOf } from "../web/ai_studio/xyz_lora_view.js";
+import { addPickedRows, baseItems, fileItems, loraWithDefaults, newLoraBlock, refillFiles, refaceFiles, rowFaceOf } from "../web/ai_studio/xyz_lora_view.js";
 import { optionItems } from "../web/ai_studio/studio_dom.js";
 import { XYZ_AXES, XyzView, xyzWithDefaults } from "../web/ai_studio/xyz_view.js";
 
-const EMPTY_ROW = { lora: "", strength: null, trigger: "", epoch_mode: "off", epoch: null };
+const EMPTY_ROW = { lora: "", epochs: null, own: "", trigger: "" };
+const REST = { sets: { strength: [], more: "", steps: [], word: [], block: [] }, bare: false, flip: false };
 
 test("a new block has the base row, on the LoRA it is given", () => {
-  assert.deepEqual(newLoraBlock("a-000014"), { find: "", after: false, rows: [{ ...EMPTY_ROW, lora: "a-000014" }] });
-  assert.deepEqual(newLoraBlock(), { find: "", after: false, rows: [EMPTY_ROW] });
+  assert.deepEqual(newLoraBlock("a-000014"), { find: "", after: false, rows: [{ ...EMPTY_ROW, lora: "a-000014" }], ...REST });
+  assert.deepEqual(newLoraBlock(), { find: "", after: false, rows: [EMPTY_ROW], ...REST });
 });
 
 test("loraWithDefaults keeps a good block", () => {
@@ -19,9 +20,12 @@ test("loraWithDefaults keeps a good block", () => {
     find: "@enaa97",
     after: true,
     rows: [
-      { lora: "a-000014", strength: 0.8, trigger: "", epoch_mode: "last", epoch: null },
-      { lora: "b", strength: null, trigger: "@b", epoch_mode: "direct", epoch: 20 },
+      { lora: "a-000014", epochs: [3, 14, "last"], own: "", trigger: "" },
+      { lora: "b", epochs: [], own: "0.5, 0.7", trigger: "@b" },
     ],
+    sets: { strength: [0.6, 1], more: "0.85", steps: ["0-100", "60-100"], word: ["on", "off"], block: ["face"] },
+    bare: true,
+    flip: true,
   };
   assert.deepEqual(loraWithDefaults(block), block);
 });
@@ -33,6 +37,7 @@ test("loraWithDefaults repairs a broken block and never loses the base row", () 
     find: "",
     after: false,
     rows: [EMPTY_ROW, EMPTY_ROW],
+    ...REST,
   });
 });
 
@@ -72,13 +77,6 @@ test("baseItems are the LoRAs a run loads: list LoRAs that are on, prompt tags a
   assert.deepEqual(baseItems({}), []);
 });
 
-test("epochText gives the number a narrow drop-down cuts off", () => {
-  assert.equal(epochText("@enaa97_2.9b_lokr_came_b10_2e06-000014"), "에폭 14");
-  assert.equal(epochText("@enaa97_2.9b_lokr_came_b10_2e06"), "에폭");
-  assert.equal(epochText("run-14"), "에폭");
-  assert.equal(epochText("a-000014.safetensors"), "에폭 14");
-});
-
 test("LoRA is an axis without a value list", () => {
   assert.deepEqual({ ...XYZ_AXES.find((axis) => axis.id === "lora") }, { id: "lora", label: "LoRA", kind: "lora", choices: null, values: [], group: "" });
 });
@@ -101,6 +99,7 @@ function bareView(settings, answer, state = {}) {
   view.choices = {};
   view.typed = new Set();
   view.loraColumns = {};
+  view.loraTables = {};
   view.renders = 0;
   view.render = () => { view.renders += 1; view.baseLoras = baseItems(view.ctx.getState()); };
   view.element = { querySelectorAll: () => [] };
@@ -233,15 +232,15 @@ test("picking the LoRA axis starts a block on the panel's first LoRA and keeps a
   assert.equal(view.settings.axes[0].lora.find, "@a");
 });
 
-const block3 = () => ({ find: "@a", after: true, rows: [{ ...EMPTY_ROW, lora: "base" }, { ...EMPTY_ROW, lora: "x-000001", trigger: "@x" }] });
+const block3 = () => ({ find: "@a", after: true, rows: [{ ...EMPTY_ROW, lora: "base" }, { ...EMPTY_ROW, lora: "x-000001", trigger: "@x" }], ...structuredClone(REST) });
 
-test("addPickedRows fills the empty last row first", () => {
+test("addPickedRows makes one row a run, and fills the empty last row first", () => {
   const block = block3();
   block.rows.push({ ...EMPTY_ROW });
-  const out = addPickedRows(block, [{ name: "r-000010" }, { name: "r-000020" }, { name: "r-000030" }]);
+  const out = addPickedRows(block, [{ name: "r-000010" }, { name: "q" }, { name: "r-000030" }]);
   assert.equal(out, block);
-  assert.deepEqual(block.rows.map((row) => row.lora), ["base", "x-000001", "r-000010", "r-000020", "r-000030"]);
-  assert.deepEqual(block.rows[3], { ...EMPTY_ROW, lora: "r-000020" });
+  assert.deepEqual(block.rows.map((row) => row.lora), ["base", "x-000001", "r-000010", "q"]);
+  assert.deepEqual(block.rows.slice(2), [{ ...EMPTY_ROW, lora: "r-000010", epochs: [10, 30] }, { ...EMPTY_ROW, lora: "q" }]);
 });
 
 test("addPickedRows keeps base row and existing rows", () => {
@@ -249,7 +248,7 @@ test("addPickedRows keeps base row and existing rows", () => {
   const before = JSON.parse(JSON.stringify(block));
   addPickedRows(block, [{ name: "r-000010" }, { name: "r-000020" }]);
   assert.deepEqual(block.rows.slice(0, 2), before.rows);
-  assert.deepEqual(block.rows.slice(2).map((row) => row.lora), ["r-000010", "r-000020"]);
+  assert.deepEqual(block.rows.slice(2).map((row) => [row.lora, row.epochs]), [["r-000010", [10, 20]]]);
   assert.equal(block.find, "@a");
   assert.equal(block.after, true);
   // a base row that is still empty is not filled: only rows after it are
@@ -270,6 +269,8 @@ test("rowFaceOf shows the short name of the row's file, also a folder-form name"
   const entries = ["LoKr\\run\\r-000010.safetensors", "A\\same.safetensors", "B\\same.safetensors"];
   assert.equal(rowFaceOf("r-000010", entries).missing, false);
   assert.equal(rowFaceOf("r-000010", entries).title, entries[0]);
+  assert.doesNotMatch(rowFaceOf("r-000010", entries).text, /e10/); // the chips under it say which epochs
+  assert.match(rowFaceOf("gone-000010", entries).text, /e10 \(없음\)/);
   assert.equal(rowFaceOf("B/same", entries).title, entries[2]);
   assert.equal(rowFaceOf("", entries).text, "[LoRA]");
   assert.equal(rowFaceOf("gone", entries).missing, true);

@@ -16,6 +16,9 @@ Follows the layout of Forge Neo's X/Y/Z plot as the recon memo describes it; the
   nor margin exist.
 - Z: the sub-grids sit side by side in one row, each with its Z label as a column title (margin 0, font size from the
   sub-grid size); a single empty Z title adds no padding, so with no Z axis the main grid equals the sub-grid.
+- A table (pack 1.37.0, a LoRA axis of epochs and settings): the X values are laid out as rows and columns with heads of
+  their own, a place without a picture stays white.  Y then puts one such table beside the other, each under its Y label.
+- ``fit_scale``: how much smaller the pictures have to be for the finished grid to stay within a number of pixels.
 - Row Count: when only X varies, the finished main grid is cut into strips of ``ceil(nx / rows)`` cells (the header
   strip travels along) which are stacked on a white canvas.  ``row_count`` 0 means ``int(sqrt(nx))``.
 - Label font: Roboto (bundled in ``fonts/``) when it has every glyph of the line, otherwise a Korean-capable
@@ -25,6 +28,7 @@ from __future__ import annotations
 
 import math
 import os
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
@@ -148,8 +152,20 @@ def _draw_block(draw, lines, center_x: float, top: float, spacing: int) -> None:
         y += height + spacing
 
 
-def _compose(images, cols, rows, box_w, box_h, hor_texts, ver_texts, margin) -> Image.Image:
-    """Lay ``images`` (x fastest) out in ``cols x rows`` boxes of ``box_w x box_h`` with the legend around them."""
+@dataclass(frozen=True)
+class _Frame:
+    """The legend around ``cols x rows`` boxes, and the size of it all."""
+
+    left: int
+    top: int
+    spacing: int
+    hor: list
+    ver: list
+    width: int
+    height: int
+
+
+def _frame(cols, rows, box_w, box_h, hor_texts, ver_texts, margin) -> _Frame:
     fs = (box_w + box_h) // 25
     spacing = fs // 2
     left = box_w * 3 // 4 if any(ver_texts) else 0
@@ -157,18 +173,28 @@ def _compose(images, cols, rows, box_w, box_h, hor_texts, ver_texts, margin) -> 
     ver = [legend_label(t, number, fs, left) for number, t in enumerate(ver_texts, start=1)]
     top = max((_block_height(lines, spacing) for lines in hor), default=0)
     top = top + 2 * spacing if any(hor_texts) else 0
-    canvas = Image.new("RGB", (left + cols * box_w + margin * (cols - 1), top + rows * box_h + margin * (rows - 1)),
-                       BACKGROUND)
+    return _Frame(left, top, spacing, hor, ver, left + cols * box_w + margin * (cols - 1),
+                  top + rows * box_h + margin * (rows - 1))
+
+
+def _compose(images, cols, rows, box_w, box_h, hor_texts, ver_texts, margin) -> Image.Image:
+    """Lay ``images`` (x fastest, None: an empty place) out in ``cols x rows`` boxes of ``box_w x box_h`` with the legend
+    around them."""
+    frame = _frame(cols, rows, box_w, box_h, hor_texts, ver_texts, margin)
+    left, top, spacing = frame.left, frame.top, frame.spacing
+    canvas = Image.new("RGB", (frame.width, frame.height), BACKGROUND)
     draw = ImageDraw.Draw(canvas)
     for index, image in enumerate(images):
+        if image is None:
+            continue
         col, row = index % cols, index // cols
         x0 = left + col * (box_w + margin)
         y0 = top + row * (box_h + margin)
         canvas.paste(image, (x0 + (box_w - image.width) // 2, y0 + (box_h - image.height) // 2))
-    for col, lines in enumerate(hor):
+    for col, lines in enumerate(frame.hor):
         x_center = left + col * (box_w + margin) + box_w / 2
         _draw_block(draw, lines, x_center, (top - _block_height(lines, spacing)) / 2, spacing)
-    for row, lines in enumerate(ver):
+    for row, lines in enumerate(frame.ver):
         y_center = top + row * (box_h + margin) + box_h / 2
         # The block is centred on its height without the line spacing, so a many-line label sits slightly low.
         _draw_block(draw, lines, left / 2, y_center - sum(h for _t, _f, h in lines) / 2, spacing)
@@ -193,11 +219,72 @@ def _stack_rows(main: Image.Image, nx: int, header: int, cell_w: int, margin: in
     return out
 
 
-def draw_xyz(cells, nx: int, ny: int, nz: int, labels, *, draw_legend: bool, margin: int, row_count: int):
+@dataclass(frozen=True)
+class _Layout:
+    """What decides a grid's shape apart from the size of its pictures."""
+
+    nx: int
+    ny: int
+    nz: int
+    x_texts: list
+    y_texts: list
+    z_texts: list
+    margin: int
+    strips: int  # Row Count: how many strips a grid with only X is cut into
+    table: dict | None  # {"rows": texts, "cols": texts, "at": [(row, column) of each X value]}
+
+    def size(self, box_w: int, box_h: int) -> tuple[int, int]:
+        """The finished main grid's size for pictures of this size."""
+        if self.table:
+            block = _frame(len(self.table["cols"]), len(self.table["rows"]), box_w, box_h, self.table["cols"], self.table["rows"], self.margin)
+            sub = _frame(self.ny, 1, block.width, block.height, self.y_texts, [], 0)
+        else:
+            sub = _frame(self.nx, self.ny, box_w, box_h, self.x_texts, self.y_texts, self.margin)
+        if self.strips > 1:
+            per_row = math.ceil(self.nx / self.strips)
+            return per_row * (box_w + self.margin) - self.margin, math.ceil(self.nx / per_row) * sub.height
+        main = sub if self.nz == 1 else _frame(self.nz, 1, sub.width, sub.height, self.z_texts, [], 0)
+        return main.width, main.height
+
+
+def _layout(nx: int, ny: int, nz: int, labels, draw_legend: bool, margin: int, row_count: int, table) -> _Layout:
+    legend = bool(draw_legend)
+    if table:
+        rows, cols = ([str(text) if legend else "" for text in table[key]] for key in ("rows", "cols"))
+        table = {"rows": rows, "cols": cols, "at": [tuple(place) for place in table["at"]]}
+    x_only = ny == 1 and nz == 1 and not table and not any(_texts(labels, "y", 1)) and not any(_texts(labels, "z", 1))
+    rows = int(row_count) if int(row_count) > 0 else int(math.sqrt(nx))
+    texts = [_texts(labels, letter, count) if legend else [""] * count for letter, count in (("x", nx), ("y", ny), ("z", nz))]
+    return _Layout(nx, ny, nz, *texts, max(0, int(margin)) if legend else 0, min(rows, nx) if x_only else 1, table or None)
+
+
+def scaled(size: tuple[int, int], scale: float) -> tuple[int, int]:
+    return max(1, round(size[0] * scale)), max(1, round(size[1] * scale))
+
+
+def fit_scale(sizes, nx: int, ny: int, nz: int, labels, limit: int, *, draw_legend: bool, margin: int, row_count: int,
+              table=None) -> float:
+    """The scale (1.0 at most) at which the finished main grid, its legend included, has no more than ``limit`` pixels.
+    ``sizes`` maps the cells to the size of their picture or None.  The margin shrinks with the pictures (``round``)."""
+    known = [size for size in sizes.values() if size]
+    if not known:
+        return 1.0
+    largest = (max(width for width, _h in known), max(height for _w, height in known))
+    scale = 1.0
+    for _ in range(40):
+        width, height = _layout(nx, ny, nz, labels, draw_legend, round(margin * scale), row_count, table).size(*scaled(largest, scale))
+        if width * height <= limit:
+            break
+        scale *= 0.995 * math.sqrt(limit / (width * height))
+    return scale
+
+
+def draw_xyz(cells, nx: int, ny: int, nz: int, labels, *, draw_legend: bool, margin: int, row_count: int, table=None):
     """Draw the main grid and the per-Z sub-grids; returns ``(main, [sub_grid for each z])``.
 
     ``cells`` maps ``(ix, iy, iz)`` to a PIL image or ``None``; ``labels`` maps ``"x"``/``"y"``/``"z"`` to the label
-    strings of that axis.  ``margin`` applies between X/Y cells only and is ignored without the legend.
+    strings of that axis.  ``margin`` applies between X/Y cells only and is ignored without the legend.  ``table``:
+    ``{"rows": texts, "cols": texts, "at": [(row, column), ...]}``, where the picture of each X value goes.
     """
     first = next((im for im in cells.values() if im is not None), None)
     if first is None:
@@ -211,25 +298,27 @@ def draw_xyz(cells, nx: int, ny: int, nz: int, labels, *, draw_legend: bool, mar
     pictures = {(ix, iy, iz): cell(ix, iy, iz) for iz in range(nz) for iy in range(ny) for ix in range(nx)}
     box_w = max(im.width for im in pictures.values())
     box_h = max(im.height for im in pictures.values())
-    legend = bool(draw_legend)
-    margin = max(0, int(margin)) if legend else 0
-    x_texts = _texts(labels, "x", nx) if legend else [""] * nx
-    y_texts = _texts(labels, "y", ny) if legend else [""] * ny
-    z_texts = _texts(labels, "z", nz) if legend else [""] * nz
+    plan = _layout(nx, ny, nz, labels, draw_legend, margin, row_count, table)
 
-    subs = [_compose([pictures[(ix, iy, iz)] for iy in range(ny) for ix in range(nx)], nx, ny, box_w, box_h,
-                     x_texts, y_texts, margin)
-            for iz in range(nz)]
+    def sub_grid(iz: int) -> Image.Image:
+        if plan.table is None:
+            return _compose([pictures[(ix, iy, iz)] for iy in range(ny) for ix in range(nx)], nx, ny, box_w, box_h,
+                            plan.x_texts, plan.y_texts, plan.margin)
+        rows, cols, at = plan.table["rows"], plan.table["cols"], plan.table["at"]
+        places = {place: ix for ix, place in enumerate(at)}
+        blocks = [_compose([pictures[(places[(row, col)], iy, iz)] if (row, col) in places else None
+                            for row in range(len(rows)) for col in range(len(cols))],
+                           len(cols), len(rows), box_w, box_h, cols, rows, plan.margin)
+                  for iy in range(ny)]
+        return _compose(blocks, ny, 1, blocks[0].width, blocks[0].height, plan.y_texts, [], 0)
+
+    subs = [sub_grid(iz) for iz in range(nz)]
     if nz == 1:
         main = subs[0].copy()
     else:
         sub_w = max(s.width for s in subs)
         sub_h = max(s.height for s in subs)
-        main = _compose(subs, nz, 1, sub_w, sub_h, z_texts, [], 0)
-
-    x_only = ny == 1 and nz == 1 and not any(_texts(labels, "y", 1)) and not any(_texts(labels, "z", 1))
-    rows = int(row_count) if int(row_count) > 0 else int(math.sqrt(nx))
-    rows = min(rows, nx)
-    if x_only and rows > 1:
-        main = _stack_rows(main, nx, main.height - box_h, box_w, margin, rows)
+        main = _compose(subs, nz, 1, sub_w, sub_h, plan.z_texts, [], 0)
+    if plan.strips > 1:
+        main = _stack_rows(main, nx, main.height - box_h, box_w, plan.margin, plan.strips)
     return main, subs

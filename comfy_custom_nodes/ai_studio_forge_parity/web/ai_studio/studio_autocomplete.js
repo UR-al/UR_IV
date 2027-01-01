@@ -136,23 +136,27 @@ export function matchWildcards(names, name, limit = RESULT_LIMIT) {
     .map(({ entry }) => ({ kind: "wildcard", name: entry, hint: "", count: 0, category: "wildcard", insert: `__${entry}__`, verbatim: true }));
 }
 
-/** A popup row from a `/tags` item `{name, category, count, alias?, ko?}`. */
+/** A popup row from a `/tags` item `{name, category, count, alias?, ko?, near?, about?}` (`near`: found by meaning, pack 1.38.0). */
 export function tagCandidate(item) {
   const hint = [item.alias ? `← ${item.alias}` : "", item.ko || ""].filter(Boolean).join(" · ");
   return {
     kind: "tag", name: item.name, alias: item.alias || "", ko: item.ko || "", hint,
     count: Number(item.count) || 0, category: Number(item.category) || 0, insert: item.name, verbatim: false,
+    ...(item.near ? { near: true, about: item.about || "" } : {}),
   };
 }
 
-/** The rows that still match a longer `query` (what is on screen while the answer for it is on its way). */
+/**
+ * The rows that still match a longer `query` (what is on screen while the answer for it is on its way). Rows found by meaning
+ * cannot be checked here: they stay for Korean text, and the popup selects none of them until the answer is there.
+ */
 export function narrow(candidates, query) {
   const lora = loraQuery(query);
   const wanted = normalize(query).trim();
   return candidates.filter((item) => {
     if (item.kind === "lora") return lora !== null && normalize(item.name).includes(normalize(lora).trim());
     if (lora !== null || !wanted) return false;
-    if (hasHangul(wanted)) return normalize(item.ko).includes(wanted);
+    if (hasHangul(wanted)) return item.near || normalize(item.ko).includes(wanted);
     return normalize(item.name).includes(wanted) || (item.alias && normalize(item.alias).includes(wanted));
   });
 }
@@ -249,7 +253,7 @@ export function caretPoint(box, pos, doc, win) {
 // ------------------------------------------------------------------------------------------------- popup + keys
 
 /**
- * `fetchTags(query, limit) -> Promise<[{name, category, count, alias?, ko?}]>`, `loras() -> [ComfyUI LoRA file names]`,
+ * `fetchTags(query, limit) -> Promise<[{name, category, count, alias?, ko?, near?, about?}]>`, `loras() -> [ComfyUI LoRA file names]`,
  * `wildcards() -> [wildcard names]`.
  * Keys while the popup is open: ↑ ↓ move, Tab / Enter accept (only then: otherwise they keep their meaning, and Ctrl+Enter
  * still queues), Esc closes. Clicking outside, blur, moving the caret and a re-render close it.
@@ -259,7 +263,7 @@ export function createAutocomplete({ fetchTags, loras, wildcards, delay = 150, d
   let owner = null; // the text box the shown rows belong to
   let asked = null; // {text, start, query} when the shown (or awaited) rows were asked for
   let items = [];
-  let index = 0;
+  let index = 0; // the selected row, -1 = none (only old rows found by meaning): Tab / Enter then keep their meaning
   let outsideBound = false; // the document-wide pointerdown listener is on while the popup is open
   let disposed = false;
 
@@ -284,8 +288,10 @@ export function createAutocomplete({ fetchTags, loras, wildcards, delay = 150, d
     return popup;
   }
 
+  const move = (step) => select(index < 0 ? (step > 0 ? 0 : items.length - 1) : (index + step + items.length) % items.length);
+
   function select(next) {
-    index = ((next % items.length) + items.length) % items.length;
+    index = next;
     Array.from(popup.children).forEach((row, at) => {
       row.className = at === index ? "ais-ac-row sel" : "ais-ac-row";
       row.setAttribute("aria-selected", at === index ? "true" : "false");
@@ -300,8 +306,10 @@ export function createAutocomplete({ fetchTags, loras, wildcards, delay = 150, d
       row.append(
         make("span", `ais-ac-name ais-ac-c${item.category}`, item.name),
         make("span", "ais-ac-hint", item.hint),
+        ...(item.near ? [make("span", "ais-ac-near", "뜻")] : []),
         make("span", "ais-ac-count", item.count ? formatCount(item.count) : ""),
       );
+      if (item.about) row.title = item.about;
       row.addEventListener("mousedown", (event) => {
         event.preventDefault();
         accept(at);
@@ -389,6 +397,7 @@ export function createAutocomplete({ fetchTags, loras, wildcards, delay = 150, d
     if (items.length) {
       // what is on screen answers the old query: keep only the rows that fit the new one, so Tab / Enter cannot take a stale tag
       items = narrow(items, token.query);
+      if (items[Math.min(index, items.length - 1)]?.near) index = -1;
       if (items.length) render();
       else hide();
     }
@@ -404,7 +413,7 @@ export function createAutocomplete({ fetchTags, loras, wildcards, delay = 150, d
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       if (!plain) return;
       consume();
-      select(index + (event.key === "ArrowDown" ? 1 : -1));
+      move(event.key === "ArrowDown" ? 1 : -1);
     } else if (event.key === "Tab" || event.key === "Enter") {
       if (!plain) return;
       if (accept()) consume();

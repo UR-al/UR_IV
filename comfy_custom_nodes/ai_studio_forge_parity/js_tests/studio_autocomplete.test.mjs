@@ -392,6 +392,65 @@ test("popup: Tab and Enter accept the selected row, ArrowDown/Up move (wrapping)
   assert.equal(t.box.value, "lo");
 });
 
+const WET = [
+  { name: "pee_stain", category: 0, count: 1825, ko: "젖은 옷 얼룩" },
+  { name: "wet_clothes", category: 0, count: 63620, ko: "젖은옷", near: true, about: "물에 젖은 옷임." },
+  { name: "wet_shirt", category: 0, count: 33000, ko: "젖은 셔츠", near: true, about: "물에 젖은 셔츠임." },
+];
+
+test("popup: a row found by meaning has a mark and its description; the others have neither", async () => {
+  const t = setup();
+  await t.typeAndShow("1girl, 젖은 옷", WET);
+  const [letters, meaning] = t.popup().children;
+  assert.deepEqual(letters.children.map((cell) => cell.textContent), ["pee_stain", "젖은 옷 얼룩", "1.8k"]);
+  assert.equal(letters.title, undefined);
+  assert.deepEqual(meaning.children.map((cell) => cell.textContent), ["wet_clothes", "젖은옷", "뜻", "64k"]);
+  assert.equal(meaning.title, "물에 젖은 옷임.");
+  t.box.press("ArrowDown");
+  t.box.press("Tab");
+  assert.equal(t.box.value, "1girl, wet clothes, ");
+});
+
+test("popup: rows found by meaning stay while the phrase grows, but Tab and Enter take none until the new answer", async () => {
+  for (const key of ["Tab", "Enter"]) {
+    const t = setup();
+    await t.typeAndShow("젖은 옷", WET.slice(1));
+    t.box.type("젖은 옷이");
+    assert.deepEqual(t.rows(), ["wet_clothes", "wet_shirt"]); // no flicker
+    assert.equal(t.popup().children.some((row) => /sel/.test(row.className)), false);
+    assert.equal(t.box.press(key).defaultPrevented, false, key);
+    assert.equal(t.box.value, "젖은 옷이");
+    assert.equal(t.autocomplete.isOpen(), false);
+  }
+  const t = setup();
+  await t.typeAndShow("젖은 옷", WET.slice(1));
+  t.box.type("젖은 셔츠");
+  t.timers.fire();
+  await tick();
+  await t.answer([WET[2]]);
+  assert.match(t.popup().children[0].className, /sel/); // the new answer is selected as usual
+  t.box.press("Enter");
+  assert.equal(t.box.value, "wet shirt, ");
+});
+
+test("popup: with nothing selected the arrows start at the first and the last row", async () => {
+  for (const [key, name] of [["ArrowDown", "wet clothes"], ["ArrowUp", "wet shirt"]]) {
+    const t = setup();
+    await t.typeAndShow("젖은 옷", WET.slice(1));
+    t.box.type("젖은 옷이");
+    t.box.press(key);
+    assert.equal(t.box.press("Enter").defaultPrevented, true);
+    assert.equal(t.box.value, `${name}, `);
+  }
+});
+
+test("narrow: rows found by meaning stay for Korean text only", () => {
+  const rows = WET.map(tagCandidate);
+  assert.deepEqual(narrow(rows, "젖은 셔츠").map((row) => row.name), ["wet_clothes", "wet_shirt"]);
+  assert.deepEqual(narrow(rows, "shirt").map((row) => row.name), ["wet_shirt"]);
+  assert.deepEqual(narrow(rows, ""), []);
+});
+
 test("keys keep their normal meaning when the popup is closed (Enter, Tab, Ctrl+Enter, Esc)", async () => {
   const t = setup();
   for (const key of ["Enter", "Tab", "Escape", "ArrowDown"]) {

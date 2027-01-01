@@ -8,7 +8,7 @@ module imports (``register_studio_handlers`` at the bottom), never lazily after 
 The routes (all JSON; a failure is ``{"error": ...}`` with status 400, the presets also 404 and 500, see below):
 
 - ``GET  /choices?kind=...``  picker lists (``studio_choices``)
-- ``GET  /tags?q=&limit=``    prompt tag autocomplete (``studio_tags``; ``limit`` 1..30, default 12)
+- ``GET  /tags?q=&limit=``    prompt tag autocomplete (``studio_tags``, Korean phrases by meaning too: ``studio_tag_meaning``; ``limit`` 1..30)
 - ``POST /wildcards/expand``  ``{state}`` -> ``{states, missing}``, one state per image (``studio_wildcards``)
 - ``POST /infotext/parse``    ``{text}`` -> ``{settings, model, modules}``, ``{settings: null}`` for other text (``studio_infotext_read``)
 - ``POST /xyz/plan``          ``{state, axes, options}`` -> the planned X/Y/Z cells (``xyz_plan``)
@@ -28,6 +28,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import logging
+import math
 import os
 import random
 import re
@@ -35,7 +36,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from . import preset_routes, studio_choices, studio_infotext_read, studio_tags, studio_wildcards, xyz_plan
+from . import preset_routes, studio_choices, studio_infotext_read, studio_tag_meaning, studio_tags, studio_wildcards, xyz_plan
 from .compat import folder_paths_module
 
 LOGGER = logging.getLogger("ai_studio_forge_parity")
@@ -91,7 +92,7 @@ GRID_SUBFOLDER = "AIStudio/xyz"
 GRID_STEM = "xyz_grid"
 MAX_AXIS_COUNT = 256
 MAX_GRID_CELLS = 2048
-MAX_GRID_TOTAL_PIXELS = 400_000_000
+MAX_GRID_PIXELS = 170_000_000  # Pillow (and so ComfyUI's asset list) refuses a picture of more than 178,956,970
 MAX_MARGIN = 1000
 _LOOPBACK_REMOTES = frozenset(("127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost"))
 
@@ -194,7 +195,7 @@ def handle_tags(query) -> tuple[int, dict]:
         return _error("limit must be a whole number")
     if not isinstance(text, str) or not text.strip():
         return 200, {"items": []}
-    return 200, {"items": studio_tags.search_tags(text, limit)}
+    return 200, {"items": studio_tag_meaning.search_tags(text, limit)}
 
 
 def handle_wildcards_expand(body, *, lookup=None) -> tuple[int, dict]:
@@ -254,34 +255,62 @@ def _grid_labels(value) -> dict:
     return labels
 
 
-def _load_cells(cells, nx: int, ny: int, nz: int) -> dict:
-    from PIL import Image
+def _grid_table(value, nx: int) -> dict | None:
+    """Where the X values' pictures go when they are laid out as rows and columns (``xyz_grid_draw.draw_xyz``)."""
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise _BadRequest("table must be an object")
+    rows, cols, at = (value.get(key) for key in ("rows", "cols", "at"))
+    for name, texts in (("rows", rows), ("cols", cols)):
+        if not isinstance(texts, list) or not 0 < len(texts) <= MAX_AXIS_COUNT:
+            raise _BadRequest(f"table.{name} must be a list of 1 to {MAX_AXIS_COUNT} titles")
+    if len(rows) * len(cols) > MAX_GRID_CELLS:
+        raise _BadRequest(f"a table can have at most {MAX_GRID_CELLS} places")
 
+    def place(item) -> bool:
+        return (isinstance(item, list) and len(item) == 2 and all(type(number) is int for number in item)
+                and 0 <= item[0] < len(rows) and 0 <= item[1] < len(cols))
+
+    if not isinstance(at, list) or len(at) != nx or not all(place(item) for item in at) or len({tuple(item) for item in at}) != nx:
+        raise _BadRequest("table.at must give each X value a place of its own")
+    return {"rows": [str(text) for text in rows], "cols": [str(text) for text in cols], "at": at}
+
+
+def _cell_files(cells, nx: int, ny: int, nz: int) -> dict:
+    """(ix, iy, iz) -> the picture file of that cell, or None."""
     if not isinstance(cells, list):
         raise _BadRequest("cells must be a list")
-    loaded = {}
-    total_pixels = 0
+    files = {}
     for cell in cells:
         if not isinstance(cell, dict):
             raise _BadRequest("each cell must be an object")
         key = (_int_field(cell, "ix", -1, 0, nx - 1, "cell ix"),
                _int_field(cell, "iy", -1, 0, ny - 1, "cell iy"),
                _int_field(cell, "iz", -1, 0, nz - 1, "cell iz"))
-        if cell.get("image") is None:
-            loaded[key] = None
-            continue
-        path = resolve_image(cell["image"])
-        try:
-            with Image.open(path) as image:
-                width, height = image.size
-                total_pixels += int(width) * int(height)
-                if total_pixels > MAX_GRID_TOTAL_PIXELS:
-                    raise _BadRequest(f"grid images exceed the {MAX_GRID_TOTAL_PIXELS:,} pixel limit")
-                image.load()
-                loaded[key] = image.copy()
-        except (OSError, ValueError) as exc:
-            raise _BadRequest(f"cannot read image {path.name}: {exc}") from exc
-    return loaded
+        files[key] = None if cell.get("image") is None else resolve_image(cell["image"])
+    return files
+
+
+def _read_picture(path: Path, read):
+    from PIL import Image
+
+    try:
+        with Image.open(path) as image:
+            return read(image)
+    except (OSError, ValueError, Image.DecompressionBombError) as exc:
+        raise _BadRequest(f"cannot read image {path.name}: {exc}") from exc
+
+
+def _grid_scale(sizes: dict, shape: tuple, labels: dict, options: dict) -> float:
+    """How much smaller the pictures go into the grid picture (1.0 at most): the plan's own rule for the pictures
+    (``xyz_plan.MAX_GRID_MP``), then Pillow's for the finished picture with its legend and empty places."""
+    from .xyz_grid_draw import fit_scale, scaled
+
+    pixels = sum(size[0] * size[1] for size in sizes.values() if size)
+    scale = min(1.0, math.sqrt(xyz_plan.MAX_GRID_MP * 1e6 / pixels)) if pixels else 1.0
+    smaller = {key: scaled(size, scale) if size else None for key, size in sizes.items()}
+    return scale * fit_scale(smaller, *shape, labels, MAX_GRID_PIXELS, **{**options, "margin": round(options["margin"] * scale)})
 
 
 def _write_png(path: Path, image, infotext: str) -> None:
@@ -309,8 +338,13 @@ def _save_grid(directory: Path, image, infotext: str) -> tuple[str, int]:
 
 
 def handle_grid(body) -> tuple[int, dict]:
-    """Draw the grid from generated cell images and save it (and, if asked, the Z sub-grids) with the infotext."""
-    from .xyz_grid_draw import draw_xyz
+    """Draw the grid from generated cell images and save it (and, if asked, the Z sub-grids) with the infotext.
+
+    A grid that would come out too large is drawn from smaller copies; the pictures' own files stay as they are. The answer's
+    ``scale`` says how small (1: the original size)."""
+    from PIL import Image
+
+    from .xyz_grid_draw import draw_xyz, scaled
 
     try:
         if not isinstance(body, dict):
@@ -327,10 +361,19 @@ def handle_grid(body) -> tuple[int, dict]:
         if not isinstance(infotext, str):
             raise _BadRequest("infotext must be text")
         labels = _grid_labels(body.get("labels"))
-        cells = _load_cells(body.get("cells"), nx, ny, nz)
+        drawing = {"draw_legend": bool(options.get("draw_legend", True)), "margin": margin, "row_count": row_count,
+                   "table": _grid_table(body.get("table"), nx)}
+        files = _cell_files(body.get("cells"), nx, ny, nz)
+        sizes = {key: _read_picture(path, lambda image: image.size) if path else None for key, path in files.items()}
+        scale = _grid_scale(sizes, (nx, ny, nz), labels, drawing)
+
+        def picture(image):
+            image = image.convert("RGB")
+            return image if scale == 1 else image.resize(scaled(image.size, scale), Image.Resampling.LANCZOS)
+
+        cells = {key: _read_picture(path, picture) if path else None for key, path in files.items()}
         try:
-            grid, subgrids = draw_xyz(cells, nx, ny, nz, labels, draw_legend=bool(options.get("draw_legend", True)),
-                                      margin=margin, row_count=row_count)
+            grid, subgrids = draw_xyz(cells, nx, ny, nz, labels, **{**drawing, "margin": round(margin * scale)})
         except ValueError as exc:
             raise _BadRequest(str(exc)) from exc
         directory = _directory("output").joinpath(*GRID_SUBFOLDER.split("/"))
@@ -349,7 +392,8 @@ def handle_grid(body) -> tuple[int, dict]:
         return _error(str(exc))
     except OSError as exc:
         return _error(f"cannot save the grid: {exc}", 500)
-    return 200, {"grid": {"filename": name, "subfolder": GRID_SUBFOLDER, "type": "output"}, "subgrids": saved}
+    return 200, {"grid": {"filename": name, "subfolder": GRID_SUBFOLDER, "type": "output"}, "subgrids": saved,
+                 "scale": round(scale, 3)}
 
 
 # ---------------------------------------------------------------------------------------------- folders and files

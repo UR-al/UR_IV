@@ -349,12 +349,11 @@ class ValidationTests(unittest.TestCase):
         self.assertIn(text, plan.errors[0])
 
     def test_grid_size_guard(self):
-        # 832x1216 = 1.011776 MP; 98 cells -> round(99.15) = 99 passes, 99 cells -> round(100.17) = 100 fails.
-        ok = _plan({}, _axes(("steps", "1-98")))
-        self.assertEqual(ok.errors, [])
-        self.assertEqual(len(ok.cells), 98)
-        self._assert_error(_plan({}, _axes(("steps", "1-99"))), "too large")
-        self._assert_error(_plan({}, _axes(("steps", "1-11"), ("cfg", "1-3"), ("shift", "1-3"))), "too large")
+        # 832x1216 = 1.011776 MP: from 99 cells on the grid picture is drawn smaller; more than 256 pictures are refused
+        for count, percent in ((98, 100), (99, 100), (120, 91), (256, 62)):
+            plan = _plan({}, _axes(("steps", f"1-{count}")))
+            self.assertEqual((plan.errors, len(plan.cells), plan.grid_percent), ([], count, percent))
+        self._assert_error(_plan({}, _axes(("steps", "1-100"), ("cfg", "1-3"))), "300장")
 
     def test_bad_value_reported(self):
         self._assert_error(_plan({}, _axes(("steps", "ten"))), "Steps")
@@ -436,7 +435,7 @@ class SerializationTests(unittest.TestCase):
         self.assertEqual(data["cells"][1]["ix"], 1)
         self.assertEqual(data["cells"][1]["state"]["prompt"], "b")
         self.assertEqual(set(data), {"cells", "order", "labels", "fixed", "infotext_extra", "errors", "lora_preview",
-                                     "wildcards_missing"})
+                                     "lora_table", "grid_percent", "wildcards_missing"})
 
 
 
