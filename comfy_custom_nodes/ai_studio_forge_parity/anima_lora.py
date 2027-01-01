@@ -16,6 +16,7 @@ those positions locally.  The caller's raw mapping is never mutated.
 
 from __future__ import annotations
 
+import inspect
 import re
 from dataclasses import dataclass
 from typing import Any, Mapping
@@ -245,6 +246,8 @@ def inspect_anima_model(model: Any) -> AnimaModelInfo:
         if _image_model_marker(unet_config.get("image_model")) == "anima":
             evidence.append("model_config.unet_config.image_model")
     for label, candidate in (("model", base), ("model_config", model_config)):
+        if candidate is None or inspect.getattr_static(candidate, "image_model", None) is None:
+            continue
         if _image_model_marker(getattr(candidate, "image_model", None)) == "anima":
             evidence.append(f"{label}.image_model")
 

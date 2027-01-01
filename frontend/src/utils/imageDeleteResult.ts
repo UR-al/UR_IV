@@ -72,7 +72,8 @@ export function withoutImagePath(list: readonly string[], path: string): string[
 
 /**
  * 히스토리(App.vue)에 삭제 결과를 반영한다. 바꿀 게 없으면 null.
- * 보고 있던 이미지가 지워졌으면 남은 목록의 첫 장으로 옮긴다(예전 동작과 같다).
+ * 보고 있던 이미지가 지워졌으면 맨 첫 장으로 튀지 않고, 같은 자리에 올라온 다음 이미지
+ * (마지막 장이었다면 바로 위 이전 이미지)를 선택해 현재 위치와 페이지를 유지한다.
  */
 export function applyDeleteToHistory(
   history: readonly string[],
@@ -80,9 +81,20 @@ export function applyDeleteToHistory(
   result: ImageDeleteResult | null,
 ): { history: string[], current: string } | null {
   if (!result || !result.removed) return null
+  const deletedIndex = history.findIndex(item => isSameImagePath(item, result.path))
   const next = withoutImagePath(history, result.path)
   const currentGone = isSameImagePath(current, result.path)
   if (!next && !currentGone) return null
   const list = next ?? [...history]
-  return { history: list, current: currentGone ? (list[0] || '') : current }
+  let nextCurrent = current
+  if (currentGone) {
+    if (list.length === 0) {
+      nextCurrent = ''
+    } else if (deletedIndex >= 0) {
+      nextCurrent = list[Math.min(deletedIndex, list.length - 1)]
+    } else {
+      nextCurrent = list[0]
+    }
+  }
+  return { history: list, current: nextCurrent }
 }

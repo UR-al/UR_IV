@@ -904,6 +904,15 @@ class UiTests(unittest.TestCase):
             self.assertEqual(ui_mod.check_before_generation(host, payload), 0)   # 10분에 한 번
         self.assertIn("CFG 1", host.vue_bridge.showNotification.calls[0][1])
 
+    def test_not_applicable_does_not_consume_the_forge_snapshot_warning(self):
+        from core.sam_extra_capabilities import STATUS_NOT_APPLICABLE, unknown_capabilities
+
+        with mock.patch.object(sn, "_ASSUMED_LOGGED", False):
+            with self.assertNoLogs(sn.logger, "WARNING"):
+                self.assertFalse(sn._pag_old_build(unknown_capabilities(STATUS_NOT_APPLICABLE), reason="PAG"))
+            with self.assertLogs(sn.logger, "WARNING"):
+                self.assertFalse(sn._pag_old_build(None, reason="PAG"))
+
     def test_pass_specific_cfg1_notice_does_not_hide_the_other_pass(self):
         """CFG 1 알림은 어느 패스 얘기인지로 억제 키가 갈린다. 앱 기본 하이레스(하이레스 CFG 0 → hr_cfg 안 보냄 →
         Forge 1.0)면 '하이레스 패스만 CFG 1' INFO 가 하이레스 생성마다 뜨는데, 키가 첫 패스 CFG 1 WARNING 과 같으면
@@ -1194,15 +1203,42 @@ class PropagationNoticeTests(unittest.TestCase):
 
     def test_before_generation_shows_pending_sampling_notices_on_any_backend(self):
         from backends import BackendType
+        from ui.sam_extra_notices_ui import check_before_generation
+        from ui.sampling_blocks import remember_sampling_notices
+
+        for backend, notice in (
+            (BackendType.WEBUI, sn.block_not_sent_notice("Anima Skimmed CFG", img2img=False)),
+            (BackendType.COMFYUI, sn.anima38_comfy_v1_notice()),
+        ):
+            with self.subTest(backend=backend), mock.patch("backends.get_backend_type", return_value=backend):
+                host, payload = _host(), {"prompt": "x"}
+                remember_sampling_notices(host, payload, [notice])
+                self.assertEqual(check_before_generation(host, payload), 1)
+                self.assertEqual(check_before_generation(host, payload), 0)
+                self.assertEqual(host.vue_bridge.showNotification.calls, [(notice.level, notice.message)])
+
+    def test_before_generation_keeps_only_comfy_sampling_notices_after_switch(self):
+        from backends import BackendType
         from ui import sam_extra_notices_ui as ui_mod
         from ui.sampling_blocks import remember_sampling_notices
-        host = _host()
+        host = _host(_refresh_sam_extra_capabilities=mock.Mock())
         payload = {"prompt": "x"}
-        remember_sampling_notices(host, payload, [sn.block_not_sent_notice("Anima Skimmed CFG", img2img=False)])
+        forge = sn.block_not_sent_notice("Anima Skimmed CFG", img2img=False)
+        comfy = sn.anima38_comfy_v1_notice()
+        remember_sampling_notices(host, payload, [forge, comfy])
         with mock.patch("backends.get_backend_type", return_value=BackendType.COMFYUI), \
-                self.assertLogs("ui.sam_extra_notices_ui", "WARNING"):
+                mock.patch("core.sam_extra_probe.peek_capabilities") as peek, \
+                self.assertLogs("ui.sam_extra_notices_ui", "INFO") as logs:
             self.assertEqual(ui_mod.check_before_generation(host, payload), 1)
-        self.assertEqual(ui_mod.check_before_generation(host, payload), 0)   # 한 번만
+            self.assertEqual(ui_mod.check_before_generation(host, payload), 0)
+            retried = sn.app_block_retried_notice("Anima38")
+            self.assertEqual(ui_mod.show_result_notices(host, {sn.INFO_KEY: sn.notices_to_dicts([retried])}), 0)
+        self.assertEqual(len(logs.records), 1)
+        self.assertEqual(host.vue_bridge.showNotification.calls, [(comfy.level, comfy.message)])
+        host._refresh_sam_extra_capabilities.assert_not_called()
+        peek.assert_not_called()
+        with mock.patch("backends.get_backend_type", return_value=BackendType.WEBUI):
+            self.assertEqual(ui_mod.show_notices(host, [forge]), 1)
 
 
 class MainRetryAndForgeOptionNoticeTests(unittest.TestCase):

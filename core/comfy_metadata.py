@@ -6,6 +6,7 @@ remain separate candidates; the original JSON belongs to image_metadata.
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from core import anima_speed
@@ -20,8 +21,15 @@ MAX_NODES = 4096
 MAX_DEPTH = 96
 _SAMPLERS = SAMPLER_NODES  # 선택 화면·컴파일러와 같은 샘플러 분류
 _OUTPUTS = {"SaveImage", "PreviewImage", "SaveAnimatedWEBP", "SaveVideo", "SaveAnimatedPNG"}
+_LORA_WIDGETS = {
+    "LoraLoader": ("lora_name", "strength_model", "strength_clip"),
+    "LoraLoaderModelOnly": ("lora_name", "strength_model"),
+    "ForgeNeoAnimaLoraLoader": ("lora_name", "strength_model", "strength_clip"),
+    "ForgeNeoAnimaLoraLoaderModelOnly": ("lora_name", "strength_model"),
+}
 _WIDGETS = {
     "CLIPTextEncode": ("text",),
+    **_LORA_WIDGETS,
     "CLIPTextEncodeSDXL": ("width", "height", "crop_w", "crop_h", "target_width", "target_height", "text_g", "text_l"),
     "CLIPTextEncodeSDXLRefiner": ("ascore", "width", "height", "text"),
     "CLIPTextEncodeFlux": ("clip_l", "t5xxl", "guidance"),
@@ -86,6 +94,12 @@ def _workflow_graph(workflow):
             inputs.update({name: widgets[name] for name in names if name in widgets and not name.startswith("_")})
         elif isinstance(widgets, list) and len(widgets) == len(names):
             inputs.update({name: value for name, value in zip(names, widgets) if not name.startswith("_")})
+        # 스택 위젯은 태그를 제거하기 전의 값이다. 재사용 프롬프트에는 연결하지 않는다.
+        if kind == "AIStudioLoraStack":
+            if isinstance(widgets, dict):
+                inputs.update({f"_display_{k}": widgets[k] for k in ("positive", "negative") if k in widgets})
+            elif isinstance(widgets, list) and len(widgets) in (2, 4, 7):
+                inputs["_display_positive"], inputs["_display_negative"] = widgets[:2]
         for index, field in enumerate(node.get("inputs", []) if isinstance(node.get("inputs", []), list) else []):
             if not isinstance(field, dict) or not isinstance(field.get("name"), str):
                 continue
@@ -194,15 +208,65 @@ class _Reader:
             return None
         key, output = link
         node = self.graph[key]
+        kind = node["class_type"]
+        if kind == "AIStudioLoraStack" and output in (2, 3):
+            return self.text(node["inputs"].get("positive" if output == 2 else "negative"), (*seen, key))
         if output != 0:
             return None
         field = {"PrimitiveString": "value", "PrimitiveStringMultiline": "value",
-                 "StringConstant": "string", "PrimitiveNode": "value"}.get(node["class_type"])
+                 "StringConstant": "string", "PrimitiveNode": "value",
+                 "AnimaPromptFormatter": "text"}.get(kind)
         if field:
             return self.text(node["inputs"].get(field), (*seen, key))
-        if node["class_type"] == "Reroute" and len(node["inputs"]) == 1:
+        if kind == "Reroute" and len(node["inputs"]) == 1:
             return self.text(next(iter(node["inputs"].values())), (*seen, key))
         return None
+
+    def model_loras(self, value):
+        """표시 전용. 전체 ancestors에는 참조 이미지·다른 샘플러의 LoRA도 섞인다."""
+        found, seen = [], set()
+        while link := _link(value):
+            key, output = link
+            if key in seen or len(seen) >= MAX_DEPTH:
+                return []
+            if output != 0 or key not in self.graph:
+                break
+            seen.add(key)
+            node = self.graph[key]
+            kind, inputs = node["class_type"], node["inputs"]
+            if kind == "Reroute" and len(inputs) == 1:
+                value = next(iter(inputs.values()))
+                continue
+            fields = _LORA_WIDGETS.get(kind)
+            if fields:
+                name = inputs.get("lora_name")
+                strengths = [inputs.get(k) for k in fields[1:]]
+                if (isinstance(name, str) and 0 < len(name.strip()) <= 1024
+                        and all(type(n) in (float, int) and -1e9 < n < 1e9 for n in strengths)
+                        and any(strengths)):
+                    if strengths[0] == strengths[-1]:
+                        strengths = strengths[:1]
+                    found.append(":".join([name, *(str(n) for n in strengths)]))
+            elif kind == "AIStudioLoraStack":
+                # Mix·라우팅 옵션은 파일 없이 유효 강도를 계산할 수 없어 작성된 설정 그대로 표시한다.
+                stack = []
+                for field in ("positive", "negative"):
+                    text = self.text(inputs.get(field, inputs.get(f"_display_{field}")))
+                    if not text or len(text) > 65536:
+                        continue
+                    for match in re.finditer(r"<lora:([^<>\r\n]{1,1024})>", text):
+                        if match[1].partition(":")[0].strip():
+                            stack.append(match[1])
+                        if len(stack) + len(found) > MAX_DEPTH:
+                            return []
+                found.extend(reversed(stack))
+            elif kind not in {"ModelSamplingDiscrete", "ModelSamplingFlux",
+                               "ModelSamplingSD3", "ModelSamplingAuraFlow", "FreeU", "FreeU_V2",
+                               "RescaleCFG", "CFGNorm", "DifferentialDiffusion",
+                               extra_samplers.COMFY_SETTINGS_NODE, anima_speed.COMFY_NODE_CLASS}:
+                break
+            value = inputs.get("model")
+        return found[::-1]
 
     def parameters(self, node):
         inputs = node["inputs"]
@@ -507,6 +571,8 @@ def parse_comfy_metadata(prompt_graph: Any = None, workflow: Any = None) -> dict
             "positive_parts": positive, "negative_parts": negative,
             "positive_known": positive_known, "negative_known": negative_known,
             "parameters": reader.parameters({"inputs": inputs})})
+        if loras := reader.model_loras(inputs.get("model")):
+            result["candidates"][-1]["display_loras"] = loras
     candidates = result["candidates"]
     if candidates:
         for field, normalized, known in (("prompt", "prompt", "positive_known"), ("negative", "negative_prompt", "negative_known")):

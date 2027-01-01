@@ -13,6 +13,16 @@ from core.comic_studio import (
 
 
 class ComicStudioTests(unittest.TestCase):
+    def test_saved_integer_defaults_and_equivalent_float_retry_share_the_revision(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            studio = ComicStudio(Path(tmp) / "page.json")
+            saved = studio.save({"panels": [{"bubbles": [{"text": "hello", "x": 1}]}]})
+            loaded = studio.load()
+            self.assertEqual(saved.content_hash, loaded.content_hash)
+            raw = loaded.to_dict()
+            raw["bubbles"][0]["width"] = 38.0
+            self.assertEqual(studio.save(raw, expected_revision=0).revision, loaded.revision)
+
     def test_plans_exact_panel_count_from_ollama_json(self):
         response = {
             "title": "비 오는 재회",

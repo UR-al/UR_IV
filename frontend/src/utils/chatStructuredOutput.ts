@@ -18,3 +18,31 @@ export function parseChatSchema(text: string): Record<string, unknown> {
   }
   return schema as Record<string, unknown>
 }
+
+function textField(value: unknown): string {
+  if (typeof value === 'string') return value.trim()
+  if (Array.isArray(value) && value.every(v => typeof v === 'string')) {
+    return value.map(v => v.trim()).filter(Boolean).join(', ')
+  }
+  return ''
+}
+
+/** Recognise the built-in tags + caption schema and common prompt pairs.
+ * A null result means a plain text answer. Never send an unknown JSON blob as a prompt. */
+export function chatPromptFields(content: string): { prompt: string; negative: string } | null {
+  const raw = content.trim()
+  const fence = raw.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i)
+  const text = fence ? fence[1].trim() : raw
+  if (!/^[{[]/.test(text)) return null
+  const invalid = { prompt: '', negative: '' }
+  let data: Record<string, unknown>
+  try { data = JSON.parse(text) } catch {
+    // Allow prompt syntax such as {red|blue} and [day:night:0.5].
+    return /^\{\s*"/.test(text) || /^```json/i.test(raw) ? invalid : null
+  }
+  if (Array.isArray(data)) return { prompt: textField(data), negative: '' }
+  const pick = (...keys: string[]) => keys.map(k => textField(data[k])).find(Boolean) || ''
+  const prompt = pick('prompt', 'positive_prompt', 'positivePrompt', 'positive')
+    || [pick('tags'), pick('caption', 'natural_language', 'naturalLanguage')].filter(Boolean).join('\n')
+  return { prompt, negative: pick('negative_prompt', 'negativePrompt', 'negative', 'negative_tags') }
+}

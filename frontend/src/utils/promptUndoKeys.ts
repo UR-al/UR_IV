@@ -13,7 +13,7 @@
  *                  v-if 로 사라지면 포커스가 body 로 떨어진다. 단 패널이 모달 등에 **가려져 있으면**
  *                  (``unobscured`` 가 거짓) 보이지 않는 프롬프트를 되돌리지 않는다.
  *
- * 그 밖 — 패널 밖 요소, 프롬프트 필드가 아닌 입력칸(자연어 AI·텍스트 모드 최종 프롬프트 등),
+ * 그 밖 — 패널 밖 요소, 프롬프트 필드가 아닌 입력칸(자연어 AI·태그 추가 초안 등),
  * 모달 안 — 은 브라우저 기본 동작 그대로다.
  *
  * DOM 을 직접 모르는 순수 함수라 vitest(node 환경)에서 가짜 요소로 검사한다.
@@ -28,7 +28,7 @@ const EXCLUDED_SELECTOR = '[role="dialog"], .em-overlay'
 
 /**
  * 스냅숏 Undo 가 추적하는 위젯 키. ``[data-prompt-undo]`` 로 표시한 필드는 전부 이 키 중 하나에
- * 쓰거나(v-model), 이 키들로만 되쓰는 경로(블록 모드 최종 프롬프트 → onTotalBlockChange)여야 한다 —
+ * 쓰거나(v-model), 이 키들로만 되쓰는 경로(원문·태그 편집 → editFinal)여야 한다 —
  * 표시만 하고 추적하지 않으면 Ctrl+Z 가 그 칸의 네이티브 실행 취소를 막고 **다른 칸**을 되돌린다.
  * (PromptPanel.undo.test.ts 가 템플릿과 이 목록의 짝을 지킨다.)
  */
@@ -37,6 +37,7 @@ export const PROMPT_UNDO_KEYS: readonly string[] = [
   'main_prompt_text', 'prefix_prompt_text', 'suffix_prompt_text',
   'neg_prompt_text',
   'exclude_prompt_local_input',
+  'total_prompt_display',
 ]
 
 export type PromptUndoCommand = 'undo' | 'redo' | null
@@ -126,7 +127,7 @@ export function promptUndoScope(target: unknown, root: unknown): PromptUndoScope
   if (!panel.contains(el)) return null
   if (el.closest(EXCLUDED_SELECTOR)) return null
   if (el.closest(SCOPE_SELECTOR)) return 'field'
-  // 패널 안이지만 추적하지 않는 입력칸(자연어 AI·텍스트 모드 최종 프롬프트·선택 상자 검색 등)
+  // 패널 안이지만 추적하지 않는 입력칸(자연어 AI·태그 추가 초안·선택 상자 검색 등)
   if (isEditableTarget(el)) return null
   return 'panel'
 }

@@ -32,7 +32,7 @@
       <div class="composition-ranges">
         <label v-for="control in COMPOSITION_CONTROLS" :key="control.key" :for="`${id}-${control.key}`">
           <span>{{ control.label }} <output :for="`${id}-${control.key}`">{{ state[control.key] }}{{ control.unit }}</output></span>
-          <input :id="`${id}-${control.key}`" type="range" :min="control.min" :max="control.max" step="1"
+          <input :id="`${id}-${control.key}`" type="range" v-motif-range :min="control.min" :max="control.max" step="1"
             :value="state[control.key]" @input="setControl(control.key, $event)" @change="persist" />
         </label>
       </div>
@@ -57,6 +57,7 @@
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../theme/controls/motifRange'
 import { computed, onMounted, onUnmounted, ref, useId } from 'vue'
 import { getBackend, onBackendEvent } from '../bridge.js'
 import { requestAction } from '../stores/widgetStore.js'

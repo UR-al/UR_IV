@@ -77,7 +77,7 @@ class VueBridge(QObject):
 
     # ── Python → Vue 시그널 ──
     imageGenerated = pyqtSignal(str)
-    generationStarted = pyqtSignal()
+    generationStarted = pyqtSignal(bool)  # 스텝 미리보기 사용 여부 (작업 시작 시점)
     generationError = pyqtSignal(str)
 
     editorImageLoaded = pyqtSignal(str)   # file path
@@ -94,12 +94,15 @@ class VueBridge(QObject):
     # 실행 중 시작 버튼을 막고 취소 버튼(cancel_i2i)을 보여 준다.
     i2iJobState = pyqtSignal(str)
     galleryFolderLoaded = pyqtSignal(str)  # folder path
+    # gallery_batch_move / gallery_batch_favorite / gallery_batch_trash 결과 JSON — ui/gallery_batch_actions.py
+    galleryBatchResult = pyqtSignal(str)
     # delete_image 결과 1건 — JSON {path(요청 원문), ok, removed, level, message}.
     # 프론트는 removed 가 참일 때만 갤러리·폴더 캐시·히스토리에서 뺀다(core/image_delete.py).
     imageDeleteResult = pyqtSignal(str)
     # 히스토리 휴지통 이동 되돌리기: {undo_token, request_id, path, ok, restored, retryable, level, message}.
     imageRestoreResult = pyqtSignal(str)
     inpaintImageLoaded = pyqtSignal(str)   # file path — InpaintView 전용 (send_to_inpaint)
+    inpaintMaskLoaded = pyqtSignal(str)    # data URL PNG mask — Editor → Inpaint 마스크 동시 전달
     # PNG Info '열기'로 고른 파일 — PngInfoView 전용. 예전엔 inpaintImageLoaded 를 같이 써서
     # keep-alive 로 살아 있는 InpaintView 의 원본·마스크·undo 가 PNG Info 열기마다 날아갔다.
     pngInfoImageLoaded = pyqtSignal(str)   # file path
@@ -125,6 +128,7 @@ class VueBridge(QObject):
     chatThreads = pyqtSignal(str)        # JSON [threads] — 저장된 대화 목록
     chatModelInfo = pyqtSignal(str)      # capability metadata, never loads a model
     chatModelsReady = pyqtSignal(str)
+    chatProviderStatus = pyqtSignal(str)  # request id, provider, configured, masked
     # 메모(공유 메모 계약) — JSON {memos:[{id,title,text,created_at,updated_at}], sync:{available,
     # target:'forge'|'local', syncing, last_synced_at, error}}. ui/memo_actions.py 가 보낸다.
     memoState = pyqtSignal(str)
@@ -141,6 +145,8 @@ class VueBridge(QObject):
     statusMessage = pyqtSignal(str)
     # GUI 스레드를 막던 동기 슬롯의 비동기 짝 — 모두 JSON 에 요청 식별자(requestId)를 되돌려 준다.
     lorasReady = pyqtSignal(str)                 # {requestId, mode, loras:[...]} | {requestId, mode, error}
+    promptLoraReady = pyqtSignal(str)
+    routedLoraMetaReady = pyqtSignal(str)        # {requestId, kind:'meta'|'list', ...}
     characterTagsOnlineReady = pyqtSignal(str)   # {requestId, name, tags, sampled} | {requestId, name, error}
     compareGifReady = pyqtSignal(str)            # {requestId, path, frames} | {requestId, error}
     adetailerResult = pyqtSignal(str)       # JSON {before, after, output_path} or {error}
@@ -184,6 +190,9 @@ class VueBridge(QObject):
     creatorResult = pyqtSignal(str)
     creatorMediaSelected = pyqtSignal(str)
     creatorCacheEvent = pyqtSignal(str)
+    creatorPackStatus = pyqtSignal(str)
+    workspaceCapabilities = pyqtSignal(str)
+    qwenClothingSwapPrompt = pyqtSignal(str)
     comicStoryboardReady = pyqtSignal(str)
     comicDocumentChanged = pyqtSignal(str)
 
@@ -216,6 +225,8 @@ class VueBridge(QObject):
     #   error?: str,                                     # connected=false 일 때만
     # }
     backendStatus = pyqtSignal(str)
+    # 백엔드 진단 및 ComfyUI 노드 팩 동기화 결과 — ui/backend_diagnostics_actions.py
+    backendDiagnosticsResult = pyqtSignal(str)
 
     # 위젯 값/속성 동기화 (Python → Vue)
     widgetValueChanged = pyqtSignal(str, str)       # (widget_id, value)
@@ -241,6 +252,7 @@ class VueBridge(QObject):
         self._action_handler = None  # 액션 디스패처 (메인 윈도우에서 설정)
         self._async_lookup_inflight = set()
         self._async_lookup_lock = threading.Lock()
+        self._prompt_catalog_lock = threading.Lock()
         self._caption_job_lock = threading.Lock()
         # Caption signals are broadcast by QWebChannel.  Keep a small keyed
         # journal so the initiating Vue client can ignore another client's job
@@ -316,8 +328,8 @@ class VueBridge(QObject):
         })
         self.imageGenerated.emit(data)
 
-    def send_start(self):
-        self.generationStarted.emit()
+    def send_start(self, previews: bool = True):
+        self.generationStarted.emit(previews)
 
     # ── Vue → Python 슬롯 ──
 
@@ -334,6 +346,46 @@ class VueBridge(QObject):
             preset_changed = getattr(self.parent(), '_comfy_quality_user_change', None)
             if callable(preset_changed):
                 preset_changed(widget_id, previous, self.getWidgetValue(widget_id))
+
+    @pyqtSlot(str)
+    def applyPromptEdit(self, patch_json: str):
+        """Apply one editor transaction without echoing intermediate section joins to Vue."""
+        allowed = {
+            'char_count_input', 'character_input', 'copyright_input', 'artist_input',
+            'prefix_prompt_text', 'main_prompt_text', 'suffix_prompt_text',
+            'neg_prompt_text', 'exclude_prompt_local_input', 'total_prompt_display',
+        }
+        try:
+            edits = json.loads(patch_json)
+        except (ValueError, TypeError):
+            return
+        if not isinstance(edits, dict) or 'total_prompt_display' not in edits:
+            return
+        clean_sections = edits.pop('_cleanSections', False)
+        if not isinstance(clean_sections, bool):
+            return
+        if any(k not in allowed or not isinstance(v, str) for k, v in edits.items()):
+            return
+        final = edits.pop('total_prompt_display')
+        host = self.parent()
+        previous = getattr(host, 'is_programmatic_change', False)
+        if host is not None:
+            host.is_programmatic_change = True
+        try:
+            for key, value in edits.items():
+                if self.getWidgetValue(key) == value:
+                    continue
+                self.onWidgetChanged(key, value)
+                if host is not None and key in ('prefix_prompt_text', 'suffix_prompt_text', 'neg_prompt_text'):
+                    setattr(host, 'base_' + key.removesuffix('_text'), value)
+            self.onWidgetChanged('total_prompt_display', final)
+            if host is not None:
+                host._prompt_editor_override = None if clean_sections else final
+                if clean_sections and getattr(host, '_clean_timer', None) is not None:
+                    host._clean_timer.start()
+        finally:
+            if host is not None:
+                host.is_programmatic_change = previous
 
     @pyqtSlot(str, str)
     def onAction(self, action: str, payload_json: str):
@@ -358,7 +410,10 @@ class VueBridge(QObject):
                     payload = payload_json
                 self._action_handler(action, payload)
             except Exception as e:
-                print(f"[VueBridge] Action error: {action} - {e}")
+                if action == 'chat_save_api_key':
+                    self.showNotification.emit('error', 'API 키를 저장하지 못했습니다.')
+                else:
+                    print(f"[VueBridge] Action error: {action} - {e}")
 
     @pyqtSlot(str, result=str)
     def getWidgetValue(self, widget_id: str) -> str:
@@ -444,6 +499,9 @@ class VueBridge(QObject):
     # 크래시 복구본(자동저장) 결과 — requestEditorAutoSave 짝.
     # {requestId, path, drawing} | {requestId, discarded: true} | {requestId, error}
     editorAutoSaveReady = pyqtSignal(str)
+    # 내보내기 용량 추정 결과 — requestEditorEstimateExport 짝.
+    # {requestId, bytes, format, width, height} | {requestId, error}
+    editorExportEstimateReady = pyqtSignal(str)
     # 프리뷰 축소 한도 — 이보다 길면 줄여서 처리한다(1024면 대부분 20ms 내).
     # 프론트 EditorView 의 PREVIEW_MAX_EDGE(마스크 축소)와 같은 값이어야 한다.
     _PREVIEW_MAX_EDGE = 1024
@@ -581,32 +639,34 @@ class VueBridge(QObject):
 
             has_roi = x2 > x1 and y2 > y1
 
-            # ── 마스크 기반 효과 (정밀 적용) ──
-            def _apply_effect_with_mask(src, effect_mask, effect_type, strength_val):
+            # ── 마스크 기반 효과 (정밀 적용 + 경계 페더) ──
+            def _apply_effect_with_mask(src, effect_mask, effect_type, strength_val, feather_val=0):
                 """마스크 영역에만 효과 적용. BGR/BGRA 모두 대응(알파 보존)."""
-                from core.editor_ops import split_alpha, merge_alpha
+                from core.editor_ops import blend_with_mask, split_alpha, merge_alpha
                 base, alpha_ch = split_alpha(src)
-                result = base.copy()
-                sel = effect_mask > 127
                 if effect_type == 'mosaic':
                     s = max(2, strength_val)
                     h_i, w_i = base.shape[:2]
                     small = cv2.resize(base, (max(1, w_i // s), max(1, h_i // s)))
-                    mosaic = cv2.resize(small, (w_i, h_i), interpolation=cv2.INTER_NEAREST)
-                    result[sel] = mosaic[sel]
+                    processed = cv2.resize(small, (w_i, h_i), interpolation=cv2.INTER_NEAREST)
                 elif effect_type == 'censor_bar':
-                    result[sel] = 0
+                    processed = np.zeros_like(base)
                 elif effect_type == 'blur':
                     k = max(1, strength_val) | 1
-                    blurred = cv2.GaussianBlur(base, (k, k), 0)
-                    result[sel] = blurred[sel]
-                return merge_alpha(result, alpha_ch)
+                    processed = cv2.GaussianBlur(base, (k, k), 0)
+                else:
+                    processed = base.copy()
+                return blend_with_mask(src, merge_alpha(processed, alpha_ch), effect_mask, feather_val)
+
+            mask_feather = max(0, min(64, int(round(float(params.get('feather', 0) or 0)))))
+            mask_only_adj = bool(params.get('mask_only', False)) and mask is not None
+            extra_payload: dict = {}
 
             if operation in ('mosaic', 'censor_bar', 'blur'):
                 strength_val = int(params.get('strength', 15))
                 if mask is not None:
-                    # 마스크 기반 정밀 적용
-                    img = _apply_effect_with_mask(img, mask, operation, strength_val)
+                    # 마스크 기반 정밀 적용 (경계 페더 지원)
+                    img = _apply_effect_with_mask(img, mask, operation, strength_val, mask_feather)
                 elif has_roi:
                     # 사각형 영역 기반 적용 (fallback)
                     roi = img[y1:y2, x1:x2]
@@ -856,30 +916,38 @@ class VueBridge(QObject):
                     return json.dumps({'error': f'배경 제거 실패: {e}'})
             
             elif operation == 'color_adjust':
-                from core.editor_ops import split_alpha, merge_alpha
-                _bgr, _alpha = split_alpha(img)
-                b_val = params.get('brightness', 0)
-                c_val = params.get('contrast', 0)
-                s_val = params.get('saturation', 0)
-                if b_val != 0: _bgr = cv2.convertScaleAbs(_bgr, alpha=1, beta=b_val)
-                if c_val != 0:
-                    factor = (100 + c_val) / 100.0
-                    _bgr = cv2.convertScaleAbs(_bgr, alpha=factor, beta=0)
-                if s_val != 0:
-                    hsv = cv2.cvtColor(_bgr, cv2.COLOR_BGR2HSV).astype(np.float32)
-                    hsv[:,:,1] *= (100 + s_val) / 100.0
-                    hsv[:,:,1] = np.clip(hsv[:,:,1], 0, 255)
-                    _bgr = cv2.cvtColor(hsv.astype(np.uint8), cv2.COLOR_HSV2BGR)
-                img = merge_alpha(_bgr, _alpha)
+                from core.editor_ops import blend_with_mask, color_adjust_extended
+                orig_img = img
+                out_img = color_adjust_extended(
+                    img,
+                    brightness=params.get('brightness', 0),
+                    contrast=params.get('contrast', 0),
+                    saturation=params.get('saturation', 0),
+                    highlights=params.get('highlights', 0),
+                    shadows=params.get('shadows', 0),
+                    sharpen=params.get('sharpen', 0),
+                    sharpen_radius=params.get('sharpenRadius', params.get('sharpen_radius', 1.2)),
+                    grain=params.get('grain', 0),
+                )
+                img = blend_with_mask(orig_img, out_img, mask, mask_feather) if mask_only_adj else out_img
+
+            elif operation == 'hsl_adjust':
+                from core.editor_ops import blend_with_mask, hsl_adjust
+                orig_img = img
+                out_img = hsl_adjust(img, params.get('bands') or {})
+                img = blend_with_mask(orig_img, out_img, mask, mask_feather) if mask_only_adj else out_img
 
             # ── 아래는 예전에 핸들러가 아예 없어서 '원본 재저장 = 무반응'이던 작업들 ──
             elif operation == 'auto_correct':
-                from core.editor_ops import auto_correct
-                img = auto_correct(img)
+                from core.editor_ops import auto_correct, blend_with_mask
+                orig_img = img
+                out_img = auto_correct(img)
+                img = blend_with_mask(orig_img, out_img, mask, mask_feather) if mask_only_adj else out_img
 
             elif operation == 'adv_color':
-                from core.editor_ops import adv_color
-                img = adv_color(
+                from core.editor_ops import adv_color, blend_with_mask
+                orig_img = img
+                out_img = adv_color(
                     img,
                     black_point=params.get('blackPoint', 0),
                     white_point=params.get('whitePoint', 255),
@@ -888,16 +956,51 @@ class VueBridge(QObject):
                     tint=params.get('tint', 0),
                     curves=params.get('curves'),
                 )
+                img = blend_with_mask(orig_img, out_img, mask, mask_feather) if mask_only_adj else out_img
 
             elif operation == 'filter':
                 # 픽셀아트처럼 옵션이 있는 필터는 options 를 받고, 프리뷰는 블록 크기에 축소 배율을 곱한다
-                from core.editor_ops import apply_filter
+                from core.editor_ops import apply_filter, blend_with_mask
                 try:
-                    img = apply_filter(img, params.get('filter'),
-                                       float(params.get('strength', 100)) / 100.0,
-                                       options=params.get('options'), pixel_scale=preview_scale)
+                    orig_img = img
+                    out_img = apply_filter(img, params.get('filter'),
+                                           float(params.get('strength', 100)) / 100.0,
+                                           options=params.get('options'), pixel_scale=preview_scale)
+                    img = blend_with_mask(orig_img, out_img, mask, mask_feather) if mask_only_adj else out_img
                 except ValueError as fe:
                     return json.dumps({'error': str(fe)})
+
+            elif operation == 'rotate_angle':
+                from core.editor_ops import rotate_angle as _rotate_angle
+                img = _rotate_angle(
+                    img,
+                    angle_deg=float(params.get('angle', 0) or 0),
+                    auto_crop=bool(params.get('auto_crop', True)),
+                )
+
+            elif operation == 'expand_canvas':
+                from core.editor_ops import expand_canvas as _expand_canvas, expand_canvas_mask as _expand_mask
+                orig_h, orig_w = img.shape[:2]
+                t_pad = int(round(float(params.get('top', 0) or 0) * preview_scale))
+                r_pad = int(round(float(params.get('right', 0) or 0) * preview_scale))
+                b_pad = int(round(float(params.get('bottom', 0) or 0) * preview_scale))
+                l_pad = int(round(float(params.get('left', 0) or 0) * preview_scale))
+                fill_mode = str(params.get('fill_mode', 'reflect') or 'reflect')
+                try:
+                    img = _expand_canvas(img, top=t_pad, right=r_pad, bottom=b_pad, left=l_pad, fill_mode=fill_mode)
+                except ValueError as ee:
+                    return json.dumps({'error': str(ee)})
+                if not is_preview and bool(params.get('return_mask', False)):
+                    import base64
+                    from io import BytesIO
+                    from PIL import Image as PILImage
+                    ov = int(round(float(params.get('overlap', 16) or 0)))
+                    out_m = _expand_mask(orig_w, orig_h, top=t_pad, right=r_pad, bottom=b_pad, left=l_pad, overlap=ov)
+                    buf = BytesIO()
+                    PILImage.fromarray(out_m).save(buf, format='PNG')
+                    extra_payload['outpaint_mask_base64'] = (
+                        f"data:image/png;base64,{base64.b64encode(buf.getvalue()).decode()}"
+                    )
 
             elif operation == 'move_region':
                 from core.editor_ops import move_region
@@ -1022,7 +1125,10 @@ class VueBridge(QObject):
             except Exception:
                 pass
 
-            return json.dumps({'path': out_path.replace('\\', '/'), 'width': img.shape[1], 'height': img.shape[0]})
+            result_payload = {'path': out_path.replace('\\', '/'), 'width': img.shape[1], 'height': img.shape[0]}
+            if extra_payload:
+                result_payload.update(extra_payload)
+            return json.dumps(result_payload)
         except Exception as e:
             from core.error_handler import handle_error
             handle_error('E040', f'Editor: {operation}', e)
@@ -1574,6 +1680,18 @@ class VueBridge(QObject):
         return self._instruction_presets_request('list', scope)
 
     @pyqtSlot(str, result=str)
+    def loraLibrary(self, payload):
+        """Only report success after the requested combination is on disk."""
+        from core.lora_library import library_request
+        try:
+            result = library_request(payload)
+        except (TypeError, ValueError) as exc:
+            result = {"ok": False, "error": str(exc)[:400]}
+        except (OSError, RecursionError, OverflowError):
+            result = {"ok": False, "error": "조합 파일과 config 폴더의 접근 권한을 확인하세요."}
+        return json.dumps(result, ensure_ascii=False)
+
+    @pyqtSlot(str, result=str)
     def saveChatSchemaDraft(self, text):
         """Acknowledge after atomic persistence, not after a fire-and-forget action."""
         try:
@@ -1768,7 +1886,7 @@ class VueBridge(QObject):
             if new_ext and not re.fullmatch(r'\.[A-Za-z0-9_-]{1,16}', new_ext):
                 stem, new_ext = new_name, ''
             new_name = sanitize_filename(stem, fallback='renamed', max_len=128) + (new_ext or '')
-            if not new_name.endswith(ext):
+            if ext and not new_name.lower().endswith(ext.lower()):
                 new_name += ext
             new_path = os.path.join(dir_path, new_name)
             if os.path.normcase(new_path) != os.path.normcase(clean) and os.path.exists(new_path):
@@ -1797,27 +1915,46 @@ class VueBridge(QObject):
 
     @pyqtSlot(str, str, str)
     def ollamaEnhance(self, tags: str, mode: str, extra_json: str):
-        """Ollama로 태그 강화 (비동기). 슬롯은 워커만 띄우고 곧바로 돌아온다 —
+        """AI Assist 태그 강화 (비동기 — Ollama + 5-LLM 공용). 슬롯은 워커만 띄우고 곧바로 돌아온다 —
         설치 모델 대조(/api/tags, core.ollama_client.resolve_model)도 워커 스레드에서 한다."""
+        request_id = ''
+
+        def reply(raw):
+            # Preserve the unwrapped result for old clients and other callers.
+            if request_id:
+                try:
+                    raw = json.dumps({**json.loads(raw), 'requestId': request_id}, ensure_ascii=False)
+                except (ValueError, TypeError):
+                    raw = json.dumps({'error': 'AI 응답 형식 오류', 'requestId': request_id})
+            self.ollamaResult.emit(raw)
+
         try:
-            from workers.ollama_worker import OllamaWorker, detach_result_signals, release_when_done
+            from core.ui_prefs import read_ui_prefs
+            from workers.ollama_worker import (
+                OllamaWorker, detach_result_signals, release_when_done, resolve_ai_assist_config,
+            )
             # 이전 요청의 결과 연결만 끊는다(HTTP 는 취소 불가). 끝나면 워커가 스스로 정리된다.
             detach_result_signals(getattr(self, '_ollama_worker', None))
             extra = json.loads(extra_json) if extra_json else {}
-            url = str(extra.get('url') or '').strip() or DEFAULT_OLLAMA_URL
-            model = str(extra.get('model') or '').strip()   # 비면 워커가 설치 모델로 정한다
+            request_id = str(extra.get('requestId') or '')[:160]
+            cfg = resolve_ai_assist_config(extra, read_ui_prefs())
+            url = cfg['url']
+            model = cfg['model']   # 비면 워커가 설치/기본 모델로 정한다
             extra_prompt = extra.get('prompt', '')
             if mode == 'creative':
                 # 창의 모드: 캐릭터의 실제 외견 태그를 DB에서 조회해 입력에 포함
                 tags, extra_prompt = self._build_creative_input(tags, extra.get('character', ''))
-            worker = OllamaWorker(url, model, tags, mode, extra_prompt, self, resolve_installed=True)
-            worker.finished.connect(lambda r: self.ollamaResult.emit(r))
-            worker.error.connect(lambda e: self.ollamaResult.emit(json.dumps({'error': e})))
+            worker = OllamaWorker(
+                url, model, tags, mode, extra_prompt, self, resolve_installed=True,
+                provider=cfg['provider'], images=cfg.get('images') or None,
+            )
+            worker.finished.connect(reply)
+            worker.error.connect(lambda e: reply(json.dumps({'error': e})))
             release_when_done(worker, self, '_ollama_worker')
             self._ollama_worker = worker
             worker.start()
         except Exception as e:
-            self.ollamaResult.emit(json.dumps({'error': str(e)}))
+            reply(json.dumps({'error': str(e)}))
 
     @pyqtSlot(str, str)
     def convertPromptToNl(self, text: str, extra_json: str):
@@ -1825,14 +1962,18 @@ class VueBridge(QObject):
         PromptPanel의 ollamaResult 리스너와 충돌하지 않도록 별도 채널을 사용한다.
         모델 대조는 ollamaEnhance 와 같이 워커 스레드에서 한다."""
         try:
-            from workers.ollama_worker import OllamaWorker, detach_result_signals, release_when_done
+            from core.ui_prefs import read_ui_prefs
+            from workers.ollama_worker import (
+                OllamaWorker, detach_result_signals, release_when_done, resolve_ai_assist_config,
+            )
             detach_result_signals(getattr(self, '_gennl_worker', None))
             extra = json.loads(extra_json) if extra_json else {}
-            url = str(extra.get('url') or '').strip() or DEFAULT_OLLAMA_URL
-            model = str(extra.get('model') or '').strip()
+            cfg = resolve_ai_assist_config(extra, read_ui_prefs())
+            url = cfg['url']
+            model = cfg['model']
             worker = OllamaWorker(
                 url, model, text, 'nl_caption', '', self, instruction_feature='auto_nl',
-                resolve_installed=True,
+                resolve_installed=True, provider=cfg['provider'], images=cfg.get('images') or None,
             )
             worker.finished.connect(lambda r: self.genNlResult.emit(r))
             worker.error.connect(lambda e: self.genNlResult.emit(json.dumps({'error': e})))
@@ -1991,6 +2132,70 @@ class VueBridge(QObject):
             f'editor-autosave:{request_id}',
             lambda: self._editor_autosave_json(path, overlay, overlay_opacity, request_id, ticket),
             self.editorAutoSaveReady,
+        )
+
+    def _editor_estimate_export_json(
+        self,
+        path: str,
+        fmt: str,
+        quality: int,
+        strip_metadata: bool,
+        overlay_base64: str,
+        overlay_opacity: float,
+        source_path: str,
+        request_id: str,
+    ) -> str:
+        try:
+            from core.editor_save import estimate_export_bytes
+            clean = _normalize_vue_path(path)
+            if not clean:
+                return json.dumps({'requestId': request_id, 'error': '이미지를 찾을 수 없습니다'}, ensure_ascii=False)
+            meta_src = _normalize_vue_path(source_path) if source_path else None
+            try:
+                opacity = float(overlay_opacity) / 100.0
+            except (TypeError, ValueError):
+                opacity = 1.0
+            res = estimate_export_bytes(
+                clean,
+                fmt,
+                quality=int(quality) if quality else None,
+                strip_metadata=bool(strip_metadata),
+                overlay_base64=overlay_base64 if isinstance(overlay_base64, str) and overlay_base64 else None,
+                overlay_opacity=opacity,
+                metadata_path=meta_src,
+            )
+            return json.dumps({'requestId': request_id, **res}, ensure_ascii=False)
+        except Exception as e:
+            from core.error_handler import sanitize_for_ui
+            return json.dumps({'requestId': request_id, 'error': sanitize_for_ui(str(e), 200)}, ensure_ascii=False)
+
+    @pyqtSlot(str, str, int, bool, str, float, str, str)
+    def requestEditorEstimateExport(
+        self,
+        path: str,
+        fmt: str = 'PNG',
+        quality: int = 95,
+        strip_metadata: bool = False,
+        overlay_base64: str = '',
+        overlay_opacity: float = 100.0,
+        source_path: str = '',
+        request_id: str = '',
+    ):
+        """내보내기 예상 파일 크기(바이트)를 워커 스레드에서 계산해 editorExportEstimateReady 로 알린다."""
+        req_id = str(request_id or '')
+        self._run_async_lookup(
+            f'editor-export-est:{req_id}',
+            lambda: self._editor_estimate_export_json(
+                str(path or ''),
+                str(fmt or 'PNG'),
+                int(quality or 95),
+                bool(strip_metadata),
+                overlay_base64 if isinstance(overlay_base64, str) else '',
+                float(overlay_opacity),
+                str(source_path or ''),
+                req_id,
+            ),
+            self.editorExportEstimateReady,
         )
 
     @pyqtSlot(result=str)
@@ -2461,6 +2666,21 @@ class VueBridge(QObject):
                                   ensure_ascii=False)
 
         self._run_async_lookup(f'loras:{request_id}:{mode}', _load, self.lorasReady)
+
+    @pyqtSlot(str, str)
+    def requestPromptLora(self, name: str, request_id: str):
+        """Resolve only a catalog name. Return bounded previews without disclosing local paths."""
+        def _load():
+            try:
+                from ui.lora_catalog_cache import prompt_catalog
+                from core.prompt_lora import prompt_lora_details
+                info = prompt_lora_details(name, prompt_catalog(self))
+            except Exception as exc:
+                logger.warning("LoRA preview unavailable: %s", exc)
+                info = {"status": "error"}
+            return json.dumps({**info, "requestId": request_id}, ensure_ascii=False)
+
+        self._run_async_lookup(f'prompt-lora:{request_id}', _load, self.promptLoraReady)
 
     @pyqtSlot(result=str)
     def getStatusMessage(self) -> str:

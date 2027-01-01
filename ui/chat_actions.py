@@ -18,12 +18,24 @@ import os
 import re
 import threading
 from dataclasses import replace
+from functools import partial
 from PyQt6.QtCore import QObject, pyqtSignal, Qt
 
+from core import secrets_store
 from core.chat_store import ChatStore, build_ollama_messages, clean_options
 from core.chat_generation import MediaGenerationJob, plan_chat_generation
+from core.error_handler import sanitize_for_ui
+from core.llm_providers import get_registry, validate_base_url
 from workers.chat_worker import ChatWorker
-from core.ollama_client import DEFAULT_OLLAMA_URL
+
+
+def _provider_endpoint(payload: dict, web_mode: bool, default: str = 'ollama') -> tuple[str, str]:
+    info = get_registry().get_provider(payload.get('provider') or default).info
+    url = validate_base_url(payload.get('url') or payload.get('base_url'), info.default_base_url,
+                            provider=info.id)
+    if web_mode and info.requires_api_key and url != info.default_base_url.rstrip('/'):
+        raise ValueError('웹 모드에서는 해당 클라우드 공급자의 기본 API 주소를 사용해 주세요')
+    return info.id, url
 
 
 class _ChatMediaDispatch(QObject):
@@ -50,13 +62,12 @@ class ChatActionsMixin:
 
     def _chat_reject(self, request_id, error):
         self.vue_bridge.chatDone.emit(json.dumps({'id': request_id, 'ok': False, 'content': '',
-                                                'stopped': False, 'error': str(error)[:2000]}, ensure_ascii=False))
+                                                'stopped': False, 'error': sanitize_for_ui(secrets_store.redact_secrets(error), 2000)}, ensure_ascii=False))
 
     def _handle_chat_action(self, action: str, payload: dict) -> bool:
-        if action in ("chat_send", "chat_stop", "chat_load", "chat_save", "chat_export", "chat_model_info", "chat_models"):
-            pass
-        else:
-            return False
+        if action in ('chat_save_api_key', 'chat_delete_api_key', 'chat_get_provider_status'):
+            self._chat_provider_status(action, payload or {})
+            return True
         handlers = {
             "chat_send": self._chat_send,
             "chat_stop": self._chat_stop,
@@ -65,18 +76,118 @@ class ChatActionsMixin:
             "chat_export": self._chat_export,
             "chat_model_info": self._chat_model_info,
             "chat_models": self._chat_models,
+            "chat_extract_prompt": self._chat_extract_prompt,
+            "chat_test_connection": self._chat_test_connection,
         }
+        if action not in handlers:
+            return False
         handlers[action](payload or {})
         return True
+
+    def _chat_provider_status(self, action: str, payload: dict) -> None:
+        provider = payload.get('provider')
+        event = {'id': str(payload.get('id') or '')[:100], 'provider': '', 'ok': False,
+                 'configured': False, 'masked': '', 'source': 'none'}
+        try:
+            if provider not in secrets_store.KNOWN_SECRET_PROVIDERS:
+                raise ValueError('클라우드 공급자를 선택해 주세요')
+            event['provider'] = provider
+            if action == 'chat_save_api_key':
+                key = payload.get('key')
+                if not isinstance(key, str) or not key.strip() or len(key) > 4096:
+                    raise ValueError('API 키를 확인해 주세요')
+                secrets_store.set_api_key(provider, key, require_encryption=os.name == 'nt')
+            elif action == 'chat_delete_api_key':
+                secrets_store.delete_api_key(provider)
+            status = secrets_store.provider_key_status((provider,))[provider]
+            event.update(
+                ok=True,
+                configured=status['hasKey'],
+                masked=status['masked'],
+                source=status.get('source', 'none'),
+            )
+        except OSError:
+            event['error'] = '로컬 보안 저장소에 접근하지 못했습니다. 저장 권한과 Windows 암호화 상태를 확인해 주세요.'
+        except Exception:
+            # Exceptions from the OS or a credential backend can contain the submitted key.
+            event['error'] = 'API 키 설정을 확인할 수 없습니다. 공급자와 입력값을 확인해 주세요.'
+        self.vue_bridge.chatProviderStatus.emit(json.dumps(event, ensure_ascii=False))
+
+    def _chat_extract_prompt(self, payload: dict) -> None:
+        options = payload.get('generation') or {}
+        if not isinstance(options, dict):
+            self._chat_reject(str(payload.get('id') or ''), '추출 옵션 형식이 올바르지 않습니다')
+            return
+        self._chat_send({**payload, 'generation': {**options, 'mode': 'extract_prompt'}})
+
+    def _chat_test_connection(self, payload: dict) -> None:
+        """Lightweight zero-token connection check for any registered LLM provider."""
+        if not hasattr(self, '_chat_test_lock'):
+            self._chat_test_lock = threading.Lock()
+            self._chat_test_running = False
+        request = (
+            str(payload.get('id') or '')[:100],
+            str(payload.get('model') or '')[:300],
+            {key: payload.get(key) for key in ('provider', 'url', 'base_url')},
+        )
+        with self._chat_test_lock:
+            self._chat_test_pending = request
+            if self._chat_test_running:
+                return
+            self._chat_test_running = True
+
+        def work():
+            while True:
+                with self._chat_test_lock:
+                    current = self._chat_test_pending
+                    self._chat_test_pending = None
+                    if current is None:
+                        self._chat_test_running = False
+                        return
+                request_id, model, selection = current
+                event: dict[str, Any] = {
+                    'id': request_id,
+                    'kind': 'connection_test',
+                    'ok': False,
+                    'provider': str(selection.get('provider') or 'ollama'),
+                    'model': model,
+                    'latencyMs': 0,
+                    'modelCount': 0,
+                    'message': '',
+                    'error': '',
+                }
+                try:
+                    provider, url = _provider_endpoint(selection, getattr(self, 'web_mode', False))
+                    result = get_registry().test_connection(
+                        provider,
+                        base_url=url,
+                        model=model,
+                        timeout=15,
+                    )
+                    event.update(
+                        ok=bool(result.get('ok')),
+                        provider=str(result.get('provider') or provider),
+                        model=str(result.get('model') or model),
+                        latencyMs=int(result.get('latencyMs') or 0),
+                        modelCount=int(result.get('modelCount') or 0),
+                        message=sanitize_for_ui(secrets_store.redact_secrets(result.get('message') or ''), 500),
+                        error=sanitize_for_ui(secrets_store.redact_secrets(result.get('error') or ''), 500),
+                    )
+                except Exception as exc:
+                    event['error'] = sanitize_for_ui(secrets_store.redact_secrets(exc), 500)
+                try:
+                    self.vue_bridge.chatProviderStatus.emit(json.dumps(event, ensure_ascii=False))
+                except RuntimeError:
+                    return
+        threading.Thread(target=work, daemon=True, name='chat-test-connection').start()
 
     def _chat_model_info(self, payload):
         """Coalesce rapid model changes into one read-only metadata worker."""
         if not hasattr(self, '_chat_info_lock'):
             self._chat_info_lock = threading.Lock()
             self._chat_info_running = False
-        request = (str(payload.get('id') or '')[:100],
-                   str(payload.get('url') or DEFAULT_OLLAMA_URL)[:2000],
-                   str(payload.get('model') or '')[:300], str(payload.get('provider') or 'ollama'))
+        request = (str(payload.get('id') or '')[:100], str(payload.get('model') or '')[:300],
+                   {key: payload.get(key) for key in ('provider', 'url', 'base_url')})
         with self._chat_info_lock:
             self._chat_info_pending = request
             if self._chat_info_running:
@@ -84,8 +195,6 @@ class ChatActionsMixin:
             self._chat_info_running = True
 
         def work():
-            from core.ollama_client import OllamaClient
-            from core.lmstudio_client import LMStudioClient
             while True:
                 with self._chat_info_lock:
                     current = self._chat_info_pending
@@ -93,17 +202,15 @@ class ChatActionsMixin:
                     if current is None:
                         self._chat_info_running = False
                         return
-                request_id, url, model, provider = current
+                request_id, model, selection = current
                 event = {'id': request_id, 'model': model}
                 try:
                     if not model:
                         raise ValueError('모델을 선택해 주세요')
-                    if provider not in ('ollama', 'lmstudio'):
-                        raise ValueError('지원하지 않는 대화 서버입니다')
-                    client = LMStudioClient if provider == 'lmstudio' else OllamaClient
-                    event.update(ok=True, info=client(url, model).get_model_info())
+                    provider, url = _provider_endpoint(selection, getattr(self, 'web_mode', False))
+                    event.update(ok=True, provider=provider, info=get_registry().get_model_info(provider, model, base_url=url))
                 except Exception as exc:
-                    event.update(ok=False, error=str(exc)[:500])
+                    event.update(ok=False, error=sanitize_for_ui(secrets_store.redact_secrets(exc), 500))
                 try:
                     self.vue_bridge.chatModelInfo.emit(json.dumps(event, ensure_ascii=False))
                 except RuntimeError:
@@ -111,19 +218,18 @@ class ChatActionsMixin:
         threading.Thread(target=work, daemon=True, name='chat-model-info').start()
 
     def _chat_models(self, payload):
-        """LM Studio model discovery, bounded to one coalescing worker."""
+        """Model discovery, bounded to one coalescing worker."""
         if not hasattr(self, '_chat_models_lock'):
             self._chat_models_lock = threading.Lock()
             self._chat_models_running = False
         with self._chat_models_lock:
             self._chat_models_pending = (str(payload.get('id') or '')[:100],
-                                         str(payload.get('url') or 'http://localhost:1234')[:2000])
+                                         {key: payload.get(key) for key in ('provider', 'url', 'base_url')})
             if self._chat_models_running:
                 return
             self._chat_models_running = True
 
         def work():
-            from core.lmstudio_client import LMStudioClient
             while True:
                 with self._chat_models_lock:
                     current = self._chat_models_pending
@@ -131,12 +237,13 @@ class ChatActionsMixin:
                     if current is None:
                         self._chat_models_running = False
                         return
-                request_id, url = current
+                request_id, selection = current
                 event = {'id': request_id}
                 try:
-                    event.update(ok=True, models=LMStudioClient(url).list_models())
+                    provider, url = _provider_endpoint(selection, getattr(self, 'web_mode', False), default='lmstudio')
+                    event.update(ok=True, provider=provider, models=get_registry().fetch_models(provider, base_url=url))
                 except Exception as exc:
-                    event.update(ok=False, error=str(exc)[:500])
+                    event.update(ok=False, error=sanitize_for_ui(secrets_store.redact_secrets(exc), 500))
                 try:
                     self.vue_bridge.chatModelsReady.emit(json.dumps(event, ensure_ascii=False))
                 except RuntimeError:
@@ -187,28 +294,26 @@ class ChatActionsMixin:
             return
         try:
             plan = plan_chat_generation(payload)
-            if plan is not None:
+            if plan is not None and plan.kind != 'extract_prompt':
                 self._chat_start_media(request_id, plan)
                 return
-        except Exception as exc:
-            self._chat_reject(request_id, exc)
-            return
-        provider = payload.get('provider') or 'ollama'
-        try:
-            if provider not in ('ollama', 'lmstudio'):
-                raise ValueError('지원하지 않는 대화 서버입니다')
+            provider, url = _provider_endpoint(payload, getattr(self, 'web_mode', False))
+            model = str(payload.get('model') or '').strip()
+            if not model:
+                raise ValueError('모델이 선택되지 않았습니다 — 대화 설정에서 서버 연결을 확인하고 모델을 고르세요')
+            if plan is not None:
+                from workers.chat_extraction import run_prompt_extraction
+                job = MediaGenerationJob(request_id, plan, self._chat_emit_media)
+                self._chat_media_job = job
+                self._chat_creator_started = False
+                job.event('queued', model=model, message='프롬프트 추출을 준비하는 중', progress=0)
+                threading.Thread(target=run_prompt_extraction, args=(job, provider, model, url),
+                                 daemon=True, name='chat-prompt-extraction').start()
+                return
             from core.structured_output import parse_schema
             schema = parse_schema(payload['schema']) if payload.get('schema') is not None else None
-        except (ValueError, TypeError) as exc:
+        except Exception as exc:
             self._chat_reject(request_id, exc)
-            return
-        url = str(payload.get("url") or "").strip() or ('http://localhost:1234' if provider == 'lmstudio' else DEFAULT_OLLAMA_URL)
-        model = str(payload.get("model") or "").strip()
-        if not model:
-            self.vue_bridge.chatDone.emit(json.dumps({
-                "id": request_id, "ok": False, "content": "", "stopped": False,
-                "error": "모델이 선택되지 않았습니다 — 대화 설정에서 서버 연결을 확인하고 모델을 고르세요",
-            }, ensure_ascii=False))
             return
         # GUI 스레드에서는 최근 턴만 남기는 일만 한다. 경로 이미지(히스토리·갤러리 드롭, 최대 20MB)
         # 읽기와 base64 인코딩은 ChatWorker.run 이 잘라 낸 뒤의 메시지에만 한다 — 잘려 나갈 옛 턴의
@@ -253,23 +358,33 @@ class ChatActionsMixin:
         if getattr(self, '_creator_running', False) or get_generation_coordinator().generation_active():
             raise RuntimeError('다른 이미지·영상 생성 작업이 실행 중입니다')
         model, snapshot = '', {'prompt': plan.prompt}
-        if plan.kind == 'image' and plan.family == 'current':
+        if plan.kind == 'image' and plan.family in ('current', 'anima', 'sdxl'):
             if plan.image:
                 # 참조 이미지 편집은 img2img 로 보낸다(core/chat_generation.run_current) — 샘플링 블록도 I2I 규칙으로
                 model, snapshot = self._chat_generation_snapshot(plan.prompt, target='i2i')
             else:
                 model, snapshot = self._chat_generation_snapshot(plan.prompt)
+            if plan.family == 'anima':
+                from core.anima_model_kind import classify, KIND_ANIMA, KIND_V2
+                if snapshot.get('_generation_family') == 'krea2' or classify(model, cached_only=True) not in (KIND_ANIMA, KIND_V2):
+                    raise ValueError('T2I에서 Anima 계열과 Anima 체크포인트를 먼저 선택해 주세요')
             if snapshot.get('_generation_family') == 'krea2':
+                if plan.family != 'current':
+                    raise ValueError('T2I에서 요청한 계열의 체크포인트를 먼저 선택해 주세요')
                 plan = replace(plan, family='krea2')
             else:
                 # 보내는 곳 — 스냅샷을 만들 때 샘플링 블록 빌더가 묶어 둔 알림을 띄운다(ui/sampling_blocks)
                 from ui.sampling_blocks import show_sampling_notices
                 show_sampling_notices(self, snapshot)
-        creator = plan.kind == 'video' or plan.family == 'krea2'
+        if plan.negative_prompt is not None:
+            snapshot['negative_prompt'] = plan.negative_prompt
+        creator = plan.kind == 'video' or plan.family in ('krea2', 'qwen', 'moss')
         backend = None if creator else get_backend()  # immutable backend ownership for this request
         if backend is not None:
             from backends import BackendType, get_backend_type
             if get_backend_type() == BackendType.COMFYUI:
+                if len(plan.images) > 1:
+                    raise ValueError('현재 ComfyUI img2img 워크플로에는 원본 이미지 1장만 사용할 수 있습니다')
                 from core.comfy_workflow_controls import snapshot_comfy_payload
                 snapshot = snapshot_comfy_payload(backend, snapshot, 'img2img' if plan.image else 'txt2img')
                 if plan.image:
@@ -281,7 +396,8 @@ class ChatActionsMixin:
         job = MediaGenerationJob(request_id, plan, self._chat_emit_media)
         self._chat_media_job = job
         self._chat_creator_started = False
-        job.event('queued', model=model or ('MiniMax H3' if plan.kind == 'video' else 'Krea2'),
+        family_label = {'krea2': 'Krea2', 'h3': 'MiniMax H3', 'moss': 'MOSS', 'qwen': 'Qwen Image'}
+        job.event('queued', model=model or family_label.get(plan.family, plan.family),
                   message='영상 생성 요청을 받았습니다' if plan.kind == 'video' else '이미지 생성 요청을 받았습니다')
 
         def work():
@@ -309,7 +425,11 @@ class ChatActionsMixin:
         self._chat_creator_started = True
         try:
             job.event('dispatching', message='Creator 백엔드에 생성 요청을 전달하는 중')
-            self._creator_start_generation(prepared)
+            if job.plan.family in ('moss', 'qwen'):
+                from ui.chat_image_workflow import run_chat_image_workflow
+                self._creator_run_thread(prepared['mode'], partial(run_chat_image_workflow, self), prepared)
+            else:
+                self._creator_start_generation(prepared)
         except Exception as exc:
             job.terminal(error=str(exc)[:2000])
 

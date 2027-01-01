@@ -19,7 +19,7 @@ Forge 의 ControlNet 은 이름을 **대소문자까지 그대로** 찾는다.
      전처리기(``supported_preprocessors``)는 Forge 시작 때 정해지므로 목록 밖 = KeyError 다.
   2. 스냅샷을 모르면(확인 전·실패·ComfyUI) 전처리기는 ``core.sam3_args.CN_MODULES`` 정적 목록을 쓴다 —
      지금 설치된 확장(v0.30.0, Forge classic)의 표기다. 모델은 목록 없이 받은 이름을 그대로 쓰고
-     ``'none'`` 만 ``'None'`` 으로 바꾼다. 이 경우 한 번 경고를 남긴다.
+     ``'none'`` 만 ``'None'`` 으로 바꾼다. Forge 목록을 확인하지 못한 경우 한 번 경고를 남긴다.
 
 페이로드 빌더(``core.sam3_args.build_state``)는 이 모듈로 이름만 맞춘다 — 새 HTTP 요청은 하지 않는다.
 Vue 쪽 거울은 ``frontend/src/utils/sam3ControlNet.ts`` (``sam3CnLiveLists`` · ``canonicalCnName``).
@@ -152,7 +152,9 @@ def normalize_saved(key: str, value: Any, lists: Optional[CnNameLists] = None) -
 
 def name_warnings(state: Mapping[str, Any], lists: CnNameLists) -> list:
     """CN 을 켠 state 의 이름 문제(정규화 뒤에 부른다). CN 이 꺼져 있으면 빈 목록."""
-    if not state.get("sam3_cn_enable"):
+    from core.sam_extra_capabilities import STATUS_NOT_APPLICABLE
+
+    if not state.get("sam3_cn_enable") or lists.status == STATUS_NOT_APPLICABLE:
         return []
     module, model = state.get("sam3_cn_module"), state.get("sam3_cn_model")
     if not lists.known:

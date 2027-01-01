@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from core.comfy_upload_names import content_upload_name
-from core.comic_studio import ComicRevisionConflict
+from core.comic_studio import ComicRevisionConflict, ComicStudio
 from core.creator_workflows import build
 from ui.creator_actions import CreatorActionsMixin
 
@@ -84,6 +84,65 @@ class CreatorActionAdapterTests(unittest.TestCase):
     def setUp(self):
         self.actions = CreatorActionsMixin()
 
+    def test_workspace_discovery_reads_cached_schema_and_returns_installed_loader_choices(self):
+        from backends import BackendType
+        from core.model_capabilities import list_workspace_families
+        backend = SimpleNamespace(api_url="http://localhost", _object_info_cache=mock.Mock(),
+                                  get_object_info=mock.Mock(side_effect=AssertionError("unexpected live fetch")))
+        backend._object_info_cache.peek.return_value = {
+            "UNETLoader": {"input": {"required": {"unet_name": [["local.safetensors"]]}}},
+            "ForgeNeoAnima38V2Loader": {"input": {"required": {"model_name": [["Anima-3.8B-v1.1.safetensors", "local.safetensors"]]}}},
+            "CLIPLoader": {"input": {"required": {"clip_name": [["qwen_3_06b_base.safetensors"]]}}},
+            "AIStudioTextEncoderLoader": {"input": {"required": {"clip_name": [["qwen_3_06b_base.safetensors", "moss_te.safetensors"]]}}},
+            "ForgeNeoAnimaQwen35Loader": {"input": {"required": {"qwen35_model": [["qwen35_4b.safetensors"]]}}},
+            "LanPaint_KSampler": {},
+        }
+        self.actions.vue_bridge = SimpleNamespace(workspaceCapabilities=_Signal())
+        with mock.patch("backends.get_backend_type", return_value=BackendType.COMFYUI), \
+                mock.patch("backends.get_backend", return_value=backend), \
+                mock.patch("ui.creator_actions.threading.Thread", _ImmediateThread):
+            self.actions._handle_creator_action("workspace_capabilities", {"requestId": "from-hub"})
+        event, = self.actions.vue_bridge.workspaceCapabilities.values
+        self.assertEqual(event["requestId"], "from-hub")
+        self.assertEqual([row["family"] for row in event["families"]], list(list_workspace_families()))
+        self.assertTrue(all(row["checked"] and row["registered_features"]["lanpaint"] for row in event["families"]))
+        self.assertEqual(event["modelChoices"]["unet"], ["local.safetensors", "Anima-3.8B-v1.1.safetensors"])
+        self.assertEqual(event["modelChoices"]["clip"], ["qwen_3_06b_base.safetensors", "moss_te.safetensors"])
+        self.assertEqual(event["modelChoices"]["qwen35"], ["qwen35_4b.safetensors"])
+        backend._object_info_cache.peek.assert_called_once_with(backend.api_url)
+
+    def test_qwen_clothing_prompt_echoes_request_id_and_reports_invalid_scope(self):
+        self.actions.vue_bridge = SimpleNamespace(qwenClothingSwapPrompt=_Signal())
+        self.actions._handle_creator_action("qwen_clothing_swap_prompt", {"requestId": "shirt", "scope": "top", "custom_note": "Keep the pin."})
+        self.actions._handle_creator_action("qwen_clothing_swap_prompt", {"requestId": "other", "scope": "unknown"})
+        first, second = self.actions.vue_bridge.qwenClothingSwapPrompt.values
+        self.assertEqual(first["requestId"], "shirt")
+        self.assertIn("upper-body clothing", first["prompt"])
+        self.assertTrue(first["prompt"].endswith("Keep the pin."))
+        self.assertEqual(second["requestId"], "other")
+        self.assertIn("error", second)
+
+    def test_creator_pack_sync_rejects_web_and_uses_configured_desktop_target(self):
+        from core.web_action_policy import web_action_denial
+        self.actions.vue_bridge = SimpleNamespace(creatorPackStatus=_Signal())
+        manager = mock.Mock()
+        manager.snapshot.return_value = {"engines": {"comfyui": {"extensionDir": "approved", "extensionWritable": True}}}
+        with mock.patch("ui.creator_actions.threading.Thread", _ImmediateThread), \
+                mock.patch("core.backend_runtime.get_backend_runtime_manager", return_value=manager), \
+                mock.patch("core.creator_node_pack.inspect_creator_pack_status", return_value={"status": "up_to_date"}), \
+                mock.patch("core.creator_node_pack.sync_creator_node_pack",
+                           return_value=SimpleNamespace(changed=True, restart_required=True)) as sync:
+            self.actions.web_mode = True
+            self.assertIsNotNone(web_action_denial("creator_pack_sync", web_mode=True, remote=False))
+            self.actions._handle_creator_action("creator_pack_sync", {})
+            sync.assert_not_called()
+            self.actions.web_mode = False
+            self.actions._handle_creator_action("creator_pack_sync", {"root": "client-chosen"})
+            sync.assert_called_once_with("approved")
+        rejected, finished = self.actions.vue_bridge.creatorPackStatus.values
+        self.assertFalse(rejected["ok"])
+        self.assertTrue(finished["restartRequired"])
+
     def test_v2v_payload_uploads_video_and_identity_to_distinct_inputs(self):
         with tempfile.TemporaryDirectory() as tmp:
             video = Path(tmp) / "motion.mp4"
@@ -145,6 +204,85 @@ class CreatorActionAdapterTests(unittest.TestCase):
             params["reference_image"], "studio/" + content_upload_name(b"reference", "creator_reference", "webp"),
         )
         self.assertEqual(params["seed"], 7)
+
+    def test_ref2va_identity_only_and_person_swap_route_media_to_native_inputs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            video = Path(tmp) / "motion.mp4"
+            identity = Path(tmp) / "face.png"
+            video.write_bytes(b"video")
+            identity.write_bytes(b"image")
+            for mode in ("h3_ref2va", "h3_person_swap"):
+                with self.subTest(mode=mode):
+                    request = {"mode": mode, "identityPath": str(identity), "includeAudio": True,
+                               "prompt": "retain the subject", "seed": 3}
+                    if mode == "h3_person_swap":
+                        request["sourcePath"] = str(video)
+                    params = self.actions._creator_prepare_params(_UploadBackend(), request)
+                    workflow = build(mode, params).workflow
+                    self.assertEqual(workflow["5"]["inputs"]["image"], params["input_image"])
+                    if mode == "h3_person_swap":
+                        self.assertEqual(workflow["18"]["class_type"], "GemmaPersonSwapVideo")
+                        self.assertEqual(workflow["18"]["inputs"]["file"], params["input_video"])
+                        self.assertEqual(workflow["14"]["inputs"]["audio"], ["18", 1])
+                    else:
+                        self.assertFalse(params["include_reference_audio"])
+                        self.assertNotIn("18", workflow)
+
+    def test_person_swap_validates_both_media_roles_before_uploading(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            video = Path(tmp) / "source.mp4"
+            wrong_identity = Path(tmp) / "other.webm"
+            video.write_bytes(b"video")
+            wrong_identity.write_bytes(b"reference video")
+            backend = _UploadBackend()
+            for identity, reason in (("", "인물 이미지"), (str(wrong_identity), "확장자")):
+                with self.subTest(identity=identity), self.assertRaisesRegex(ValueError, reason):
+                    self.actions._creator_prepare_params(backend, {"mode": "h3_person_swap",
+                        "sourcePath": str(video), "identityPath": identity})
+                self.assertEqual(backend.uploads, [])
+
+    def test_native_person_swap_accepts_just_uploaded_filename_absent_from_loader_catalog(self):
+        built = build("h3_person_swap", {"input_image": "face.png", "input_video": "fresh.mp4"})
+        self.actions._creator_resolve_comfy_choices(built, {
+            "GemmaPersonSwapVideo": {"input": {"required": {"file": [["earlier.mp4"]]}}}
+        })
+        self.assertEqual(built.workflow["18"]["inputs"]["file"], "fresh.mp4")
+
+    def test_h3_settings_drive_sampler_cache_and_booster_in_each_mode(self):
+        self.actions._creator_prefs = lambda: {"h3ConditioningCacheEnabled": False}
+        schema = {"ApplyMiniMaxH3FirstBlockCache": {}, "GemmaH3PDMDLoRA": {}}
+        for mode in ("h3_t2v", "h3_i2v", "h3_v2v", "h3_ref2va", "h3_person_swap"):
+            for fast in (False, True):
+                with self.subTest(mode=mode, fast=fast):
+                    quality_fast = fast and mode != "h3_v2v"
+                    params = {"prompt": "walk", "frames": 39, "quality": "pdmd" if quality_fast else "quality",
+                              "acceleration": {"h3_first_block_cache": fast, "h3_motion_booster": fast,
+                                               "h3_pdmd_4step": fast}}
+                    if mode != "h3_t2v":
+                        params["input_image"] = "face.png"
+                    if mode in {"h3_v2v", "h3_person_swap"}:
+                        params["input_video"] = "movement.mp4"
+                    self.actions._creator_configure_h3_cache(mode, params, set(schema))
+                    workflow = build(mode, params, schema).workflow
+                    types = {n["class_type"] for n in workflow.values()}
+                    self.assertEqual(workflow["10"]["inputs"]["steps"], 4 if quality_fast else 20)
+                    self.assertEqual("ApplyMiniMaxH3FirstBlockCache" in types, fast)
+                    self.assertEqual("GemmaH3MotionBooster" in types, fast)
+                    if quality_fast:
+                        self.assertIn("LoraLoaderModelOnly" if mode in {"h3_ref2va", "h3_person_swap"}
+                                      else "GemmaH3PDMDLoRA", types)
+
+    def test_h3_legacy_requests_read_saved_settings_and_keep_v2v_quality(self):
+        self.actions._creator_prefs = lambda: {"h3ConditioningCacheEnabled": False, "workspaceAcceleration": {
+            "h3_first_block_cache": False, "h3_motion_booster": True, "h3_pdmd_4step": True,
+        }}
+        for mode, steps in (("h3_i2v", 4), ("h3_v2v", 20)):
+            params = {"prompt": "walk", "input_image": "face.png", "input_video": "motion.mp4"}
+            self.actions._creator_configure_h3_cache(mode, params, {"ApplyMiniMaxH3FirstBlockCache"})
+            workflow = build(mode, params).workflow
+            self.assertEqual(workflow["10"]["inputs"]["steps"], steps)
+            self.assertIn("GemmaH3MotionBooster", {n["class_type"] for n in workflow.values()})
+            self.assertNotIn("ApplyMiniMaxH3FirstBlockCache", {n["class_type"] for n in workflow.values()})
 
     def _prepare_krea_same_basename(self, backend, tmp):
         source = Path(tmp) / "source" / "0001.png"
@@ -284,10 +422,18 @@ class CreatorActionAdapterTests(unittest.TestCase):
                     mock.patch("backends.get_backend", return_value=backend):
                 actions._creator_generate({
                     "mode": "krea2", "prompt": "x", "seed": 7, "hires": True,
+                    "model_preset": {"krea2_unet": "chosen.safetensors"},
+                    "sampler": "heun", "steps": 12, "cfg": 1.5, "hiresDenoise": 0.3,
                     "sourcePath": str(source), "referencePath": str(reference),
                 })
 
         self.assertEqual(len(runs), 2)
+        for index, built in enumerate(runs):
+            self.assertEqual(built.workflow["1"]["inputs"]["unet_name"], "chosen.safetensors")
+            sampler = next(node["inputs"] for node in built.workflow.values() if node["class_type"] == "KSampler")
+            self.assertEqual((sampler["sampler_name"], sampler["steps"], sampler["cfg"]), ("heun", 12, 1.5))
+            self.assertEqual(sampler["denoise"], (1.0, 0.3)[index])
+            self.assertFalse(any("textfusion" in str(n["inputs"].get("lora_name", "")).lower() for n in built.workflow.values()))
         hires_loads = [node["inputs"]["image"] for node in runs[1]["workflow"].values()
                        if node.get("class_type") == "LoadImage"]
         self.assertEqual(hires_loads, [content_upload_name(edited, "krea2_hires_input", "png")])
@@ -412,6 +558,24 @@ class CreatorActionAdapterTests(unittest.TestCase):
         self.assertEqual(emitted["document"]["revision"], 8)
         self.assertEqual(emitted["persistence"]["status"], "saved")
         self.assertEqual(emitted["persistence"]["requestId"], "save-42")
+
+    def test_comic_page_export_leaves_no_image_on_revision_conflict(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            studio = ComicStudio(root / "comic.json")
+            current = studio.save({"panels": [{"id": "one"}]})
+            self.actions._comic_studio = lambda: studio
+            self.actions._creator_output_dir = lambda _feature: root
+            self.actions._creator_emit = mock.Mock()
+            self.actions._comic_export_page({
+                "document": {**current.to_dict(), "title": "stale"}, "expectedRevision": 0,
+                "dataUrl": "data:image/png;base64,eA==",
+            })
+            emitted = self.actions._creator_emit.call_args.args[1]
+            self.assertFalse(emitted["ok"])
+            self.assertIn("revision", emitted["error"])
+            self.assertEqual(list(root.rglob("*.png")), [])
+            self.assertEqual(studio.load().content_hash, current.content_hash)
 
     def test_comic_save_conflict_returns_authoritative_document(self):
         bridge = _Bridge()

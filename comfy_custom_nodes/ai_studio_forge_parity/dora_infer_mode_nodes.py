@@ -11,7 +11,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from .dora_infer_mode import DEFAULT_MODE, MODE_CHOICES, MODE_LABELS, apply_dora_mode, mode_key
+from .dora_infer_mode import (DEFAULT_MODE, DEFAULT_MULTI, MODE_CHOICES, MODE_LABELS, MULTI_CHOICES, MULTI_LABELS,
+                              apply_dora_mode, mode_key, multi_key)
 
 CATEGORY = "AI Studio/Forge Neo parity/Loaders"
 NODE_ID = "ForgeNeoDoraInferenceMode"
@@ -30,7 +31,8 @@ class ForgeNeoDoraInferenceMode:
         "with dora_scale): LyCORIS fp32 = the LyCORIS training merge, computed in fp32 from the W0 ComfyUI hands the "
         "patch (its fp16 copy on the GPU full-load path: exact for fp16/fp8 weights and practically for bf16, not for "
         "fp32-stored weights); ComfyUI divides the output axis by ||W0|| and merges in fp16/bf16. Use it after the "
-        "LoRA loaders; LoRAs added after it, the CLIP and models without DoRA patches are unchanged."
+        "LoRA loaders; LoRAs added after it, the CLIP and models without DoRA patches are unchanged. Several LoRAs "
+        "on one weight merge order-free by default (each from W0, then added), so the load order does not matter."
     )
 
     @classmethod
@@ -49,12 +51,24 @@ class ForgeNeoDoraInferenceMode:
                     ),
                 }),
             },
+            "optional": {
+                "multi_lora": (list(MULTI_CHOICES), {
+                    "default": MULTI_LABELS[DEFAULT_MULTI],
+                    "tooltip": (
+                        "Several LoRAs on one weight (fp32 modes). order-free: each LoRA merges from the same W0 and "
+                        "the changes are added, W0 + sum s*(W_f - W0) - the load order does not matter and a later "
+                        "DoRA no longer replaces an earlier one's magnitude. sequential: ComfyUI/Forge, each LoRA "
+                        "merges onto the previous result."
+                    ),
+                }),
+            },
         }
 
-    def patch(self, model: Any, enabled: bool = True, mode: str = MODE_LABELS[DEFAULT_MODE]):
+    def patch(self, model: Any, enabled: bool = True, mode: str = MODE_LABELS[DEFAULT_MODE],
+              multi_lora: str = MULTI_LABELS[DEFAULT_MULTI]):
         if not enabled:
             return (model,)
-        return (apply_dora_mode(model, mode_key(mode)),)
+        return (apply_dora_mode(model, mode_key(mode), multi=multi_key(multi_lora)),)
 
 
 NODE_CLASS_MAPPINGS = {NODE_ID: ForgeNeoDoraInferenceMode}

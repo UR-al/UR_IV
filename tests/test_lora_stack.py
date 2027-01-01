@@ -127,6 +127,22 @@ class TestAppendLoraStackToPrompt(unittest.TestCase):
     def test_empty_prompt_gets_only_lora_text(self):
         self.assertEqual(append_lora_stack_to_prompt("", self.STACK[:1]), "<lora:styleA:0.80>")
 
+    def test_include_mix_formats_block_role_and_share(self):
+        from core.lora_mix import apply_mix_groups_to_entries
+
+        mixed = apply_mix_groups_to_entries(
+            [
+                {"name": "illus", "weight": 1.0, "enabled": True, "mixShare": 1.45, "mixBlock": "surface"},
+                {"name": "mukbap", "weight": 1.0, "enabled": True, "mixShare": 0.92, "mixBlock": "얼굴"},
+                {"name": "ena", "weight": 1.0, "enabled": True, "mixShare": 0.72, "mixBlock": "all"},
+            ],
+            {"on": True, "apply_all": True},
+        )
+        self.assertEqual(
+            append_lora_stack_to_prompt("1girl", mixed, include_mix=True),
+            "1girl, <lora:illus:1.45:mix=style:blk=surface>, <lora:mukbap:0.92:mix=style:blk=face>, <lora:ena:0.72:mix=style>",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { stripPromptComments } from './promptComments'
-import { syncFieldToTotal, totalTags } from './totalBlockSync'
+import { addedTagsInTotal, syncFieldToTotal, totalTags } from './totalBlockSync'
 
 /**
  * 최종 프롬프트(블록 모드) → 원래 칸 되쓰기. 최종은 주석을 뗀 합본이라, 주석이 든 칸이 최종과 비교되며
@@ -35,5 +35,12 @@ describe('syncFieldToTotal', () => {
     const total = stripPromptComments(field)
     expect(syncFieldToTotal(field, total)).toBeNull()
     expect(syncFieldToTotal(field, '(a, b:1.2)')).toBe('(a, b:1.2) // w')
+  })
+
+  it('addedTagsInTotal returns newly typed tags not present in any source field', () => {
+    expect(addedTagsInTotal('1girl, hatsune miku, smile, outdoors', ['1girl', 'hatsune miku', ''])).toEqual([
+      'smile', 'outdoors',
+    ])
+    expect(addedTagsInTotal('1girl, SMILE', ['1girl', 'smile'])).toEqual([])
   })
 })

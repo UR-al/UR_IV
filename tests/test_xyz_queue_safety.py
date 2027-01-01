@@ -202,6 +202,44 @@ class XYZQueueSafetyTests(unittest.TestCase):
                 self.assertEqual(self.host.queue_panel.count(), 0)
                 self.assertEqual(self.host.queue_manager.generated_count, 1)
                 self.assertFalse(self.host.queue_manager.is_paused)
+                event = self.host._xyz_emit.call_args.args[1]
+                self.assertEqual((event["type"], event["index"], event["cancelled"]), ("result", 0, cancelled))
+                self.assertFalse(event["ok"])
+
+    def test_retry_uses_only_the_original_failed_snapshot_once(self):
+        self.enterContext(mock.patch("ui.generator_generation.GenerationFlowWorker"))
+        worker = self._queued_worker()
+        self.backend.txt2img.return_value = SimpleNamespace(success=False, error="synthetic failure")
+        with mock.patch("workers.generation_worker.get_backend", return_value=self.backend):
+            worker.run()
+        self.host._build_generation_payload = mock.Mock(side_effect=AssertionError("must not rebuild"))
+        retry = {"requestId": "plot", "index": 0, "attempt": 0, "prompt": "ignore me", "steps": 999}
+        for rejected in (dict(retry, index=True), dict(retry, index=1), dict(retry, attempt=1)):
+            self.host._handle_xyz_action("retry_xyz_cell", rejected)
+            self.assertFalse(self.host._xyz_emit.call_args.args[1]["ok"])
+        with mock.patch("backends.get_backend", return_value=SimpleNamespace(api_url="other")):
+            self.host._handle_xyz_action("retry_xyz_cell", retry)
+            self.assertFalse(self.host._xyz_emit.call_args.args[1]["ok"])
+        self.assertTrue(self.host.queue_panel.is_empty())
+        self.host._handle_xyz_action("retry_xyz_cell", retry)
+        self.assertTrue(self.host._xyz_emit.call_args.args[1]["ok"])
+        self.host._handle_xyz_action("retry_xyz_cell", retry)
+        self.assertFalse(self.host._xyz_emit.call_args.args[1]["ok"])
+        self.assertEqual(self.host.queue_panel.count(), 1)
+        snapshot = self.host.queue_panel.get_first_item()
+        self.assertEqual((snapshot["steps"], snapshot["prompt"]), (25, "synthetic"))
+        self.assertEqual(snapshot["_xyz_info"]["attempt"], 1)
+        self.assertFalse(self.host._generation_matches_queue(worker.payload))
+        self.host._build_generation_payload.assert_not_called()
+
+    def test_stopped_inflight_does_not_create_retry_duplicates(self):
+        worker = self._queued_worker()
+        self.host.queue_manager.stop()
+        self.host.on_generation_finished("failed", worker.payload)
+        self.assertEqual(self.host.queue_panel.count(), 1)
+        self.host._handle_xyz_action("retry_xyz_cell", {"requestId": "plot", "index": 0, "attempt": 0})
+        self.assertFalse(self.host._xyz_emit.call_args.args[1]["ok"])
+        self.assertEqual(self.host.queue_panel.count(), 1)
 
     def test_finishing_worker_can_advance_without_an_implicit_cancel(self):
         finishing = mock.MagicMock()

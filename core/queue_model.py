@@ -21,7 +21,10 @@ Qt 쪽 ``widgets.queue_panel.QueuePanel`` 은 이 모델을 감싸 변경 알림
 """
 from __future__ import annotations
 
+import math
+import time
 import uuid
+from collections import deque
 from typing import Any, Callable, Iterable, Mapping, Optional
 
 #: '실행 중' 표시의 주인 — 대기열 매니저(widgets/queue_manager.py)
@@ -35,6 +38,10 @@ _OTHER_TEXT_LIMIT = 500
 _PROMPT_KEYS = ('prompt', 'negative_prompt')
 #: queueItemAdded(핀 강조용) payload 의 문자열 길이 제한
 ADDED_TEXT_LIMIT = 200
+#: ETA 이동 평균에 반영할 최근 완료 작업 개수
+ETA_WINDOW_SIZE = 20
+#: 대기열 항목의 유효한 상태 값
+VALID_STATUSES = ('pending', 'running', 'done', 'failed')
 
 _GROUP_DEFAULTS = (
     ('group_id', ''),
@@ -48,15 +55,68 @@ def _random_id() -> str:
     return uuid.uuid4().hex[:8]
 
 
+def effective_item_status(item: Mapping[str, Any], *, is_processing: bool = False) -> str:
+    """항목의 실효 상태(``pending`` · ``running`` · ``done`` · ``failed``)."""
+    if is_processing:
+        return 'running'
+    raw = item.get('status')
+    if isinstance(raw, str) and raw in VALID_STATUSES:
+        return raw
+    if item.get('_done'):
+        return 'done'
+    return 'pending'
+
+
+def _coerce_int(value: Any) -> Optional[int]:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value) if math.isfinite(value) and value.is_integer() else None
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            return int(text)
+        except ValueError:
+            return None
+    return None
+
+
+def _coerce_float(value: Any) -> Optional[float]:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        f = float(value)
+        return f if math.isfinite(f) else None
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            f = float(text)
+            return f if math.isfinite(f) else None
+        except ValueError:
+            return None
+    return None
+
+
 class QueueModel:
-    """대기열 항목 목록 + '실행 중' 항목 표시."""
+    """대기열 항목 목록 + '실행 중' 항목 표시 + 이동 평균 ETA · 실패 재시도 · 대기 항목 편집."""
 
     def __init__(self, items: Optional[Iterable[Any]] = None, *,
-                 id_factory: Optional[Callable[[], str]] = None) -> None:
+                 id_factory: Optional[Callable[[], str]] = None,
+                 clock: Optional[Callable[[], float]] = None,
+                 eta_window: int = ETA_WINDOW_SIZE) -> None:
         self._items: list[dict] = []
         self._by_id: dict[str, dict] = {}
         self._processing_id: Optional[str] = None
         self._processing_owner: Optional[str] = None
+        self._processing_started_at: Optional[float] = None
+        self._clock: Callable[[], float] = clock or time.monotonic
+        self._durations: deque[float] = deque(maxlen=max(1, int(eta_window)))
         self._id_factory = id_factory or _random_id
         if items is not None:
             self.replace(items)
@@ -112,6 +172,80 @@ class QueueModel:
     def processing_index(self) -> int:
         return self.index_of(self._processing_id)
 
+    def item_status(self, item_id: Any) -> Optional[str]:
+        item = self.get(item_id)
+        if item is None:
+            return None
+        return effective_item_status(item, is_processing=(item.get('id') == self._processing_id))
+
+    def failed_items(self) -> list[dict]:
+        return [
+            item for item in self._items
+            if effective_item_status(item, is_processing=(item.get('id') == self._processing_id)) == 'failed'
+        ]
+
+    def failed_count(self) -> int:
+        return len(self.failed_items())
+
+    def pending_count(self) -> int:
+        return sum(
+            1 for item in self._items
+            if effective_item_status(item, is_processing=(item.get('id') == self._processing_id)) == 'pending'
+        )
+
+    def next_pending(self) -> Optional[dict]:
+        for item in self._items:
+            if effective_item_status(item, is_processing=(item.get('id') == self._processing_id)) == 'pending':
+                return item
+        return None
+
+    # ── ETA 이동 평균 ─────────────────────────────────────────────────────
+    @property
+    def avg_duration_sec(self) -> Optional[float]:
+        """최근 완료 작업들의 이동 평균 소요 시간(초). 샘플이 없으면 None."""
+        if not self._durations:
+            return None
+        return round(sum(self._durations) / len(self._durations), 2)
+
+    def record_duration(self, duration_sec: float) -> Optional[float]:
+        """완료된 작업 소요 시간(초)을 이동 평균 창에 기록한다."""
+        val = _coerce_float(duration_sec)
+        if val is None or val <= 0:
+            return self.avg_duration_sec
+        self._durations.append(val)
+        return self.avg_duration_sec
+
+    def elapsed_processing_sec(self) -> float:
+        """현재 실행 중 항목의 경과 시간(초)."""
+        if self._processing_id is None or self._processing_started_at is None:
+            return 0.0
+        elapsed = self._clock() - self._processing_started_at
+        return max(0.0, float(elapsed)) if math.isfinite(elapsed) else 0.0
+
+    def eta_seconds(self, *, elapsed_current_sec: Optional[float] = None,
+                    avg_duration_sec: Optional[float] = None) -> Optional[float]:
+        """실행 중 + 대기 중(pending) 항목의 총 예상 남은 시간(초). 평균을 모르면 None."""
+        avg = self.avg_duration_sec if avg_duration_sec is None else _coerce_float(avg_duration_sec)
+        if avg is None or avg <= 0:
+            return None
+        running_count = 0
+        pending_count = 0
+        for item in self._items:
+            status = effective_item_status(item, is_processing=(item.get('id') == self._processing_id))
+            if status == 'running':
+                running_count += 1
+            elif status == 'pending':
+                pending_count += 1
+        if running_count == 0 and pending_count == 0:
+            return 0.0
+        if running_count > 0:
+            elapsed = self.elapsed_processing_sec() if elapsed_current_sec is None else max(0.0, float(elapsed_current_sec))
+            current_remaining = max(0.0, avg - elapsed)
+            total = current_remaining + (running_count - 1 + pending_count) * avg
+        else:
+            total = pending_count * avg
+        return round(total, 1)
+
     # ── 변경 ──────────────────────────────────────────────────────────────
     def _new_id(self) -> str:
         for _ in range(1000):
@@ -126,6 +260,7 @@ class QueueModel:
         if item_id is not None and item_id == self._processing_id:
             self._processing_id = None
             self._processing_owner = None
+            self._processing_started_at = None
 
     def add(self, item_data: Mapping[str, Any]) -> dict:
         """항목을 맨 뒤에 넣고 저장된 항목(dict)을 돌려준다.
@@ -193,6 +328,8 @@ class QueueModel:
         index = self.index_of(item_id)
         if index < 0:
             return None
+        if item_id == self._processing_id and self._processing_started_at is not None:
+            self.record_duration(self._clock() - self._processing_started_at)
         item = self._items.pop(index)
         self._forget(item)
         return item
@@ -206,6 +343,105 @@ class QueueModel:
             if key != 'id':
                 item[key] = value
         return True
+
+    def update_item(self, item_id: Any, patch: Mapping[str, Any]) -> bool:
+        """대기 중(``pending``) 항목의 프롬프트·파라미터 인라인 수정.
+
+        이미 실행 중(``running``)·완료(``done``)·실패(``failed``) 상태인 항목은 안전하게 거절(False)한다.
+        허용 필드: ``prompt``, ``negative``/``negative_prompt``, ``seed``, ``steps``, ``cfg``/``cfg_scale``.
+        """
+        if not isinstance(patch, Mapping):
+            return False
+        item = self.get(item_id)
+        if item is None:
+            return False
+        status = effective_item_status(item, is_processing=(item.get('id') == self._processing_id))
+        if status != 'pending':
+            return False
+
+        updates: dict[str, Any] = {}
+        if 'prompt' in patch and patch['prompt'] is not None:
+            updates['prompt'] = str(patch['prompt'])
+        if 'negative_prompt' in patch and patch['negative_prompt'] is not None:
+            updates['negative_prompt'] = str(patch['negative_prompt'])
+        elif 'negative' in patch and patch['negative'] is not None:
+            updates['negative_prompt'] = str(patch['negative'])
+        if 'seed' in patch:
+            seed_val = _coerce_int(patch['seed'])
+            if seed_val is not None:
+                updates['seed'] = seed_val
+        if 'steps' in patch:
+            steps_val = _coerce_int(patch['steps'])
+            if steps_val is not None and steps_val >= 1:
+                updates['steps'] = steps_val
+        cfg_raw = patch['cfg_scale'] if 'cfg_scale' in patch else patch.get('cfg')
+        if ('cfg_scale' in patch or 'cfg' in patch) and cfg_raw is not None:
+            cfg_val = _coerce_float(cfg_raw)
+            if cfg_val is not None and cfg_val > 0:
+                updates['cfg_scale'] = cfg_val
+                updates['cfg'] = cfg_val
+
+        if not updates:
+            return False
+        item.update(updates)
+        return True
+
+    def mark_failed(self, item_id: Any, error: str = '') -> bool:
+        """항목을 실패 상태로 표시하고 직전 오류 메시지를 기록한다."""
+        item = self.get(item_id)
+        if item is None:
+            return False
+        if item_id == self._processing_id:
+            self._processing_id = None
+            self._processing_owner = None
+            self._processing_started_at = None
+        item['status'] = 'failed'
+        item['error'] = str(error or '')
+        item['_done'] = False
+        return True
+
+    def mark_done(self, item_id: Any) -> bool:
+        """항목을 완료 상태로 표시한다(실행 중이었다면 소요 시간을 이동 평균에 기록)."""
+        item = self.get(item_id)
+        if item is None:
+            return False
+        if item_id == self._processing_id:
+            if self._processing_started_at is not None:
+                self.record_duration(self._clock() - self._processing_started_at)
+            self._processing_id = None
+            self._processing_owner = None
+            self._processing_started_at = None
+        item['status'] = 'done'
+        item['_done'] = True
+        item['error'] = ''
+        return True
+
+    def retry_item(self, item_id: Any) -> bool:
+        """실패(``failed``) 항목 하나를 ``pending`` 으로 되돌리고 이전 오류를 지운다."""
+        item = self.get(item_id)
+        if item is None:
+            return False
+        status = effective_item_status(item, is_processing=(item.get('id') == self._processing_id))
+        if status != 'failed':
+            return False
+        item['status'] = 'pending'
+        item['error'] = ''
+        item['_done'] = False
+        item['retry_count'] = int(item.get('retry_count') or 0) + 1
+        return True
+
+    def retry_failed(self) -> int:
+        """모든 실패 항목을 ``pending`` 으로 되돌리고 이전 오류를 지운다. 재시도한 개수를 돌려준다."""
+        retried = 0
+        for item in self._items:
+            status = effective_item_status(item, is_processing=(item.get('id') == self._processing_id))
+            if status == 'failed':
+                item['status'] = 'pending'
+                item['error'] = ''
+                item['_done'] = False
+                item['retry_count'] = int(item.get('retry_count') or 0) + 1
+                retried += 1
+        return retried
 
     def clear(self) -> int:
         """전체 비우기 — 실행 중 항목은 남긴다. 지운 개수를 돌려준다."""
@@ -224,6 +460,7 @@ class QueueModel:
         self._by_id = {}
         self._processing_id = None
         self._processing_owner = None
+        self._processing_started_at = None
         for raw in items or ():
             if not isinstance(raw, Mapping):
                 continue
@@ -245,6 +482,8 @@ class QueueModel:
         new_owner = owner if value is not None else None
         if value == self._processing_id and new_owner == self._processing_owner:
             return False
+        if value != self._processing_id:
+            self._processing_started_at = self._clock() if value is not None else None
         self._processing_id = value
         self._processing_owner = new_owner
         return True
@@ -261,6 +500,8 @@ class QueueModel:
             return False
         if self._processing_id is not None and self._processing_owner not in (None, owner):
             return False
+        if self._processing_id != item_id:
+            self._processing_started_at = self._clock()
         self._processing_id = item_id
         self._processing_owner = owner
         return True
@@ -276,6 +517,7 @@ class QueueModel:
             return False
         self._processing_id = None
         self._processing_owner = None
+        self._processing_started_at = None
         return True
 
     def held_by_other(self, owner: str) -> bool:
@@ -318,7 +560,10 @@ def _vue_safe_item(item: Mapping[str, Any]) -> dict:
 
 
 def vue_queue_state(items: Iterable[Mapping[str, Any]], *, running: bool, paused: bool,
-                    completed: int, processing_index: int = -1, automating: bool = False) -> dict:
+                    completed: int, processing_index: int = -1, automating: bool = False,
+                    avg_duration_sec: Optional[float] = None,
+                    eta_seconds: Optional[float] = None,
+                    include_metrics: bool = False) -> dict:
     """``queueUpdated`` payload — 원시 타입만 통과시키고 긴 문자열은 자른다.
 
     ``current_index`` 는 예전 의미 그대로(대기열 매니저가 돌면 0번이 현재 항목).
@@ -326,11 +571,13 @@ def vue_queue_state(items: Iterable[Mapping[str, Any]], *, running: bool, paused
     Vue 는 이 항목의 삭제·순서 바꾸기를 막는다(백엔드도 막는다).
     ``automation`` 은 자동화가 돌고 있는가 — 자동화가 대기열을 먼저 처리하므로 그동안 대기열
     '시작'은 거절된다(Vue 는 버튼을 끈다. 이후 변화는 automationStatus 로 따라간다).
+    ``include_metrics`` 이거나 ``avg_duration_sec``/``eta_seconds`` 를 주면 이동 평균 소요 시간
+    (``avgDurationSec``), 예상 남은 시간(``etaSeconds``), 실패 항목 수(``failedCount``)도 싣는다.
     """
     safe_items = [_vue_safe_item(item) for item in items]
     running = bool(running)
     processing_index = int(processing_index) if 0 <= int(processing_index) < len(safe_items) else -1
-    return {
+    state: dict[str, Any] = {
         'items': safe_items,
         'running': running,
         'paused': bool(paused),
@@ -339,6 +586,17 @@ def vue_queue_state(items: Iterable[Mapping[str, Any]], *, running: bool, paused
         'processing_index': processing_index,
         'automation': bool(automating),
     }
+    if include_metrics or avg_duration_sec is not None or eta_seconds is not None:
+        avg_val = _coerce_float(avg_duration_sec)
+        eta_val = _coerce_float(eta_seconds)
+        failed = sum(
+            1 for idx, item in enumerate(safe_items)
+            if effective_item_status(item, is_processing=(idx == processing_index)) == 'failed'
+        )
+        state['avgDurationSec'] = round(avg_val, 2) if (avg_val is not None and avg_val > 0) else None
+        state['etaSeconds'] = round(eta_val, 1) if (eta_val is not None and eta_val >= 0) else None
+        state['failedCount'] = failed
+    return state
 
 
 def queue_item_added_payload(item: Mapping[str, Any]) -> dict:
@@ -366,10 +624,13 @@ def periodic_unload_due(generated: int, every_n: int, *, remaining: int) -> bool
 __all__ = [
     'ADDED_TEXT_LIMIT',
     'AUTOMATION_OWNER',
+    'ETA_WINDOW_SIZE',
     'PROMPT_TEXT_LIMIT',
     'QUEUE_OWNER',
     'QueueModel',
+    'VALID_STATUSES',
     'auto_restore_enabled',
+    'effective_item_status',
     'periodic_unload_due',
     'queue_item_added_payload',
     'restorable_items',

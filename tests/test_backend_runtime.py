@@ -925,8 +925,18 @@ class BackendRuntimeLinkedInstallTests(BackendRuntimeTestCase):
         portable_argv = self.adapter.start_calls[-1]["argv"]
         self.assertEqual(portable_argv[:3], [str(embedded.resolve()), "-s", str(inner.resolve() / "main.py")])
         self.assertEqual(portable_argv[3], "--windows-standalone-build")
+        self.assertIn("--disable-auto-launch", portable_argv)
         self.assertNotIn("--enable-manager", portable_argv)
         self.manager.execute("comfyui", "stop")
+
+        # User explicitly passing --auto-launch in extraArgs opts back in.
+        self.manager.execute("comfyui", "set_extra_args", {"extraArgs": "--auto-launch"})
+        self.manager.execute("comfyui", "start")
+        opt_in_argv = self.adapter.start_calls[-1]["argv"]
+        self.assertIn("--auto-launch", opt_in_argv)
+        self.assertNotIn("--disable-auto-launch", opt_in_argv)
+        self.manager.execute("comfyui", "stop")
+        self.manager.execute("comfyui", "set_extra_args", {"extraArgs": ""})
 
         self.manager.execute(
             "comfyui", "set_install_root", {"existingRoot": str(inner)}
@@ -2008,6 +2018,33 @@ class BackendRuntimeLaunchArgsImportTests(BackendRuntimeTestCase):
         argv = self.adapter.start_calls[-1]["argv"]
         self.assertEqual(argv[-2:], ["--fast", "fp16_accumulation"])
         self.assertTrue(self.manager.snapshot()["engines"]["comfyui"]["fastFp16"])
+
+    def test_comfy_start_sets_lossless_inductor_cache_and_allocator_env_defaults(self):
+        from unittest import mock
+
+        self.manager.execute("comfyui", "install")
+        with mock.patch.dict(os.environ, {}, clear=False):
+            for key in ("TORCHINDUCTOR_FX_GRAPH_CACHE", "TORCHINDUCTOR_AUTOGRAD_CACHE",
+                        "TORCHINDUCTOR_BUNDLE_TRITON_INTO_FX_GRAPH_CACHE",
+                        "TORCHINDUCTOR_USE_STATIC_CUDA_LAUNCHER", "TORCHINDUCTOR_SHAPE_PADDING",
+                        "TORCHINDUCTOR_CACHE_DIR", "PYTORCH_CUDA_ALLOC_CONF"):
+                os.environ.pop(key, None)
+            self.manager.execute("comfyui", "start")
+        env = self.adapter.start_calls[-1]["env"]
+        self.assertEqual(env["TORCHINDUCTOR_FX_GRAPH_CACHE"], "1")
+        self.assertEqual(env["TORCHINDUCTOR_AUTOGRAD_CACHE"], "1")
+        self.assertEqual(env["TORCHINDUCTOR_BUNDLE_TRITON_INTO_FX_GRAPH_CACHE"], "1")
+        self.assertEqual(env["TORCHINDUCTOR_USE_STATIC_CUDA_LAUNCHER"], "1")
+        self.assertEqual(env["TORCHINDUCTOR_SHAPE_PADDING"], "1")
+        self.assertEqual(env["PYTORCH_CUDA_ALLOC_CONF"], "expandable_segments:True")
+        self.assertTrue(env["TORCHINDUCTOR_CACHE_DIR"].endswith("torchinductor_cache"))
+        self.assertTrue(Path(env["TORCHINDUCTOR_CACHE_DIR"]).is_dir())
+
+        self.manager.execute("comfyui", "stop")
+        custom_cache = str(Path(env["TORCHINDUCTOR_CACHE_DIR"]).parent / "custom_inductor")
+        with mock.patch.dict(os.environ, {"TORCHINDUCTOR_CACHE_DIR": custom_cache}, clear=False):
+            self.manager.execute("comfyui", "start")
+        self.assertEqual(self.adapter.start_calls[-1]["env"]["TORCHINDUCTOR_CACHE_DIR"], custom_cache)
 
 
 if __name__ == "__main__":

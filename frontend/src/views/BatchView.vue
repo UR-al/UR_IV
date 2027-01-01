@@ -67,7 +67,7 @@
         <p v-if="upscalerDegridWarning" class="upscaler-warn" role="alert">{{ upscalerDegridWarning }}</p>
         <label class="s-label">배율</label>
         <div class="slider-row">
-          <input type="range" min="1" max="4" step="0.5" v-model.number="scaleFactor" />
+          <input type="range" v-motif-range min="1" max="4" step="0.5" v-model.number="scaleFactor" />
           <span>{{ scaleFactor }}x</span>
         </div>
         <div class="op-hint">결과는 출력 폴더의 upscale 폴더에 새 파일로 저장됩니다.</div>
@@ -115,11 +115,15 @@
           </div>
           <div v-else class="file-list">
             <div v-for="(f, i) in adFiles" :key="f" class="file-item"
-              :class="{ active: adCurrentIdx === i, done: adResults[i] }"
-              @click="previewAdFile(i)">
+              role="button" tabindex="0"
+              :class="{ active: adPreview === f, done: adList.done.has(f) }"
+              @click="previewAdFile(i)"
+              @keydown.enter.self.prevent="previewAdFile(i)"
+              @keydown.space.self.prevent="previewAdFile(i)">
               <span>{{ basename(f) }}</span>
-              <span v-if="adResults[i]" class="done-badge"><Icon name="check" /></span>
-              <button class="rm-btn" @click.stop="adFiles.splice(i, 1)">×</button>
+              <span v-if="adList.done.has(f)" class="done-badge"><Icon name="check" /></span>
+              <span v-else-if="adList.failed.get(f)" class="fail-badge" :title="adList.failed.get(f)"><Icon name="alert" /></span>
+              <button class="rm-btn" :disabled="adProcessing" @click.stop="adList.remove(i)" title="목록에서 제거" aria-label="목록에서 제거">×</button>
             </div>
           </div>
         </div>
@@ -162,7 +166,7 @@
           <button class="btn-start batch" @click="runAdBatch" :disabled="adFiles.length === 0 || adProcessing">
             전체 배치 ({{ adFiles.length }}장)
           </button>
-          <button class="btn-stop" v-if="adProcessing" @click="action('stop_adetailer_batch')">
+          <button class="btn-stop" v-if="adList.batching.value" @click="action('stop_adetailer_batch')">
             중지
           </button>
         </div>
@@ -202,12 +206,15 @@
           </div>
           <div v-else class="file-list">
             <div v-for="(f, i) in sam3Files" :key="f" class="file-item"
-              :class="{ active: sam3CurrentIdx === i, done: sam3Results[i] }"
-              @click="previewSam3File(i)">
+              role="button" tabindex="0"
+              :class="{ active: sam3Preview === f, done: sam3List.done.has(f) }"
+              @click="previewSam3File(i)"
+              @keydown.enter.self.prevent="previewSam3File(i)"
+              @keydown.space.self.prevent="previewSam3File(i)">
               <span>{{ basename(f) }}</span>
-              <span v-if="sam3Results[i]" class="done-badge"><Icon name="check" /></span>
-              <span v-else-if="sam3Failed[i]" class="fail-badge" :title="sam3Failed[i]"><Icon name="alert" /></span>
-              <button class="rm-btn" @click.stop="sam3Files.splice(i, 1)">×</button>
+              <span v-if="sam3List.done.has(f)" class="done-badge"><Icon name="check" /></span>
+              <span v-else-if="sam3List.failed.get(f)" class="fail-badge" :title="sam3List.failed.get(f)"><Icon name="alert" /></span>
+              <button class="rm-btn" :disabled="sam3Processing" @click.stop="sam3List.remove(i)" title="목록에서 제거" aria-label="목록에서 제거">×</button>
             </div>
           </div>
         </div>
@@ -343,7 +350,7 @@
     <div v-if="subTab === 'caption'" class="tab-body ad-layout">
       <div class="ad-settings caption-settings">
         <h3>이미지 캡션</h3>
-        <fieldset class="cap-controls" :disabled="captionRunning">
+        <fieldset class="cap-controls" :disabled="captionRunning || captionSaving">
         <label class="s-label" for="caption-engine">처리 방식</label>
         <select id="caption-engine" class="s-select" v-model="captionEngine" @change="onCaptionEngineChanged">
           <option value="caformer">CAFormer · Danbooru 태그</option>
@@ -394,7 +401,7 @@
             <CustomSelect v-if="visibleCaptionModels.length" v-model="activeCaptionModel" :options="visibleCaptionModels"
               placeholder="모델 선택..." @update:modelValue="saveCaptionPrefs" />
             <input v-else class="s-input" v-model="activeCaptionModel" @change="saveCaptionPrefs" placeholder="모델 이름 입력..." />
-            <button class="cap-refresh" @click="loadCaptionModels" title="Ollama 모델 목록 새로고침"><Icon name="refresh" /></button>
+            <button class="cap-refresh" :disabled="captionModelsLoading" @click="loadCaptionModels" title="Ollama 모델 목록 새로고침" aria-label="Ollama 모델 목록 새로고침"><Icon name="refresh" /></button>
           </div>
           <label class="s-label">자연어 캡션 지시</label>
           <textarea class="s-textarea" v-model="captionPrompt" @change="saveCaptionPrefs" rows="4"></textarea>
@@ -410,19 +417,19 @@
         <label class="s-label">저장 위치</label>
         <div class="cap-outdir">
           <span class="cap-outdir-path" :title="captionOutDir || '이미지와 같은 폴더'">{{ captionOutDir || '이미지와 같은 폴더 (.txt 사이드카)' }}</span>
-          <button class="cap-refresh" v-host-dialog="'caption_pick_outdir'" @click="action('caption_pick_outdir')" title="저장 폴더 선택"><Icon name="folder" /></button>
-          <button v-if="captionOutDir" class="cap-refresh" @click="clearCaptionOutDir" title="기본값(이미지 옆)으로"><Icon name="rotate-ccw" /></button>
+          <button class="cap-refresh" v-host-dialog="'caption_pick_outdir'" @click="action('caption_pick_outdir')" title="저장 폴더 선택" aria-label="저장 폴더 선택"><Icon name="folder" /></button>
+          <button v-if="captionOutDir" class="cap-refresh" @click="clearCaptionOutDir" title="기본값(이미지 옆)으로" aria-label="기본값(이미지 옆)으로"><Icon name="rotate-ccw" /></button>
         </div>
         <div class="cap-pick">
           <button class="link-btn" v-host-dialog="'caption_pick_files'" @click="action('caption_pick_files')"><Icon name="file" /> 파일 선택</button>
           <button class="link-btn" v-host-dialog="'caption_pick_folder'" @click="action('caption_pick_folder')"><Icon name="folder" /> 폴더 선택</button>
         </div>
         </fieldset>
-        <div class="file-count" v-if="captionItems.length">{{ captionItems.length }}개 이미지</div>
-        <button class="btn-start" @click="captionAll" :disabled="!captionItems.length || captionRunning">
+        <div class="file-count" v-if="captionItems.length">{{ captionItems.length }}개 이미지<span v-if="unsavedCount"> · 미저장 {{ unsavedCount }}개</span></div>
+        <button class="btn-start" @click="captionAll" :disabled="!captionItems.length || captionRunning || captionSaving">
           {{ captionRunning ? `처리 중... ${captionCur}/${captionTotal}` : `전체 처리 (${captionItems.length})` }}
         </button>
-        <button v-if="captionItems.length" class="link-btn cap-clear" @click="clearCaption" :disabled="captionRunning">목록 비우기</button>
+        <button v-if="captionItems.length" class="link-btn cap-clear" @click="clearCaption" :disabled="captionRunning || captionSaving">목록 비우기</button>
       </div>
       <div class="ad-compare">
         <div v-if="!captionItems.length" class="grid-empty">
@@ -436,16 +443,17 @@
             <div class="cap-body">
               <div class="cap-name" :title="it.path">
                 {{ basename(it.path) }}
-                <span class="cap-status" :class="it.status">{{ statusLabel(it.status) }}</span>
+                <span v-if="isDraft(it)" class="cap-status pending">수정됨</span>
+                <span v-if="it.status" class="cap-status" :class="it.status">{{ statusLabel(it.status) }}</span>
               </div>
               <div class="cap-sidecar" :title="it.txtPath || resolvedCaptionSidecarPath(it.path)">
                 TXT · {{ it.txtPath || resolvedCaptionSidecarPath(it.path) }}
               </div>
-              <textarea class="cap-text" v-model="it.caption" placeholder="캡션 (편집 가능)..." rows="3" :disabled="captionRunning"></textarea>
+              <textarea class="cap-text" v-model="it.caption" @input="it.version++" placeholder="캡션 (편집 가능)..." rows="3" :disabled="captionRunning"></textarea>
               <div v-if="it.error" class="cap-item-error">{{ it.error }}</div>
               <div class="cap-actions">
-                <button class="cap-btn" @click="captionSingle(it)" :disabled="captionRunning"><Icon name="tag" /> 처리</button>
-                <button class="cap-btn" @click="saveCaptionItem(it)" :disabled="captionRunning"><Icon name="save" /> 저장</button>
+                <button class="cap-btn" @click="captionSingle(it)" :disabled="captionRunning || captionSaving"><Icon name="tag" /> 처리</button>
+                <button class="cap-btn" @click="saveCaptionItem(it)" :disabled="captionRunning || captionSaving"><Icon name="save" /> 저장</button>
                 <button class="cap-btn t2i" @click="sendCaptionToT2I(it)" :disabled="captionRunning || !it.caption" title="이 캡션을 T2I 메인 프롬프트에 추가하고 이동">→ T2I</button>
               </div>
             </div>
@@ -453,10 +461,12 @@
         </div>
       </div>
     </div>
+    <UnsavedChangesDialog ref="captionDialog" />
   </div>
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../theme/controls/motifRange'
 import { ref, reactive, computed, onMounted, onActivated, onUnmounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { getBackend, onBackendEvent } from '../bridge.js'
@@ -470,6 +480,7 @@ import { requestAction, useWidgetStore } from '../stores/widgetStore.js'
 import { vHostDialog } from '../utils/hostDialogs'
 import { useViewMode } from '../composables/useViewMode'
 import { storedOllamaUrl } from '../utils/ollamaPrefs'
+import { useBatchFiles } from '../composables/useBatchFiles'
 import { droppedImagePaths, newPaths } from '../utils/dropPaths'
 import { appendPromptText } from '../utils/promptComments'
 import { jobPercent, jobProgressText, parseBatchJobState } from '../utils/batchJobState'
@@ -478,6 +489,7 @@ import { sam3FaceCropDefaults, sam3FaceCropSettings } from '../utils/sam3FaceCro
 import { createExifWarningNotice } from '../utils/exifWarningNotice'
 import { createSam3ErrorToasts, sam3ResultOutcome } from '../utils/sam3BatchResult'
 import { useUpscalerDegridWarning } from '../composables/useUpscalerDegridWarning'
+import UnsavedChangesDialog from '../components/UnsavedChangesDialog.vue'
 import CustomSelect from '../components/CustomSelect.vue'
 import Sam3ControlNetPanel from '../components/Sam3ControlNetPanel.vue'
 import Sam3FaceCropFields from '../components/Sam3FaceCropFields.vue'
@@ -496,6 +508,8 @@ import type {
 interface CaptionItem {
   path: string
   caption: string
+  savedCaption: string | null
+  version: number
   status: string
   error?: string
   txtPath?: string
@@ -593,6 +607,10 @@ const captionRuntime = ref<Partial<CaptionRuntimeSnapshot>>({})
 const captionRuntimeLoading = ref(false)
 let captionRuntimeRequestId = 0
 const captionRunning = ref(false)
+const captionSaving = ref(false)
+const captionDialog = ref<InstanceType<typeof UnsavedChangesDialog>>()
+const isDraft = (item: CaptionItem) => item.caption !== item.savedCaption
+const unsavedCount = computed(() => captionItems.value.filter(isDraft).length)
 const captionCur = ref(0)
 const captionTotal = ref(0)
 const ollamaModels = ref<string[]>([])
@@ -604,14 +622,14 @@ const CAPTION_RUNTIME_DEBOUNCE_MS = 300
 const CAPTION_JOB_POLL_MS = 1_500
 const CAPTION_JOB_LOST_MS = 45_000
 
-function makeCaptionToken(scope: string) {
+function makeRequestToken(scope: string) {
   try {
     if (typeof crypto?.randomUUID === 'function') return `${scope}-${crypto.randomUUID()}`
   } catch {}
   return `${scope}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
 }
 
-const captionClientToken = makeCaptionToken('caption-client')
+const captionClientToken = makeRequestToken('caption-client')
 let activeCaptionJobId = ''
 let activeCaptionPaths = new Set<string>()
 let captionRuntimeResponseTimer: ReturnType<typeof setTimeout> | null = null
@@ -777,16 +795,29 @@ function choosePreferredToriiModel() {
     saveCaptionPrefs()
   }
 }
+const captionModelsLoading = ref(false)
+let captionModelsTimer: number | null = null
+function finishCaptionModelsLoad() {
+  captionModelsLoading.value = false
+  if (captionModelsTimer) { window.clearTimeout(captionModelsTimer); captionModelsTimer = null }
+}
 async function loadCaptionModels() {
+  if (captionModelsLoading.value) return
+  captionModelsLoading.value = true
+  if (captionModelsTimer) window.clearTimeout(captionModelsTimer)
+  captionModelsTimer = window.setTimeout(finishCaptionModelsLoad, 15000)
   try {
     const backend = await waitForCaptionBackend()
     // 결과는 ollamaModelsReady → applyCaptionModels (동기 ollamaListModels 는 없앴다)
     if (backend.requestOllamaModels) backend.requestOllamaModels(captionUrl())
+    else finishCaptionModelsLoad()
   } catch (error) {
+    finishCaptionModelsLoad()
     captionToast('error', errorMessage(error, 'Ollama 모델 목록을 불러오지 못했습니다.'))
   }
 }
 function applyCaptionModels(json: string) {
+  finishCaptionModelsLoad()
   try {
     const payload = JSON.parse(json)
     const models = Array.isArray(payload) ? payload : payload.models
@@ -887,8 +918,28 @@ function invalidateCaptionSidecarLoads() {
   captionSidecarErrorGeneration = -1
 }
 
-function clearCaption() {
-  if (captionRunning.value) return
+async function canReplaceCaptions(items: CaptionItem[]) {
+  if (captionRunning.value || captionSaving.value) return false
+  const drafts = items.filter(isDraft)
+  if (!drafts.length) return true
+  const decision = await captionDialog.value?.ask(
+    `캡션 ${drafts.length}개가 아직 저장되지 않았어요. 현재 저장 위치에 저장하고 계속할까요?`,
+  )
+  if (decision === 'discard') return true
+  if (decision !== 'save') return false
+  const targets = drafts.map(item => resolvedCaptionSidecarPath(item.path).toLowerCase())
+  if (new Set(targets).size !== targets.length) {
+    captionToast('error', '같은 이름의 TXT 파일이 겹칩니다. 저장 위치를 나눠 개별 저장해 주세요.')
+    return false
+  }
+  for (const item of drafts) {
+    if (!await saveCaptionItem(item)) return false
+  }
+  return !items.some(isDraft)
+}
+
+async function clearCaption() {
+  if (!await canReplaceCaptions(captionItems.value)) return
   invalidateCaptionSidecarLoads()
   captionItems.value = []
 }
@@ -902,10 +953,15 @@ function reloadCaptionSidecars() {
   const generation = captionSidecarGeneration
   const outDir = captionOutDir.value
   for (const item of captionItems.value) {
-    item.caption = ''
     item.status = ''
     item.error = ''
     item.txtPath = ''
+    if (isDraft(item)) {
+      // A draft belongs to the image. It hasn't been saved at this destination.
+      item.savedCaption = null
+      continue
+    }
+    item.caption = item.savedCaption = ''
     void loadCaptionFor(item, generation, outDir)
   }
 }
@@ -921,6 +977,7 @@ async function loadCaptionFor(
   generation = captionSidecarGeneration,
   outDir = captionOutDir.value,
 ) {
+  const version = item.version
   try {
     const backend = await waitForCaptionBackend()
     const data = await invokeCaptionJson<{ caption?: string; txtPath?: string; error?: string }>(
@@ -931,14 +988,15 @@ async function loadCaptionFor(
     if (
       generation !== captionSidecarGeneration
       || outDir !== captionOutDir.value
+      || version !== item.version
       || !captionItems.value.includes(item)
     ) return
     if (data.error) throw new Error(data.error)
-    item.caption = typeof data.caption === 'string' ? data.caption : ''
+    item.caption = item.savedCaption = typeof data.caption === 'string' ? data.caption : ''
     item.txtPath = typeof data.txtPath === 'string' ? data.txtPath : resolvedCaptionSidecarPath(item.path)
     item.error = ''
   } catch (error) {
-    if (generation !== captionSidecarGeneration || !captionItems.value.includes(item)) return
+    if (generation !== captionSidecarGeneration || item.version !== version || !captionItems.value.includes(item)) return
     const message = errorMessage(error, '사이드카를 읽지 못했습니다.')
     item.error = message
     showSidecarLoadErrorOnce(generation, message)
@@ -947,7 +1005,7 @@ async function loadCaptionFor(
 
 async function captionSingle(item: CaptionItem) {
   if (captionRunning.value) return
-  if (!validateCaptionConfig()) return
+  if (!validateCaptionConfig() || !await canReplaceCaptions([item])) return
   captionRunning.value = true; captionCur.value = 0; captionTotal.value = 1
   item.status = 'pending'
   item.error = ''
@@ -956,7 +1014,7 @@ async function captionSingle(item: CaptionItem) {
 
 async function captionAll() {
   if (captionRunning.value || !captionItems.value.length) return
-  if (!validateCaptionConfig()) return
+  if (!validateCaptionConfig() || !await canReplaceCaptions(captionItems.value)) return
   captionRunning.value = true; captionCur.value = 0; captionTotal.value = captionItems.value.length
   for (const it of captionItems.value) { it.status = ''; it.error = '' }
   await startCaptionJob(captionItems.value.map(i => i.path), captionOverwrite.value)
@@ -1016,7 +1074,10 @@ function applyCaptionProgress(data: CaptionProgressEvent) {
     item.error = data.error
     return true
   }
-  if (typeof data.caption === 'string') item.caption = data.caption
+  if (typeof data.caption === 'string') {
+    item.caption = data.caption
+    if (captionSave.value || data.skipped) item.savedCaption = data.caption
+  }
   if (typeof data.txtPath === 'string') item.txtPath = data.txtPath
   item.error = ''
   item.status = data.skipped ? 'skip' : 'done'
@@ -1139,7 +1200,7 @@ async function pollCaptionJob(jobId: string) {
 
 async function startCaptionJob(files: string[], overwrite: boolean) {
   invalidateCaptionSidecarLoads()
-  const jobId = makeCaptionToken('caption-job')
+  const jobId = makeRequestToken('caption-job')
   activeCaptionJobId = jobId
   activeCaptionPaths = new Set(files)
   captionJobLastContactAt = Date.now()
@@ -1187,31 +1248,43 @@ async function startCaptionJob(files: string[], overwrite: boolean) {
   }
 }
 
-async function saveCaptionItem(item: CaptionItem) {
-  if (captionRunning.value) return
+async function saveCaptionItem(item: CaptionItem): Promise<boolean> {
+  if (captionRunning.value || captionSaving.value) return false
+  const outDir = captionOutDir.value
+  const caption = item.caption
+  const generation = captionSidecarGeneration
+  item.version++
+  captionSaving.value = true
   try {
     const backend = await waitForCaptionBackend()
     const data = await invokeCaptionJson<{ ok?: boolean; txtPath?: string; error?: string }>(
       backend,
       'saveCaption',
-      { path: item.path, caption: item.caption, outDir: captionOutDir.value },
+      { path: item.path, caption, outDir },
     )
     if (data.error) throw new Error(data.error)
     if (!data.ok) throw new Error('캡션 파일을 저장하지 못했습니다.')
+    if (outDir !== captionOutDir.value || generation !== captionSidecarGeneration) return false
+    item.savedCaption = caption
     item.txtPath = data.txtPath || resolvedCaptionSidecarPath(item.path)
     item.error = ''
     captionToast('success', `캡션 저장됨: ${item.txtPath}`)
+    return !isDraft(item)
   } catch (error) {
+    if (outDir !== captionOutDir.value || generation !== captionSidecarGeneration) return false
     const message = errorMessage(error, '캡션 파일을 저장하지 못했습니다.')
     item.error = message
     captionToast('error', `캡션 저장 실패: ${message}`)
+    return false
+  } finally {
+    captionSaving.value = false
   }
 }
 
 // 캡션을 T2I 메인 프롬프트에 추가하고 T2I 탭으로 이동
 function sendCaptionToT2I(item: CaptionItem) {
   const cap = (item.caption || '').trim()
-  if (!cap) { requestAction('show_toast', { type: 'warning', msg: '캡션이 비어있습니다' }); return }
+  if (!cap) { requestAction('show_toast', { type: 'warning', msg: '캡션이 비어 있습니다' }); return }
   const cur = ((widgets as any).main_prompt_text || '').trim().replace(/[,\s]+$/, '')
   ;(widgets as any).main_prompt_text = appendPromptText(cur, cap)   // 줄 주석(// 메모)으로 끝나면 줄바꿈으로
   router.push('/')   // T2I 탭 (path '/')
@@ -1219,19 +1292,15 @@ function sendCaptionToT2I(item: CaptionItem) {
 }
 
 // ── ADetailer ──
-const adFiles = ref<string[]>([])
+const adList = useBatchFiles()
+const { files: adFiles, selected: adPreview, before: adBefore, after: adAfter,
+  processing: adProcessing, select: previewAdFile } = adList
 const adModel = ref('face_yolov8n.pt')
 const adModelItems = ref<string[]>([])
 const adConfidence = ref(0.3)
 const adDenoise = ref(0.4)
 const adPrompt = ref('')
 const adUseExifPrompt = ref(false)
-const adCurrentIdx = ref(-1)
-const adPreview = ref('')
-const adBefore = ref('')
-const adAfter = ref('')
-const adResults = ref<Record<number, boolean>>({})  // index → true
-const adProcessing = ref(false)
 const adProgressCur = ref(0)
 const adProgressTotal = ref(0)
 const adProgressPct = computed(() => adProgressTotal.value ? Math.round(adProgressCur.value / adProgressTotal.value * 100) : 0)
@@ -1252,14 +1321,7 @@ const adEtaText = computed(() => {
 })
 
 function onDropAd(e: DragEvent) {
-  addDroppedPaths(e, adFiles)
-}
-
-function previewAdFile(i: number) {
-  adCurrentIdx.value = i
-  adPreview.value = adFiles.value[i]
-  adBefore.value = ''
-  adAfter.value = ''
+  if (!adProcessing.value) addDroppedPaths(e, adFiles)
 }
 
 function _adSettings() {
@@ -1279,29 +1341,32 @@ const sam3ExifNotice = createExifWarningNotice('SAM3')
 const sam3ErrorToasts = createSam3ErrorToasts()
 
 function runAdSingle() {
-  const idx = adCurrentIdx.value >= 0 ? adCurrentIdx.value : 0
-  const path = adFiles.value[idx]
+  const request_id = makeRequestToken('ad')
+  const path = adList.startSingle(request_id)
   if (!path) return
   adExifNotice.reset()
-  adProcessing.value = true
-  adBefore.value = path
-  adAfter.value = ''
-  action('run_adetailer_single', { path, settings: _adSettings() })
+  adProgressCur.value = 0
+  adProgressTotal.value = 1
+  if (!action('run_adetailer_single', { request_id, path, settings: _adSettings() })) adList.finish()
 }
 
 function runAdBatch() {
-  if (!adFiles.value.length) return
+  const request_id = makeRequestToken('ad-batch')
+  if (!adList.startBatch(request_id)) return
   adExifNotice.reset()
-  adProcessing.value = true
-  adResults.value = {}
   adProgressCur.value = 0
   adProgressTotal.value = adFiles.value.length
   _adStartTime.value = Date.now()  // ETA 계산용 시작 시각
-  action('run_adetailer_batch', { paths: adFiles.value, settings: _adSettings() })
+  if (!action('run_adetailer_batch', { request_id, paths: adFiles.value, settings: _adSettings() })) {
+    adList.finish()
+    _adStartTime.value = 0
+  }
 }
 
 // ── SAM3 ──
-const sam3Files = ref<string[]>([])
+const sam3List = useBatchFiles()
+const { files: sam3Files, selected: sam3Preview, before: sam3Before, after: sam3After,
+  processing: sam3Processing, select: previewSam3File } = sam3List
 const sam3Prompt = ref('face')
 const sam3InpaintPrompt = ref('')
 const sam3NegativePrompt = ref('')
@@ -1332,26 +1397,12 @@ const sam3UnloadAfter = ref(true)
 const sam3Cn = reactive(sam3CnDefaults())
 // 얼굴 안에서만 찾기 3필드 (widget id 키 로컬 상태 — utils/sam3FaceCrop, 기본 꺼짐)
 const sam3FaceCrop = reactive(sam3FaceCropDefaults())
-const sam3CurrentIdx = ref(-1)
-const sam3Preview = ref('')
-const sam3Before = ref('')
-const sam3After = ref('')
-const sam3Results = ref<Record<number, boolean>>({})
-const sam3Failed = ref<Record<number, string>>({})   // 배치 항목 인덱스 → 실패 문구(목록 배지 title)
-const sam3Processing = ref(false)
 const sam3ProgressCur = ref(0)
 const sam3ProgressTotal = ref(0)
 const sam3ProgressPct = computed(() => sam3ProgressTotal.value ? Math.round(sam3ProgressCur.value / sam3ProgressTotal.value * 100) : 0)
 
 function onDropSam3(e: DragEvent) {
-  addDroppedPaths(e, sam3Files)
-}
-
-function previewSam3File(i: number) {
-  sam3CurrentIdx.value = i
-  sam3Preview.value = sam3Files.value[i]
-  sam3Before.value = ''
-  sam3After.value = ''
+  if (!sam3Processing.value) addDroppedPaths(e, sam3Files)
 }
 
 function _sam3Settings() {
@@ -1402,27 +1453,24 @@ function _sam3Settings() {
 }
 
 function runSam3Single() {
-  const idx = sam3CurrentIdx.value >= 0 ? sam3CurrentIdx.value : 0
-  const path = sam3Files.value[idx]
+  const request_id = makeRequestToken('sam3')
+  const path = sam3List.startSingle(request_id)
   if (!path) return
   sam3ExifNotice.reset()
   sam3ErrorToasts.reset()
-  sam3Processing.value = true
-  sam3Before.value = path
-  sam3After.value = ''
-  action('run_sam3_single', { path, settings: _sam3Settings() })
+  sam3ProgressCur.value = 0
+  sam3ProgressTotal.value = 1
+  if (!action('run_sam3_single', { request_id, path, settings: _sam3Settings() })) sam3List.finish()
 }
 
 function runSam3Batch() {
-  if (!sam3Files.value.length) return
+  const request_id = makeRequestToken('sam3-batch')
+  if (!sam3List.startBatch(request_id)) return
   sam3ExifNotice.reset()
   sam3ErrorToasts.reset()
-  sam3Processing.value = true
-  sam3Results.value = {}
-  sam3Failed.value = {}
   sam3ProgressCur.value = 0
   sam3ProgressTotal.value = sam3Files.value.length
-  action('run_sam3_batch', { paths: sam3Files.value, settings: _sam3Settings() })
+  if (!action('run_sam3_batch', { request_id, paths: sam3Files.value, settings: _sam3Settings() })) sam3List.finish()
 }
 
 // 캡션 화면/모델 경로가 바뀌면 마지막 값 하나만 검사한다.
@@ -1457,8 +1505,8 @@ onMounted(async () => {
     if (state.job === 'batch') batchJob.value = state
     else upscaleJob.value = state
   }))
-  onBackendEvent('upscalersReady', applyUpscalers)
-  onBackendEvent('adetailerModelsReady', applyADetailerModels)
+  captionEventUnsubs.push(onBackendEvent('upscalersReady', applyUpscalers))
+  captionEventUnsubs.push(onBackendEvent('adetailerModelsReady', applyADetailerModels))
 
   const backend: any = await getBackend()
   if (captionDisposed) return
@@ -1485,110 +1533,110 @@ onMounted(async () => {
   if (backend.requestADetailerModels) backend.requestADetailerModels()
 
   // 파일 선택 이벤트
-  onBackendEvent('batchFilesSelected', (json: string) => {
+  captionEventUnsubs.push(onBackendEvent('batchFilesSelected', (json: string) => {
     try {
       const parsed = JSON.parse(json)
       const paths: string[] = Array.isArray(parsed) ? parsed.filter((p: unknown): p is string => typeof p === 'string' && !!p) : []
       // 목록 항목은 경로가 v-for key 라 중복을 넣지 않는다
+      if ((subTab.value === 'adetailer' && adProcessing.value) || (subTab.value === 'sam3' && sam3Processing.value)) return
       const target = subTab.value === 'adetailer' ? adFiles
         : subTab.value === 'sam3' ? sam3Files
           : subTab.value === 'upscale' ? upscaleFiles
             : batchFiles
       target.value.push(...newPaths(target.value, paths))
     } catch {}
-  })
+  }))
 
   // ADetailer 결과 수신
-  onBackendEvent('adetailerResult', (json: string) => {
+  captionEventUnsubs.push(onBackendEvent('adetailerResult', (json: string) => {
     try {
       const d = JSON.parse(json)
-      if (d.error) {
-        requestAction('show_toast', { type: 'error', msg: `AD 오류: ${d.error}` })
-        adProcessing.value = false
+      if (!adList.accepts(d)) return
+      if (d.rejected) {
+        adList.finish()
+        _adStartTime.value = 0
         return
       }
-      adBefore.value = d.before
-      adAfter.value = d.after
+      if (d.error) {
+        requestAction('show_toast', { type: 'error', msg: `AD 오류: ${d.error}` })
+        adList.failure(d.index, d.error)
+        // 항목 하나가 실패해도 배치는 계속된다. 단일 실행·시작 실패만 여기서 끝난다.
+        if (typeof d.index !== 'number') {
+          adList.finish()
+          _adStartTime.value = 0
+        }
+        return
+      }
+      adList.result(d.index, d.before, d.after)
       const adWarn = adExifNotice.note(d)
       if (adWarn) requestAction('show_toast', { type: 'warning', msg: adWarn })
-      if (typeof d.index === 'number') {
-        adResults.value[d.index] = true
-        adCurrentIdx.value = d.index
-      }
       // 단일 처리 완료
       if (typeof d.index !== 'number') {
-        adProcessing.value = false
+        adList.finish()
         _adStartTime.value = 0
         requestAction('show_toast', { type: 'success', msg: 'ADetailer 완료' })
       }
-      // 배치 전체 완료 — 마지막 인덱스가 total-1
-      if (typeof d.index === 'number' && d.index === adProgressTotal.value - 1) {
-        adProcessing.value = false
-        _adStartTime.value = 0
-        requestAction('show_toast', { type: 'success', msg: `ADetailer 배치 완료 (${adProgressTotal.value}장)` })
-        const adSummary = adExifNotice.summary()
-        if (adSummary) requestAction('show_toast', { type: 'warning', msg: adSummary })
-      }
     } catch {}
-  })
+  }))
 
   // 배치 진행률
-  onBackendEvent('adetailerProgress', (cur: number, total: number) => {
+  captionEventUnsubs.push(onBackendEvent('adetailerProgress', (cur: number, total: number) => {
+    if (!adList.batching.value) return
     adProgressCur.value = cur
     adProgressTotal.value = total
-    if (cur >= total) adProcessing.value = false
-  })
+    // 중단 시에도 워커가 (처리 수, 처리 수)를 보낸다. 완료 알림은 워커의 실제 집계를 쓴다.
+    if (cur >= total) {
+      adList.finish()
+      _adStartTime.value = 0
+      const summary = adExifNotice.summary()
+      if (summary) requestAction('show_toast', { type: 'warning', msg: summary })
+    }
+  }))
 
-  onBackendEvent('sam3Result', (json: string) => {
+  captionEventUnsubs.push(onBackendEvent('sam3Result', (json: string) => {
     try {
       const d = JSON.parse(json)
+      if (!sam3List.accepts(d)) return
+      if (d.rejected) { sam3List.finish(); return }
       const outcome = sam3ResultOutcome(d)
       if (!outcome.ok) {
         const msg = sam3ErrorToasts.note(outcome)
         if (msg) requestAction('show_toast', { type: 'error', msg })
-        if (outcome.index !== null) {
-          // 배치 항목 실패 — 워커는 다음 이미지로 간다. 진행 표시는 sam3Progress(끝) 또는 배치 중단이 끈다.
-          sam3Failed.value[outcome.index] = outcome.error
-          sam3CurrentIdx.value = outcome.index
-        }
+        sam3List.failure(outcome.index, outcome.error)
         if (outcome.endsRun) {
-          sam3Processing.value = false
+          sam3List.finish()
           const sam3Summary = outcome.index !== null ? sam3ExifNotice.summary() : null
           if (sam3Summary) requestAction('show_toast', { type: 'warning', msg: sam3Summary })
         }
         return
       }
-      sam3Before.value = d.before
-      sam3After.value = d.after
+      sam3List.result(d.index, d.before, d.after)
       const sam3Warn = sam3ExifNotice.note(d)
       if (sam3Warn) requestAction('show_toast', { type: 'warning', msg: sam3Warn })
-      if (typeof d.index === 'number') {
-        sam3Results.value[d.index] = true
-        sam3CurrentIdx.value = d.index
-      }
       if (typeof d.index !== 'number') {
-        sam3Processing.value = false
+        sam3List.finish()
         requestAction('show_toast', { type: 'success', msg: 'SAM3 완료' })
       }
     } catch {}
-  })
+  }))
 
-  onBackendEvent('sam3Progress', (cur: number, total: number) => {
+  captionEventUnsubs.push(onBackendEvent('sam3Progress', (cur: number, total: number) => {
+    if (!sam3List.batching.value) return
     sam3ProgressCur.value = cur
     sam3ProgressTotal.value = total
     if (cur >= total) {
-      sam3Processing.value = false
+      sam3List.finish()
       const sam3Summary = sam3ExifNotice.summary()
       if (sam3Summary) requestAction('show_toast', { type: 'warning', msg: sam3Summary })
     }
-  })
+  }))
 
   // 캡션 대상 선택 (파일/폴더)
-  captionEventUnsubs.push(onBackendEvent('captionFilesSelected', (json: string) => {
+  captionEventUnsubs.push(onBackendEvent('captionFilesSelected', async (json: string) => {
     try {
       const paths = JSON.parse(json)
-      if (captionRunning.value || !Array.isArray(paths)) return
-      captionItems.value = paths.map((p: string) => ({ path: p, caption: '', status: '' }))
+      if (!Array.isArray(paths) || !paths.length || !await canReplaceCaptions(captionItems.value)) return
+      captionItems.value = paths.map((p: string) => ({ path: p, caption: '', savedCaption: '', version: 0, status: '' }))
       reloadCaptionSidecars()
     } catch {}
   }))
@@ -1631,6 +1679,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   captionDisposed = true
+  finishCaptionModelsLoad()
   captionRuntimeRequestId += 1
   for (const unsubscribe of captionEventUnsubs.splice(0)) unsubscribe()
   if (captionRuntimeResponseTimer) window.clearTimeout(captionRuntimeResponseTimer)
@@ -1655,52 +1704,52 @@ onUnmounted(() => {
 .cap-controls:disabled textarea, .cap-controls:disabled :deep(.csel-display) { opacity: .55; cursor: not-allowed; }
 .cap-model-row { display: flex; gap: 6px; align-items: center; }
 .cap-model-row > :first-child { flex: 1; min-width: 0; }
-.cap-refresh { flex-shrink: 0; width: 32px; height: 32px; background: var(--bg-button); border: 1px solid var(--border); border-radius: 6px; color: var(--text-secondary); font-size: 13px; cursor: pointer; }
+.cap-refresh { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; background: var(--bg-button); border: 1px solid var(--border); border-radius: 6px; color: var(--text-secondary); font-size: 13px; cursor: pointer; }
 .cap-refresh:hover { color: var(--accent); border-color: var(--accent); }
 .cap-opts { display: flex; gap: 14px; margin: 8px 0; }
-.cap-runtime-card { padding: 8px 9px; border: 1px solid rgba(74,222,128,.28); border-radius: 7px; background: rgba(74,222,128,.07); }
-.cap-runtime-card.warning { border-color: rgba(248,113,113,.32); background: rgba(248,113,113,.07); }
-.cap-runtime-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--text-secondary); font-size: 10px; font-weight: var(--fw-bold); }
-.cap-inline-btn { padding: 2px 5px; border: 0; background: transparent; color: var(--accent); font-size: 9px; cursor: pointer; }
+.cap-runtime-card { padding: 8px 9px; border: 1px solid color-mix(in srgb, var(--state-ok-fg) 32%, transparent); border-radius: 7px; background: color-mix(in srgb, var(--state-ok-fg) 9%, transparent); }
+.cap-runtime-card.warning { border-color: color-mix(in srgb, var(--state-alert-fg) 36%, transparent); background: color-mix(in srgb, var(--state-alert-fg) 9%, transparent); }
+.cap-runtime-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--text-secondary); font-size: var(--fs-label); font-weight: var(--fw-bold); }
+.cap-inline-btn { padding: 2px 6px; border: 0; background: transparent; color: var(--accent); font-size: var(--fs-label); font-weight: var(--fw-medium); cursor: pointer; white-space: nowrap; }
 .cap-inline-btn:disabled { opacity: .5; cursor: default; }
-.cap-runtime-path { margin-top: 5px; color: var(--text-muted); font-size: 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cap-runtime-error { margin-top: 5px; color: var(--state-alert-fg); font-size: 9px; line-height: 1.35; }
+.cap-runtime-path { margin-top: 5px; color: var(--text-muted); font-size: var(--fs-label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cap-runtime-error { margin-top: 5px; color: var(--state-alert-fg); font-size: var(--fs-label); line-height: 1.4; }
 .cap-path-input { flex: 1; min-width: 0; }
 .cap-tag-opts { margin-bottom: 2px; }
-.cap-best-toggle { display: flex; align-items: center; gap: 5px; color: var(--text-secondary); font-size: 10px; cursor: pointer; }
+.cap-best-toggle { display: flex; align-items: center; gap: 5px; color: var(--text-secondary); font-size: var(--fs-label); cursor: pointer; }
 .cap-best-toggle input, .cap-tag-opts input { accent-color: var(--accent); }
 .cap-threshold-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-.cap-threshold-grid label { display: grid; grid-template-columns: 42px minmax(0, 1fr); align-items: center; gap: 5px; color: var(--text-muted); font-size: 9px; white-space: nowrap; }
+.cap-threshold-grid label { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: 5px; color: var(--text-muted); font-size: var(--fs-label); white-space: nowrap; }
 .cap-threshold-grid input { min-width: 0; width: 100%; padding: 5px 6px; }
-.cap-combined-hint { padding: 7px 8px; border-radius: 6px; background: var(--accent-dim); color: var(--text-secondary); font-size: 9px; line-height: 1.4; }
+.cap-combined-hint { padding: 7px 8px; border-radius: 6px; background: var(--accent-dim); color: var(--text-secondary); font-size: var(--fs-label); line-height: 1.45; }
 .cap-outdir { display: flex; gap: 6px; align-items: center; }
 .cap-outdir-path { flex: 1; min-width: 0; font-size: 11px; color: var(--text-secondary); background: var(--bg-input); border: 1px solid var(--border); border-radius: 6px; padding: 7px 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cap-opts label { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text-secondary); cursor: pointer; }
 .cap-pick { display: flex; gap: 8px; margin-top: 6px; }
 .cap-clear { margin-top: 8px; align-self: flex-start; }
-.cap-list { display: flex; flex-direction: column; gap: 10px; padding: 4px; }
-.cap-item { display: flex; gap: 10px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
+.cap-list { width: 100%; height: 100%; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 4px 4px 72px; }
+.cap-item { display: flex; gap: 10px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; padding: 8px; flex-shrink: 0; }
 .cap-thumb { width: 110px; height: 110px; object-fit: cover; border-radius: 6px; flex-shrink: 0; background: var(--bg-input); }
 .cap-body { flex: 1; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .cap-name { font-size: 11px; font-weight: var(--fw-bold); color: var(--text-secondary); display: flex; align-items: center; gap: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cap-sidecar { color: var(--text-muted); font-size: 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cap-item-error { color: var(--state-alert-fg); font-size: 9px; line-height: 1.35; }
+.cap-sidecar { color: var(--text-muted); font-size: var(--fs-label); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cap-item-error { color: var(--state-alert-fg); font-size: var(--fs-label); line-height: 1.4; }
 .cap-status { font-size: var(--fs-label); font-weight: var(--fw-bold); padding: 1px 6px; border-radius: 7px; flex-shrink: 0; }
 /* 옅은 틴트 위의 '글자'라 채움용(--state-*)이 아니라 글자용(--state-*-fg) */
-.cap-status.pending { background: rgba(251,191,36,0.18); color: var(--state-warn-fg); }
+.cap-status.pending { background: color-mix(in srgb, var(--state-warn-fg) 16%, transparent); color: var(--state-warn-fg); }
 .upscaler-warn { margin: 4px 0 0; color: var(--state-warn-fg); font-size: var(--fs-label); line-height: 1.4; }
-.cap-status.done { background: rgba(74,222,128,0.18); color: var(--state-ok-fg); }
-.cap-status.error { background: rgba(248,113,113,0.18); color: var(--state-alert-fg); }
+.cap-status.done { background: color-mix(in srgb, var(--state-ok-fg) 16%, transparent); color: var(--state-ok-fg); }
+.cap-status.error { background: color-mix(in srgb, var(--state-alert-fg) 16%, transparent); color: var(--state-alert-fg); }
 .cap-status.skip { background: var(--bg-button); color: var(--text-muted); }
 .cap-text { flex: 1; min-height: 56px; background: var(--bg-input); border: 1px solid var(--border); border-radius: 6px; padding: 7px 9px; color: var(--text-primary); font-size: 12px; resize: vertical; line-height: 1.45; }
 .cap-text:focus { outline: none; border-color: var(--accent); }
 .cap-text:disabled { opacity: .65; cursor: not-allowed; }
 .cap-actions { display: flex; gap: 6px; }
-.cap-btn { background: var(--bg-button); border: 1px solid var(--border); border-radius: 5px; color: var(--text-secondary); font-size: var(--fs-label); font-weight: var(--fw-bold); padding: 4px 10px; cursor: pointer; }
+.cap-btn { display: inline-flex; align-items: center; gap: 4px; background: var(--bg-button); border: 1px solid var(--border); border-radius: 5px; color: var(--text-secondary); font-size: var(--fs-label); font-weight: var(--fw-bold); padding: 4px 10px; cursor: pointer; white-space: nowrap; }
 .cap-btn:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); }
 .cap-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-.cap-btn.t2i { color: var(--accent); border-color: rgba(226,179,64,0.4); }
-.cap-btn.t2i:hover:not(:disabled) { background: var(--accent-fill); color: var(--on-accent); }
+.cap-btn.t2i { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.cap-btn.t2i:hover:not(:disabled) { background: var(--accent-fill); color: var(--on-accent); border-color: transparent; }
 .tab-body { flex: 1; overflow-y: auto; padding: 20px; }
 
 .panel { max-width: 500px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
@@ -1711,7 +1760,7 @@ onUnmounted(() => {
   display: flex; align-items: center; justify-content: center; padding: 12px;
 }
 .drop-hint { color: var(--text-muted); font-size: 12px; text-align: center; }
-.link-btn { min-height: 28px; padding: 0 4px; background: none; border: none; color: var(--accent); cursor: pointer; text-decoration: underline; font-size: var(--fs-meta); }
+.link-btn { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 4px; background: none; border: none; color: var(--accent); cursor: pointer; text-decoration: underline; font-size: var(--fs-meta); }
 .link-btn:disabled { opacity: .45; cursor: not-allowed; }
 .file-list { width: 100%; max-height: 200px; overflow-y: auto; }
 .file-item {
@@ -1750,16 +1799,19 @@ onUnmounted(() => {
 .btn-start {
   padding: 10px; background: var(--accent-fill); border: none; border-radius: 8px;
   color: var(--on-accent); font-weight: var(--fw-bold); font-size: 11px; cursor: pointer; letter-spacing: 0;
+  transition: background 140ms ease, border-color 140ms ease;
 }
+.btn-start:hover:not(:disabled) { background: var(--accent-fill-hover); }
 .btn-start:disabled { opacity: 0.3; cursor: not-allowed; }
-.btn-start.batch { background: var(--bg-button); color: var(--accent); border: 1px solid var(--accent-dim); }
+.btn-start.batch { background: var(--bg-button); color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border)); }
+.btn-start.batch:hover:not(:disabled) { background: var(--bg-button-hover); border-color: var(--accent); }
 /* 정지 버튼은 '채움'이라 --state-alert(글자용 -fg 아님). 그 위 글자는 흰색 고정 —
    상태 채움색이 흰 글자와 4.5:1 을 맞춘 값이고, --text-primary 는 라이트에서 검정이 된다. */
-.btn-stop { padding: 10px; background: var(--state-alert); border: none; border-radius: 8px; color: #FFFFFF; font-weight: var(--fw-bold); font-size: 11px; cursor: pointer; }
+.btn-stop { padding: 10px; background: var(--state-alert); border: none; border-radius: 8px; color: white; font-weight: var(--fw-bold); font-size: 11px; cursor: pointer; }
 
 /* ADetailer Layout */
 .ad-layout { display: flex; gap: 0; padding: 0 !important; }
-.ad-settings { width: 320px; flex-shrink: 0; padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; border-right: 1px solid var(--border); }
+.ad-settings { width: 320px; flex-shrink: 0; padding: 20px 20px 28px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; background: var(--bg-secondary); border-right: 1px solid var(--border); }
 .ad-settings h3 { color: var(--text-primary); font-size: 13px; font-weight: var(--fw-bold); letter-spacing: 0; margin: 0; }
 .ad-params { display: flex; flex-direction: column; gap: 8px; }
 .ad-param { display: flex; flex-direction: column; gap: 2px; }
@@ -1776,9 +1828,10 @@ onUnmounted(() => {
 .ad-progress span { font-size: var(--fs-label); color: var(--text-muted); font-family: monospace; }
 
 /* Compare */
-.ad-compare { flex: 1; display: flex; align-items: center; justify-content: center; padding: 20px; overflow: hidden; }
-/* 썸네일 그리드가 있으면 stretch — top-left 채움 */
-.ad-compare:has(.thumb-grid) { align-items: stretch; justify-content: stretch; }
+.ad-compare { flex: 1; min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 20px; overflow: hidden; }
+/* 썸네일 그리드 · 캡션 목록이 있으면 stretch — top-left 채움 + 내부 스크롤 */
+.ad-compare:has(.thumb-grid),
+.ad-compare:has(.cap-list) { align-items: stretch; justify-content: stretch; }
 .compare-split { display: flex; gap: 12px; width: 100%; height: 100%; }
 .compare-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
 .compare-label { font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--text-muted); letter-spacing: 0; }
@@ -1793,7 +1846,7 @@ onUnmounted(() => {
   width: 100%; height: 100%;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 10px; padding: 4px;
+  gap: 10px; padding: 4px 4px 72px;
   align-content: start;
   overflow-y: auto;
 }
@@ -1808,9 +1861,9 @@ onUnmounted(() => {
   aspect-ratio: 1;
 }
 .thumb-card:hover {
-  border-color: var(--text-muted);
+  border-color: var(--edge);
   transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
 }
 .thumb-card img {
   flex: 1; min-height: 0;
@@ -1829,6 +1882,7 @@ onUnmounted(() => {
    hover 도 채움(밝은 빨강)과 글자(검정)가 짝으로 맞춰진 값이다. */
 .thumb-rm {
   position: absolute; top: 4px; right: 4px;
+  display: flex; align-items: center; justify-content: center;
   width: 22px; height: 22px;
   background: rgba(0, 0, 0, 0.7); border: none;
   border-radius: 50%; color: #f87171;
@@ -1837,7 +1891,7 @@ onUnmounted(() => {
   transition: opacity 0.15s, background 0.15s;
   line-height: 1;
 }
-.thumb-card:hover .thumb-rm { opacity: 1; }
+.thumb-card:hover .thumb-rm, .thumb-card:focus-within .thumb-rm { opacity: 1; }
 .thumb-rm:hover { background: rgba(248, 113, 113, 0.9); color: #000; }
 
 /* 우측 빈 상태 */

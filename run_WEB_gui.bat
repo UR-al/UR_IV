@@ -34,7 +34,7 @@ REM   기본: http://localhost:7800  (WebSocket 7801)
 REM   기본은 이 PC에서만 접속 가능. LAN 공유가 필요하면 실행 전에
 REM   set AISTUDIO_BIND=0.0.0.0 을 지정 (콘솔에 일회용 인증 URL 표시).
 REM   전부 localhost/LAN 이라 인터넷은 필요 없음.
-REM 로컬 창 모드는 run_gui.bat 참고.
+REM 로컬 창 모드는 new_run_main_ui.bat 참고.
 
 call venv\Scripts\activate.bat
 if errorlevel 1 (

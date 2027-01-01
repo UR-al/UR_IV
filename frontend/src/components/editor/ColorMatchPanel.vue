@@ -15,29 +15,34 @@
       <p class="hint-text">참조 이미지의 색감(평균·대비)을 옮깁니다</p>
     </template>
     <template v-else>
-      <div class="slider-group">
-        <label class="slider-label">주변 폭 px</label>
-        <input type="range" :min="RING_PX_MIN" :max="RING_PX_MAX" v-model.number="ringPx" class="slider" />
-        <span class="slider-value">{{ ringPx }}</span>
+      <div class="ed-slider">
+        <div class="ed-slider-head">
+          <span>주변 폭 px</span>
+          <span class="ed-slider-val">{{ ringPx }}</span>
+        </div>
+        <input type="range" v-motif-range :min="RING_PX_MIN" :max="RING_PX_MAX" v-model.number="ringPx" class="modern-slider" />
       </div>
       <p class="hint-text">칠한 영역의 색을 바로 바깥 테두리에 맞춥니다 (인페인트 경계 보정)</p>
     </template>
     <p v-if="needsMask && !hasMask" class="need-hint">먼저 브러시·올가미로 영역을 칠하세요</p>
 
-    <div class="slider-group">
-      <label class="slider-label">강도 %</label>
-      <input type="range" :min="STRENGTH_MIN" :max="STRENGTH_MAX" v-model.number="strength" class="slider" />
-      <span class="slider-value">{{ strength }}</span>
+    <div class="ed-slider">
+      <div class="ed-slider-head">
+        <span>강도 %</span>
+        <span class="ed-slider-val">{{ strength }}%</span>
+      </div>
+      <input type="range" v-motif-range :min="STRENGTH_MIN" :max="STRENGTH_MAX" v-model.number="strength" class="modern-slider" />
     </div>
 
     <div class="btn-row">
-      <button class="accent-btn flex-2" @click="$emit('apply', config())">색 맞추기 적용</button>
-      <button class="reset-btn flex-1" @click="$emit('cancel')">미리보기 해제</button>
+      <button type="button" class="action-btn primary flex-2" @click="$emit('apply', config())">색 맞추기 적용</button>
+      <button type="button" class="action-btn flex-1" @click="$emit('cancel')">미리보기 해제</button>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../../theme/controls/motifRange'
 /**
  * 보정 탭 '참조 색 맞추기' — 참조 이미지의 색감(Lab 평균·표준편차)을 옮기거나, 칠한 영역을 바로 바깥
  * 테두리 색에 맞춘다(인페인트·손 보정 경계). 계산은 백엔드(core/editor_color_match), 무엇을 보낼지는

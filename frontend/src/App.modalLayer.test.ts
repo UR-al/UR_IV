@@ -180,7 +180,7 @@ function compileModal(name: string) {
     '../utils/charPresetState': charPresetState,
     '../utils/imeComposition': imeComposition,
     '../composables/useModalLayer': modalLayer,
-    '../composables/condRules.js': {
+    '../composables/condRules': {
       condPositive: Vue.reactive([]), condNegative: Vue.reactive([]), condEnabled,
       addCondRule: vi.fn(), removeCondRule: vi.fn(), saveCondRules: vi.fn(), loadCondRules: vi.fn(),
     },
@@ -219,9 +219,10 @@ function appHandler() {
     modalStack: appModalStack,   // App.vue 와 같은 스택(위 정적 가드가 확인)
   }
   const handle = createAppKeydownHandler(deps)
-  const press = (key: string) => {
+  const press = (key: string, tagName = 'BODY') => {
     let stopped = false
     const event = {
+      target: { tagName },
       key, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, defaultPrevented: false,
       preventDefault: vi.fn(() => { event.defaultPrevented = true }), stopPropagation: () => { stopped = true },
     }
@@ -231,6 +232,17 @@ function appHandler() {
   }
   return { deps, press }
 }
+
+it.each(['CondPromptModal', 'CharacterPresetModal'])('Esc inside a native %s dropdown keeps the modal open', name => {
+  const { deps, press } = appHandler()
+  const onClose = vi.fn()
+  mounted = mountFake(compileModal(name), { onClose })
+  expect(press('Escape', 'OPTION').defaultPrevented).toBe(false)
+  expect(onClose).not.toHaveBeenCalled()
+  expect(deps.closeParamsPanel).not.toHaveBeenCalled()
+  press('Escape', 'SELECT')
+  expect(onClose).toHaveBeenCalledOnce()
+})
 
 describe.each(Object.keys(SELF_ESC_MODALS))('%s behind the history', (name) => {
   it('blocks ↑/↓ history navigation exactly while it is mounted', () => {

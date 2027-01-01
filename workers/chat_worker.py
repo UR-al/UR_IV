@@ -1,4 +1,4 @@
-"""대화 탭 — Ollama 스트리밍 응답을 Qt 스레드에서 받아 토큰 단위로 올린다.
+"""대화 탭 — 선택한 공급자의 스트리밍 응답을 Qt 스레드에서 받아 토큰 단위로 올린다.
 
 토큰마다 시그널을 쏘면 QWebChannel 이 초당 수십 번 깨어난다 — 그 정도는 문제없지만,
 빠른 모델은 초당 수백 조각을 내므로 40ms 단위로 모아서 보낸다. 사용자 눈엔 같은
@@ -14,8 +14,9 @@ from typing import Any
 from PyQt6.QtCore import QThread, pyqtSignal
 
 from core.chat_store import inline_image_paths
-from core.ollama_client import OllamaClient
-from core.lmstudio_client import LMStudioClient
+from core.error_handler import sanitize_for_ui
+from core.llm_providers import get_registry
+from core.secrets_store import redact_secrets
 from core.structured_output import validate_output
 
 #: 토큰을 모아 보내는 간격(초).
@@ -46,7 +47,6 @@ class ChatWorker(QThread):
         self._stop.set()
 
     def run(self) -> None:
-        client_type = LMStudioClient if self.provider == 'lmstudio' else OllamaClient
         buffer: list[str] = []
         thoughts: list[str] = []
         last_flush = time.monotonic()
@@ -79,12 +79,12 @@ class ChatWorker(QThread):
             # 경로 이미지 → base64 는 여기(워커 스레드)서, 이미 최근 턴만 남은 메시지에만 한다.
             # 역할·본문은 그대로 두고 경로 이미지만 바꾼다(맨 base64 는 looks_like_image_path 가 거른다).
             self.messages = inline_image_paths(self.messages)
-            client = client_type(base_url=self.base_url, model=self.model)
-            kwargs = {'schema': self.schema} if self.schema is not None else {}
-            result = client.chat_stream(
-                self.messages, model=self.model, options=self.options, think=self.think,
-                on_token=on_token, on_thinking=on_thinking, should_stop=self._stop.is_set, **kwargs,
-            )
+            result = get_registry().stream_chat(
+                self.provider, self.messages, base_url=self.base_url, model=self.model,
+                options=self.options, think=self.think, schema=self.schema,
+                on_token=on_token, on_thinking=on_thinking, should_stop=self._stop.is_set,
+                timeout=600,
+            ).to_chat_result()
             flush()
             validation_error = ''
             if self.schema is not None:
@@ -94,7 +94,7 @@ class ChatWorker(QThread):
                     try:
                         validate_output(result.get('content', ''), self.schema)
                     except ValueError as exc:
-                        validation_error = str(exc)
+                        validation_error = sanitize_for_ui(redact_secrets(exc), max_len=2000)
             self.done.emit(json.dumps({
                 "id": self.request_id, "ok": not bool(validation_error),
                 **({'error': validation_error} if validation_error else {}),
@@ -111,5 +111,5 @@ class ChatWorker(QThread):
             self.done.emit(json.dumps({
                 "id": self.request_id, "ok": False,
                 "content": "", "stopped": self._stop.is_set(),
-                "error": str(exc)[:2000],
+                "error": sanitize_for_ui(redact_secrets(exc), max_len=2000),
             }, ensure_ascii=False))

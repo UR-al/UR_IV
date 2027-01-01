@@ -122,7 +122,7 @@ class PolicyTests(unittest.TestCase):
     def test_host_authority_actions_are_denied_in_every_web_mode(self):
         for remote in (False, True):
             for action in ("show_api_manager", "probe_backend", "select_backend", "pick_comfy_workflow", "open_url",
-                           " SELECT_BACKEND ", "copy_to_clipboard"):
+                           " SELECT_BACKEND ", "copy_to_clipboard", "export_xyz_csv"):
                 with self.subTest(action=action, remote=remote):
                     self.assertTrue(web_action_denial(action, web_mode=True, remote=remote))
 

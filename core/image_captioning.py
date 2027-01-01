@@ -15,6 +15,7 @@ not allocate VRAM or make ``onnxruntime`` a hard dependency for Ollama-only use.
 from __future__ import annotations
 
 import csv
+import gc
 import importlib
 import json
 import math
@@ -523,7 +524,12 @@ def _read_caformer_scores(
 
 
 class CAFormerTagger:
-    """Lazy local ONNX runner for ``animetimm/caformer_s18.dbv4-full``."""
+    """Lazy local ONNX runner for ``animetimm/caformer_s18.dbv4-full``.
+
+    Defaults to ``device='cpu'`` to prevent permanent GPU VRAM retention (P-04).
+    Call :meth:`unload_session` (or pass ``unload_after=True``) to evict the
+    cached ONNX session immediately after inference.
+    """
 
     _SESSION_CACHE: dict[tuple[str, tuple[str, ...]], _OnnxSession] = {}
     _SESSION_LOCK = threading.Lock()
@@ -535,14 +541,28 @@ class CAFormerTagger:
         cache_roots: Iterable[str | os.PathLike[str]] | None = None,
         providers: Sequence[str] | None = None,
         session_factory: Callable[[Path], _OnnxSession] | None = None,
+        device: str = "cpu",
+        max_cpu_threads: int = 4,
+        unload_after: bool = False,
     ) -> None:
+        normalized_device = str(device or "cpu").strip().lower()
+        if normalized_device not in {"cpu", "cuda", "gpu", "auto"}:
+            raise ValueError("device must be one of: cpu, cuda, gpu, auto")
         self._configured_model_dir = model_dir
         self._cache_roots = tuple(cache_roots) if cache_roots is not None else None
         self._providers = tuple(providers or ())
         self._session_factory = session_factory
+        self._device = normalized_device
+        self._max_cpu_threads = max(1, min(4, int(max_cpu_threads)))
+        self._unload_after = bool(unload_after)
         self._model_dir: Path | None = None
         self._records: tuple[_TagRecord, ...] | None = None
         self._session: _OnnxSession | None = None
+        self._cache_key: tuple[str, tuple[str, ...]] | None = None
+
+    @property
+    def device(self) -> str:
+        return self._device
 
     @property
     def model_dir(self) -> Path:
@@ -570,17 +590,27 @@ class CAFormerTagger:
 
         providers = list(self._providers)
         if not providers:
-            available = set(ort.get_available_providers())
-            providers = [
-                name
-                for name in (
-                    "CUDAExecutionProvider",
-                    "DmlExecutionProvider",
-                    "CPUExecutionProvider",
-                )
-                if name in available
-            ]
-        kwargs = {"providers": providers} if providers else {}
+            if self._device == "cpu":
+                providers = ["CPUExecutionProvider"]
+            else:
+                available = set(ort.get_available_providers())
+                providers = [
+                    name
+                    for name in (
+                        "CUDAExecutionProvider",
+                        "DmlExecutionProvider",
+                        "CPUExecutionProvider",
+                    )
+                    if name in available
+                ]
+        kwargs: dict[str, Any] = {}
+        if providers:
+            kwargs["providers"] = providers
+        if providers == ["CPUExecutionProvider"] and hasattr(ort, "SessionOptions"):
+            sess_options = ort.SessionOptions()
+            sess_options.intra_op_num_threads = self._max_cpu_threads
+            sess_options.inter_op_num_threads = 1
+            kwargs["sess_options"] = sess_options
         return ort.InferenceSession(str(model_path), **kwargs)
 
     def _get_session(self) -> _OnnxSession:
@@ -591,32 +621,95 @@ class CAFormerTagger:
             self._session = self._session_factory(model_path)
             return self._session
 
-        key = (os.path.normcase(str(model_path)), self._providers)
+        provider_key = self._providers if self._providers else (self._device,)
+        key = (os.path.normcase(str(model_path)), provider_key)
         with self._SESSION_LOCK:
             session = self._SESSION_CACHE.get(key)
             if session is None:
                 session = self._create_runtime_session(model_path)
                 self._SESSION_CACHE[key] = session
+        self._cache_key = key
         self._session = session
         return session
+
+    def unload_session(self) -> bool:
+        """Release this tagger's ONNX session and evict it from ``_SESSION_CACHE``."""
+        evicted = False
+        session = self._session
+        self._session = None
+        if session is not None:
+            evicted = True
+            close_fn = getattr(session, "close", None)
+            if callable(close_fn):
+                try:
+                    close_fn()
+                except Exception:
+                    pass
+        key = self._cache_key
+        self._cache_key = None
+        with self._SESSION_LOCK:
+            if key is not None and key in self._SESSION_CACHE:
+                cached = self._SESSION_CACHE.pop(key, None)
+                if cached is not None and cached is not session:
+                    close_fn = getattr(cached, "close", None)
+                    if callable(close_fn):
+                        try:
+                            close_fn()
+                        except Exception:
+                            pass
+                evicted = True
+            elif self._model_dir is not None:
+                norm_model = os.path.normcase(str((self._model_dir / "model.onnx").resolve()))
+                stale_keys = [k for k in self._SESSION_CACHE if k[0] == norm_model]
+                for stale in stale_keys:
+                    self._SESSION_CACHE.pop(stale, None)
+                    evicted = True
+        if evicted:
+            gc.collect()
+        return evicted
+
+    @classmethod
+    def unload_all_sessions(cls) -> int:
+        """Evict all cached CAFormer ONNX sessions across instances."""
+        with cls._SESSION_LOCK:
+            count = len(cls._SESSION_CACHE)
+            sessions = list(cls._SESSION_CACHE.values())
+            cls._SESSION_CACHE.clear()
+        for session in sessions:
+            close_fn = getattr(session, "close", None)
+            if callable(close_fn):
+                try:
+                    close_fn()
+                except Exception:
+                    pass
+        if count:
+            gc.collect()
+        return count
 
     def tag_image(
         self,
         image_path: str | os.PathLike[str],
         options: CAFormerOptions | Mapping[str, Any] | None = None,
+        *,
+        unload_after: bool | None = None,
     ) -> list[TagPrediction]:
         opts = options if isinstance(options, CAFormerOptions) else CAFormerOptions.from_mapping(options)
+        should_unload = self._unload_after if unload_after is None else bool(unload_after)
         tensor = preprocess_caformer_image(image_path)
         records = self.records
-        session = self._get_session()
-        inputs = session.get_inputs()
-        if not inputs:
-            raise ImageCaptioningError("CAFormer ONNX model does not expose an input tensor")
-        scores = _read_caformer_scores(
-            session,
-            {inputs[0].name: tensor},
-            expected_count=len(records),
-        )
+        try:
+            session = self._get_session()
+            inputs = session.get_inputs()
+            if not inputs:
+                raise ImageCaptioningError("CAFormer ONNX model does not expose an input tensor")
+            scores = _read_caformer_scores(
+                session,
+                {inputs[0].name: tensor},
+                expected_count=len(records),
+            )
+        finally:
+            if should_unload:
+                self.unload_session()
 
         selected: list[TagPrediction] = []
         for record, score_value in zip(records, scores, strict=True):
@@ -811,6 +904,8 @@ class ImageCaptioningEngine:
         caformer_cache_roots: Iterable[str | os.PathLike[str]] | None = None,
         caformer_providers: Sequence[str] | None = None,
         caformer_session_factory: Callable[[Path], _OnnxSession] | None = None,
+        caformer_device: str = "cpu",
+        caformer_unload_after: bool = False,
         ollama_client: _VisionClient | None = None,
         ollama_client_factory: Callable[..., _VisionClient] = OllamaClient,
         ollama_base_url: str = DEFAULT_OLLAMA_URL,
@@ -825,6 +920,8 @@ class ImageCaptioningEngine:
         )
         self._caformer_providers = caformer_providers
         self._caformer_session_factory = caformer_session_factory
+        self._caformer_device = caformer_device
+        self._caformer_unload_after = caformer_unload_after
         self._injected_ollama_client = ollama_client
         self._ollama_client_factory = ollama_client_factory
         self.ollama_base_url = ollama_base_url.rstrip("/")
@@ -840,8 +937,17 @@ class ImageCaptioningEngine:
                 cache_roots=self._caformer_cache_roots,
                 providers=self._caformer_providers,
                 session_factory=self._caformer_session_factory,
+                device=self._caformer_device,
+                unload_after=self._caformer_unload_after,
             )
         return self._tagger
+
+    def unload_caformer(self) -> bool:
+        """Release any cached CAFormer ONNX session."""
+        evicted = False
+        if self._tagger is not None and hasattr(self._tagger, "unload_session"):
+            evicted = bool(self._tagger.unload_session())
+        return bool(CAFormerTagger.unload_all_sessions()) or evicted
 
     @contextmanager
     def _ollama_client(

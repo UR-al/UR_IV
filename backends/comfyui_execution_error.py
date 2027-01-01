@@ -17,19 +17,62 @@ UNKNOWN_ERROR = "알 수 없는 오류"
 def execution_error_message(data: Any) -> str:
     """The exception message of an ``execution_error`` event (ComfyUI's tips included, outer blank lines
     removed). An exception raised without text (a bare ``assert``, ``RuntimeError()``) gives an empty message:
-    then the short exception type and the failing frame stand in for it; ``UNKNOWN_ERROR`` when the event carries
-    none of them."""
+    then the exception type, failing node and final frame identify the failure."""
     info = data if isinstance(data, Mapping) else {}
     raw = info.get("exception_message")
     text = raw.strip() if isinstance(raw, str) else ("" if raw is None else str(raw).strip())
-    if text:
+    if text and text != UNKNOWN_ERROR:
         return text
-    kind = info.get("exception_type")
-    kind = str(kind).rsplit(".", 1)[-1].strip() if kind not in (None, "") else ""
+    qualified = str(info.get("exception_type") or "").strip()
+    kind = qualified.rsplit(".", 1)[-1] or qualified
+    node_type = str(info.get("node_type") or "").strip()
+    node_id = info.get("node_id")
+    node = node_type
+    if node_id not in (None, ""):
+        node = f"{node_type} (노드 {node_id})" if node_type else f"노드 {node_id}"
     where = _failing_frame(info.get("traceback"))
-    if kind and where:
-        return f"{kind} — {where}"
-    return kind or where or UNKNOWN_ERROR
+    return " — ".join(part for part in (kind, node, where) if part) or UNKNOWN_ERROR
+
+
+def _validation_reason(error: Any) -> str:
+    if not isinstance(error, Mapping):
+        return str(error or "")
+    message = error.get("message") or error.get("type")
+    return ": ".join(str(part) for part in (message, error.get("details")) if part)
+
+
+def prompt_validation_message(data: Any, workflow: Mapping, fallback: str) -> str:
+    """Render /prompt validation reasons with their API graph node IDs and classes."""
+    if not isinstance(data, Mapping):
+        return fallback
+    error = data.get("error")
+    info = error if isinstance(error, Mapping) else {"message": error}
+    headline = str(info.get("message") or info.get("type") or "")
+    extra = info.get("extra_info")
+    if isinstance(extra, Mapping) and extra.get("class_type"):
+        headline = f"{extra['class_type']} — {headline}".rstrip(" —")
+    lines = [headline] if headline else []
+    reasons_seen = set()
+    node_errors = data.get("node_errors", {})
+    if isinstance(node_errors, Mapping):
+        for node_id, record in node_errors.items():
+            if not isinstance(record, Mapping):
+                continue
+            node = workflow.get(str(node_id), {})
+            class_type = record.get("class_type") or (node.get("class_type") if isinstance(node, Mapping) else None)
+            label = f"노드 {node_id}" + (f" ({class_type})" if class_type else "")
+            reasons = record.get("errors")
+            details = list(filter(None, map(_validation_reason, reasons))) if isinstance(reasons, list) else []
+            if not details:
+                lines.append(label)
+            for detail in details:
+                lines.append(f"{label}: {detail}")
+                reasons_seen.update(detail.splitlines())
+    # ComfyUI can repeat the per-node reasons in the top-level details.
+    for detail in str(info.get("details") or "").splitlines():
+        if detail and detail not in reasons_seen:
+            lines.append(detail)
+    return "\n".join(lines) or fallback
 
 
 def _failing_frame(raw: Any) -> str:

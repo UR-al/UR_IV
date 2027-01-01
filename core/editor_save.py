@@ -456,40 +456,98 @@ def _flatten_on_white(img):
     return background
 
 
-def encode_image(arr: np.ndarray, fmt: str, meta: Optional[SourceMetadata] = None) -> bytes:
-    """배열을 ``fmt``(PNG/JPEG/WEBP)로 인코딩하면서 원본 메타데이터를 싣는다."""
+def _clamp_quality(quality: Optional[int], default: int) -> int:
+    if quality is None:
+        return default
+    try:
+        return max(1, min(100, int(round(float(quality)))))
+    except (TypeError, ValueError):
+        return default
+
+
+def encode_image(
+    arr: np.ndarray,
+    fmt: str,
+    meta: Optional[SourceMetadata] = None,
+    *,
+    quality: Optional[int] = None,
+    strip_metadata: bool = False,
+) -> bytes:
+    """배열을 ``fmt``(PNG/JPEG/WEBP)로 인코딩한다(품질·메타데이터 제거 옵션 지원)."""
     from PIL import PngImagePlugin
-    meta = meta or SourceMetadata()
+    meta = SourceMetadata() if strip_metadata else (meta or SourceMetadata())
     img = _to_pil(arr)
     out = io.BytesIO()
     options: dict = {}
-    if meta.icc_profile:
+    if meta.icc_profile and not strip_metadata:
         options['icc_profile'] = meta.icc_profile
     if fmt == 'PNG':
-        info = PngImagePlugin.PngInfo()
-        for key, value in meta.text.items():
-            info.add_text(key, value)   # latin-1 로 안 되는 값은 PIL 이 iTXt 로 쓴다
-        if meta.parameters and 'parameters' not in meta.text:
-            # JPEG/WebP 원본을 PNG 로 — EXIF 에 있던 parameters 를 PNG 표준 자리로 옮긴다
-            info.add_text('parameters', meta.parameters)
-        options['pnginfo'] = info
-        exif = _build_exif(meta, with_user_comment=False)
-        if exif:
-            options['exif'] = exif
+        if not strip_metadata:
+            info = PngImagePlugin.PngInfo()
+            for key, value in meta.text.items():
+                info.add_text(key, value)   # latin-1 로 안 되는 값은 PIL 이 iTXt 로 쓴다
+            if meta.parameters and 'parameters' not in meta.text:
+                # JPEG/WebP 원본을 PNG 로 — EXIF 에 있던 parameters 를 PNG 표준 자리로 옮긴다
+                info.add_text('parameters', meta.parameters)
+            options['pnginfo'] = info
+            exif = _build_exif(meta, with_user_comment=False)
+            if exif:
+                options['exif'] = exif
         img.save(out, format='PNG', **options)
     elif fmt == 'JPEG':
-        exif = _build_exif(meta, with_user_comment=True)
-        if exif:
-            options['exif'] = exif
-        _flatten_on_white(img).save(out, format='JPEG', quality=JPEG_QUALITY, subsampling=0, **options)
+        if not strip_metadata:
+            exif = _build_exif(meta, with_user_comment=True)
+            if exif:
+                options['exif'] = exif
+        q = _clamp_quality(quality, JPEG_QUALITY)
+        _flatten_on_white(img).save(out, format='JPEG', quality=q, subsampling=0 if q >= 90 else 2, **options)
     elif fmt == 'WEBP':
-        exif = _build_exif(meta, with_user_comment=True)
-        if exif:
-            options['exif'] = exif
-        img.save(out, format='WEBP', quality=WEBP_QUALITY, method=4, **options)
+        if not strip_metadata:
+            exif = _build_exif(meta, with_user_comment=True)
+            if exif:
+                options['exif'] = exif
+        q = _clamp_quality(quality, WEBP_QUALITY)
+        img.save(out, format='WEBP', quality=q, method=4, **options)
     else:
         raise EditorSaveError(f'지원하지 않는 저장 형식입니다: {fmt}')
     return out.getvalue()
+
+
+def estimate_export_bytes(
+    edited_path: str,
+    fmt: str,
+    *,
+    quality: Optional[int] = None,
+    strip_metadata: bool = False,
+    overlay_base64: Optional[str] = None,
+    overlay_opacity: float = 1.0,
+    metadata_path: Optional[str] = None,
+) -> dict:
+    """내보내기 전 예상 파일 용량(바이트)을 실제 인코딩 결과로 계산한다."""
+    norm_fmt = str(fmt or 'PNG').strip().upper()
+    if norm_fmt == 'JPG':
+        norm_fmt = 'JPEG'
+    if norm_fmt not in ('PNG', 'JPEG', 'WEBP'):
+        raise EditorSaveError(f'지원하지 않는 저장 형식입니다: {fmt}')
+    if not edited_path or not os.path.isfile(edited_path):
+        raise EditorSaveError('저장할 편집 이미지를 찾을 수 없습니다')
+    meta = SourceMetadata() if strip_metadata else (
+        read_source_metadata(metadata_path) if metadata_path else SourceMetadata()
+    )
+    pixels = load_image_array(edited_path)
+    overlay = decode_overlay_base64(overlay_base64)
+    try:
+        opacity = max(0.0, min(1.0, float(overlay_opacity)))
+    except (TypeError, ValueError):
+        opacity = 1.0
+    pixels = composite_overlay(pixels, overlay, opacity)
+    data = encode_image(pixels, norm_fmt, meta, quality=quality, strip_metadata=strip_metadata)
+    return {
+        'bytes': len(data),
+        'format': norm_fmt,
+        'width': int(pixels.shape[1]),
+        'height': int(pixels.shape[0]),
+    }
 
 
 # ─────────────────────────────────────────────
@@ -600,7 +658,9 @@ def save_edited_image(edited_path: str, target_path: str, *,
                       protect_paths: Iterable[str] = (),
                       snapshot_dir: Optional[str] = None,
                       unchanged_source: Optional[str] = None,
-                      alpha_to_png: bool = False) -> dict:
+                      alpha_to_png: bool = False,
+                      quality: Optional[int] = None,
+                      strip_metadata: bool = False) -> dict:
     """편집 결과(+드로잉 레이어)를 ``target_path`` 에 그 확장자 포맷으로 저장한다.
 
     :param metadata_path: 메타데이터를 가져올 원본. 덮어쓰는 경우 쓰기 **전에** 읽는다.
@@ -611,6 +671,8 @@ def save_edited_image(edited_path: str, target_path: str, *,
         만들 이유가 없다).
     :param alpha_to_png: 대상이 JPEG 인데 투명한 곳이 있으면 PNG 로 바꿔 쓴다
         (자동으로 정한 대상에만 — 사용자가 JPEG 를 고른 '다른 이름으로 저장'은 흰 바탕 합성).
+    :param quality: JPEG/WebP 인코딩 품질(1~100). None 이면 기본 95.
+    :param strip_metadata: True 이면 PNG 프롬프트 텍스트·EXIF 메타데이터를 모두 제거한다.
     :returns: ``{'ok': True, 'path', 'format', 'width', 'height', 'unchanged'?,
         'alpha_png'?, 'replaced_paths'?, 'snapshot_path'?}``
     :raises EditorSaveError: 사용자에게 보여 줄 실패 사유.
@@ -622,14 +684,17 @@ def save_edited_image(edited_path: str, target_path: str, *,
         raise EditorSaveError('저장할 편집 이미지를 찾을 수 없습니다')
 
     overlay = decode_overlay_base64(overlay_base64)
-    if overlay is None and _same_existing_file(edited_path, unchanged_source):
+    custom_encode = strip_metadata or (quality is not None)
+    if not custom_encode and overlay is None and _same_existing_file(edited_path, unchanged_source):
         return _unchanged_result(unchanged_source)
-    if overlay is None and _same_existing_file(edited_path, target_path):
+    if not custom_encode and overlay is None and _same_existing_file(edited_path, target_path):
         # 원본을 열고 아무것도 안 바꿨다 — 다시 인코딩하면 JPEG 는 화질만 깎인다
         return _unchanged_result(target_path)
 
     # 덮어쓰기 전에 읽어야 한다 — 쓰고 나면 원본 메타가 사라진다
-    meta = read_source_metadata(metadata_path) if metadata_path else SourceMetadata()
+    meta = SourceMetadata() if strip_metadata else (
+        read_source_metadata(metadata_path) if metadata_path else SourceMetadata()
+    )
     pixels = load_image_array(edited_path)
     try:
         opacity = max(0.0, min(1.0, float(overlay_opacity)))
@@ -641,10 +706,11 @@ def save_edited_image(edited_path: str, target_path: str, *,
         safe_target = alpha_safe_target(target_path, pixels)
         if safe_target != target_path:
             target_path, fmt, alpha_png = safe_target, 'PNG', True
-    data = encode_image(pixels, fmt, meta)
+    data = encode_image(pixels, fmt, meta, quality=quality, strip_metadata=strip_metadata)
 
     result: dict = {'ok': True, 'path': _slash(target_path), 'format': fmt,
-                    'width': int(pixels.shape[1]), 'height': int(pixels.shape[0])}
+                    'width': int(pixels.shape[1]), 'height': int(pixels.shape[0]),
+                    'bytes': len(data)}
     if alpha_png:
         result['alpha_png'] = True
     if os.path.exists(target_path):

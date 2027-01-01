@@ -1,5 +1,5 @@
 <template>
-  <section class="h3-cache" aria-labelledby="h3-cache-title">
+  <section class="h3-cache glass-card" aria-labelledby="h3-cache-title">
     <div class="cache-header">
       <div>
         <h2 id="h3-cache-title">H3 인코딩 캐시</h2>
@@ -8,10 +8,12 @@
       <ToggleSwitch v-model="enabled" aria-label="H3 인코딩 캐시 사용" :disabled="!connected" @update:model-value="save" />
     </div>
     <div class="cache-limits">
-      <label>최대 용량 (GB)
+      <label class="limit-field">
+        <span>최대 용량 (GB)</span>
         <input v-model.number="maxGB" type="number" min="1" max="64" step="1" :disabled="!connected" @change="save" />
       </label>
-      <label>최대 항목 수
+      <label class="limit-field">
+        <span>최대 항목 수</span>
         <input v-model.number="maxEntries" type="number" min="1" max="256" step="1" :disabled="!connected" @change="save" />
       </label>
     </div>
@@ -19,14 +21,14 @@
     <p v-if="status?.available && status.ok" class="cache-status" role="status">
       저장된 항목 {{ status.entries }}개 · {{ formatBytes(status.bytes) }}
     </p>
-    <p v-if="notice" class="cache-note" role="status">{{ notice }}</p>
+    <p v-if="notice" class="cache-notice" role="status">{{ notice }}</p>
     <p v-if="error" class="cache-error" role="alert">{{ error }}</p>
     <div class="cache-actions">
       <button type="button" :disabled="!connected || busy" @click="query('status')">{{ busy ? '확인 중…' : '캐시 상태 확인' }}</button>
-      <button v-if="!confirmClear" type="button" :disabled="!connected || busy || !status?.available" @click="confirmClear = true">캐시 비우기</button>
+      <button v-if="!confirmClear" type="button" class="danger-btn" :disabled="!connected || busy || !status?.available" @click="confirmClear = true">캐시 비우기</button>
       <template v-else>
-        <span>인코딩 캐시를 비울까요?</span>
-        <button type="button" :disabled="busy" @click="query('clear')">비우기 확인</button>
+        <span class="confirm-prompt">인코딩 캐시를 비울까요?</span>
+        <button type="button" class="danger-btn" :disabled="busy" @click="query('clear')">비우기 확인</button>
         <button type="button" :disabled="busy" @click="confirmClear = false">취소</button>
       </template>
     </div>
@@ -141,18 +143,122 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.h3-cache { margin-top: 20px; padding: 20px; border: 1px solid var(--border); border-radius: 16px; background: var(--bg-card); color: var(--text-primary); }
-.cache-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-h2 { font-size: 15px; margin: 0 0 8px; }
-p { margin: 8px 0; line-height: 1.6; }
-.cache-header p, .cache-note { font-size: 12px; color: var(--text-muted); }
-.cache-limits { display: flex; flex-wrap: wrap; gap: 18px; margin: 16px 0; }
-.cache-limits label { display: flex; gap: 10px; align-items: center; font-size: 12px; }
-input { width: 76px; min-height: 32px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; color: var(--text-primary); background: var(--bg-input); }
-.cache-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 14px; font-size: 12px; }
-button { border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; background: var(--bg-button); color: var(--text-primary); cursor: pointer; }
+.h3-cache {
+  margin-top: 16px;
+  padding: 22px 24px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 45%, var(--border));
+  border-radius: var(--radius-card);
+  background: var(--bg-card);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--text-primary);
+}
+.cache-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--rule));
+}
+.cache-header > div { min-width: 0; }
+h2 {
+  font-size: var(--fs-title);
+  font-weight: var(--fw-bold);
+  color: var(--text-primary);
+  margin: 0 0 4px;
+}
+p { margin: 8px 0; line-height: 1.6; word-break: keep-all; }
+.cache-header p { margin: 0; font-size: var(--fs-meta); color: var(--text-secondary); }
+.cache-note { font-size: var(--fs-meta); color: var(--text-muted); }
+.cache-notice {
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg-input) 82%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--border));
+  font-size: var(--fs-meta);
+  color: var(--text-secondary);
+}
+.cache-limits {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 14px 0;
+}
+.limit-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-input) 82%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--border));
+  font-size: var(--fs-body);
+  font-weight: var(--fw-medium);
+  color: var(--text-primary);
+}
+input {
+  width: 88px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 45%, var(--border));
+  border-radius: 8px;
+  color: var(--text-primary);
+  background: var(--bg-card);
+  font-family: var(--font-mono);
+  font-size: var(--fs-meta);
+  text-align: right;
+  flex-shrink: 0;
+}
+input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-dim); outline: none; }
+.cache-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 14px; font-size: var(--fs-meta); }
+.confirm-prompt { color: var(--state-warn-fg); font-weight: var(--fw-bold); }
+button {
+  min-height: 34px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 45%, var(--border));
+  border-radius: 8px;
+  padding: 0 14px;
+  background: var(--bg-button);
+  color: var(--text-primary);
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-bold);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+button:hover:not(:disabled) { background: var(--bg-button-hover); border-color: var(--edge); }
+button.danger-btn:not(:disabled) {
+  border-color: color-mix(in srgb, var(--state-alert-fg) 42%, transparent);
+  color: var(--state-alert-fg);
+}
+button.danger-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--state-alert-fg) 12%, transparent);
+  border-color: var(--state-alert-fg);
+}
 button:disabled, input:disabled { opacity: .5; cursor: not-allowed; }
 button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.cache-status { font-size: 13px; }
-.cache-error { font-size: 12px; color: var(--state-alert-fg); overflow-wrap: anywhere; }
+.cache-status {
+  padding: 10px 13px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--state-info-fg) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--state-info-fg) 32%, transparent);
+  color: var(--text-primary);
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-medium);
+}
+.cache-error {
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--state-alert-fg) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--state-alert-fg) 34%, transparent);
+  font-size: var(--fs-meta);
+  color: var(--state-alert-fg);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .h3-cache { padding: 16px; }
+  .cache-limits { grid-template-columns: 1fr; }
+}
 </style>

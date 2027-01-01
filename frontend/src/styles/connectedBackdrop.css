@@ -1,0 +1,109 @@
+/* One continuous scene. Only the sheets change opacity, never their content,
+   input backgrounds, image pixels, compositing canvases or popup menus. */
+:root[data-artwork=on][data-backdrop=flow] {
+  --reveal: var(--iv-preview-reveal, var(--iv-reveal, .26));
+  --flow-panel: color-mix(in srgb, var(--bg-secondary) calc(100% - var(--reveal) * 115%), transparent);
+  --flow-card: color-mix(in srgb, var(--bg-card) calc(100% - var(--reveal) * 100%), transparent);
+  --flow-stage: color-mix(in srgb, var(--bg-primary) calc(100% - var(--reveal) * 152%), transparent);
+  --flow-inset: color-mix(in srgb, var(--bg-secondary) 32%, transparent);
+  --flow-overlay: color-mix(in srgb, var(--bg-secondary) calc(100% - var(--reveal) * 70%), transparent);
+  --flow-base: var(--bg-primary);
+  --flow-left: .64;
+  --flow-right: .8;
+  --flow-flip: scaleY(-1);
+}
+:root[data-backdrop=flow]:is([data-surface=botanical],[data-surface=abyssal]) { --flow-left: .56; }
+:root[data-surface=ember][data-backdrop=flow] { --flow-left: .45; --flow-right: .55; --flow-flip: translateX(4%); }
+:root[data-surface=washi][data-backdrop=flow] { --flow-flip: none; }
+:root[data-surface=glacier][data-backdrop=flow] { --flow-left: .87; --flow-right: .95; }
+
+/* The two feathered edges share one decoded world artwork and the original
+   animation clock. The left rail ends without an opaque line or blur seam. */
+:root[data-backdrop=flow] .ambient-backdrop {
+  background: var(--flow-base);
+  /* Keep the edge artwork responsive even on pages without an enclosing card. */
+  opacity: min(calc(var(--reveal) * 3.08), calc(.62 + var(--reveal) * .69));
+}
+:root[data-backdrop=flow] .ambient-backdrop .ambient-art {
+  background-size: 0 0;
+  opacity: 1;
+  transform-origin: center;
+}
+:root[data-backdrop=flow] .ambient-art::before,
+:root[data-backdrop=flow] .ambient-art::after {
+  content: ''; position: absolute; inset: 0;
+  background-image: inherit; background-position: right center; background-size: auto 100%; background-repeat: no-repeat;
+}
+:root[data-backdrop=flow] .ambient-art::before {
+  transform: scaleX(-1); opacity: var(--flow-left);
+  mask-image: linear-gradient(90deg, transparent 40%, black 82%);
+}
+:root[data-backdrop=flow] .ambient-art::after {
+  transform: var(--flow-flip); opacity: var(--flow-right);
+  mask-image: linear-gradient(90deg, transparent 4%, rgb(0 0 0 / 20%) 35%, rgb(0 0 0 / 60%) 76%, black);
+}
+:root[data-backdrop=flow][data-surface=washi] .ambient-art::before { background-position: right bottom; background-size: auto 94%; }
+:root[data-backdrop=flow][data-surface=ember] .ambient-art::after {
+  mask-image: linear-gradient(90deg, transparent 8%, rgb(0 0 0 / 60%) 43%, black);
+}
+:root[data-backdrop=flow] .ambient-backdrop .ambient-scrim {
+  --shade: color-mix(in srgb, var(--flow-base) 42%, transparent);
+  background:
+    linear-gradient(108deg, var(--shade), transparent 25%, var(--shade) 56%, transparent 82%),
+    radial-gradient(ellipse at 52% 57%, transparent 48%, color-mix(in srgb, var(--flow-base) 30%, transparent));
+}
+:root[data-backdrop=flow][data-artwork=on] .app-container > .nav-rail {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--flow-base) 30%, transparent), transparent);
+  border-right-color: transparent; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+:root[data-backdrop=flow] .app-container .main-workspace {
+  --surface-panel-bg: var(--flow-panel);
+  --surface-viewport-bg: var(--flow-stage);
+  --surface-card-bg: var(--flow-card);
+}
+:root[data-backdrop=flow] .app-container .main-workspace :is(.side-panel, .settings-nav, .exif-bar) {
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+:root[data-backdrop=flow] .app-container .main-workspace:not([data-tab=t2i],[data-tab=i2i],[data-tab=inpaint]) > .viewport-area {
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--flow-stage) 72%, transparent) 22%,
+    color-mix(in srgb, var(--flow-stage) 23%, transparent));
+}
+:root[data-backdrop=flow] .app-container .main-workspace :is(
+  .chat-view, .creator-studio, .eg-view, .i2i-root, .i2i-workspace, .inpaint-workspace,
+  .xyz-view .results > .empty, .xyz-view .results .canvas
+) { background-color: transparent; }
+:root[data-backdrop=flow] .app-container .main-workspace :is(
+  .xyz-view .lab-panel, .chat-threads:not(.mobile-open), .eg-query, .ad-settings,
+  .creator-body .settings-pane, .gallery-workspace .gallery-toolbar,
+  .studio-appearance .appearance-tools, .studio-appearance .sample-list
+) { background-color: var(--flow-panel); }
+:root[data-artwork=on][data-backdrop=flow] .app-container .main-workspace :is(
+  .settings-nav, .chat-threads:not(.mobile-open), .creator-body .settings-pane, .ad-settings, .eg-query
+) {
+  background: linear-gradient(90deg, transparent, var(--flow-panel) 52%, var(--flow-panel));
+  border-right-color: transparent;
+}
+:root[data-backdrop=flow] .app-container .main-workspace :is(
+  .i2i-workspace .sidebar, .inpaint-workspace .sidebar, .studio-appearance .appearance-layout,
+  .side-panel .glass-card, .side-panel .gen-footer
+) { background-color: var(--flow-inset); }
+:root[data-backdrop=flow] .app-container .main-workspace :is(
+  .i2i-workspace, .inpaint-workspace
+) .canvas-area:not(:has(canvas, img)) { background-color: transparent; }
+:root[data-backdrop=flow] .app-container .main-workspace :is(
+  .search-view .tag-section, .editor-view .drop-card, .pnginfo-view .drop-card, .viewer .placeholder
+) { background-color: var(--flow-card); backdrop-filter: none; }
+
+/* Floating panes share the same scene, with a solid base so labels and
+   thumbnails underneath them never bleed through. */
+:root[data-backdrop=flow] :is(
+  .gallery-workspace .exif-sidebar, .gallery-workspace .large-exif, .viewer-panel .viewer-info,
+  .restore-dialog .inspector, .app-container .gate
+) {
+  background: linear-gradient(130deg, var(--flow-overlay), var(--flow-overlay) 65%, var(--bg-secondary)),
+    var(--theme-artwork-url) right center / auto 100% no-repeat var(--bg-secondary);
+}
+:root[data-backdrop=flow] :is(.large-view-body .large-img-area, .viewer-panel .viewer-img, .restore-layout .source) {
+  background: linear-gradient(var(--flow-overlay), var(--flow-overlay)),
+    var(--theme-artwork-url) right center / cover var(--bg-primary);
+}

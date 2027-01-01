@@ -64,8 +64,8 @@ describe('history ↑/↓ behind a modal (audit #186)', () => {
     expect(deps.navigateHistory).toHaveBeenCalledWith(-1)
   })
 
-  it('leaves the arrows to a focused input, textarea, select or contenteditable', () => {
-    for (const el of [{ tagName: 'INPUT' }, { tagName: 'textarea' }, { tagName: 'SELECT' }, { tagName: 'DIV', isContentEditable: true }]) {
+  it('leaves arrows to inputs, textareas, selects, open native options and contenteditable', () => {
+    for (const el of [{ tagName: 'INPUT' }, { tagName: 'textarea' }, { tagName: 'SELECT' }, { tagName: 'OPTION' }, { tagName: 'DIV', isContentEditable: true }]) {
       const { deps, handle } = setup({ activeElement: () => el })
       const e = key('ArrowDown')
       handle(e)
@@ -99,13 +99,27 @@ describe('history ↑/↓ behind a modal (audit #186)', () => {
 })
 
 describe('ESC', () => {
+  it('lets an open base-select close before the containing modal or parameters', () => {
+    const { deps, stack, handle } = setup({ activeElement: () => ({ tagName: 'OPTION' }), isParamsPanelOpen: () => true })
+    const close = vi.fn()
+    const release = stack.open({ close })
+    handle(key('Escape'))
+    expect(close).not.toHaveBeenCalled()
+    release()
+    handle(key('Escape'))
+    expect(deps.closeParamsPanel).not.toHaveBeenCalled()
+  })
+
   it('closes only the top modal and leaves the params column alone', () => {
     const closeUnder = vi.fn()
     const closeTop = vi.fn()
     const { deps, stack, handle } = setup({ isParamsPanelOpen: () => true })
     stack.open({ close: closeUnder })
     stack.open({ close: closeTop })
-    handle(key('Escape'))
+    const esc = key('Escape')
+    handle(esc)
+    // 확대 창이 즉시 내려가도 window의 갤러리 패널이 같은 Esc로 닫히면 안 된다.
+    expect(esc.defaultPrevented).toBe(true)
     expect(closeTop).toHaveBeenCalledTimes(1)
     expect(closeUnder).not.toHaveBeenCalled()
     expect(deps.closeParamsPanel).not.toHaveBeenCalled()
@@ -204,6 +218,46 @@ describe('other shortcuts', () => {
     expect(deps.saveSettings).not.toHaveBeenCalled()
     expect(deps.navigateTabs).not.toHaveBeenCalled()
     expect(tab.preventDefault).not.toHaveBeenCalled()
+  })
+
+  it('handles Caps Lock uppercase Ctrl+G / Ctrl+S and ignores IME composing or Alt/Meta combos (U-14)', () => {
+    const { deps, handle } = setup()
+    handle(key('G', { ctrlKey: true }))
+    handle(key('S', { ctrlKey: true }))
+    expect(deps.generate).toHaveBeenCalledTimes(1)
+    expect(deps.saveSettings).toHaveBeenCalledTimes(1)
+
+    // Alt/Meta 조합은 무시
+    handle(key('g', { ctrlKey: true, altKey: true }))
+    handle(key('s', { ctrlKey: true, metaKey: true }))
+    expect(deps.generate).toHaveBeenCalledTimes(1)
+    expect(deps.saveSettings).toHaveBeenCalledTimes(1)
+
+    // IME 조합 중은 무시
+    handle({ ...key('g', { ctrlKey: true }), isComposing: true })
+    handle({ ...key('F5'), keyCode: 229 })
+    expect(deps.generate).toHaveBeenCalledTimes(1)
+    expect(deps.reloadHistory).not.toHaveBeenCalled()
+  })
+
+  it('blocks Ctrl+G, F5, and Ctrl+Tab while a modal is open, still calling preventDefault on Ctrl+G and F5 (U-14 / B-2)', () => {
+    const { deps, stack, handle } = setup()
+    const release = stack.open({})
+    const ctrlG = key('g', { ctrlKey: true })
+    const f5 = key('F5')
+    const ctrlTab = key('Tab', { ctrlKey: true })
+    handle(ctrlG)
+    handle(f5)
+    handle(ctrlTab)
+    expect(ctrlG.preventDefault).toHaveBeenCalledTimes(1)
+    expect(f5.preventDefault).toHaveBeenCalledTimes(1)
+    expect(deps.generate).not.toHaveBeenCalled()
+    expect(deps.reloadHistory).not.toHaveBeenCalled()
+    expect(deps.navigateTabs).not.toHaveBeenCalled()
+
+    release()
+    handle(key('g', { ctrlKey: true }))
+    expect(deps.generate).toHaveBeenCalledTimes(1)
   })
 
   it('everything is dead while the backend gate is open', () => {

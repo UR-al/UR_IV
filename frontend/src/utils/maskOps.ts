@@ -274,3 +274,72 @@ export function encodeMaskPng(data: Uint8Array, w: number, h: number): string {
   ctx.putImageData(image, 0, 0)
   return canvas.toDataURL('image/png')
 }
+
+// ── 마스크 전역 조작 (반전 · 확장/축소) ──────────────────────────────────────
+
+/** 마스크 픽셀을 반전(0 ↔ 255)하고 활성 픽셀 수를 반환한다. */
+export function invertMaskData(data: Uint8Array): number {
+  let count = 0
+  for (let i = 0; i < data.length; i++) {
+    const next = data[i] > 0 ? 0 : 255
+    data[i] = next
+    if (next) count++
+  }
+  return count
+}
+
+/**
+ * 마스크를 `deltaPx` 만큼 확장(>0)하거나 축소(<0)한다.
+ * 분리 가능한 1D 슬라이딩 윈도우로 반경과 무관하게 O(w×h) 로 동작한다.
+ */
+export function morphMaskData(data: Uint8Array, w: number, h: number, deltaPx: number): number {
+  const r = Math.min(64, Math.abs(Math.round(deltaPx)))
+  if (r === 0 || w <= 0 || h <= 0) {
+    let c = 0
+    for (let i = 0; i < data.length; i++) if (data[i] > 0) c++
+    return c
+  }
+  const dilate = deltaPx > 0
+  const tmp = new Uint8Array(w * h)
+
+  // 1) Horizontal pass
+  for (let y = 0; y < h; y++) {
+    const row = y * w
+    let acc = 0
+    const initEnd = Math.min(w - 1, r)
+    for (let x = 0; x <= initEnd; x++) {
+      if (dilate ? data[row + x] > 0 : data[row + x] === 0) acc++
+    }
+    for (let x = 0; x < w; x++) {
+      if (x > 0) {
+        const outX = x - r - 1
+        if (outX >= 0 && (dilate ? data[row + outX] > 0 : data[row + outX] === 0)) acc--
+        const inX = x + r
+        if (inX < w && (dilate ? data[row + inX] > 0 : data[row + inX] === 0)) acc++
+      }
+      tmp[row + x] = dilate ? (acc > 0 ? 255 : 0) : (acc === 0 ? 255 : 0)
+    }
+  }
+
+  // 2) Vertical pass
+  let count = 0
+  for (let x = 0; x < w; x++) {
+    let acc = 0
+    const initEnd = Math.min(h - 1, r)
+    for (let y = 0; y <= initEnd; y++) {
+      if (dilate ? tmp[y * w + x] > 0 : tmp[y * w + x] === 0) acc++
+    }
+    for (let y = 0; y < h; y++) {
+      if (y > 0) {
+        const outY = y - r - 1
+        if (outY >= 0 && (dilate ? tmp[outY * w + x] > 0 : tmp[outY * w + x] === 0)) acc--
+        const inY = y + r
+        if (inY < h && (dilate ? tmp[inY * w + x] > 0 : tmp[inY * w + x] === 0)) acc++
+      }
+      const on = dilate ? (acc > 0 ? 255 : 0) : (acc === 0 ? 255 : 0)
+      data[y * w + x] = on
+      if (on) count++
+    }
+  }
+  return count
+}

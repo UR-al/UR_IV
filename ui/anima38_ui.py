@@ -102,11 +102,19 @@ def apply_saved_settings(host, settings: Mapping, *, only_present: bool) -> None
         return
     set_settings(host, None)
     try:
-        from core.sam_extra_notices import CODE_ANIMA38_APP_DEFAULT, anima38_app_default_notice
+        from core.sam_extra_notices import CODE_ANIMA38_APP_DEFAULT
         from ui.boot_notices import DeferredNotice, defer_boot_notice
-        defer_boot_notice(host, DeferredNotice(CODE_ANIMA38_APP_DEFAULT, anima38_app_default_notice))
+        defer_boot_notice(host, DeferredNotice(CODE_ANIMA38_APP_DEFAULT, app_default_boot_notice))
     except Exception:
         logger.debug("Anima38 첫 로드 안내 예약 실패(무시)", exc_info=True)
+
+
+def app_default_boot_notice() -> Any:
+    """시작 화면에서 선택한 백엔드가 Forge 일 때만 설정 이전을 알린다."""
+    from backends import BackendType, get_backend_type
+    from core.sam_extra_notices import anima38_app_default_notice
+
+    return anima38_app_default_notice() if get_backend_type() == BackendType.WEBUI else None
 
 
 def model_kind(title: Any) -> str:

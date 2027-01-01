@@ -6,7 +6,7 @@
  * golden 값은 `core/theme_presets.py` 가 직접 만들어 `__golden__.json` 에 넣는다
  * (`core/curves.py` ↔ `utils/curves.ts` 와 같은 방식).
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import golden from './__golden__.json'
 import { PRESETS, EDITABLE_KEYS } from './presets'
 import {
@@ -16,6 +16,8 @@ import {
   resolveTheme,
   isValidHex,
   normalizeHex,
+  bootTheme,
+  getThemeState,
 } from './applyTheme'
 
 describe('파이썬과 같은 결과', () => {
@@ -80,6 +82,19 @@ describe('상태색을 바꿔도 문구가 읽힌다', () => {
   it('이미 읽히는 색은 그대로 쓴다 — 괜히 밀지 않는다', () => {
     const colors = resolveTheme('default', { 'state-info': '#8FB8E6' })
     expect(colors['state-info-fg']).toBe('#8FB8E6')
+  })
+
+  it('라이트 테마에서 상태색을 덮어써도 bg-button-hover 위에서 4.5:1 이상 유지된다 (U-06)', () => {
+    for (const role of ['state-info', 'state-alert', 'state-ok', 'state-warn'] as const) {
+      for (const fill of ['#86EFAC', '#93C5FD', '#FCA5A5', '#FDE047', '#2563EB']) {
+        const colors = resolveTheme('light', { [role]: fill })
+        const fg = colors[`${role}-fg`]
+        expect(contrastRatio(fg, colors['bg-button-hover']), `light ${role}=${fill} → ${fg}`)
+          .toBeGreaterThanOrEqual(4.5)
+        expect(contrastRatio(fg, colors['bg-primary']), `light ${role}=${fill} → ${fg} on primary`)
+          .toBeGreaterThanOrEqual(4.5)
+      }
+    }
   })
 })
 
@@ -191,3 +206,24 @@ function hslHex(h: number, s: number, l: number): string {
     t.map((v) => Math.round((v + m) * 255).toString(16).padStart(2, '0')).join('').toUpperCase()
   )
 }
+
+describe('저장된 덮어쓰기 정리 (sanitizeOverrides)', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('localStorage 의 덮어쓰기도 허용된 키·유효한 hex 만 정규화해서 읽는다 — 입자 강조색이 쓰레기 값을 받지 않는다', () => {
+    const storage = new Map<string, string>([
+      ['theme.preset', 'cosmos'],
+      ['theme.overrides', JSON.stringify({ accent: '#3ddc84', 'state-ok': 'nope', 'bg-primary': '#000000', junk: 1 })],
+    ])
+    vi.stubGlobal('document', { documentElement: { style: { setProperty() {}, colorScheme: '' }, setAttribute() {} } })
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (k: string) => storage.get(k) ?? null,
+        setItem: (k: string, v: string) => { storage.set(k, String(v)) },
+      },
+      matchMedia: () => ({ matches: false, addEventListener() {} }),
+    })
+    bootTheme()
+    expect(getThemeState().overrides).toEqual({ accent: '#3DDC84' })
+  })
+})

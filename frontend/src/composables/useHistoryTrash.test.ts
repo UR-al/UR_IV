@@ -15,7 +15,9 @@ function harness(paths = [a, b, c], selected = b, perPage = 2, timeoutMs?: numbe
   const onSelection = vi.fn(), onChanged = vi.fn(), onTimeout = vi.fn()
   const sendDelete = vi.fn((request: HistoryDeleteRequest) => { deletes.push(request) })
   const sendRestore = vi.fn((request: HistoryRestoreRequest) => { restores.push(request) })
-  const api = useHistoryTrash({ history, current, page, perPage, sendDelete, sendRestore, onSelection, onChanged, onTimeout, timeoutMs })
+  const size = ref(perPage)
+  const api = useHistoryTrash({ history, current, page, get perPage() { return size.value },
+    sendDelete, sendRestore, onSelection, onChanged, onTimeout, timeoutMs })
   disposers.push(api.dispose)
   function deleted(overrides: Record<string, unknown> = {}, request = deletes[deletes.length - 1]) {
     api.onDeleteResult(JSON.stringify({ ...request, ok: true, removed: true, undo_token: `undo-${request.path}`,
@@ -25,10 +27,46 @@ function harness(paths = [a, b, c], selected = b, perPage = 2, timeoutMs?: numbe
     api.onRestoreResult({ ...request, path: request.undo_token.replace('undo-', ''), ok: true, restored: true,
       level: 'info', message: '복구됨', ...overrides })
   }
-  return { api, history, current, page, deletes, restores, sendDelete, sendRestore, onSelection, onChanged, onTimeout, deleted, restored }
+  return { api, history, current, page, size, deletes, restores, sendDelete, sendRestore, onSelection, onChanged, onTimeout, deleted, restored }
 }
 
 describe('useHistoryTrash', () => {
+  it('uses the current thumbnail capacity even if the strip is resized while disk operations are pending', () => {
+    const h = harness([a, b, c], b, 3)
+    h.api.deleteImage(b)
+    h.size.value = 1
+    h.deleted()
+    expect(h.current.value).toBe(c)
+    expect(h.page.value).toBe(1)
+    h.api.undo()
+    h.size.value = 2
+    h.restored()
+    expect(h.current.value).toBe(b)
+    expect(h.page.value).toBe(0)
+    expect(h.history.value).toEqual([a, b, c])
+  })
+
+  it('forgets a history copy evicted by another tab without removing a failed file', () => {
+    const h = harness()
+    h.api.deleteImage(b)
+    h.deleted()
+    h.api.onDeleteResult({ path: a, ok: false, removed: false, expired_undo_tokens: ['undo-' + b] })
+    expect(h.api.canUndo.value).toBe(false)
+    expect(h.history.value).toEqual([a, c])
+  })
+
+  it('mirrors another surface restoring a known file without moving focus or claiming undo', () => {
+    const h = harness()
+    h.api.onDeleteResult({ path: a, ok: true, removed: true, undo_token: 'gallery-a' })
+    const reply = { request_id: 'gal-undo', ok: true, restored: true, undo_token: 'gallery-a' }
+    h.api.onRestoreResult({ ...reply, path: 'other.png' })
+    expect(h.history.value).toEqual([b, c])
+    h.api.onRestoreResult({ ...reply, path: a })
+    expect(h.history.value).toEqual([a, b, c])
+    expect(h.api.canUndo.value).toBe(false)
+    expect(h.current.value).toBe(b)
+  })
+
   it('waits for successful disk deletion and rejects repeated requests while pending', () => {
     const h = harness()
     expect(h.api.deleteImage(b)).toBe(true)
@@ -44,8 +82,8 @@ describe('useHistoryTrash', () => {
     expect(h.api.pending.value).toBe(false)
     expect(h.api.canUndo.value).toBe(true)
     expect(h.history.value).toEqual([a, c])
-    expect(h.current.value).toBe(a)
-    expect(h.onSelection).toHaveBeenCalledExactlyOnceWith(a)
+    expect(h.current.value).toBe(c)
+    expect(h.onSelection).toHaveBeenCalledExactlyOnceWith(c)
     expect(h.onChanged).toHaveBeenCalledOnce()
   })
 
@@ -115,6 +153,17 @@ describe('useHistoryTrash', () => {
     expect(h.api.pending.value).toBe(true)
     h.deleted()
     expect(h.api.pending.value).toBe(false)
+  })
+
+  it('stays on the current page with the adjacent neighbor when deleting deep in history', () => {
+    const paths = Array.from({ length: 6 }, (_, i) => `C:/out/${i}.png`)
+    const h = harness(paths, paths[2], 2)
+    h.page.value = 1
+    h.api.deleteImage(paths[2])
+    h.deleted()
+    expect(h.current.value).toBe(paths[3])
+    expect(h.page.value).toBe(1)
+    expect(h.onSelection).toHaveBeenCalledExactlyOnceWith(paths[3])
   })
 
   it('restores in original order and reselects the restored image with its EXIF and page', () => {

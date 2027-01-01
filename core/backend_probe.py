@@ -19,7 +19,8 @@ connect 는 살아 있는 리스너면 즉시 끝나므로 connect 타임아웃�
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from typing import Callable, Mapping, Optional
+import time
+from typing import Any, Callable, Mapping, Optional
 from urllib.parse import urlsplit, urlunsplit
 
 #: 엔진별 health 경로 — core.backend_runtime.ENGINE_DEFINITIONS 도 이 값을 쓴다.
@@ -110,6 +111,22 @@ def probe_health(url: str, engine: str, *, timeout: float = DEFAULT_TIMEOUT,
     return probe_url(url, HEALTH_PATHS[engine], timeout=timeout, get=get)
 
 
+def probe_health_detail(url: str, engine: str, *, timeout: float = DEFAULT_TIMEOUT,
+                        get: Optional[Getter] = None) -> dict[str, Any]:
+    """``probe_health`` + 응답 소요 시간(ms). 진단 화면용 읽기 전용 헬퍼."""
+    path = HEALTH_PATHS[engine]
+    started = time.monotonic()
+    reachable = probe_url(url, path, timeout=timeout, get=get)
+    elapsed_ms = int(round((time.monotonic() - started) * 1000))
+    return {
+        "engine": engine,
+        "url": str(url or "").strip(),
+        "path": path,
+        "reachable": bool(reachable),
+        "latencyMs": max(0, elapsed_ms),
+    }
+
+
 def probe_backends(urls: Mapping[str, str], *, timeout: float = DEFAULT_TIMEOUT,
                    get: Optional[Getter] = None) -> dict[str, bool]:
     """``{engine: url}`` 를 병렬로 확인한다 — 두 백엔드가 꺼져 있어도 한 번의 대기로 끝난다."""
@@ -129,6 +146,7 @@ __all__ = [
     "LOOPBACK_CONNECT_TIMEOUT",
     "probe_backends",
     "probe_health",
+    "probe_health_detail",
     "probe_targets",
     "probe_url",
     "request_timeout",

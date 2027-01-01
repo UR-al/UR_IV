@@ -29,6 +29,12 @@ def _clean_path(path: str) -> str:
     clean_path = clean_path.replace('/', os.sep)
     return clean_path
 
+
+from ui.worker_helpers import (
+    attach_worker_cleanup as _attach_worker_cleanup,
+    scan_image_folder as _scan_image_folder,
+)
+
 from ui.generator_base import GeneratorBase
 from ui.generator_ui_setup import UISetupMixin
 from ui.generator_prompts import PromptHandlingMixin
@@ -49,6 +55,7 @@ from ui.hand_reconstruction_actions import HandReconstructionActionsMixin
 from ui.event_search_actions import EventSearchActionsMixin
 from ui.sam_extra_capabilities_actions import SamExtraCapabilitiesActionsMixin
 from ui.memo_actions import MemoActionsMixin
+from ui.backend_diagnostics_actions import BackendDiagnosticsActionsMixin
 from widgets.queue_panel import QueuePanel
 from widgets.queue_manager import QueueManager
 from utils.prompt_cleaner import get_prompt_cleaner
@@ -89,6 +96,7 @@ class GeneratorMainUI(
     RelatedTagsActionsMixin,
     SamExtraCapabilitiesActionsMixin,
     HandReconstructionActionsMixin, EventSearchActionsMixin, MemoActionsMixin,
+    BackendDiagnosticsActionsMixin,
 ):
     _IMAGE_EXTS = ('.png', '.jpg', '.jpeg', '.webp', '.bmp')
     animaForgeImportReady = pyqtSignal(object)
@@ -164,8 +172,13 @@ class GeneratorMainUI(
             self._clean_timer.timeout.connect(self._deferred_clean_all)
             self._setup_realtime_cleaning()
 
-            # 8. 초기값 강제 업데이트
-            QTimer.singleShot(500, self.update_total_prompt_display)
+            # 8. Vue가 보관한 최종 원문을 복원한 뒤에 재조립하지 않도록 초기화 때 한 번만 갱신한다.
+            self.update_total_prompt_display()
+            settings = getattr(self, 'loaded_settings', None)
+            saved_prompt = settings.get('prompt_editor_override') if isinstance(settings, dict) else None
+            if isinstance(saved_prompt, str):
+                self._prompt_editor_override = saved_prompt
+                self.total_prompt_display.setPlainText(saved_prompt)
 
             # 9. 조건식 + 기본값 + ui_prefs 적용 — 동기로. Vue 는 바인딩 직후 getInitialConfig 로
             #    같은 파일을 당겨 가므로(bridge.js _requestInitialConfig) 1회 emit 에 기대지 않는다.
@@ -226,7 +239,7 @@ class GeneratorMainUI(
         # (base64 이미지) 같은 큰 페이로드에서 로그 100자 때문에 GUI 스레드가 멈췄다.
         # 로그 줄은 ASCII 이고, 출력 실패(cp949 리다이렉트·닫힌 stdout)도 액션을 막지 않는다.
         from core.action_log import log_action
-        log_action(action, payload)
+        log_action(action, {} if action == 'chat_save_api_key' else payload)
 
         # Creator Studio는 별도 deep module에서 처리한다. 이 seam을 먼저
         # 통과시켜 아래의 거대한 레거시 문자열 라우터를 더 키우지 않는다.
@@ -252,6 +265,11 @@ class GeneratorMainUI(
             return
         if MemoActionsMixin._handle_memo_action(self, action, payload):
             return
+        if BackendDiagnosticsActionsMixin._handle_backend_diagnostics_action(self, action, payload):
+            return
+        from ui.gallery_batch_actions import handle_gallery_batch_action
+        if handle_gallery_batch_action(self, action, payload):
+            return
         if self._handle_creator_action(action, payload):
             return
         # 설정 백업을 가져온 직후(재시작 전)에는 저장 액션이 가져온 파일을 덮어쓰지 않는다.
@@ -262,7 +280,16 @@ class GeneratorMainUI(
 
         try:
             # 1. 워크스페이스 제어
+            if action == 'set_workspace_state':
+                self._set_workspace_state(payload)
+                return
             if action == 'native_tab_switch':
+                if getattr(self, 'web_mode', False):
+                    from core.web_action_policy import web_blocked_message
+                    msg = web_blocked_message('native_tab_switch')
+                    if hasattr(self, 'vue_bridge'):
+                        self.vue_bridge.showNotification.emit('warning', msg)
+                    return
                 tab_id = payload.get('tab', 't2i')
                 tab_map = {'web': 1, 'backend': 2}
                 idx = tab_map.get(tab_id, 0)
@@ -287,6 +314,8 @@ class GeneratorMainUI(
             # 2. 이미지 생성 엔진
             elif action == 'generate':
                 # Vue 데이터가 Store를 통해 Proxy에 이미 동기화되어 있어야 함
+                if 'workspace' in payload:
+                    self._set_workspace_state(payload['workspace'])
                 self.on_generate_clicked()
 
             elif action == 'set_high_res_factor':
@@ -321,7 +350,7 @@ class GeneratorMainUI(
                     if hasattr(self, '_restore_generate_button'):
                         self._restore_generate_button()
 
-            # 3. 탭 간 데이터 전송 (이미지 & 프롬프트)
+            # 3. 탭 간 데이터 전송 (이미지 & 프롬프트 + 선택적 에디터 드로잉/마스크 합성)
             elif action in ('send_to_i2i', 'send_to_inpaint', 'send_to_editor'):
                 path = payload.get('path', '')
                 if not path: return
@@ -334,6 +363,30 @@ class GeneratorMainUI(
                     print(f"[Send] File not found: {clean_path} (original: {path})")
                     return
 
+                # 에디터에서 병합 안 된 드로잉 레이어를 함께 보냈으면 임시 파일로 합성해 전달
+                overlay_b64 = payload.get('overlay_base64')
+                if isinstance(overlay_b64, str) and overlay_b64:
+                    try:
+                        import uuid as _uuid
+                        from core.editor_save import (
+                            atomic_write_bytes, composite_overlay, decode_overlay_base64,
+                            encode_image, load_image_array, read_source_metadata,
+                        )
+                        ov = decode_overlay_base64(overlay_b64)
+                        if ov is not None:
+                            op_val = max(0.0, min(1.0, float(payload.get('overlay_opacity', 100)) / 100.0))
+                            merged = composite_overlay(load_image_array(clean_path), ov, op_val)
+                            meta = read_source_metadata(clean_path)
+                            handoff_dir = getattr(self.vue_bridge, '_editor_temp_dir',
+                                                  os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                                               'image_cache', 'editor_temp'))
+                            os.makedirs(handoff_dir, exist_ok=True)
+                            handoff_path = os.path.join(handoff_dir, f'handoff_{_uuid.uuid4().hex}.png')
+                            atomic_write_bytes(handoff_path, encode_image(merged, 'PNG', meta))
+                            clean_path = handoff_path
+                    except Exception as he:
+                        print(f"[Send] overlay composite skipped: {he}")
+
                 fwd_path = clean_path.replace('\\', '/')
                 print(f"[Send] {action}: {fwd_path}")
                 if action == 'send_to_i2i':
@@ -342,6 +395,9 @@ class GeneratorMainUI(
                 elif action == 'send_to_inpaint':
                     self.vue_bridge.tabChanged.emit('inpaint')
                     QTimer.singleShot(100, lambda p=fwd_path: self.vue_bridge.inpaintImageLoaded.emit(p))
+                    mask_b64 = payload.get('mask_base64')
+                    if isinstance(mask_b64, str) and mask_b64.startswith('data:image/'):
+                        QTimer.singleShot(180, lambda m=mask_b64: self.vue_bridge.inpaintMaskLoaded.emit(m))
                 elif action == 'send_to_editor':
                     # 탭 전환 먼저 → 100ms 후 이미지 로드 (keep-alive 렌더링 대기)
                     self.vue_bridge.tabChanged.emit('editor')
@@ -349,7 +405,8 @@ class GeneratorMainUI(
                 self.show_status("Asset Transfer Successful.")
                 tab_names = {'send_to_i2i': 'I2I', 'send_to_inpaint': 'Inpaint', 'send_to_editor': 'Editor'}
                 if hasattr(self, 'vue_bridge'):
-                    self.vue_bridge.showNotification.emit('success', f'{tab_names.get(action, "")}로 전송됨')
+                    extra = ' (마스크 포함)' if (action == 'send_to_inpaint' and payload.get('mask_base64')) else ''
+                    self.vue_bridge.showNotification.emit('success', f'{tab_names.get(action, "")}로 전송됨{extra}')
 
             # 4. 에디터 정밀 조작 (먹통 해결)
             elif action == 'editor_open_file':
@@ -496,13 +553,9 @@ class GeneratorMainUI(
             elif action == 'open_ad_folder':
                 folder = QFileDialog.getExistingDirectory(self, "ADetailer 폴더 선택")
                 if folder:
-                    import glob
-                    imgs = []
-                    for ext in ('*.png', '*.jpg', '*.jpeg', '*.webp'):
-                        imgs.extend(glob.glob(os.path.join(folder, ext)))
+                    imgs = _scan_image_folder(folder, frozenset({'.png', '.jpg', '.jpeg', '.webp'}))
                     if imgs:
-                        self.vue_bridge.batchFilesSelected.emit(
-                            json.dumps([p.replace('\\', '/') for p in sorted(imgs)]))
+                        self.vue_bridge.batchFilesSelected.emit(json.dumps(imgs))
                         self.vue_bridge.showNotification.emit('info', f'{len(imgs)}개 이미지 발견')
             elif action == 'random_prompt': self.apply_random_prompt()
 
@@ -512,11 +565,12 @@ class GeneratorMainUI(
                 from core.search_deck import prompt_bundle_from_row
                 bundle = prompt_bundle_from_row(payload)
 
+                _prev_prog = getattr(self, 'is_programmatic_change', False)
                 self.is_programmatic_change = True
                 try:
                     self.apply_prompt_from_data(bundle)
                 finally:
-                    self.is_programmatic_change = False
+                    self.is_programmatic_change = _prev_prog
 
                 # 조건부 프롬프트 적용
                 cond_pos = payload.get('cond_positive', [])
@@ -534,23 +588,25 @@ class GeneratorMainUI(
                 # 먼저 프롬프트 적용하여 UI 채우기 (덱과 같은 번들 — 자동 해상도 포함)
                 from core.search_deck import prompt_bundle_from_row
                 bundle = prompt_bundle_from_row(payload)
+                _prev_prog = getattr(self, 'is_programmatic_change', False)
                 self.is_programmatic_change = True
                 try:
                     self.apply_prompt_from_data(bundle)
                 finally:
-                    self.is_programmatic_change = False
+                    self.is_programmatic_change = _prev_prog
                 self.update_total_prompt_display()
 
                 # 현재 UI 상태에서 payload 구성
+                from ui.generator_generation import _widget_float, _widget_int
                 queue_payload = {
                     'prompt': self.total_prompt_display.toPlainText(),
                     'negative_prompt': self.neg_prompt_text.toPlainText(),
                     'sampler_name': self.sampler_combo.currentText(),
-                    'steps': int(self.steps_input.text() or 20),
-                    'cfg_scale': float(self.cfg_input.text() or 7),
-                    'seed': int(self.seed_input.text() or -1),
-                    'width': int(self.width_input.text() or 1024),
-                    'height': int(self.height_input.text() or 1024),
+                    'steps': _widget_int(self.steps_input, 20),
+                    'cfg_scale': _widget_float(self.cfg_input, 7.0),
+                    'seed': _widget_int(self.seed_input, -1),
+                    'width': _widget_int(self.width_input, 1024),
+                    'height': _widget_int(self.height_input, 1024),
                 }
                 if hasattr(self, 'queue_panel'):
                     self.queue_panel.add_single_item(queue_payload)
@@ -1059,12 +1115,7 @@ class GeneratorMainUI(
             elif action == 'caption_pick_folder':
                 folder = QFileDialog.getExistingDirectory(self, "캡션할 폴더 선택")
                 if folder:
-                    import glob
-                    imgs = []
-                    for ext in ('*.png', '*.jpg', '*.jpeg', '*.webp', '*.bmp'):
-                        imgs.extend(glob.glob(os.path.join(folder, ext)))
-                        imgs.extend(glob.glob(os.path.join(folder, ext.upper())))
-                    imgs = sorted(set(p.replace('\\', '/') for p in imgs))
+                    imgs = _scan_image_folder(folder, frozenset({'.png', '.jpg', '.jpeg', '.webp', '.bmp'}))
                     if imgs:
                         self.vue_bridge.captionFilesSelected.emit(json.dumps(imgs))
                         self.vue_bridge.showNotification.emit('info', f'{len(imgs)}개 이미지 발견')
@@ -1101,7 +1152,23 @@ class GeneratorMainUI(
                 elif path:
                     clean = _clean_path(path)
                     from PyQt6.QtGui import QPixmap
-                    pix = QPixmap(clean)
+                    pix = QPixmap()
+                    overlay_b64 = payload.get('overlay_base64')
+                    if isinstance(overlay_b64, str) and overlay_b64:
+                        try:
+                            from core.editor_save import (
+                                composite_overlay, decode_overlay_base64, encode_image, load_image_array,
+                            )
+                            ov = decode_overlay_base64(overlay_b64)
+                            if ov is not None:
+                                op_val = max(0.0, min(1.0, float(payload.get('overlay_opacity', 100)) / 100.0))
+                                merged = composite_overlay(load_image_array(clean), ov, op_val)
+                                png_bytes = encode_image(merged, 'PNG', strip_metadata=True)
+                                pix.loadFromData(png_bytes, 'PNG')
+                        except Exception:
+                            pix = QPixmap()
+                    if pix.isNull():
+                        pix = QPixmap(clean)
                     # 버튼만 누르고 끝나는 동작이라 결과를 토스트로 알린다 — 예전엔 성공도 실패도 무음.
                     from ui.status_line import notify_user
                     if not pix.isNull():
@@ -1284,8 +1351,8 @@ class GeneratorMainUI(
                     from core.forge_override_settings import update_forge_option_overrides_from_prefs
                     update_forge_option_overrides_from_prefs(prefs)
                     # 테마는 PyQt 쪽 색표에도 반영 — 다음에 뜨는 다이얼로그/스플래시가
-                    # Vue 와 같은 색이어야 한다. (theme 키가 안 왔으면 no-op)
-                    if 'theme' in payload or 'themeOverrides' in payload:
+                    # Vue 와 같은 색이어야 한다. 배경 슬라이더는 배경 설정만 전송한다.
+                    if any(key in payload for key in ('theme', 'themeOverrides', 'themeBackdrops', 'themeArtworkEnabled')):
                         self._apply_theme_prefs(prefs)
                     # 재전송 하지 않음 — uiPrefsLoaded는 앱 시작 시에만 emit
                     # 재전송하면 watch → save → emit → watch 무한 루프 발생
@@ -1316,6 +1383,53 @@ class GeneratorMainUI(
                 # 띄운다. 쌓인 것이 없으면 아무 일도 하지 않는다(ui/boot_notices, critic A5).
                 from ui.boot_notices import flush_boot_notices
                 flush_boot_notices(self)
+
+            elif action == 'set_routed_lora':
+                from core.routed_lora import normalize_routed
+                raw_routed = payload.get('routed') if isinstance(payload.get('routed'), dict) else payload
+                self._vue_routed_lora = normalize_routed(raw_routed)
+
+            elif action == 'set_lora_mix':
+                from core.lora_mix import normalize_lora_mix
+                raw_mix = payload.get('loraMix') if isinstance(payload.get('loraMix'), dict) else payload
+                self._vue_lora_mix = normalize_lora_mix(raw_mix)
+
+            elif action == 'get_routed_lora_meta':
+                req_id = str(payload.get('requestId') or '')
+                lora_name = str(payload.get('name') or '').strip()
+                def _lookup_routed_meta(_req_id=req_id, _name=lora_name):
+                    try:
+                        from backends import get_backend, get_backend_type
+                        from core.routed_lora import get_routed_lora_meta
+                        from ui.lora_catalog_cache import active_engine_for
+                        res = get_routed_lora_meta(
+                            _name,
+                            backend=get_backend(),
+                            active_engine=active_engine_for(get_backend_type()),
+                        )
+                        out = {"requestId": _req_id, "kind": "meta", **res}
+                    except Exception as exc:
+                        out = {"requestId": _req_id, "kind": "meta", "ok": False, "name": _name, "error": str(exc)}
+                    if hasattr(self, 'vue_bridge'):
+                        self.vue_bridge.routedLoraMetaReady.emit(json.dumps(out, ensure_ascii=False))
+                import threading as _th
+                _th.Thread(target=_lookup_routed_meta, daemon=True).start()
+
+            elif action == 'list_routed_loras':
+                req_id = str(payload.get('requestId') or '')
+                def _list_routed(_req_id=req_id):
+                    try:
+                        from backends import get_backend_type
+                        from core.routed_lora import list_routed_loras
+                        from ui.lora_catalog_cache import active_engine_for
+                        items = list_routed_loras(active_engine=active_engine_for(get_backend_type()))
+                        out = {"requestId": _req_id, "kind": "list", "ok": True, "items": items}
+                    except Exception as exc:
+                        out = {"requestId": _req_id, "kind": "list", "ok": False, "items": [], "error": str(exc)}
+                    if hasattr(self, 'vue_bridge'):
+                        self.vue_bridge.routedLoraMetaReady.emit(json.dumps(out, ensure_ascii=False))
+                import threading as _th
+                _th.Thread(target=_list_routed, daemon=True).start()
 
             # ═══════ 조건부 프롬프트 저장 ═══════
             elif action == 'save_cond_rules':
@@ -1419,13 +1533,34 @@ class GeneratorMainUI(
                         self.queue_panel.move_item_down(iid)
 
             elif action == 'update_queue_item':
-                # payload: { item_id: str, prompt?: str, negative_prompt?: str } — 큐 항목 편집
+                # payload: { item_id: str, prompt?, negative_prompt?, negative?, seed?, steps?, cfg?, cfg_scale? }
                 if hasattr(self, 'queue_panel'):
+                    from ui.queue_coordination import (
+                        EDIT_LOCKED_ITEM_NOTICE, announce, update_pending_queue_item,
+                    )
                     iid = payload.get('item_id', '')
-                    fields = {key: payload.get(key, '') for key in ('prompt', 'negative_prompt')
-                              if key in payload}
-                    if self.queue_panel.update_item(iid, fields):
+                    fields = {
+                        key: payload[key]
+                        for key in ('prompt', 'negative_prompt', 'negative', 'seed', 'steps', 'cfg', 'cfg_scale')
+                        if key in payload
+                    }
+                    if update_pending_queue_item(self.queue_panel, iid, fields):
                         self.show_status("큐 항목 수정됨")
+                    else:
+                        announce(self, EDIT_LOCKED_ITEM_NOTICE)
+
+            elif action == 'retry_queue_item':
+                if hasattr(self, 'queue_panel'):
+                    from ui.queue_coordination import retry_queue_item
+                    if retry_queue_item(self.queue_panel, payload.get('item_id', '')):
+                        self.show_status("실패 항목 재시도 예약됨")
+
+            elif action == 'retry_failed_queue':
+                if hasattr(self, 'queue_panel'):
+                    from ui.queue_coordination import retry_failed_queue_items
+                    retried = retry_failed_queue_items(self.queue_panel)
+                    if retried > 0:
+                        self.show_status(f"실패 항목 {retried}건 재시도 예약됨")
 
             elif action == 'clear_queue':
                 # 전체 삭제 — 확인 다이얼로그 우회 (Vue 측에서 이미 확인 받음). 생성 중인 항목은 남는다 —
@@ -1787,6 +1922,20 @@ class GeneratorMainUI(
         except Exception:
             pass
         try:
+            routed = prefs.get('routedLora')
+            if isinstance(routed, dict):
+                from core.routed_lora import normalize_routed
+                self._vue_routed_lora = normalize_routed(routed)
+        except Exception:
+            pass
+        try:
+            lora_mix = prefs.get('loraMix')
+            if isinstance(lora_mix, dict):
+                from core.lora_mix import normalize_lora_mix
+                self._vue_lora_mix = normalize_lora_mix(lora_mix)
+        except Exception:
+            pass
+        try:
             # Forge 출력 폴더 저장(save_images) 설정 — 생성 워커는 이 메모리 값만 읽는다
             # (워커 스레드가 ui_prefs.json 을 열면 GUI 의 os.replace 저장이 Windows 에서 실패).
             from core.forge_output_policy import update_forge_save_outputs_from_prefs
@@ -2051,12 +2200,28 @@ class GeneratorMainUI(
         if self.is_programmatic_change: return
         self.is_programmatic_change = True
         try:
+            # A pending cleanup (or typing in the negative box) must not rewrite
+            # the sources of a manual final edit behind the editor's back.
+            if getattr(self, '_prompt_editor_override', None) is not None:
+                negative = self.neg_prompt_text.toPlainText()
+                cleaned = self.prompt_cleaner.clean(negative)
+                if negative != cleaned:
+                    self.neg_prompt_text.setPlainText(cleaned)
+                return
+            assembled = self.total_prompt_display.toPlainText() == self._composed_prompt()
+            changed = False
             for w in [self.char_count_input, self.character_input, self.copyright_input]:
                 cleaned = self.prompt_cleaner.clean(w.text())
-                if w.text() != cleaned: w.setText(cleaned)
+                if w.text() != cleaned:
+                    w.setText(cleaned)
+                    changed = True
             for w in [self.artist_input, self.prefix_prompt_text, self.main_prompt_text, self.suffix_prompt_text, self.neg_prompt_text]:
                 cleaned = self.prompt_cleaner.clean(w.toPlainText())
-                if w.toPlainText() != cleaned: w.setPlainText(cleaned)
+                if w.toPlainText() != cleaned:
+                    w.setPlainText(cleaned)
+                    changed = changed or w is not self.neg_prompt_text
+            if changed and assembled:
+                self.update_total_prompt_display()
         finally: self.is_programmatic_change = False
 
     def _setup_queue(self):
@@ -2435,15 +2600,23 @@ class GeneratorMainUI(
             self._vram_poll_inflight = False
 
     def closeEvent(self, event):
-        from PyQt6.QtWidgets import QMessageBox as _QMB
-        msg = _QMB(self)
-        msg.setWindowTitle("AI Studio Pro")
-        msg.setText("앱을 종료하시겠습니까?")
-        msg.setInformativeText("설정이 자동 저장됩니다.")
-        msg.setStandardButtons(_QMB.StandardButton.Yes | _QMB.StandardButton.No)
-        msg.setDefaultButton(_QMB.StandardButton.No)
-        # Inherit the main window's live theme instead of overriding it with dark colors.
-        if msg.exec() == _QMB.StandardButton.Yes:
+        """창 닫기 → 테마 색으로 그린 종료 확인(ui/native_dialogs.ExitConfirmDialog).
+
+        예전 QMessageBox 는 영어 Yes/No 회색 버튼에 시스템 제목 줄이라 테마가 안 먹은 창처럼 보였다.
+        확인 창은 열 때마다 지금 테마 관리자(설정에서 바꾼 테마·강조색이 save_ui_prefs →
+        _apply_theme_prefs 로 이미 반영돼 있다)를 읽는다. Vue 가 멈춰 있어도 떠야 하므로 순수 Qt 다.
+        확인 창이 떠 있는 동안 다시 닫기 요청이 오면(트레이 · 콘솔 중단 등) 창을 하나 더 띄우지 않는다.
+        """
+        if getattr(self, '_exit_confirm_open', False):
+            event.ignore()
+            return
+        from ui.native_dialogs import confirm_app_exit
+        self._exit_confirm_open = True
+        try:
+            confirmed = confirm_app_exit(self)
+        finally:
+            self._exit_confirm_open = False
+        if confirmed:
             self._quit_app()
         else:
             event.ignore()
@@ -2526,75 +2699,98 @@ class GeneratorMainUI(
 
     def _run_adetailer_single(self, payload):
         """단일 이미지에 ADetailer 적용"""
+        from ui.batch_jobs import auxiliary_reply, reject_auxiliary, worker_running
         from workers.adetailer_worker import ADetailerSingleWorker
+        if worker_running(self, '_ad_worker'):
+            reject_auxiliary(self, 'adetailerResult', payload, 'warning', '이미 ADetailer 작업이 실행 중입니다')
+            return
         path = payload.get('path', '')
         if not path:
-            self.vue_bridge.showNotification.emit('error', '이미지 경로가 없습니다')
+            reject_auxiliary(self, 'adetailerResult', payload, 'error', '이미지 경로가 없습니다')
             return
         from ui.aux_pass_snapshot import attach_sampling_snapshot
-        from ui.sam_extra_notices_ui import relay_worker_result
         # 메인 생성 샘플링 블록(가이던스 등)을 클릭한 순간의 T2I 패널에서 싣는다(P7) — 원본 dict 는 그대로
         settings = attach_sampling_snapshot(self, payload.get('settings', {}))
-        self._ad_worker = ADetailerSingleWorker(path, settings, self)
-        self._ad_worker.finished.connect(lambda r: relay_worker_result(self, 'adetailerResult', r))
-        self._ad_worker.start()
+        worker = ADetailerSingleWorker(path, settings, self)
+        self._ad_worker = worker
+        worker.finished.connect(auxiliary_reply(self, 'adetailerResult', payload))
+        _attach_worker_cleanup(self, '_ad_worker', worker)
+        worker.start()
         self.vue_bridge.showNotification.emit('info', 'ADetailer 처리 중...')
 
     def _run_adetailer_batch(self, payload):
         """배치 이미지에 ADetailer 적용"""
+        from ui.batch_jobs import auxiliary_reply, reject_auxiliary, worker_running
         from workers.adetailer_worker import ADetailerBatchWorker
+        if worker_running(self, '_ad_batch_worker'):
+            reject_auxiliary(self, 'adetailerResult', payload, 'warning', '이미 ADetailer 배치가 실행 중입니다')
+            return
         paths = payload.get('paths', [])
         if not paths:
-            self.vue_bridge.showNotification.emit('error', '이미지가 없습니다')
+            reject_auxiliary(self, 'adetailerResult', payload, 'error', '이미지가 없습니다')
             return
         from ui.aux_pass_snapshot import attach_sampling_snapshot
-        from ui.sam_extra_notices_ui import relay_worker_result
         settings = attach_sampling_snapshot(self, payload.get('settings', {}))   # 배치 전체가 같은 블록(P7)
-        self._ad_batch_worker = ADetailerBatchWorker(paths, settings, self)
-        self._ad_batch_worker.progress.connect(
+        worker = ADetailerBatchWorker(paths, settings, self)
+        self._ad_batch_worker = worker
+        worker.progress.connect(
             lambda cur, tot: self.vue_bridge.adetailerProgress.emit(cur, tot))
-        self._ad_batch_worker.single_done.connect(
-            lambda r: relay_worker_result(self, 'adetailerResult', r))
-        self._ad_batch_worker.all_done.connect(
-            lambda: self.vue_bridge.showNotification.emit('success', f'ADetailer 배치 완료 ({len(paths)}장)'))
-        self._ad_batch_worker.start()
+        worker.single_done.connect(
+            auxiliary_reply(self, 'adetailerResult', payload))
+        # 실제 성공·실패·건너뜀 수로 알린다(백엔드 없음·출력 폴더 오류·0장 성공 시 '완료' 오탐 방지)
+        worker.all_done.connect(
+            lambda w=worker: self.vue_bridge.showNotification.emit(*w.completion_notice()))
+        _attach_worker_cleanup(self, '_ad_batch_worker', worker)
+        worker.start()
         self.vue_bridge.showNotification.emit('info', f'ADetailer 배치 시작 ({len(paths)}장)')
 
     def _run_sam3_single(self, payload):
         """단일 이미지에 SAM3 적용"""
+        from ui.batch_jobs import auxiliary_reply, reject_auxiliary, worker_running
         from workers.sam3_worker import Sam3SingleWorker
+        if worker_running(self, '_sam3_worker'):
+            reject_auxiliary(self, 'sam3Result', payload, 'warning', '이미 SAM3 작업이 실행 중입니다')
+            return
         path = payload.get('path', '')
         if not path:
-            self.vue_bridge.showNotification.emit('error', '이미지 경로가 없습니다')
+            reject_auxiliary(self, 'sam3Result', payload, 'error', '이미지 경로가 없습니다')
             return
         from ui.aux_pass_snapshot import attach_sampling_snapshot
-        from ui.sam_extra_notices_ui import check_standalone_sam3, relay_worker_result
+        from ui.sam_extra_notices_ui import check_standalone_sam3
         settings = attach_sampling_snapshot(self, payload.get('settings', {}))   # 메인 생성 샘플링 블록(P7)
         check_standalone_sam3(self, settings)   # sam3.pt 자동 다운로드(3.4 GB) 경고
-        self._sam3_worker = Sam3SingleWorker(path, settings, self)
-        self._sam3_worker.finished.connect(lambda r: relay_worker_result(self, 'sam3Result', r))
-        self._sam3_worker.start()
+        worker = Sam3SingleWorker(path, settings, self)
+        self._sam3_worker = worker
+        worker.finished.connect(auxiliary_reply(self, 'sam3Result', payload))
+        _attach_worker_cleanup(self, '_sam3_worker', worker)
+        worker.start()
         self.vue_bridge.showNotification.emit('info', 'SAM3 처리 중...')
 
     def _run_sam3_batch(self, payload):
         """배치 이미지에 SAM3 적용"""
+        from ui.batch_jobs import auxiliary_reply, reject_auxiliary, worker_running
         from workers.sam3_worker import Sam3BatchWorker
+        if worker_running(self, '_sam3_batch_worker'):
+            reject_auxiliary(self, 'sam3Result', payload, 'warning', '이미 SAM3 배치가 실행 중입니다')
+            return
         paths = payload.get('paths', [])
         if not paths:
-            self.vue_bridge.showNotification.emit('error', '이미지가 없습니다')
+            reject_auxiliary(self, 'sam3Result', payload, 'error', '이미지가 없습니다')
             return
         from ui.aux_pass_snapshot import attach_sampling_snapshot
-        from ui.sam_extra_notices_ui import check_standalone_sam3, relay_worker_result
+        from ui.sam_extra_notices_ui import check_standalone_sam3
         settings = attach_sampling_snapshot(self, payload.get('settings', {}))   # 배치 전체가 같은 블록(P7)
         check_standalone_sam3(self, settings)   # sam3.pt 자동 다운로드(3.4 GB) 경고
-        self._sam3_batch_worker = Sam3BatchWorker(paths, settings, self)
-        self._sam3_batch_worker.progress.connect(
+        worker = Sam3BatchWorker(paths, settings, self)
+        self._sam3_batch_worker = worker
+        worker.progress.connect(
             lambda cur, tot: self.vue_bridge.sam3Progress.emit(cur, tot))
-        self._sam3_batch_worker.single_done.connect(
-            lambda r: relay_worker_result(self, 'sam3Result', r))
-        worker = self._sam3_batch_worker   # 실제 성공·실패·건너뜀 수로 알린다(0장 저장이어도 '완료'가 뜨던 문제)
-        worker.all_done.connect(lambda: self.vue_bridge.showNotification.emit(*worker.completion_notice()))
-        self._sam3_batch_worker.start()
+        worker.single_done.connect(
+            auxiliary_reply(self, 'sam3Result', payload))
+        # 실제 성공·실패·건너뜀 수로 알린다(0장 저장이어도 '완료'가 뜨던 문제)
+        worker.all_done.connect(lambda w=worker: self.vue_bridge.showNotification.emit(*w.completion_notice()))
+        _attach_worker_cleanup(self, '_sam3_batch_worker', worker)
+        worker.start()
         self.vue_bridge.showNotification.emit('info', f'SAM3 배치 시작 ({len(paths)}장)')
 
     def _run_refine(self, payload):
@@ -2604,7 +2800,11 @@ class GeneratorMainUI(
         (확장 Refine 패널의 'Inherit main t2i prompt' 기본 ON과 동일). 물려받을 때는 LoRA 스택도 붙이고(D2),
         메인 생성 샘플링 블록을 싣는다(P7) — ui/aux_pass_snapshot.
         """
+        from ui.batch_jobs import worker_running
         from workers.refine_worker import RefineWorker
+        if worker_running(self, '_refine_worker'):
+            self.vue_bridge.showNotification.emit('warning', '이미 Refine 작업이 실행 중입니다')
+            return
         path = payload.get('path', '')
         if not path:
             self.vue_bridge.showNotification.emit('error', 'Refine: 이미지 경로가 없습니다')
@@ -2615,9 +2815,11 @@ class GeneratorMainUI(
 
         from ui.sam_extra_notices_ui import check_standalone_sam3, relay_worker_result
         check_standalone_sam3(self, settings)   # sam3.pt 자동 다운로드(3.4 GB) 경고
-        self._refine_worker = RefineWorker(path, settings, self)
-        self._refine_worker.finished.connect(lambda r: relay_worker_result(self, 'refineResult', r))
-        self._refine_worker.start()
+        worker = RefineWorker(path, settings, self)
+        self._refine_worker = worker
+        worker.finished.connect(lambda r: relay_worker_result(self, 'refineResult', r))
+        _attach_worker_cleanup(self, '_refine_worker', worker)
+        worker.start()
         self.vue_bridge.showNotification.emit('info', 'Refine 처리 중...')
 
     # ── DEFAULTS 탭 (Vue) → 위젯 적용 ──────────────────────
@@ -2848,14 +3050,82 @@ class GeneratorMainUI(
                 # 다음 부팅이 복구를 제안하지 않는다. 저장이 실패했으면 백업이 유일한 사본이라 둔다.
                 mark_session_backup_clean()
             try:
-                # UI 상태 (창 크기/위치/스플리터 등) 저장
-                if hasattr(self, "ui_state"):
+                # UI 상태 (창 크기/위치/스플리터 등) 저장 — 웹 모드는 창을 띄우지 않으므로 건너뛴다
+                if hasattr(self, "ui_state") and not getattr(self, "web_mode", False):
                     self.ui_state.save_all()
             except Exception as e:
                 print(f"[Warning] UI 상태 저장 실패: {e}")
         return True
 
+    def _shutdown_hooks_and_workers(self) -> None:
+        """데스크톱·웹 공용 종료 정리 — 믹스인 훅 실행 및 실행 중 QThread 정지·대기."""
+        for hook_name in (
+            '_shutdown_model_downloads', '_chat_stop',
+            '_shutdown_comfy_compatibility', '_shutdown_comfy_workflow_controls',
+            '_shutdown_relight', '_shutdown_tile_repair', '_shutdown_hand_reconstruction',
+            '_shutdown_memo_sync', '_shutdown_related_tags', '_shutdown_backend_diagnostics',
+        ):
+            stop = getattr(self, hook_name, None)
+            if not callable(stop):
+                continue
+            try:
+                stop()
+            except Exception as exc:
+                print(f"[Shutdown] 생성/다운로드 정리 실패(계속 종료): {exc}")
+        try:
+            # 진행 중 생성 워커에 취소(+백엔드 interrupt) — GPU 작업 중단
+            worker = getattr(self, 'gen_worker', None)
+            if worker is not None and hasattr(worker, 'cancel') and worker.isRunning():
+                worker.cancel()
+        except Exception:
+            pass
+        # QThread 워커들 정지·짧게 대기 — info_worker 같은 읽기 전용 HTTP 폴러는 취소 훅이 없고
+        # 곧장 os._exit(0)로 프로세스를 정리하므로 500ms씩 붙잡아 종료 체감을 늦추지 않는다.
+        for _name in ('gen_worker', '_search_worker', 'info_worker',
+                      '_vue_i2i_worker', '_vue_inpaint_worker',
+                      '_ad_worker', '_ad_batch_worker', '_sam3_worker', '_sam3_batch_worker', '_refine_worker'):
+            try:
+                w = getattr(self, _name, None)
+                if w is None or not hasattr(w, 'isRunning') or not w.isRunning():
+                    continue
+                stopped = False
+                for _stopper in ('cancel', 'stop'):
+                    fn = getattr(w, _stopper, None)
+                    if callable(fn):
+                        stopped = True
+                        try: fn()
+                        except Exception: pass
+                try: w.quit()
+                except Exception: pass
+                if _name == 'info_worker' and not stopped:
+                    continue
+                try: w.wait(500)
+                except Exception: pass
+            except Exception:
+                pass
+        # 검색 stale 워커들(브리지가 보관)도 동일 처리
+        try:
+            bridge = getattr(self, 'vue_bridge', None)
+            for w in list(getattr(bridge, '_stale_search_workers', []) or []):
+                try:
+                    if w.isRunning():
+                        w.stop(); w.wait(300)
+                except Exception:
+                    pass
+        except Exception:
+            pass
+
     def _quit_app(self):
+        # 사용자가 '종료'를 누른 즉시 창을 숨겨 체감 종료 지연을 없앤 뒤 백그라운드 정리를 마친다.
+        try:
+            hide_fn = getattr(self, 'hide', None)
+            if callable(hide_fn) and not getattr(self, 'web_mode', False):
+                hide_fn()
+                app = QApplication.instance()
+                if app is not None:
+                    app.processEvents()
+        except Exception:
+            pass
         # 덱 진행도는 뽑을 때마다 쓰지 않고 모아 둔다 — 종료 전에 남은 것을 저장한다.
         try:
             flush_deck = getattr(self, '_flush_deck_state', None)
@@ -2869,52 +3139,7 @@ class GeneratorMainUI(
         except Exception as exc:
             print(f"[Shutdown] 대기열 저장 실패(계속 종료): {exc}")
         self._save_shutdown_state()
-        for stop in (self._shutdown_model_downloads, self._chat_stop,
-                     self._shutdown_comfy_compatibility, self._shutdown_comfy_workflow_controls,
-                     self._shutdown_relight, self._shutdown_tile_repair, self._shutdown_hand_reconstruction,
-                     self._shutdown_memo_sync, self._shutdown_related_tags):
-            try:
-                stop()
-            except Exception as exc:
-                print(f"[Shutdown] 생성/다운로드 정리 실패(계속 종료): {exc}")
-        try:
-            # 진행 중 생성 워커에 취소(+백엔드 interrupt) — GPU 작업 중단
-            worker = getattr(self, 'gen_worker', None)
-            if worker is not None and hasattr(worker, 'cancel') and worker.isRunning():
-                worker.cancel()
-        except Exception:
-            pass
-        # QThread 워커들 정지·짧게 대기 — Python 데몬 스레드가 아니므로 그냥 두고 os._exit하면
-        # 실행 중 파괴로 Qt 경고/드문 크래시 가능. 각 ~0.5초만 기다리고 안 끝나면 포기(워치독).
-        # (Ollama 워커는 브리지가 보관하고 취소할 수 없는 HTTP 라 기다려도 이득이 없다 — 대상 아님)
-        # Vue I2I·인페인트 워커(ui/i2i_actions·ui/inpaint_actions)도 GPU 작업이라 취소(+interrupt)한다.
-        for _name in ('gen_worker', '_search_worker', 'info_worker',
-                      '_vue_i2i_worker', '_vue_inpaint_worker'):
-            try:
-                w = getattr(self, _name, None)
-                if w is None or not hasattr(w, 'isRunning') or not w.isRunning():
-                    continue
-                for _stopper in ('cancel', 'stop'):
-                    fn = getattr(w, _stopper, None)
-                    if callable(fn):
-                        try: fn()
-                        except Exception: pass
-                try: w.quit()
-                except Exception: pass
-                try: w.wait(500)
-                except Exception: pass
-            except Exception:
-                pass
-        # 검색 stale 워커들(브리지가 보관)도 동일 처리
-        try:
-            for w in list(getattr(self.vue_bridge, '_stale_search_workers', []) or []):
-                try:
-                    if w.isRunning():
-                        w.stop(); w.wait(300)
-                except Exception:
-                    pass
-        except Exception:
-            pass
+        self._shutdown_hooks_and_workers()
         self._stop_owned_backend_runtimes()
         try:
             from core.app_instance import unregister_app_instance
@@ -2936,9 +3161,11 @@ class GeneratorMainUI(
     def _stop_owned_backend_runtimes(self) -> None:
         """앱이 시작한 process만 종료한다. 외부 URL/process는 절대 건드리지 않는다."""
         try:
-            from core.backend_runtime import get_backend_runtime_manager
+            from core.backend_runtime import peek_backend_runtime_manager
 
-            manager = get_backend_runtime_manager()
+            manager = peek_backend_runtime_manager()
+            if manager is None:
+                return
             # manager는 이 프로세스가 만든 live Popen handle만 보관하므로 외부
             # Forge/ComfyUI를 건드릴 수 없다.
             manager.stop_all_owned()

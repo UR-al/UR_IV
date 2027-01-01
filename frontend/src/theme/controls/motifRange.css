@@ -1,0 +1,233 @@
+/* Keep the browser's range input as the hit target. Its thumb centre moves along
+   (input width - thumb width), even when a control is resized or the UI is zoomed. */
+:root[data-surface="cosmos"]    { --iv-pin: url('./cosmos.svg'); }
+:root[data-surface="botanical"] { --iv-pin: url('./botanical.svg'); }
+:root[data-surface="abyssal"]   { --iv-pin: url('./abyssal.svg'); }
+:root[data-surface="ember"]     { --iv-pin: url('./ember.svg'); }
+:root[data-surface="glacier"]   { --iv-pin: url('./glacier.svg'); }
+:root[data-surface="washi"]     { --iv-pin: url('./washi.svg'); }
+
+@media (forced-colors: none) {
+  :root[data-surface]:not([data-surface="flat"]) input[type="range"] {
+    --iv-nib: 18px;
+    --iv-span: calc(100% - var(--iv-nib));
+    --iv-fill: calc(var(--iv-span) * var(--iv-ratio, 0));
+    --iv-tip: calc(var(--iv-fill) + var(--iv-nib) / 2);
+    --iv-ink: color-mix(in srgb, var(--motif-key) 80%, var(--motif-slot));
+    --iv-stroke: linear-gradient(var(--iv-ink), var(--iv-ink));
+    --iv-stroke-h: 2px;
+    --iv-pivot: center;
+    --iv-hand: 1;
+    --iv-turn: 0deg;
+    --iv-tilt: 0deg;
+    appearance: none;
+    position: relative;
+    cursor: pointer;
+    color: var(--motif-symbol);
+    background:
+      /* Background positions use the space left after subtracting the image width. */
+      linear-gradient(var(--iv-gap, var(--bg-card)), var(--iv-gap, var(--bg-card))) left calc((100% - 2px) * var(--iv-ratio, 0) + 1px) center / calc(var(--iv-nib) - 2px) 3px no-repeat,
+      var(--iv-stroke) left calc(var(--iv-nib) / 2) center / var(--iv-fill) var(--iv-stroke-h) no-repeat,
+      linear-gradient(var(--motif-slot), var(--motif-slot)) center / var(--iv-span) 2px no-repeat;
+    box-sizing: border-box;
+    border: 0;
+    border-radius: 4px;
+    padding: 0;
+    margin-inline: 0;
+    min-width: 0;
+    min-height: 20px;
+    height: 24px;
+    box-shadow: none;
+    transition: none;
+    touch-action: pan-y;
+    vertical-align: middle;
+  }
+  :root[data-surface]:not([data-surface="flat"]) input[type="range"]:disabled {
+    opacity: .5;
+    cursor: default;
+  }
+  :root[data-surface]:not([data-surface="flat"]) input[type="range"]:focus-visible {
+    outline: 2px solid var(--motif-key);
+    outline-offset: 1px;
+  }
+  :root[data-surface]:not([data-surface="flat"]) input[type="range"]::-webkit-slider-runnable-track {
+    background: transparent;
+    height: var(--iv-nib);
+    border: 0;
+  }
+  :root[data-surface]:not([data-surface="flat"]) input[type="range"]::-webkit-slider-thumb {
+    appearance: none;
+    border: 0;
+    margin: 0;
+    width: var(--iv-nib);
+    height: var(--iv-nib);
+    background: var(--motif-symbol);
+    mask: var(--iv-pin) center / contain no-repeat;
+    transform-origin: var(--iv-pivot);
+    box-shadow: none;
+    border-radius: 0;
+    transform: scale(var(--iv-scale, 1)) rotate(calc(var(--iv-tilt) * var(--iv-hand)));
+    transition: var(--iv-pin-transition, none);
+    animation: var(--iv-settle, none);
+  }
+  :root[data-surface]:not([data-surface="flat"]) input[type="range"]::-moz-range-track {
+    background: transparent;
+    border: none;
+  }
+  :root[data-surface]:not([data-surface="flat"]) input[type="range"]::-moz-range-thumb {
+    width: var(--iv-nib);
+    height: var(--iv-nib);
+    border: 0;
+    background: var(--motif-symbol);
+    mask: var(--iv-pin) center / contain no-repeat;
+    border-radius: 0;
+  }
+  :root[data-surface="botanical"][data-theme-preset] input[type="range"] {
+    --iv-stroke: linear-gradient(95deg, color-mix(in srgb, var(--motif-symbol) 66%, var(--motif-panel)), var(--motif-symbol));
+    --iv-pivot: 25% 79%;
+    --iv-turn: -12deg;
+  }
+  :root[data-surface="ember"][data-theme-preset] input[type="range"] {
+    --iv-pivot: 50% 8%;
+    --iv-turn: 15deg;
+  }
+  :root[data-surface="washi"][data-theme-preset] input[type="range"] {
+    --iv-stroke: linear-gradient(90deg, var(--text-secondary), var(--motif-key));
+    --iv-turn: 14deg;
+  }
+  :root[data-surface="glacier"][data-theme-preset] input[type="range"] {
+    --iv-ink: var(--motif-key);
+  }
+  :root[data-surface]:not([data-surface="flat"]) :is(.artist-slider, .file-slider, .lora-slider, .rb-range, .thumb-slider)[type="range"] {
+    --iv-nib: 16px;
+    height: 20px;
+  }
+}
+@media (pointer: coarse) and (forced-colors: none) {
+  :root[data-surface]:not([data-surface="flat"]) input[type="range"] {
+    --iv-nib: 20px;
+    min-height: 34px;
+  }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  :root[data-ui-motion="on"][data-surface] input[type="range"]:enabled:hover {
+    --iv-scale: 1.08;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root[data-ui-motion="on"][data-surface] input[type="range"] {
+    --iv-pin-transition: transform 170ms var(--ur-ease-spring);
+  }
+  :root[data-ui-motion="on"][data-surface] input[type="range"][data-wake="right"] {
+    --iv-hand: -1;
+  }
+  :root[data-ui-motion="on"][data-surface] input[type="range"][data-stroke="drag"] {
+    --iv-scale: 1.1;
+    --iv-tilt: var(--iv-turn);
+    --iv-ink: var(--motif-key);
+  }
+  :root[data-ui-motion="on"][data-surface]:not([data-surface="flat"]) input[type="range"][data-stroke]::after {
+    position: absolute;
+    top: 50%;
+    left: var(--iv-tip);
+    color: var(--motif-symbol);
+    pointer-events: none;
+    transform-origin: 100% 50%;
+    scale: var(--iv-hand) 1;
+    translate: -100% -50%;
+  }
+  :root[data-ui-motion="on"][data-surface="cosmos"] input[type="range"][data-stroke="drag"]::after {
+    content: "";
+    width: 30px;
+    height: 9px;
+    background: linear-gradient(90deg, transparent, currentColor 85%);
+    clip-path: polygon(0 10%, 44% 11%, 85% 47%, 48% 26%, 66% 83%, 30% 20%);
+  }
+  :root[data-ui-motion="on"][data-surface="botanical"] input[type="range"][data-stroke="drag"]::after {
+    content: "";
+    width: 27px;
+    height: 15px;
+    background: currentColor;
+    mask: var(--iv-pin) 1px 7px / 8px 8px no-repeat, var(--iv-pin) 8px 0 / 9px 9px no-repeat;
+  }
+  :root[data-ui-motion="on"][data-surface="abyssal"] input[type="range"][data-stroke]::after {
+    content: "";
+    width: 32px;
+    height: 17px;
+    background:
+      radial-gradient(circle at 16px 4px, transparent 3px, currentColor 3.2px 3.9px, transparent 4.3px),
+      radial-gradient(circle at 5px 7px, transparent 1px, currentColor 1.2px 2px, transparent 2.3px),
+      radial-gradient(circle at 10px 13px, currentColor 1px, transparent 1.5px);
+  }
+  :root[data-ui-motion="on"][data-surface="ember"] input[type="range"][data-stroke="drag"]::before {
+    content: "";
+    position: absolute;
+    left: var(--iv-tip);
+    top: 50%;
+    translate: -50% -50%;
+    pointer-events: none;
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--motif-key) 52%, transparent), transparent);
+    width: 40px;
+    height: 32px;
+  }
+  :root[data-ui-motion="on"][data-surface="glacier"] input[type="range"][data-stroke="drag"] {
+    --iv-stroke: repeating-linear-gradient(90deg, var(--motif-key) 0 6px, transparent 6px 9px);
+  }
+  :root[data-ui-motion="on"][data-surface="washi"] input[type="range"][data-stroke="drag"] {
+    --iv-stroke-h: 3px;
+  }
+  :root[data-ui-motion="on"][data-surface="cosmos"] input[type="range"][data-stroke="release"]::after {
+    content: "";
+    width: 7px;
+    height: 7px;
+    background: currentColor;
+    mask: var(--iv-pin) center / contain;
+    animation: iv-spark 300ms ease-out both;
+  }
+  :root[data-ui-motion="on"][data-surface="abyssal"] input[type="range"][data-stroke="release"]::after {
+    animation: iv-rise 490ms ease-out both;
+  }
+  :root[data-ui-motion="on"][data-surface="ember"] input[type="range"][data-stroke="release"] {
+    --iv-settle: iv-sway 380ms ease-out;
+  }
+  :root[data-ui-motion="on"][data-surface="glacier"] input[type="range"][data-stroke="release"]::after {
+    content: "";
+    width: 9px;
+    height: 11px;
+    background: currentColor;
+    clip-path: polygon(100% 0, 0 20%, 85% 48%, 85% 100%, 100% 100%);
+    animation: iv-flag 650ms both;
+  }
+  :root[data-ui-motion="on"][data-surface="washi"] input[type="range"][data-stroke="release"]::after {
+    content: "";
+    width: 16px;
+    height: 10px;
+    background: currentColor;
+    mask: radial-gradient(4px 2px at 4px 4px, black 65%, transparent),
+          radial-gradient(2px 4px at 12px 6px, black 68%, transparent);
+    animation: iv-petals 430ms ease-out both;
+  }
+}
+@keyframes iv-spark {
+  0% { opacity: 0; }
+  26% { opacity: 1; }
+  100% { transform: translate(-15px, -6px) rotate(20deg); opacity: 0; }
+}
+@keyframes iv-rise {
+  to { opacity: 0; transform: translateY(-14px) scale(.72); }
+}
+@keyframes iv-sway {
+  0% { rotate: 0deg; }
+  48% { rotate: calc(-7deg * var(--iv-hand)); }
+  100% { rotate: 0deg; }
+}
+@keyframes iv-flag {
+  0% { opacity: 0; transform: translateY(-16px); }
+  24%, 72% { opacity: 1; transform: translateY(-10px); }
+  100% { opacity: 0; transform: translateY(-10px); }
+}
+@keyframes iv-petals {
+  from { opacity: .95; transform: translate(7px, -1px) scale(.6); }
+  to { opacity: 0; transform: translate(-4px, 9px) rotate(-54deg); }
+}

@@ -112,6 +112,15 @@ class ExecutionErrorTextTests(unittest.TestCase):
             with self.subTest(data=data):
                 self.assertEqual(execution_error_message(data), UNKNOWN_ERROR)
 
+    def test_node_identifies_errors_without_a_message_or_frame(self):
+        for data, expected in (({"node_type": "SaveImage"}, "SaveImage"),
+                               ({"node_id": 0}, "노드 0"),
+                               ({"node_id": "10", "node_type": "KSampler",
+                                 "exception_type": "builtins.RuntimeError",
+                                 "exception_message": UNKNOWN_ERROR}, "RuntimeError — KSampler (노드 10)")):
+            with self.subTest(data=data):
+                self.assertEqual(execution_error_message(data), expected)
+
     def test_exception_without_text_names_its_type_and_failing_frame(self):
         # ComfyUI sends "{ex}\n{tips}" = "\n" for a bare assert / RuntimeError(): the type and the last frame
         # stand in, so the result still points at the failing code (the old result showed the frames).
@@ -139,6 +148,59 @@ class ExecutionErrorTextTests(unittest.TestCase):
 
 class ExecutionErrorResultTests(unittest.TestCase):
     workflow = {"10": {"class_type": "ForgeNeoKSamplerCNS", "inputs": {}}}
+
+    def test_http_validation_error_includes_node_class_input_details_and_global_reason(self):
+        response = mock.Mock(status_code=400)
+        response.json.return_value = {
+            "error": {"message": "Prompt outputs failed validation", "details": "Check the graph"},
+            "node_errors": {
+                "10": {"class_type": "ForgeNeoKSamplerCNS", "errors": [
+                    {"message": "Failed to convert an input value", "details": "steps, bad, INT"},
+                ]},
+                "11": {"class_type": "EmptyLatentImage", "errors": []},
+            },
+        }
+        backend = ComfyUIBackend("http://127.0.0.1:8188")
+        with mock.patch("backends.comfyui_backend.websocket.create_connection"), \
+                mock.patch("backends.comfyui_backend.requests.post", return_value=response):
+            result = backend.run_workflow(self.workflow)
+        self.assertFalse(result.success)
+        for diagnostic in ("HTTP 400", "노드 10", "ForgeNeoKSamplerCNS", "steps, bad, INT",
+                           "노드 11 (EmptyLatentImage)", "Check the graph"):
+            self.assertIn(diagnostic, result.error)
+
+    def test_missing_node_validation_error_has_top_level_class_and_details(self):
+        response = mock.Mock(status_code=400)
+        response.json.return_value = {
+            "error": {"message": "Node not found", "details": "Node ID '#10'",
+                      "extra_info": {"class_type": "ForgeNeoKSamplerCNS"}},
+            "node_errors": {},
+        }
+        backend = ComfyUIBackend("http://127.0.0.1:8188")
+        with mock.patch("backends.comfyui_backend.websocket.create_connection"), \
+                mock.patch("backends.comfyui_backend.requests.post", return_value=response):
+            result = backend.run_workflow(self.workflow)
+        self.assertFalse(result.success)
+        for diagnostic in ("Node not found", "Node ID '#10'", "ForgeNeoKSamplerCNS"):
+            self.assertIn(diagnostic, result.error)
+
+    def test_history_execution_error_wins_over_empty_or_partial_outputs(self):
+        status = {"status_str": "error", "completed": False,
+                  "messages": [["execution_start", {"prompt_id": PROMPT_ID}],
+                               ["execution_error", EXECUTION_ERROR]]}
+        backend = ComfyUIBackend("http://127.0.0.1:8188")
+        for outputs in ({}, {"1": {"images": [{"filename": "earlier.png"}]}}):
+            for allow_empty in (False, True):
+                with self.subTest(outputs=outputs, allow_empty=allow_empty):
+                    response = mock.Mock()
+                    response.json.return_value = {PROMPT_ID: {"status": status, "outputs": outputs}}
+                    with mock.patch("backends.comfyui_backend.requests.get", return_value=response) as get, \
+                            self.assertLogs("comfyui", level=logging.ERROR) as logs:
+                        result = backend._fetch_result_artifacts(PROMPT_ID, allow_empty_outputs=allow_empty)
+                    self.assertFalse(result.success)
+                    self.assertEqual(result.error, "ComfyUI 실행 오류:\n" + MESSAGE)
+                    self.assertIn(FRAMES[-1].rstrip(), logs.output[-1])
+                    get.assert_called_once()
 
     def test_result_shows_the_message_and_the_app_log_keeps_the_traceback(self):
         ws = mock.Mock()

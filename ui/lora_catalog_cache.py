@@ -100,6 +100,28 @@ def merged_json(loras: Any, active_engine: str) -> str:
     return json.dumps(merged, ensure_ascii=False)
 
 
+def prompt_catalog(bridge: Any) -> list:
+    """Read the warmed inventory on a worker. A hover must never start an HTTP request."""
+    from time import monotonic
+    from backends import get_backend_type
+
+    with bridge._prompt_catalog_lock:
+        engine = active_engine_for(get_backend_type())
+        raw = _raw_loras
+        merged = getattr(bridge, "_merged_lora_cache", None)
+        cached = getattr(bridge, "_prompt_catalog", None)
+        if (cached and cached[0] == engine and cached[1] is raw and cached[2] is merged
+                and monotonic() - cached[3] < 60):
+            return cached[4]
+        if merged and merged.get("activeEngine") == engine and merged.get("raw") is raw:
+            entries = json.loads(merged["json"])
+        else:
+            from core.model_inventory import get_model_inventory
+            entries = get_model_inventory(active_engine=engine).merge_loras(raw)
+        bridge._prompt_catalog = (engine, raw, merged, monotonic(), entries)
+        return entries
+
+
 def _fetch_and_cache(bridge: Any, *, only_if_cold: bool = False) -> Optional[str]:
     """백엔드에서 raw 목록을 받아 raw·병합 캐시를 채우고 병합 JSON 을 돌려준다(호출 스레드에서).
 
@@ -215,6 +237,7 @@ __all__ = [
     "load_catalog_json",
     "merged_json",
     "prewarm_async",
+    "prompt_catalog",
     "raw_loras",
     "raw_signature",
     "warm_once",

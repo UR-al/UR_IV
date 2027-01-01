@@ -1,6 +1,7 @@
 import { createRouter, createMemoryHistory } from 'vue-router'
 
 import ImageViewer from './components/ImageViewer.vue'
+import { launchHubRoute } from './views/launchHubRoute'
 
 // T2I만 초기 번들에 포함하고 나머지 탭은 첫 방문 시 로드한다.
 // 로컬 QWebEngine에서도 초기 JS 파싱과 컴포넌트 생성 비용을 줄일 수 있다.
@@ -28,6 +29,7 @@ const routes = [
   { path: '/xyz', name: 'xyz', component: XYZPlotView, meta: { title: 'XYZ Plot' } },
   { path: '/png', name: 'png', component: PngInfoView, meta: { title: 'PNG Info' } },
   { path: '/fav', name: 'fav', component: FavoritesView, meta: { title: 'Favorites' } },
+  { path: '/lora', name: 'lora', component: () => import('./views/LoraLibraryView.vue'), meta: { title: 'LoRA 조합' } },
   { path: '/settings', name: 'settings', component: SettingsView, meta: { title: 'Settings' } },
   { path: '/editor', name: 'editor', component: EditorView, meta: { title: 'Editor' } },
   { path: '/creator', name: 'creator', component: CreatorStudioView, meta: { title: 'Creator' } },
@@ -36,7 +38,7 @@ const routes = [
 
 const router = createRouter({
   history: createMemoryHistory(),
-  routes,
+  routes: [...routes, launchHubRoute],
 })
 
 export default router

@@ -459,10 +459,15 @@ class WebUIMixin:
         btn_row.addWidget(btn_skip)
         layout.addLayout(btn_row)
 
+        dialog.finished.connect(lambda _code=0: _detect_version.__setitem__('v', _detect_version['v'] + 1))
         dialog.raise_()
         dialog.activateWindow()
 
-        result = dialog.exec()
+        try:
+            result = dialog.exec()
+        finally:
+            # 다이얼로그가 닫힌 뒤 지연된 비동기 프로브 콜백이 파괴된 Qt 위젯에 접근하지 않도록 버전을 올린다.
+            _detect_version['v'] += 1
 
         if result == QDialog.DialogCode.Accepted:
             self._backend_startup_result = 'accepted'
@@ -658,6 +663,21 @@ class WebUIMixin:
         except Exception as exc:
             self._backend_gate_awaiting = False
             self._emit_backend_selected(False, f'백엔드 설정 실패: {exc}')
+            return
+
+        if bool(payload.get('allowOffline')):
+            # 응답이 없는 백엔드를 의도적으로 선택해 진입할 때는 info worker 실패로 게이트를
+            # 막지 않고 선택만 저장한 뒤 즉시 UI로 들어간다(나중에 켜면 상태바/진단에서 이어짐).
+            self._backend_gate_pending = False
+            self._backend_gate_awaiting = False
+            self._backend_startup_result = 'skipped'
+            try:
+                if hasattr(self, 'save_settings'):
+                    self.save_settings()
+            except Exception:
+                pass
+            self._apply_backend_startup_result()
+            self._emit_backend_selected(True)
             return
 
         self._backend_gate_awaiting = True
@@ -877,8 +897,9 @@ class WebUIMixin:
     def on_webui_info_loaded(self, info):
         """서버 정보 로드 완료"""
         self._managed_runtime_startup_inflight = False
-        backend_name = "ComfyUI" if get_backend_type() == BackendType.COMFYUI else "WebUI"
-        inventory_engine = "comfyui" if get_backend_type() == BackendType.COMFYUI else "forge"
+        is_comfy = get_backend_type() == BackendType.COMFYUI
+        backend_name = "ComfyUI" if is_comfy else "WebUI"
+        inventory_engine = "comfyui" if is_comfy else "forge"
 
         # 아래에서 콤보를 비우기 전에 지금 선택을 기억한다 — 목록을 채운 뒤 같은 항목을 다시
         # 고른다(ui/combo_restore.py). load_settings() 전체를 다시 돌리지 않는다(감사 #29).
@@ -938,9 +959,7 @@ class WebUIMixin:
         # ComfyUI 의 얼굴 검출 모델 추천 목록 — 앱 Forge models/adetailer 의 파일(ADetailer 모델 API 가 없다). 부팅 뒤 백엔드를
         # ComfyUI 로 바꿔 연결해도 ADetailer 기본값 대체 목록이 남지 않게 연결 때 다시 채운다
         try:
-            from backends import BackendType, get_backend_type
-
-            if get_backend_type() == BackendType.COMFYUI:
+            if is_comfy:
                 from core.sam3_face_crop import push_comfy_model_items
 
                 push_comfy_model_items((getattr(self, 'sam3_widgets', None) or {}).get('face_crop_model'))
@@ -1041,7 +1060,7 @@ class WebUIMixin:
 
         # ComfyUI: 워크플로우의 체크포인트를 자동 선택 — 방금 되살린 모델(연결 전 선택·저장값)이
         # 있으면 덮지 않는다(워크플로를 새로 고른 경우만 예외, core.combo_selection.workflow_model_wins).
-        if get_backend_type() == BackendType.COMFYUI:
+        if is_comfy:
             self._auto_select_workflow_model(models, keep_current='model_combo' in restored)
 
         # UI 활성화 — 백엔드가 실제로 응답함 → 연결됨 표시(VRAM 폴링 재개, LoRA 캐시 프리워밍)
@@ -1180,14 +1199,16 @@ class WebUIMixin:
         # 게이트 경로도 마찬가지 — 오버레이가 이미 오류를 보여주는데 그 위에
         # QMessageBox 를 또 띄우면 사용자가 두 번 닫아야 다시 시도할 수 있다.
         if not managed_startup and not gate_awaiting:
-            QMessageBox.critical(
-                self, "연결 실패",
+            from ui.status_line import notify_or_message_box
+            notify_or_message_box(
+                self, 'error', "연결 실패",
                 f"{backend_name} API 연결에 실패했습니다.\n\n"
                 f"오류: {error_msg}\n\n"
                 f"현재 URL: {api_url}\n\n"
                 f"1. {backend_name}가 실행 중인지 확인하세요.\n"
                 f"2. API 주소가 올바른지 확인하세요.\n"
-                f"3. 방화벽 설정을 확인하세요."
+                f"3. 방화벽 설정을 확인하세요.",
+                box=QMessageBox,
             )
 
     def retry_connection(self, new_url=None):

@@ -1,0 +1,26 @@
+Pika Person Swap integration
+
+Source workflow: MiniMax H3 Pika Person Swap v1.1, by AusBoss
+https://civitai.com/models/3040833
+Version 3468545; original JSON SHA256:
+1e084d5a2097dadedeffb8a443b77c0baf71b4208eac89a19ff1a2b37a9f4bc3
+The JSON is preserved as upstream-v1.1.json for recipe provenance.
+
+Unmodified upstream prompt writer and helpers:
+https://github.com/ausboss/ComfyUI-AusBoss
+Retrieved 2026-11-16; MIT license is included in LICENSE.
+node_h3_prompt_writer.py, _h3_cast_helpers.py, _h3_prompt_helpers.py,
+_h3_script_helpers.py, _route_errors.py.
+
+Gemma Studio adapts input handling, timestamp trimming and UI, and uses an
+isolated node registration to avoid replacing existing AusBoss nodes.
+The Pika LoRA, six-step LCM sigmas, CFG 1, audio guide and decoder settings
+follow the source workflow. Existing-model mode uses its full INT8/FP16
+model pair with tiled decoding. Detail mode (default) omits the upstream
+0.625 output-size multiplier; disabling it restores the compact dimensions.
+Automatic descriptions use an existing Qwen3-VL 4B encoder through TextGenerate.
+auto_prompt.py adapts one-person targeting and optional appearance edits to
+the upstream two-line swap script. FlashVSR finishing is not included.
+
+Model weights are not bundled into the application executable.
+MiniMax H3 / Pika H3 Flex model licenses apply separately.

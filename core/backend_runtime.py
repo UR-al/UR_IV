@@ -22,6 +22,7 @@ import sys
 import threading
 import time
 import uuid
+from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -429,6 +430,182 @@ MODEL_PATH_CATEGORIES = (
     "checkpoints", "diffusion_models", "loras", "vae", "text_encoders", "upscale_models", "degrid",
 )
 
+# ComfyUI extra_model_paths.yaml 키 → 앱 모델 카테고리 매핑.
+_COMFY_EXTRA_CATEGORY_MAP: dict[str, str] = {
+    "checkpoints": "checkpoints",
+    "diffusion_models": "diffusion_models",
+    "unet": "diffusion_models",
+    "loras": "loras",
+    "vae": "vae",
+    "text_encoders": "text_encoders",
+    "clip": "text_encoders",
+    "upscale_models": "upscale_models",
+    "degrid": "degrid",
+}
+
+_EXTRA_YAML_MAX_BYTES = 256 * 1024
+
+
+def _simple_parse_extra_model_yaml(text: str) -> dict[str, dict[str, str]]:
+    """PyYAML 이 없을 때도 ComfyUI ``extra_model_paths.yaml`` 을 안전하게 읽는 경량 파서."""
+    sections: dict[str, dict[str, str]] = {}
+    current_section: dict[str, str] | None = None
+    multiline_key: str | None = None
+    multiline_indent = 0
+    multiline_lines: list[str] = []
+
+    def _flush_multiline() -> None:
+        nonlocal multiline_key, multiline_lines
+        if current_section is not None and multiline_key is not None:
+            current_section[multiline_key] = "\n".join(multiline_lines)
+        multiline_key = None
+        multiline_lines = []
+
+    for raw in text.splitlines():
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(raw) - len(raw.lstrip(" \t"))
+        if multiline_key is not None:
+            if indent > multiline_indent:
+                multiline_lines.append(stripped)
+                continue
+            _flush_multiline()
+        if indent == 0 and stripped.endswith(":"):
+            name = stripped[:-1].strip().strip("\"'")
+            if name:
+                current_section = sections.setdefault(name, {})
+            else:
+                current_section = None
+            continue
+        if current_section is None or ":" not in stripped:
+            continue
+        key_part, val_part = stripped.split(":", 1)
+        key = key_part.strip().strip("\"'")
+        val = val_part.strip()
+        if val in {"|", "|-", ">", ">-"}:
+            multiline_key = key
+            multiline_indent = indent
+            multiline_lines = []
+        else:
+            current_section[key] = val.strip("\"'")
+    _flush_multiline()
+    return sections
+
+
+def parse_comfy_extra_model_paths(yaml_path: Path) -> dict[str, list[Path]]:
+    """Read a ComfyUI ``extra_model_paths.yaml`` (read-only) into model categories."""
+    result: dict[str, list[Path]] = {category: [] for category in MODEL_PATH_CATEGORIES}
+    try:
+        if not yaml_path.is_file() or yaml_path.stat().st_size > _EXTRA_YAML_MAX_BYTES:
+            return result
+        text = yaml_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return result
+
+    parsed: Any = None
+    try:
+        import yaml  # type: ignore
+
+        parsed = yaml.safe_load(text)
+    except Exception:
+        parsed = None
+    if not isinstance(parsed, Mapping):
+        parsed = _simple_parse_extra_model_yaml(text)
+
+    for section in parsed.values():
+        if not isinstance(section, Mapping):
+            continue
+        raw_base = str(section.get("base_path", "") or "").strip()
+        base_path = Path(os.path.expandvars(os.path.expanduser(raw_base))) if raw_base else None
+        for raw_key, raw_value in section.items():
+            key = str(raw_key or "").strip().casefold()
+            category = _COMFY_EXTRA_CATEGORY_MAP.get(key)
+            if not category or raw_value is None:
+                continue
+            if isinstance(raw_value, (list, tuple)):
+                entries = [str(item) for item in raw_value]
+            else:
+                entries = str(raw_value).splitlines()
+            for entry in entries:
+                cleaned = entry.strip()
+                if not cleaned or cleaned.startswith("#"):
+                    continue
+                candidate = Path(os.path.expandvars(os.path.expanduser(cleaned)))
+                if not candidate.is_absolute():
+                    if base_path is None:
+                        continue
+                    candidate = base_path / candidate
+                try:
+                    resolved = candidate.resolve()
+                    if resolved.is_dir():
+                        result[category].append(resolved)
+                except OSError:
+                    continue
+    return result
+
+
+def _decode_log_bytes(data: bytes) -> str:
+    """Decode UTF-8 log bytes with CP949 fallback for legacy Korean Windows runs."""
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        lines: list[str] = []
+        # split(b"\n") keeps embedded \r tqdm progress frames on the same line.
+        for raw in data.split(b"\n"):
+            try:
+                lines.append(raw.decode("utf-8"))
+            except UnicodeDecodeError:
+                try:
+                    lines.append(raw.decode("cp949"))
+                except UnicodeDecodeError:
+                    lines.append(raw.decode("utf-8", errors="replace"))
+        return "\n".join(lines)
+
+
+def _infer_log_level(text: str) -> str:
+    lowered = text.casefold()
+    if any(token in lowered for token in ("[error]", "traceback", "exception:", "runtimeerror", "critical", "fatal", "실패", "오류")):
+        return "error"
+    if any(token in lowered for token in ("[warn", "warning", "경고", "주의")):
+        return "warn"
+    return "info"
+
+
+_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+def read_log_file_tail(log_path: Path, *, limit: int = 120, max_bytes: int = 128 * 1024) -> list[str]:
+    """Read up to ``limit`` cleaned tail lines from a log file without locking it."""
+    if limit <= 0:
+        return []
+    try:
+        if not log_path.is_file():
+            return []
+        size = log_path.stat().st_size
+        with open(log_path, "rb") as handle:
+            if size > max_bytes:
+                handle.seek(size - max_bytes)
+            raw = handle.read()
+    except OSError:
+        return []
+
+    text = _decode_log_bytes(raw)
+    if size > max_bytes and "\n" in text:
+        text = text.split("\n", 1)[1]
+    cleaned: list[str] = []
+    for raw_line in text.split("\n"):
+        # tqdm 등 \r 덮어쓰기 진행바는 마지막 프레임만 남긴다.
+        if "\r" in raw_line:
+            parts = [part.strip() for part in raw_line.split("\r") if part.strip()]
+            line = parts[-1] if parts else ""
+        else:
+            line = raw_line.rstrip()
+        line = _ANSI_ESCAPE_RE.sub("", line).strip()
+        if line:
+            cleaned.append(line[:1000])
+    return cleaned[-limit:]
+
 
 class BackendRuntimeManager:
     """Deep module owning both managed engine lifecycles behind one interface."""
@@ -443,11 +620,17 @@ class BackendRuntimeManager:
         adapter: RuntimeAdapter | None = None,
         health_timeout: float = 180.0,
         reserved_ports: Callable[[], Any] | None = None,
+        sync_bundled_packs: bool | None = None,
     ):
         self.config_path = Path(config_path or CONFIG_PATH)
         self.runtime_root = Path(runtime_root or _default_runtime_root()).resolve()
         self.adapter: RuntimeAdapter = adapter or LocalRuntimeAdapter()
         self.health_timeout = float(health_timeout)
+        self._sync_bundled_packs = (
+            isinstance(self.adapter, LocalRuntimeAdapter)
+            if sync_bundled_packs is None
+            else bool(sync_bundled_packs)
+        )
         # 앱의 다른 구성요소가 쓰기로 한 포트(아직 bind 전일 수 있음)를 돌려주는 함수.
         # 앱 싱글턴은 켜 둔 Generation API 포트를 넘긴다 — get_backend_runtime_manager.
         self._reserved_ports_source = reserved_ports
@@ -466,6 +649,10 @@ class BackendRuntimeManager:
         self._healthy: dict[str, bool] = {key: False for key in ENGINE_DEFINITIONS}
         self._busy: dict[str, bool] = {key: False for key in ENGINE_DEFINITIONS}
         self._last_messages: dict[str, str] = {key: "" for key in ENGINE_DEFINITIONS}
+        self._log_lock = threading.Lock()
+        self._log_buffer: dict[str, deque[dict[str, str]]] = {
+            key: deque(maxlen=400) for key in ENGINE_DEFINITIONS
+        }
         # 이전 release(.trash-*) 백그라운드 삭제 스레드 — core/release_trash.py
         self._release_purge_thread: threading.Thread | None = None
         self.runtime_root.mkdir(parents=True, exist_ok=True)
@@ -1100,6 +1287,7 @@ class BackendRuntimeManager:
             self._close_process_log(owned.process)
             self._processes.pop(engine, None)
             self._healthy[engine] = False
+            clear_pid_file(self._pid_file(engine))
             return False
 
     def _extension_state(self, engine: str) -> list[dict[str, Any]]:
@@ -1132,7 +1320,7 @@ class BackendRuntimeManager:
                 "commit": commit,
                 "remoteCommit": cached_remote,
                 "updateAvailable": bool(commit and cached_remote and commit != cached_remote),
-                "status": "git" if (child / ".git").is_dir() else "local / version unknown",
+                "status": "git" if self._git_dir(child) is not None else "local / version unknown",
                 "busy": False,
             })
         return result
@@ -1277,6 +1465,12 @@ class BackendRuntimeManager:
                 self._append_existing_paths(
                     paths["text_encoders"], model_root, ("text_encoders", "clip")
                 )
+        if engine == "comfyui" and location is not None:
+            extra_yaml = location.source_root / "extra_model_paths.yaml"
+            if extra_yaml.is_file():
+                for category, extra_dirs in parse_comfy_extra_model_paths(extra_yaml).items():
+                    if category in paths:
+                        paths[category].extend(extra_dirs)
         for category, fallback_path in app_fallback_paths.items():
             if category in paths:
                 paths[category].append(fallback_path)
@@ -1864,12 +2058,15 @@ class BackendRuntimeManager:
                 result = self._check_extension(key, payload, on_progress)
             elif action_name == "update_extension":
                 result = self._update_extension(key, payload, on_progress)
+            elif action_name == "sync_node_packs":
+                result = self._sync_comfy_node_packs(key, on_progress)
             else:
                 raise BackendRuntimeError("INVALID_ACTION", f"지원하지 않는 작업입니다: {action}")
             message = str(result.get("message", "완료"))
-            self._last_messages[key] = message
-            self._state["engines"][key]["lastError"] = ""
-            self._save_state()
+            with self._state_lock:
+                self._last_messages[key] = message
+                self._state["engines"][key]["lastError"] = ""
+                self._save_state()
             # 결과 스냅샷은 한 번만 계산한다 — 설정 작업의 ``state`` 도 같은 값을 쓴다.
             snapshot = self.snapshot()
             if result.get("state") is _FINAL_SNAPSHOT:
@@ -1884,24 +2081,109 @@ class BackendRuntimeManager:
             self._progress(on_progress, key, action_name, "complete", message, 100)
             return final
         except BackendRuntimeError as exc:
-            self._last_messages[key] = str(exc)
-            self._state["engines"][key]["lastError"] = str(exc)
-            self._save_state()
+            with self._state_lock:
+                self._last_messages[key] = str(exc)
+                self._state["engines"][key]["lastError"] = str(exc)
+                self._save_state()
+            self._record_log(key, f"[{action_name}] {exc}", level="error", phase=exc.stage or action_name)
             self._progress(on_progress, key, action_name, "error", str(exc), 100, error=exc.as_dict())
             raise
         except Exception as exc:
             wrapped = BackendRuntimeError(
                 "RUNTIME_OPERATION_FAILED", str(exc), stage=action_name, retryable=True
             )
-            self._last_messages[key] = str(wrapped)
-            self._state["engines"][key]["lastError"] = str(wrapped)
-            self._save_state()
+            with self._state_lock:
+                self._last_messages[key] = str(wrapped)
+                self._state["engines"][key]["lastError"] = str(wrapped)
+                self._save_state()
+            self._record_log(key, f"[{action_name}] {wrapped}", level="error", phase=action_name)
             self._progress(on_progress, key, action_name, "error", str(wrapped), 100, error=wrapped.as_dict())
             raise wrapped from exc
         finally:
             self._busy[key] = False
             lock.release()
             self._operation_gate.release()
+
+    def _record_log(
+        self,
+        engine: str,
+        message: str,
+        *,
+        level: str = "info",
+        phase: str = "",
+        source: str = "buffer",
+    ) -> None:
+        text = str(message or "").strip()
+        if not text:
+            return
+        key = engine if engine in self._log_buffer else "forge"
+        entry = {
+            "ts": _utc_now(),
+            "engine": key,
+            "level": level if level in {"info", "warn", "error"} else _infer_log_level(text),
+            "phase": str(phase or ""),
+            "source": source,
+            "text": text[:1000],
+        }
+        with self._log_lock:
+            self._log_buffer[key].append(entry)
+
+    def latest_log_path(self, engine: str) -> Path | None:
+        """Return active process log path if running, else newest ``logs/*.log`` (read-only)."""
+        key = _canonical_engine(engine)
+        with self._process_lock:
+            owned = self._processes.get(key)
+            if owned is not None and owned.log_path.is_file():
+                return owned.log_path
+        log_dir = self._engine_root(key) / "logs"
+        if not log_dir.is_dir():
+            return None
+        try:
+            candidates = sorted(
+                (p for p in log_dir.glob("*.log") if p.is_file()),
+                key=lambda p: (p.stat().st_mtime, p.name),
+                reverse=True,
+            )
+            return candidates[0] if candidates else None
+        except OSError:
+            return None
+
+    def recent_logs(
+        self,
+        engine: str | None = None,
+        *,
+        limit: int = 200,
+        include_file_tail: bool = True,
+    ) -> list[dict[str, Any]]:
+        """Return recent runtime logs from memory buffer and latest log files (read-only)."""
+        engines = (_canonical_engine(engine),) if engine else tuple(ENGINE_DEFINITIONS)
+        capped = max(1, min(1000, int(limit or 200)))
+        entries: list[dict[str, Any]] = []
+        if include_file_tail:
+            per_engine_file = max(20, capped // max(1, len(engines)))
+            for key in engines:
+                log_path = self.latest_log_path(key)
+                if log_path is None:
+                    continue
+                try:
+                    mtime = datetime.fromtimestamp(
+                        log_path.stat().st_mtime, tz=timezone.utc
+                    ).isoformat(timespec="seconds")
+                except OSError:
+                    mtime = ""
+                for line in read_log_file_tail(log_path, limit=per_engine_file):
+                    entries.append({
+                        "ts": mtime,
+                        "engine": key,
+                        "level": _infer_log_level(line),
+                        "phase": "",
+                        "source": "file",
+                        "text": line,
+                    })
+        with self._log_lock:
+            for key in engines:
+                entries.extend(dict(item) for item in self._log_buffer[key])
+        return entries[-capped:]
 
     def _progress(
         self,
@@ -1913,6 +2195,8 @@ class BackendRuntimeManager:
         progress: int,
         **extra: Any,
     ) -> None:
+        level = "error" if phase == "error" else _infer_log_level(str(message or ""))
+        self._record_log(engine, f"[{action}] {message}", level=level, phase=phase)
         if not callback:
             return
         event = {
@@ -2002,8 +2286,16 @@ class BackendRuntimeManager:
                     stage="download", retryable=True,
                     details={"output": result.output[-2000:]},
                 )
-            actual_commit = self._capture(["git", "rev-parse", "HEAD"], cwd=source)
-            if actual_commit and actual_commit != remote_commit:
+            rev_result = self.adapter.run(["git", "rev-parse", "HEAD"], cwd=source, timeout=30)
+            actual_lines = rev_result.output.strip().splitlines() if rev_result.output.strip() else []
+            actual_commit = actual_lines[-1].strip() if actual_lines else ""
+            if rev_result.returncode != 0 or not actual_commit:
+                raise BackendRuntimeError(
+                    "SOURCE_VERIFY_FAILED", "다운로드한 소스 커밋을 확인하지 못했습니다",
+                    stage="verify", retryable=True,
+                    details={"output": rev_result.output[-1000:]},
+                )
+            if actual_commit != remote_commit:
                 raise BackendRuntimeError(
                     "SOURCE_REVISION_MISMATCH", "다운로드한 소스 버전이 확인한 원격 버전과 다릅니다",
                     stage="verify",
@@ -2036,13 +2328,19 @@ class BackendRuntimeManager:
     ) -> None:
         self._progress(on_progress, engine, action, "venv", "전용 Python 환경을 만듭니다", 40)
         uv = self.adapter.which("uv")
+        has_sys_python = Path(sys.executable).name.casefold().startswith("python")
+        fallback_argv: list[str] | None = None
         if uv:
             argv = [uv, "venv", str(venv), "--python", "3.13", "--seed"]
+            if has_sys_python:
+                fallback_argv = [sys.executable, "-m", "venv", str(venv)]
         else:
             py = self.adapter.which("py")
             if py:
                 argv = [py, "-3.13", "-m", "venv", str(venv)]
-            elif Path(sys.executable).name.casefold().startswith("python"):
+                if has_sys_python:
+                    fallback_argv = [sys.executable, "-m", "venv", str(venv)]
+            elif has_sys_python:
                 argv = [sys.executable, "-m", "venv", str(venv)]
             else:
                 raise BackendRuntimeError(
@@ -2056,6 +2354,15 @@ class BackendRuntimeManager:
             timeout=600,
             on_line=self._command_progress(on_progress, engine, action, "venv", 45),
         )
+        if (result.returncode != 0 or not self._venv_python(venv).is_file()) and fallback_argv:
+            if venv.exists():
+                shutil.rmtree(venv, ignore_errors=True)
+            result = self.adapter.run(
+                fallback_argv,
+                cwd=venv.parent,
+                timeout=600,
+                on_line=self._command_progress(on_progress, engine, action, "venv", 45),
+            )
         if result.returncode != 0 or not self._venv_python(venv).is_file():
             raise BackendRuntimeError(
                 "VENV_CREATE_FAILED", "전용 Python 환경 생성에 실패했습니다",
@@ -2159,6 +2466,20 @@ class BackendRuntimeManager:
                 self._save_state()
             self._ensure_primary_model_engine(engine)
             self._ensure_extension_mount(engine)
+            if (
+                engine == "comfyui"
+                and self._sync_bundled_packs
+                and _is_relative_to(self._extension_root("comfyui").resolve(), self.runtime_root)
+            ):
+                try:
+                    self._sync_comfy_node_packs("comfyui", on_progress)
+                except Exception as sync_exc:
+                    self._record_log(
+                        "comfyui",
+                        f"[install] 번들 노드 팩 자동 동기화 건너뜀: {sync_exc}",
+                        level="warn",
+                        phase="node_packs",
+                    )
             if running_engine:
                 self._start(running_engine, on_progress, install_if_missing=False)
         except Exception as exc:
@@ -2355,16 +2676,41 @@ class BackendRuntimeManager:
             pass
 
     def _launch_argv(self, engine: str, port: int) -> tuple[list[str], Path, dict[str, str]]:
+        return self._build_launch_argv(engine, port, materialize=True)
+
+    def preview_launch_argv(self, engine: str, port: int | None = None) -> list[str]:
+        """Return resolved launch argv without mutating disk state (100% read-only)."""
+        key = _canonical_engine(engine)
+        with self._state_lock:
+            location = self._runtime_location(key, require_valid=False)
+            if location is None:
+                return []
+            resolved_port = int(
+                port
+                or self._state["engines"][key].get("port")
+                or ENGINE_DEFINITIONS[key].preferred_port
+            )
+            argv, _cwd, _env = self._build_launch_argv(key, resolved_port, materialize=False)
+            return argv
+
+    def _build_launch_argv(
+        self,
+        engine: str,
+        port: int,
+        *,
+        materialize: bool,
+    ) -> tuple[list[str], Path, dict[str, str]]:
         definition = ENGINE_DEFINITIONS[engine]
         location = self._runtime_location(engine, require_valid=True)
         assert location is not None
         source = location.source_root
         python = location.python_path
         data = self._data_root(engine)
-        data.mkdir(parents=True, exist_ok=True)
+        if materialize:
+            data.mkdir(parents=True, exist_ok=True)
         env = os.environ.copy()
         env["AISTUDIO_MANAGED_ENGINE"] = engine
-        env["AISTUDIO_LAUNCH_NONCE"] = uuid.uuid4().hex
+        env["AISTUDIO_LAUNCH_NONCE"] = uuid.uuid4().hex if materialize else "preview"
         env["PYTHONDONTWRITEBYTECODE"] = "1"
         # 한국어 Windows 콘솔(CP949)에서 커스텀 노드가 이모지·CJK 를 print 하면
         # UnicodeEncodeError 로 엔진이 기동 중에 죽는다 — 자식의 stdout/stderr 만 UTF-8 로 고정.
@@ -2375,7 +2721,8 @@ class BackendRuntimeManager:
             # Forge 의 `auto_launch_browser` 기본값은 "Local" — 서버가 로컬이면 기동할 때마다
             # OS 브라우저를 연다. 앱은 API 만 쓰므로 그 창은 매번 낯선 탭 하나일 뿐이다.
             # 설정 파일은 --data-dir 아래 것을 읽으니 거기에 Disable 을 적어 둔다.
-            self._disable_forge_browser_launch(data)
+            if materialize:
+                self._disable_forge_browser_launch(data)
             argv = [
                 str(python), str(source / definition.entrypoint),
                 "--api", "--api-server-stop", "--port", str(port),
@@ -2403,7 +2750,26 @@ class BackendRuntimeManager:
                         seen[flag].add(marker)
                         argv.extend([flag, path])
         else:
-            extra_paths = self._write_comfy_model_paths()
+            # 무손실 추론 최적화 환경변수:
+            # - TORCHINDUCTOR_*_CACHE / BUNDLE_TRITON: torch.compile 그래프와 Triton 커널을 디스크에 영구 보존
+            # - TORCHINDUCTOR_USE_STATIC_CUDA_LAUNCHER / SHAPE_PADDING: Python→CUDA 런치·메모리 정렬 무손실 가속
+            # - PYTORCH_CUDA_ALLOC_CONF: expandable_segments로 VRAM 파편화 감소 (수치 동일 · 100% 무손실)
+            # setdefault로 사용자가 시스템/배치에서 지정한 값은 그대로 존중한다.
+            inductor_cache = data / "torchinductor_cache"
+            if materialize:
+                inductor_cache.mkdir(parents=True, exist_ok=True)
+            env.setdefault("TORCHINDUCTOR_FX_GRAPH_CACHE", "1")
+            env.setdefault("TORCHINDUCTOR_AUTOGRAD_CACHE", "1")
+            env.setdefault("TORCHINDUCTOR_BUNDLE_TRITON_INTO_FX_GRAPH_CACHE", "1")
+            env.setdefault("TORCHINDUCTOR_USE_STATIC_CUDA_LAUNCHER", "1")
+            env.setdefault("TORCHINDUCTOR_SHAPE_PADDING", "1")
+            env.setdefault("TORCHINDUCTOR_CACHE_DIR", str(inductor_cache))
+            env.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+            extra_paths = (
+                self._write_comfy_model_paths()
+                if materialize
+                else (self._data_root("comfyui") / "aistudio_extra_model_paths.yaml")
+            )
             argv = [str(python)]
             if location.portable:
                 argv.append("-s")
@@ -2427,6 +2793,10 @@ class BackendRuntimeManager:
         imported = self._detected_launch_args(engine, location, saved).args
         extra = str(saved.get("extraArgs", "") or "")
         user_args = shlex.split(extra, posix=False) if extra else []
+        if engine == "comfyui" and not any(t.lower() == "--auto-launch" for t in user_args):
+            # ComfyUI --windows-standalone-build 은 기본으로 브라우저를 자동 실행(--auto-launch)한다.
+            # UR_IV 백그라운드 엔진 연결 시 브라우저가 매번 열리지 않도록 명시적으로 차단한다.
+            argv.append("--disable-auto-launch")
         argv.extend(merge_args(imported, user_args))
         return argv, source, env
 
@@ -2515,6 +2885,12 @@ class BackendRuntimeManager:
         state = self._install_state(engine)
         if not state["installed"]:
             if not install_if_missing:
+                if state.get("sourceMode") == "existing":
+                    raise BackendRuntimeError(
+                        "LINKED_INSTALL_INVALID",
+                        "연결한 기존 설치를 찾을 수 없습니다. 경로를 다시 지정하거나 앱 관리형 설치로 전환하세요",
+                        stage="start",
+                    )
                 raise BackendRuntimeError(
                     "NOT_INSTALLED", "관리형 백엔드가 설치되지 않았습니다", stage="start"
                 )
@@ -2662,6 +3038,7 @@ class BackendRuntimeManager:
             was_owned = owned is not None
             if owned is not None:
                 self._close_process_log(owned.process)
+                clear_pid_file(self._pid_file(engine))
             return {
                 "message": f"{ENGINE_DEFINITIONS[engine].name}가 이미 중지되어 있습니다",
                 # A dead handle created by this manager still identifies the
@@ -2876,7 +3253,7 @@ class BackendRuntimeManager:
         on_progress: ProgressCallback | None,
     ) -> dict[str, Any]:
         target = self._extension_by_id(engine, payload)
-        if not (target / ".git").is_dir():
+        if self._git_dir(target) is None:
             raise BackendRuntimeError("EXTENSION_NOT_GIT", "Git으로 설치된 확장만 버전을 확인할 수 있습니다")
         url = self._git_origin_url(target)
         if not url:
@@ -2928,10 +3305,16 @@ class BackendRuntimeManager:
                 stage="extension_update",
             )
         target = self._extension_by_id(engine, payload)
-        if not (target / ".git").is_dir():
+        if self._git_dir(target) is None:
             raise BackendRuntimeError("EXTENSION_NOT_GIT", "Git으로 설치된 확장만 업데이트할 수 있습니다")
-        dirty = self._capture(["git", "status", "--porcelain"], cwd=target)
-        if dirty:
+        status_result = self.adapter.run(["git", "status", "--porcelain"], cwd=target, timeout=30)
+        if status_result.returncode != 0:
+            raise BackendRuntimeError(
+                "EXTENSION_STATUS_FAILED", "확장 Git 상태를 확인하지 못했습니다",
+                stage="extension_update", retryable=True,
+                details={"output": status_result.output[-1000:]},
+            )
+        if status_result.output.strip():
             raise BackendRuntimeError(
                 "EXTENSION_DIRTY", "수정된 파일이 있어 확장을 자동 업데이트하지 않습니다",
                 stage="extension_update",
@@ -2992,9 +3375,80 @@ class BackendRuntimeManager:
             **{key: value for key, value in checked.items() if key not in {"message"}},
         }
 
+    def _sync_comfy_node_packs(
+        self,
+        engine: str,
+        on_progress: ProgressCallback | None,
+    ) -> dict[str, Any]:
+        """Atomically sync both bundled ComfyUI node packs into an approved custom_nodes root."""
+        if engine != "comfyui":
+            raise BackendRuntimeError(
+                "NODE_PACK_UNSUPPORTED",
+                "커스텀 노드 팩 동기화는 ComfyUI 엔진에서만 지원합니다",
+                stage="node_packs",
+            )
+        state = self._install_state("comfyui")
+        if not state.get("extensionWritable"):
+            raise BackendRuntimeError(
+                "EXTENSION_WRITE_NOT_APPROVED",
+                "ComfyUI 확장 폴더 쓰기가 승인되지 않았습니다. 설정에서 확장 폴더를 저장해 승인하세요",
+                stage="node_packs",
+            )
+        custom_nodes = self._extension_root("comfyui")
+        if _is_relative_to(custom_nodes.resolve(), self.runtime_root):
+            custom_nodes.mkdir(parents=True, exist_ok=True)
+        if not custom_nodes.is_dir():
+            raise BackendRuntimeError(
+                "EXTENSION_PATH_INVALID",
+                f"ComfyUI custom_nodes 폴더를 찾을 수 없습니다: {custom_nodes}",
+                stage="node_packs",
+            )
+        from core.comfy_node_pack import PACK_ID as PARITY_PACK_ID, install_bundled_node_pack
+        from core.creator_node_pack import PACK_ID as CREATOR_PACK_ID, sync_creator_node_pack
+
+        self._progress(on_progress, "comfyui", "sync_node_packs", "node_packs", "번들 ComfyUI 노드 팩을 동기화합니다", 30)
+        parity = install_bundled_node_pack(custom_nodes)
+        self._progress(on_progress, "comfyui", "sync_node_packs", "node_packs", "Creator 노드 팩을 동기화합니다", 70)
+        creator = sync_creator_node_pack(custom_nodes)
+        changed = bool(parity.changed or creator.changed)
+        restart_required = bool(
+            (parity.changed and parity.restart_required)
+            or (creator.changed and creator.restart_required)
+        )
+        if not changed:
+            message = "두 ComfyUI 노드 팩이 이미 최신 상태입니다"
+        elif restart_required:
+            message = "ComfyUI 노드 팩을 동기화했습니다 · 실행 중인 ComfyUI를 재시작하면 적용됩니다"
+        else:
+            message = "ComfyUI 노드 팩 문서를 동기화했습니다 (재시작 불필요)"
+        return {
+            "message": message,
+            "changed": changed,
+            "restartRequired": restart_required,
+            "packs": {
+                PARITY_PACK_ID: {
+                    "target": str(parity.target),
+                    "changed": parity.changed,
+                    "restartRequired": parity.restart_required,
+                },
+                CREATOR_PACK_ID: {
+                    "target": str(creator.target),
+                    "changed": creator.changed,
+                    "restartRequired": creator.restart_required,
+                    "version": creator.version,
+                },
+            },
+        }
+
 
 _MANAGER: BackendRuntimeManager | None = None
 _MANAGER_LOCK = threading.Lock()
+
+
+def peek_backend_runtime_manager() -> BackendRuntimeManager | None:
+    """Return the already-created singleton without lazily initializing it."""
+    with _MANAGER_LOCK:
+        return _MANAGER
 
 
 def get_backend_runtime_manager() -> BackendRuntimeManager:

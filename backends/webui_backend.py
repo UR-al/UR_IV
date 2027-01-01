@@ -45,6 +45,16 @@ _KEEP_RESTORE = object()
 _SD_MODELS_RETRY_PAUSE_S = 1.0
 
 
+def canonicalise_forge_cfg(payload: Dict) -> Dict:
+    """Map the ComfyUI spelling to Forge's wire field without changing the caller's request."""
+    if "cfg" not in payload:
+        return payload
+    result = payload.copy()
+    cfg = result.pop("cfg")
+    result.setdefault("cfg_scale", cfg)
+    return result
+
+
 def _get_retrying_once(url: str, *, headers, timeout):
     """GET — 응답 지연(ReadTimeout)·5xx 만 **정확히 한 번** 더 시도한다(총 최대 2회).
 
@@ -250,12 +260,18 @@ def _forge_init_size(image_b64: str) -> tuple:
     방향 적용 전 크기를 보내면, 방향 태그로 세운 사진(휴대폰·카메라 JPEG)을 부모 패스가 가로·세로 바뀐 크기로 늘려
     이미지 전체가 찌그러지고 원본 기준 SAM3 도 'size WxH != HxW' 로 폴백한다. 그래서 Forge 와 같게 세워서 잰다.
     """
-    with Image.open(io.BytesIO(base64.b64decode(image_b64))) as image:
+    raw = str(image_b64 or "").strip()
+    if raw.lower().startswith("data:") and "," in raw:
+        raw = raw.split(",", 1)[1]
+    with Image.open(io.BytesIO(base64.b64decode(raw))) as image:
+        width, height = image.size
         try:
-            upright = ImageOps.exif_transpose(image)
+            orientation = image.getexif().get(274)
         except Exception:
-            upright = image          # Forge fix_image 도 방향 적용이 실패하면 그대로 쓴다
-        return upright.size
+            orientation = None
+        if orientation in {5, 6, 7, 8}:
+            return (height, width)
+        return (width, height)
 
 
 # ── LoRA 목록(get_loras) ─────────────────────────────────────────────────────
@@ -356,6 +372,16 @@ class WebUIBackend(AbstractBackend):
         self._inflight_interrupts: Dict[str, threading.Event] = {}
         # /internal/progress 가 없는 서버(--nowebui)면 False — 매 폴링마다 404 를 다시 치지 않는다.
         self._task_progress_supported: Optional[bool] = None
+        self._step_previews = True
+
+    def step_previews_enabled(self, payload: Dict) -> bool:
+        return self._step_previews
+
+    def _remember_preview_options(self, options):
+        # Forge's -1 only produces an image at the end of the batch, not during sampling.
+        if isinstance(options, dict):
+            self._step_previews = (options.get('live_previews_enable') is not False
+                                   and options.get('show_progress_every_n_steps') != -1)
 
     @staticmethod
     def _setting_number(settings: Dict, key: str, default, cast):
@@ -812,6 +838,7 @@ class WebUIBackend(AbstractBackend):
                         info.vae = ["Use same VAE"] + [v.get('model_name', '') for v in r]
                     elif name == 'options':
                         info.options = r
+                        self._remember_preview_options(r)
                 except Exception as e:
                     logger.warning("get_info endpoint '%s' failed: %s", name, e)
 
@@ -968,6 +995,7 @@ class WebUIBackend(AbstractBackend):
         )
         current_response.raise_for_status()
         current_options = current_response.json()
+        self._remember_preview_options(current_options)
         has_modules = 'forge_additional_modules' in current_options
         current_names = self._module_names(current_options.get('forge_additional_modules')) if has_modules else None
 
@@ -1143,7 +1171,7 @@ class WebUIBackend(AbstractBackend):
                 payload = dict(payload)
                 transient_modules = bool(payload.pop(TRANSIENT_MODULES_KEY, False))
                 te_cell = payload.pop(FORGE_TE_CELL_KEY, None)
-            payload, provenance = take_provenance(payload)
+            payload, provenance = take_provenance(canonicalise_forge_cfg(payload))
             # 프롬프트 주석(// · /* */)은 보내지 않는다 — 생성 API·대기열·자동화 어느 길로 와도(ComfyUI 와 같은 방어선)
             payload = strip_request_comments(payload)
             if cancel_check and cancel_check():
@@ -1250,7 +1278,13 @@ class WebUIBackend(AbstractBackend):
             if line is not None:
                 logger.warning("WebUI 생성 실패(Forge %s): %s", response.status_code, line)
                 return GenerationResult(success=False, error=line), None
-            response.raise_for_status()
+            try:
+                response.raise_for_status()
+            except Exception:
+                close_response = getattr(response, "close", None)
+                if callable(close_response):
+                    close_response()
+                raise
         finally:
             with self._generation_state_lock:
                 self._inflight_interrupts.pop(task_id, None)

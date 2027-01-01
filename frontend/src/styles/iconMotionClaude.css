@@ -395,6 +395,7 @@
 :root[data-icon-animation='claude'] .icon[data-icon-name='magnet'] .icon-part-3 { --ic-open: translateX(calc(.5px * var(--ic-amp-move))); --ic-hold: translateX(calc(.3px * var(--ic-amp-move))); }
 :root[data-icon-animation='claude'] .icon[data-icon-name='magnet'] .icon-part-4 { --ic-open: translateX(calc(-.5px * var(--ic-amp-move))); --ic-hold: translateX(calc(-.3px * var(--ic-amp-move))); }
 /* 클립이 들린다 — 끼울 수 있다는 뜻 */
+:root[data-icon-animation='claude'] .icon[data-icon-name='pin'] .icon-part-1 { --ic-open: translate(calc(-.5px * var(--ic-amp-move)), calc(.5px * var(--ic-amp-move))); --ic-hold: translate(calc(-.3px * var(--ic-amp-move)), calc(.3px * var(--ic-amp-move))); }
 :root[data-icon-animation='claude'] .icon[data-icon-name='clipboard'] .icon-part-1 { --ic-open: translateY(calc(-.6px * var(--ic-amp-move))); --ic-hold: translateY(calc(-.4px * var(--ic-amp-move))); }
 /* 자르기 틀이 안쪽으로 좁혀진다 */
 :root[data-icon-animation='claude'] .icon[data-icon-name='crop'] .icon-part { --ic-open: scale(calc(1 - 0.05 * var(--ic-amp-size))); --ic-hold: scale(calc(1 - 0.03 * var(--ic-amp-size))); }
@@ -461,6 +462,28 @@
   transform-origin: center bottom;
   --ic-open: scaleY(calc(1 + 0.12 * var(--ic-amp-size)));
   --ic-hold: scaleY(calc(1 + 0.07 * var(--ic-amp-size)));
+}
+/* 작업 메뉴 — 입력 커서 두 획은 한 몸으로, 프레임과 패널의 눈금은 제자리에 둔다. */
+:root[data-icon-animation='claude'] .icon[data-icon-name='prompt-input'] :where(.icon-part-1, .icon-part-2) {
+  --ic-open: translateX(calc(.4px * var(--ic-amp-move)));
+}
+:root[data-icon-animation='claude'] .icon[data-icon-name='panel-controls'] .icon-part-2 {
+  --ic-open: translateX(calc(-.4px * var(--ic-amp-move)));
+}
+:root[data-icon-animation='claude'] .icon[data-icon-name='enlarge'] .icon-part-1 {
+  --ic-open: translateY(calc(-.4px * var(--ic-amp-move)));
+}
+:root[data-icon-animation='claude'] .icon[data-icon-name='enlarge'] .icon-part-2 {
+  --ic-open: translateY(calc(.4px * var(--ic-amp-move)));
+}
+:root[data-icon-animation='claude'] .icon[data-icon-name='face-detail'] .icon-part-2 {
+  --ic-open: scale(calc(1 + .07 * var(--ic-amp-size)));
+}
+:root[data-icon-animation='claude'] .icon[data-icon-name='mask-select'] .icon-part-2 {
+  --ic-open: translate(calc(-.48px * var(--ic-amp-move)), calc(-.5px * var(--ic-amp-move)));
+}
+:root[data-icon-animation='claude'] .icon[data-icon-name='captions'] .icon-part-2 {
+  --ic-open: translateY(calc(-.52px * var(--ic-amp-move)));
 }
 /* 그러데이션 — 경계선(2)이 아래로 쓸린다 */
 :root[data-icon-animation='claude'] .icon[data-icon-name='gradient'] .icon-part-2 {

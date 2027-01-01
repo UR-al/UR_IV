@@ -1,0 +1,51 @@
+/* 텔레포트된 대화상자와 격자에서 같은 버튼·테마 토큰을 쓴다. */
+:is(.xyz-view,.xyz-modal) :where(.lab-btn,.lab-light,.lab-icon,.lab-switch button) {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none;
+  cursor: pointer; color: var(--text-secondary); background: transparent; font-size: 12px; line-height: 1.4;
+  min-height: 29px; padding: 4px 7px; border: 1px solid transparent; border-radius: 6px; white-space: nowrap;
+  font-weight: var(--fw-medium);
+}
+:is(.xyz-view,.xyz-modal) .lab-btn {
+  min-height: 34px; padding: 6px 11px; font-weight: var(--fw-bold);
+  background: var(--bg-button); border-color: var(--border-strong); color: var(--text-primary);
+}
+:is(.xyz-view,.xyz-modal) .lab-icon { min-width: 28px; padding-inline: 4px; }
+:is(.xyz-view,.xyz-modal) .lab-btn.primary { background: var(--accent-fill); color: var(--on-accent); border-color: transparent; }
+.xyz-view .lab-switch {
+  padding: 3px; border: 1px solid var(--rule); border-radius: var(--radius-base);
+  display: flex; align-items: center; gap: 2px; background: var(--bg-input);
+}
+.xyz-view .lab-switch button { padding: 3px 9px; }
+:is(.xyz-view,.xyz-modal) :is(.lab-btn,.lab-light,.lab-icon,.lab-switch button)[aria-pressed=true] {
+  background: var(--accent-dim); color: var(--accent); border-color: color-mix(in srgb,var(--accent) 48%,transparent);
+}
+:is(.xyz-view,.xyz-modal) :is(button,input,textarea):disabled { opacity: .48; cursor: not-allowed; }
+:is(.xyz-view,.xyz-modal) :is(.lab-alert,.lab-light.lab-alert) {
+  color: var(--state-alert-fg); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere;
+}
+.xyz-view .axis-X { --ink: var(--accent); }
+.xyz-view .axis-Y { --ink: var(--tag-scene); }
+.xyz-view .axis-Z { --ink: var(--state-warn-fg); }
+@media (hover:hover) and (pointer:fine) {
+  :is(.xyz-view,.xyz-modal) :is(.lab-btn,.lab-light,.lab-icon,.lab-switch button):hover:enabled {
+    background: var(--bg-button-hover); color: var(--text-primary);
+  }
+  :is(.xyz-view,.xyz-modal) .lab-btn.primary:hover:enabled {
+    background: var(--accent-fill-hover); color: var(--on-accent);
+  }
+}
+@media (prefers-reduced-motion:no-preference) {
+  :is(.xyz-view,.xyz-modal) :is(.lab-btn,.lab-light,.lab-icon,.lab-switch button) {
+    transition: background-color 150ms ease-out, color 150ms ease-out, border-color 150ms ease-out;
+  }
+}
+@media (pointer:coarse) {
+  :is(.xyz-view,.xyz-modal) :is(.lab-btn,.lab-light,.lab-icon,.lab-switch button) { min-height: 42px; }
+  :is(.xyz-view,.xyz-modal) .lab-icon { min-width: 36px; }
+}
+@container results (max-width: 530px) {
+  .xyz-view :is(.lab-switch button,.lab-light,.lab-btn) { padding-inline: 6px; gap: 4px; }
+}
+@container results (max-width: 380px) {
+  .xyz-view :is(.lab-switch button,.lab-light) { font-size: 11px; padding-inline: 5px; }
+}

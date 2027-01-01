@@ -43,6 +43,8 @@ def normalize_icon_animation_style(value: object) -> str:
 
 def _normalize_ui_prefs(data: dict) -> dict:
     normalized = dict(data)
+    if "openHubOnStart" in normalized and not isinstance(normalized.get("openHubOnStart"), bool):
+        normalized["openHubOnStart"] = True
     normalized["iconAnimationStyle"] = normalize_icon_animation_style(
         normalized.get("iconAnimationStyle")
     )

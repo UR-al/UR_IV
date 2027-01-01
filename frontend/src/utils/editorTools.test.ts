@@ -19,7 +19,8 @@ describe('도구 레지스트리', () => {
   it('묶음별로 나뉜다', () => {
     expect(toolsOfKind('mask').map((t) => t.id))
       .toEqual(['box', 'lasso', 'brush', 'eraser', 'stamp'])
-    expect(toolsOfKind('draw').length).toBe(10)
+    expect(toolsOfKind('draw').length).toBe(11)
+    expect(toolByKey('x')?.id).toBe('draw_eraser')
   })
 
   it('자르기·이동·원근은 도구가 아니다 — 선택 영역이 있어야 도는 작업이다', () => {

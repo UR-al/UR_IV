@@ -18,8 +18,10 @@ export function createInstantWildcards(deps: Pick<ManagerDeps, 'onBackendEvent' 
     instantWildcards.value.find(w => w.name === selectedInstantWc.value) || null,
   )
   const iwEditLines = ref<string[]>([])
+  let pendingName = ''
 
   function selectInstantWc(name: string) {
+    pendingName = ''
     selectedInstantWc.value = name
     const iw = instantWildcards.value.find(w => w.name === name)
     iwEditLines.value = iw ? [...iw.lines] : []
@@ -69,17 +71,20 @@ export function createInstantWildcards(deps: Pick<ManagerDeps, 'onBackendEvent' 
   function applyList(json: string) {
     try {
       const arr = JSON.parse(json)
-      if (Array.isArray(arr)) instantWildcards.value = arr
+      if (!Array.isArray(arr)) return
+      instantWildcards.value = arr
+      if (pendingName && showInstantWcManager.value) selectInstantWc(pendingName)
     } catch {}
   }
   function bind() { return deps.onBackendEvent('instantWildcardsList', applyList) }
 
   /** 스튜디오 도구 '즉석 WC' 버튼 — 모달을 열고 목록을 받는다. */
-  function openInstantWcManager() {
+  function openInstantWcManager(name?: string | Event) {
+    pendingName = typeof name === 'string' ? name : ''
     showInstantWcManager.value = true
     loadInstantWcList()
   }
-  function closeInstantWcManager() { showInstantWcManager.value = false }
+  function closeInstantWcManager() { pendingName = ''; showInstantWcManager.value = false }
 
   return {
     showInstantWcManager, instantWildcards, selectedInstantWc, selectedInstantWcData, iwEditLines,

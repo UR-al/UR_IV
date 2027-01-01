@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick, reactive } from 'vue'
 import { usePromptUndo } from './usePromptUndo'
 import { PROMPT_UNDO_KEYS } from '../utils/promptUndoKeys'
+import { editPrompt } from '../utils/promptEditor'
+import { planPromptEdit } from '../utils/promptPatches'
+import { DEFAULT_PROMPT_SECTIONS } from '../utils/promptSections'
 
 /**
  * 프롬프트 패널 스냅숏 Undo 기록(#3). 위젯 값이 바뀌면 watch → 500ms 뒤 스냅숏.
@@ -59,13 +62,21 @@ describe('usePromptUndo', () => {
     expect(widgets.main_prompt_text).toBe('a')
   })
 
-  it('tracks the char count field (block-mode final prompt edits write it)', async () => {
-    const { widgets, undo } = setup(); undoRef = undo
+  it('restores the count field and exact final text together when deleting a tag', async () => {
+    const { widgets, undo } = setup({ total_prompt_display: '1girl, a' }); undoRef = undo
     expect(PROMPT_UNDO_KEYS).toContain('char_count_input')
-    await edit(widgets, 'char_count_input', '')
+    const remove = { kind: 'remove' as const, indices: [0] }
+    const next = editPrompt(widgets.total_prompt_display, remove)
+    Object.assign(widgets, planPromptEdit(widgets, DEFAULT_PROMPT_SECTIONS, next, remove))
+    await nextTick()
+    expect(widgets).toMatchObject({ char_count_input: '', main_prompt_text: 'a', total_prompt_display: 'a' })
     undo.undo()
     expect(widgets.char_count_input).toBe('1girl')
     expect(widgets.main_prompt_text).toBe('a')
+    expect(widgets.total_prompt_display).toBe('1girl, a')
+    undo.redo()
+    expect(widgets.total_prompt_display).toBe('a')
+    expect(widgets.char_count_input).toBe('')
   })
 
   it('a new edit after undo drops the redo branch', async () => {

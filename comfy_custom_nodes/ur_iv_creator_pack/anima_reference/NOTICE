@@ -1,0 +1,5 @@
+Based on LuciferTC9527/ComfyUI-Anima_IP-Adapter
+https://github.com/LuciferTC9527/ComfyUI-Anima_IP-Adapter
+Revision: 6b77cd0c367d76402174ace2be50d3cb6aa77855
+License: Apache-2.0 (see LICENSE).
+Gemma Studio modifications: local-only model loading; isolated reversible module and LoRA patches; device selection; inference mode; namespaced nodes.

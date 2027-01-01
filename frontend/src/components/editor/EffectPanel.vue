@@ -8,9 +8,10 @@
         >{{ e.label }}</button>
       </div>
       <div class="slider-box">
-        <div class="slider-header"><span>세기</span><span>{{ strength }}</span></div>
-        <input type="range" min="1" max="100" v-model.number="strength" class="modern-slider" />
+        <div class="slider-header"><span>세기</span><span class="ed-slider-val">{{ strength }}</span></div>
+        <input type="range" v-motif-range min="1" max="100" v-model.number="strength" class="modern-slider" />
       </div>
+      <p v-if="(feather ?? 0) > 0" class="need-hint">현재 마스크 경계 페더 {{ feather }}px 적용 중</p>
       <button class="main-apply-btn" @click="onApply">
         <Icon name="sparkles" /> 선택 영역에 적용
       </button>
@@ -30,7 +31,7 @@
         </div>
         <div class="slider-box mt-12">
           <div class="slider-header"><span>신뢰도</span><span>{{ detectConf }}%</span></div>
-          <input type="range" min="1" max="100" v-model.number="detectConf" class="modern-slider" />
+          <input type="range" v-motif-range min="1" max="100" v-model.number="detectConf" class="modern-slider" />
         </div>
         <label class="mt-12 sub-label">SAM 정밀화</label>
         <div class="chip-grid-4">
@@ -79,6 +80,7 @@
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../../theme/controls/motifRange'
 /**
  * 효과 탭 — 모자이크/블러/검은띠, AI 검열, 배경 제거.
  *
@@ -106,6 +108,8 @@ const props = defineProps<{
   defaultStrength?: number
   /** Settings '기본값' 의 YOLO 신뢰도(%, 1~100). */
   defaultDetectConf?: number
+  /** 현재 상단 리본의 마스크 경계 페더(px). */
+  feather?: number
 }>()
 
 const emit = defineEmits<{

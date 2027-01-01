@@ -37,6 +37,44 @@ MASK = _data_url(_png(64, 48, 'white'))
 
 
 class BuildRequestTests(unittest.TestCase):
+    def test_region_only_keeps_alpha_and_per_region_controls(self):
+        source = io.BytesIO()
+        Image.new('RGBA', (64, 48), (24, 35, 80, 0)).save(source, 'PNG')
+        rect = dict(x=1, y=5, width=12, height=10)
+        for family in ('anima', 'moss', 'krea2', 'qwen', 'sdxl'):
+            payload = build_inpaint_request({
+                'workspace_family': family, 'image': _data_url(source.getvalue()), 'mask': '',
+                'region_boxes': [dict(rect, caption='left cuff', denoise=.35)],
+                'protected_boxes': [rect], 'lanpaint': True, 'clothing_mode': 'contour',
+                'reference_images': [], 'attention_mode': 'sage',
+            }).payload
+            self.assertEqual(base64.b64decode(payload['init_images'][0]), source.getvalue())
+            self.assertEqual(payload['_workspace_params']['family'], family)
+            self.assertEqual(payload['_workspace_params']['acceleration']['attention_mode'], 'sage')
+            self.assertEqual(payload['_inpaint_edit'], dict(region_boxes=[dict(rect, caption='left cuff', denoise=.35)],
+                                                           protected_boxes=[rect], lanpaint=True, clothing_mode='contour'))
+
+    def test_invalid_region_or_mask_never_starts_a_workspace_edit(self):
+        base = dict(image=_data_url(_png(64, 48)), workspace_family='anima', mask=MASK)
+        for extra in [dict(region_boxes=[dict(x=10, y=1, width=80, height=1)]),
+                      dict(region_boxes=[dict(x=0.2, y=1, width=2, height=1)]),
+                      dict(mask=_data_url(_png(10, 10))), dict(lanpaint='false'),
+                      dict(clothing_mode='vivid'), dict(reference_images=['bogus.txt'])]:
+            with self.subTest(extra=extra), self.assertRaises(ImagePayloadError):
+                build_inpaint_request({**base, **extra})
+
+    def test_workspace_routing_retains_matching_checkpoints_and_rejects_stale_selection(self):
+        from core.workspace_generation import needs_workspace_graph, validated_workspace_params
+        anima = validated_workspace_params({'family': 'anima'})
+        sdxl = validated_workspace_params({'family': 'sdxl', 'model_preset': {'checkpoint': 'Anima-2.9B.safetensors'}})
+        self.assertNotIn('checkpoint', sdxl['model_preset'])
+        self.assertFalse(needs_workspace_graph(anima, checkpoint='Anima-2.9B.safetensors', comfy=True))
+        self.assertFalse(needs_workspace_graph(sdxl, checkpoint='sd_xl_base_1.0.safetensors', comfy=True))
+        self.assertTrue(needs_workspace_graph(anima, checkpoint='sd_xl_base_1.0.safetensors', comfy=True))
+        self.assertTrue(needs_workspace_graph(sdxl, checkpoint='Anima-2.9B.safetensors', comfy=True))
+        with self.assertRaisesRegex(ValueError, '체크포인트'):
+            needs_workspace_graph(sdxl, checkpoint='Anima-2.9B.safetensors', comfy=False)
+
     def test_data_url_input_uses_its_own_size_not_a_previous_path(self):
         request = build_inpaint_request(
             {'image': _data_url(_png(640, 480)), 'image_path': '', 'mask': MASK},

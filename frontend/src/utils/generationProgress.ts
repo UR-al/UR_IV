@@ -3,6 +3,15 @@
  * generationPreview 핸들러에서 추출).
  */
 
+export interface GenerationSteps { step: number, total: number }
+
+/** 0 / 100 is the worker's preparation sentinel, not a 100-step job. */
+export function normalizeSteps(step: number, total: number): GenerationSteps | null {
+  if (!Number.isSafeInteger(step) || !Number.isSafeInteger(total) || step < 0 || total < 1) return null
+  if (step === 0 && total === 100) return null
+  return { step: Math.min(step, total), total }
+}
+
 /** step/total → 0~100 정수 퍼센트 */
 export function progressPercent(step: number, total: number): number {
   return Math.round(step / total * 100)

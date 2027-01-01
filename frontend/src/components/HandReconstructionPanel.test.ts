@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as Vue from 'vue'
+import * as motifRange from '../theme/controls/motifRange'
 import { createRenderer, h, nextTick, ref, type App } from 'vue'
 import { parse, compileScript } from '@vue/compiler-sfc'
 import ts from 'typescript'
@@ -18,6 +19,7 @@ const code = ts.transpileModule(script.content, { compilerOptions: { module: ts.
 const compiled: { default?: any } = {}
 new Function('require', 'exports', code)((name: string) => {
   if (name === 'vue') return Vue
+  if (name === '../theme/controls/motifRange') return motifRange
   if (name === '../bridge.js') return hostBridge
   if (name === '../stores/widgetStore.js') return widgetStore
   if (name === '../utils/media.js') return media
@@ -358,7 +360,18 @@ it('forwards uploaded supported raster bytes unchanged, retaining metadata/alpha
   expect(fetcher).not.toHaveBeenCalled()
 })
 
-it('reads only current local/blob source bytes with redirect denial, then preserves their exact bytes', async () => {
+  it('reads the web gallery image from the authenticated same-origin file endpoint', async () => {
+    const bytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3])
+    const fetcher = vi.fn(async () => new Response(bytes))
+    vi.stubGlobal('window', { location: { origin: 'http://localhost:8765' } })
+    vi.stubGlobal('fetch', fetcher)
+    vi.stubGlobal('FileReader', MemoryFileReader)
+    const source = '/file?path=C%3A%2Fart%2Fhand.png'
+    expect((await sourceReader(source).read()).sourceKind).toBe('original')
+    expect(fetcher).toHaveBeenCalledWith(source, expect.objectContaining({ redirect: 'error', credentials: 'same-origin' }))
+  })
+
+  it('reads only current local/blob source bytes with redirect denial, then preserves their exact bytes', async () => {
   const bytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 65, 76, 80, 72, 65, 77, 69, 84, 65])
   const fetcher = vi.fn(async () => new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } }))
   vi.stubGlobal('fetch', fetcher)

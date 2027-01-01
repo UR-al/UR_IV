@@ -1,0 +1,144 @@
+/* Vue listboxes, native pickers and range thumbs share the same small mark.
+   Use root tokens for menus teleported to body and for the browser's top layer. */
+:root[data-surface]:not([data-surface="flat"]) {
+  --pick-line: color-mix(in srgb, var(--motif-symbol) 33%, var(--border));
+  --pick-focus: color-mix(in srgb, var(--motif-key) 8%, var(--iv-float));
+  --pick-selected: color-mix(in srgb, var(--motif-key) 14%, var(--iv-float));
+  --pick-ink: var(--motif-key);
+}
+:root[data-surface]:not([data-surface="flat"]) .csel-display {
+  gap: 8px;
+  background: linear-gradient(104deg, var(--bg-input) 69%, color-mix(in srgb,var(--motif-key) 6%,var(--bg-input)));
+  border-color: color-mix(in srgb, var(--pick-line) 52%, var(--border));
+  border-radius: var(--iv-radius);
+}
+:root[data-surface]:not([data-surface="flat"]) .csel-display:is(:hover:not(:disabled), [aria-expanded=true]) {
+  border-color: var(--pick-line);
+}
+:root[data-surface]:not([data-surface="flat"]) .csel-display[aria-expanded=true] {
+  box-shadow: 0 0 0 2px var(--accent-dim);
+  border-color: var(--motif-key);
+}
+:root[data-surface]:not([data-surface="flat"]) .csel-arrow { color: var(--pick-ink); }
+:root[data-surface]:not([data-surface="flat"]) .csel-dropdown {
+  background: var(--iv-float);
+  border: 1px solid var(--pick-line);
+  border-radius: var(--iv-radius);
+  box-shadow: var(--iv-raised);
+  padding: 4px;
+  scroll-padding-block: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--motif-symbol) 47%, transparent) transparent;
+}
+:root[data-surface]:not([data-surface="flat"]) .csel-dropdown:has(.csel-group) { scroll-padding-top: 38px; }
+:root[data-surface]:not([data-surface="flat"]) .csel-group-header {
+  top: -4px;
+  background: var(--iv-float);
+  font-size: 11.5px;
+  padding: 8px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+  flex-wrap: wrap;
+}
+:root[data-surface]:not([data-surface="flat"]) :is(.csel-group-source,.csel-group-main) {
+  background: var(--pick-focus);
+  color: var(--pick-ink);
+  border-color: var(--pick-line);
+  font-size: 10px;
+  line-height: 1.25;
+}
+:root[data-surface]:not([data-surface="flat"]) .csel-group + .csel-group { margin-top: 4px; }
+:root[data-surface]:not([data-surface="flat"]) .csel-option,
+:root[data-surface]:not([data-surface="flat"]) select:not([multiple],[size]) option {
+  padding: 8px 12px 8px 30px;
+  position: relative;
+  border-radius: var(--iv-radius);
+  background: var(--iv-float);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+  white-space: normal;
+  line-height: 1.45;
+}
+:root[data-surface]:not([data-surface="flat"]) .csel-option:is(.active,:hover):not(.selected),
+:root[data-surface]:not([data-surface="flat"]) select:not([multiple],[size]) option:is(:focus-visible,:hover):not(:checked) {
+  background: var(--pick-focus);
+  color: var(--text-primary);
+  box-shadow: inset 0 0 0 1px var(--pick-line);
+}
+:root[data-surface]:not([data-surface="flat"]) .csel-option.selected,
+:root[data-surface]:not([data-surface="flat"]) select:not([multiple],[size]) option:checked {
+  background: var(--pick-selected);
+  color: var(--text-primary);
+  font-weight: var(--fw-bold);
+}
+:root[data-surface]:not([data-surface="flat"]) .csel-option.selected::before,
+:root[data-surface]:not([data-surface="flat"]) select:not([multiple],[size]) option:checked::before {
+  content: '';
+  position: absolute;
+  left: 10px;
+  top: calc(50% - 6px);
+  width: 12px;
+  height: 12px;
+  background: var(--motif-symbol);
+  mask: var(--iv-pin) center / contain no-repeat;
+  pointer-events: none;
+}
+
+:root[data-surface]:not([data-surface="flat"]) .csel-option.active {
+  outline: 1px solid color-mix(in srgb, var(--motif-key) 70%, transparent);
+  outline-offset: -2px;
+}
+
+/* Chromium in Qt supports customizable single-selects. Unsupported engines
+   keep their native list, input behavior and platform accessibility. */
+@supports (appearance: base-select) and selector(select::picker(select)) {
+  :root[data-surface]:not([data-surface="flat"]) select:not([multiple],[size]),
+  :root[data-surface]:not([data-surface="flat"]) select:not([multiple],[size])::picker(select) {
+    appearance: base-select;
+  }
+  :root[data-surface]:not([data-surface="flat"]) select:not([multiple],[size]) {
+    background-image: none;
+    border-radius: var(--iv-radius);
+    padding-right: 10px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    align-items: center;
+  }
+  :root[data-surface]:not([data-surface="flat"]) select:not([multiple],[size]):focus-visible {
+    outline: 2px solid var(--motif-key);
+    outline-offset: 1px;
+  }
+  :root[data-surface]:not([data-surface="flat"]) select::picker-icon { color: var(--pick-ink); }
+  :root[data-surface]:not([data-surface="flat"]) select::picker(select) {
+    padding: 4px;
+    margin-block: 4px;
+    background: var(--iv-float);
+    color: var(--text-primary);
+    border: 1px solid var(--pick-line);
+    box-shadow: var(--iv-raised);
+    border-radius: var(--iv-radius);
+    max-block-size: min(280px, 45dvh);
+    max-inline-size: calc(100% - 16px);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  :root[data-surface]:not([data-surface="flat"]) select option::checkmark { display: none; }
+  :root[data-surface]:not([data-surface="flat"]) select:not([multiple],[size]) option:focus-visible {
+    outline: 2px solid var(--pick-ink);
+    outline-offset: -2px;
+  }
+  :root[data-surface]:not([data-surface="flat"]) select option:disabled { opacity: .62; }
+}
+@media (pointer:coarse) {
+  :root[data-surface]:not([data-surface="flat"]) :is(.csel-option, select:not([multiple],[size]) option) {
+    min-height: 44px;
+    padding-block: 12px;
+  }
+}
+@media (forced-colors: active) {
+  :root[data-surface]:not([data-surface="flat"]) .csel-option.selected::before,
+  :root[data-surface]:not([data-surface="flat"]) select:not([multiple],[size]) option:checked::before {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+}

@@ -16,7 +16,7 @@
 export type ActionName =
   | 'generate' | 'cancel_generation' | 'random_prompt' | 'swap_resolution'
   | 'set_high_res_factor' | 'set_random_resolutions' | 'set_rating_filter' | 'update_prompt_deck'
-  | 'set_lora_stack' | 'set_artist_locked'
+  | 'set_lora_stack' | 'set_lora_mix' | 'set_routed_lora' | 'get_routed_lora_meta' | 'list_routed_loras' | 'set_artist_locked'
   | 'save_settings' | 'save_preset_by_name'
   | 'load_preset_by_name' | 'delete_preset'
   | 'settings_export' | 'settings_import' | 'restart_app'
@@ -34,6 +34,7 @@ export type ActionName =
   | 'export_event_results' | 'import_event_results'
   | 'start_queue' | 'stop_queue' | 'pause_queue' | 'resume_queue' | 'clear_queue'
   | 'remove_queue_items' | 'move_queue_item' | 'update_queue_item' | 'add_image_to_queue'
+  | 'retry_queue_item' | 'retry_failed_queue'
   | 'sync_queue_state'
   | 'editor_open_file' | 'editor_save' | 'editor_save_as' | 'editor_add_yolo_model'
   | 'editor_clear_yolo_models' | 'editor_load_watermark_image' | 'editor_load_color_reference'
@@ -41,7 +42,7 @@ export type ActionName =
   | 'pnginfo_transplant_meta' | 'sam_extra_import'
   | 'pull_prompt_from_image' | 'explore_seed' | 'copy_to_clipboard'
   | 'gallery_open_folder' | 'gallery_send_exif_to_t2i' | 'add_favorite' | 'remove_favorite' | 'delete_image'
-  | 'restore_image'
+  | 'restore_image' | 'gallery_batch_move' | 'gallery_batch_favorite' | 'gallery_batch_trash' | 'gallery_batch_restore'
   | 'toggle_automation' | 'stop_automation' | 'set_automation_settings'
   | 'automation_override_next' | 'pause_automation' | 'resume_automation'
   | 'workflow_profile_list' | 'workflow_profile_save' | 'workflow_profile_load'
@@ -51,9 +52,9 @@ export type ActionName =
   | 'show_prompt_history' | 'show_api_manager' | 'open_url'
   | 'import_anima_from_forge' | 'reset_anima_guidance' | 'unload_model_request' | 'show_toast'
   | 'chat_send' | 'chat_stop' | 'chat_load' | 'chat_save' | 'chat_export' | 'chat_model_info'
-  | 'chat_models'
+  | 'chat_models' | 'chat_save_api_key' | 'chat_delete_api_key' | 'chat_get_provider_status' | 'chat_test_connection' | 'chat_extract_prompt'
   | 'memo_list' | 'memo_save' | 'memo_delete' | 'memo_sync'
-  | 'get_xyz_capabilities'
+  | 'get_xyz_capabilities' | 'export_xyz_csv' | 'retry_xyz_cell'
   | 'sam_extra_capabilities_get'
   | 'comfy_compatibility_refresh' | 'comfy_compatibility_save_baseline'
   | 'comfy_controls_inspect' | 'comfy_controls_save' | 'comfy_controls_clear'
@@ -64,8 +65,10 @@ export type ActionName =
   | 'hand_reconstruction_generate' | 'hand_reconstruction_export' | 'hand_reconstruction_cancel'
   | 'native_tab_switch' | 'vue_tab_switch'
   | 'probe_backend' | 'select_backend' | 'pick_comfy_workflow'
+  | 'backend_diagnostics_refresh' | 'backend_diagnostics_sync_packs'
   | 'creator_get_state' | 'creator_select_media' | 'creator_generate' | 'creator_cancel'
   | 'creator_h3_cache_status' | 'creator_h3_cache_clear'
+  | 'creator_pack_status' | 'creator_pack_sync' | 'workspace_capabilities' | 'set_workspace_state' | 'qwen_clothing_swap_prompt'
   | 'model_download_status' | 'model_download_start' | 'model_download_cancel' | 'model_download_verify'
   | 'comic_plan' | 'comic_generate_all' | 'comic_animate_all'
   | 'comic_export_page' | 'comic_export_living' | 'comic_save'
@@ -77,15 +80,15 @@ export type BackendEvent =
   | 'searchResultsReady' | 'searchResultLineage' | 'searchStatus' | 'queueUpdated' | 'queueItemAdded' | 'queueCompleted'
   | 'uiPrefsLoaded' | 'condRulesLoaded' | 'loraStackLoaded' | 'globalWeightsLoaded'
   | 'promptOrderLoaded' | 'instantWildcardsList' | 'workflowProfilesList'
-  | 'editorImageLoaded' | 'editorWatermarkImageLoaded' | 'editorColorReferenceLoaded' | 'editorResult' | 'editorSaveResult' | 'editorAutoSaveReady' | 'yoloModelUpdated' | 'i2iImageLoaded' | 'i2iJobState' | 'inpaintImageLoaded'
+  | 'editorImageLoaded' | 'editorWatermarkImageLoaded' | 'editorColorReferenceLoaded' | 'editorResult' | 'editorSaveResult' | 'editorAutoSaveReady' | 'editorExportEstimateReady' | 'yoloModelUpdated' | 'i2iImageLoaded' | 'i2iJobState' | 'inpaintImageLoaded' | 'inpaintMaskLoaded'
   | 'pngInfoImageLoaded'
   | 'compareImageLoaded' | 'galleryFolderLoaded' | 'galleryImagesReady' | 'thumbnailReady'
   | 'imageSearchTextsReady'
-  | 'imageDeleteResult' | 'imageRestoreResult'
+  | 'imageDeleteResult' | 'imageRestoreResult' | 'galleryBatchResult'
   | 'upscalersReady' | 'ollamaModelsReady' | 'adetailerModelsReady'
   | 'chatToken' | 'chatDone' | 'chatThreads'
   | 'chatGenerationEvent' | 'modelDownloadEvent' | 'creatorCacheEvent' | 'chatModelInfo'
-  | 'chatModelsReady' | 'aiAssistInstructionsChanged' | 'instructionPresetsChanged'
+  | 'chatModelsReady' | 'chatProviderStatus' | 'aiAssistInstructionsChanged' | 'instructionPresetsChanged'
   | 'xyzCapabilitiesReceived' | 'xyzPlotEvent'
   | 'comfyWorkflowEvent' | 'comfyCompatibilityResult' | 'relightEvent' | 'handReconstructionEvent'
   | 'tileRepairResult'
@@ -96,13 +99,14 @@ export type BackendEvent =
   | 'eventSearchProgress' | 'eventSearchResults' | 'eventImportResults' | 'eventLoadStatus'
   | 'ollamaResult' | 'genNlResult' | 'vramUpdated' | 'showNotification' | 'tabChanged'
   | 'backendSelectionRequired' | 'backendProbeResult' | 'backendSelected' | 'comfyWorkflowPicked'
-  | 'backendStatus'
+  | 'backendStatus' | 'backendDiagnosticsResult'
   | 'creatorStateChanged' | 'creatorProgress' | 'creatorResult' | 'creatorMediaSelected'
+  | 'creatorPackStatus' | 'workspaceCapabilities' | 'qwenClothingSwapPrompt'
   | 'comicStoryboardReady' | 'comicDocumentChanged'
   | 'loraManagerUrlReady' | 'refineResult'
   | 'samExtraCapabilities'
   | 'statusMessage'
-  | 'lorasReady' | 'characterTagsOnlineReady' | 'compareGifReady'
+  | 'lorasReady' | 'promptLoraReady' | 'routedLoraMetaReady' | 'characterTagsOnlineReady' | 'compareGifReady'
   | 'memoState'
 
 /** statusMessage — 파이썬 show_status 한 줄(core/status_message.py). 하단 계기 스트립이 보인다.
@@ -227,6 +231,16 @@ export interface EditorAutoSaveReadyPayload {
   path?: string
   drawing?: boolean
   discarded?: boolean
+  error?: string
+}
+
+/** editorExportEstimateReady — requestEditorEstimateExport 의 응답. */
+export interface EditorExportEstimateReadyPayload {
+  requestId: string
+  bytes?: number
+  format?: string
+  width?: number
+  height?: number
   error?: string
 }
 
@@ -370,6 +384,9 @@ export interface LoraEntry {
   weight: number
   enabled: boolean
   triggerWords: string[]
+  mixGroup?: string
+  mixShare?: number
+  mixBlock?: string
 }
 
 /** set_lora_stack 페이로드 */
@@ -445,9 +462,10 @@ export interface BackendSelectionRequired {
 
 /** select_backend 페이로드 — url 은 고른 쪽 주소 하나만 보낸다 */
 export interface SelectBackendPayload {
-  type: 'webui' | 'comfyui'
+  type: 'webui' | 'comfyui' | 'skip'
   url: string
   workflowPath?: string
+  allowOffline?: boolean
 }
 
 /** backendSelected 이벤트 — 실패해도 게이트는 떠 있어야 하므로 error 를 함께 싣는다 */
@@ -478,20 +496,196 @@ export interface ComfyWorkflowPicked {
 // 이 맵을 따라간다 — 적힌 액션은 호출부 페이로드 모양이 type-check 로 검사된다.
 // set_automation_settings 는 호출부가 AutomationSettings 밖의 필드도 함께 보내므로 넣지 않는다.
 
+/** 조건부 프롬프트 1개 규칙 (composables/condRules.ts ↔ core/cond_rules_store.py) */
+export interface CondRule {
+  enabled: boolean
+  condition: string
+  exists: boolean
+  target: string
+  action: 'add' | 'remove' | 'replace' | string
+  location: 'main' | 'prefix' | 'suffix' | 'after_condition' | string
+}
+
+export interface SaveCondRulesPayload {
+  enabled: boolean
+  positive: CondRule[]
+  negative: CondRule[]
+  updatedAt?: number
+  _manual?: boolean
+}
+
+export interface GenerateI2IPayload {
+  workspace?: Record<string, unknown>
+  generation_family?: 'standard' | 'krea2' | string
+  image: string
+  image_path: string
+  reference_image?: string
+  reference_path?: string
+  prompt: string
+  negative_prompt: string
+  denoising: number
+  fidelity?: number
+  resize_mode: number
+  width: number
+  height: number
+  steps: number
+  cfg: number
+  seed: number | string
+}
+
+export interface GenerateInpaintPayload {
+  request_id?: string
+  workspace_family?: 'anima' | 'moss' | 'krea2' | 'qwen' | 'sdxl'
+  reference_images?: string[]
+  region_boxes?: Array<{ x: number; y: number; width: number; height: number; caption: string; denoise: number }>
+  protected_boxes?: Array<{ x: number; y: number; width: number; height: number }>
+  clothing_mode?: 'off' | 'color' | 'contour'
+  lanpaint?: boolean
+  image: string
+  image_path: string
+  mask: string
+  prompt: string
+  negative_prompt: string
+  denoising: number
+  mask_content: number | string
+  inpaint_area: number | string
+  mask_blur: number
+  padding: number
+  steps: number
+  cfg: number
+  seed: number | string
+}
+
+export interface StartBatchPayload {
+  files: string[]
+  operation: string
+  settings: Record<string, unknown>
+}
+
+export interface StartUpscalePayload {
+  files: string[]
+  upscaler: string
+  scale: number
+}
+
+export interface StartXyzPlotPayload {
+  requestId: string
+  capabilityId: string
+  axes: unknown
+  loraCombination?: { stack: LoraEntry[]; mix: import('../utils/loraMixPlan').LoraMixState }
+}
+
+export interface UpdateQueueItemPayload {
+  item_id: string
+  prompt?: string
+  negative_prompt?: string
+  negative?: string
+  seed?: number | string
+  steps?: number
+  cfg?: number
+  cfg_scale?: number
+}
+
+export interface RemoveQueueItemsPayload {
+  item_ids: string[]
+}
+
+export interface MoveQueueItemPayload {
+  item_id: string
+  direction: 'up' | 'down'
+}
+
+export interface ExportSearchResultsPayload {
+  data: Array<Record<string, unknown>>
+}
+
+export interface ChatProviderRequest {
+  id: string
+  provider: import('../utils/chatSettings').ChatProvider
+}
+
+export interface ChatProviderStatusEvent extends ChatProviderRequest {
+  ok: boolean
+  configured: boolean
+  masked: string
+  source?: 'vault' | 'env' | 'none'
+  kind?: 'connection_test'
+  model?: string
+  latencyMs?: number
+  modelCount?: number
+  message?: string
+  error?: string
+}
+
+export interface ChatSendPayload extends ChatProviderRequest {
+  model: string
+  url: string
+  system: string
+  think?: boolean | string
+  options: Record<string, number>
+  schema?: object
+  generation: import('../utils/chatGeneration').GenerationRequest
+  messages: { role: 'user' | 'assistant'; content: string; images?: string[] }[]
+}
+
 /** 액션 이름 → 페이로드 타입. 여기 없는 액션은 ActionPayload 가 `object` 로 푼다. */
 export interface ActionPayloads {
+  creator_pack_status: { requestId?: string }
+  creator_pack_sync: { requestId?: string }
+  workspace_capabilities: { requestId?: string; refresh?: boolean }
+  qwen_clothing_swap_prompt: { scope: 'full' | 'top' | 'bottom'; custom_note?: string; requestId?: string }
+  chat_get_provider_status: ChatProviderRequest
+  chat_test_connection: ChatProviderRequest & { url?: string; model?: string }
+  chat_save_api_key: ChatProviderRequest & { key: string }
+  chat_delete_api_key: ChatProviderRequest
+  chat_send: ChatSendPayload
+  chat_extract_prompt: ChatSendPayload
+  run_adetailer_single: { path: string; settings: object; request_id?: string }
+  run_adetailer_batch: { paths: string[]; settings: object; request_id?: string }
+  run_sam3_single: { path: string; settings: object; request_id?: string }
+  run_sam3_batch: { paths: string[]; settings: object; request_id?: string }
   delete_image: { path: string; undoable?: boolean; request_id?: string }
   restore_image: { undo_token: string; request_id: string }
+  gallery_batch_move: { paths: string[]; dest_dir?: string; request_id?: string }
+  gallery_batch_favorite: { paths: string[]; add: boolean; request_id?: string }
+  gallery_batch_trash: { paths: string[]; undoable?: boolean; request_id?: string }
+  gallery_batch_restore: { undo_tokens: string[]; request_id: string }
   show_toast: ShowToastPayload
   set_rating_filter: SetRatingFilterPayload
   set_high_res_factor: SetHighResPayload
   set_lora_stack: SetLoraStackPayload
+  set_lora_mix: { loraMix: object }
+  set_routed_lora: { routed: object }
+  get_routed_lora_meta: { requestId?: string; name: string }
+  list_routed_loras: { requestId?: string }
   update_prompt_deck: UpdatePromptDeckPayload
   import_search_results: ImportSearchResultsPayload
+  export_search_results: ExportSearchResultsPayload
   automation_override_next: AutomationOverrideNextPayload
   workflow_profile_save: WorkflowProfileSavePayload
+  workflow_profile_load: { name: string | number }
+  workflow_profile_delete: { name: string }
+  workflow_profile_rename: { old: string; new: string }
+  save_preset_by_name: { name: string }
+  load_preset_by_name: { name: string }
+  delete_preset: { name: string }
+  save_cond_rules: SaveCondRulesPayload
+  generate_i2i: GenerateI2IPayload
+  generate_inpaint: GenerateInpaintPayload
+  start_batch: StartBatchPayload
+  start_upscale: StartUpscalePayload
+  start_xyz_plot: StartXyzPlotPayload
+  retry_xyz_cell: { requestId: string; index: number; attempt: number }
+  export_xyz_csv: { csv: string }
+  update_queue_item: UpdateQueueItemPayload
+  retry_queue_item: { item_id: string }
+  retry_failed_queue: Record<string, never>
+  remove_queue_items: RemoveQueueItemsPayload
+  move_queue_item: MoveQueueItemPayload
   probe_backend: ProbeBackendPayload
   select_backend: SelectBackendPayload
+  backend_diagnostics_refresh: { requestId?: string; probeLive?: boolean; logLimit?: number }
+  backend_diagnostics_sync_packs: { requestId?: string; logLimit?: number }
   sam_extra_capabilities_get: SamExtraCapabilitiesGetPayload
   memo_list: MemoEmptyPayload
   memo_save: MemoSavePayload

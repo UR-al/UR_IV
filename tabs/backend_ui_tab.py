@@ -11,7 +11,7 @@ from PyQt6.QtWebEngineCore import QWebEngineSettings, QWebEngineProfile, QWebEng
 
 from config import CURRENT_DIR
 from utils.theme_manager import get_color
-from ui.native_dialogs import ThemedWebDialogs
+from ui.native_dialogs import BackdropFrame, ThemedWebDialogs
 
 
 class _QuietPage(ThemedWebDialogs, QWebEnginePage):
@@ -58,7 +58,8 @@ class BackendUITab(QWidget):
         layout.setSpacing(0)
 
         # ── 상단 바 ──
-        top_bar = QHBoxLayout()
+        toolbar = BackdropFrame(self)
+        top_bar = QHBoxLayout(toolbar)
         top_bar.setContentsMargins(8, 6, 8, 6)
         top_bar.setSpacing(6)
 
@@ -96,7 +97,7 @@ class BackendUITab(QWidget):
         btn_open.clicked.connect(self._open_external)
         top_bar.addWidget(btn_open)
 
-        layout.addLayout(top_bar)
+        layout.addWidget(toolbar)
         self._layout = layout
 
         # ── 웹뷰 — 처음 표시될 때(ensure_loaded) 만든다 ──

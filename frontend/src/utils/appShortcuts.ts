@@ -24,7 +24,10 @@
 import { appModalStack, type ModalStack } from './modalStack'
 
 /** 핸들러가 읽는 KeyboardEvent 의 부분 — 테스트는 이 모양의 평범한 객체를 넘긴다. */
-export type AppShortcutEvent = Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'metaKey' | 'preventDefault' | 'defaultPrevented'>
+export type AppShortcutEvent = Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'metaKey' | 'preventDefault' | 'defaultPrevented'> & {
+  isComposing?: boolean
+  keyCode?: number
+}
 
 /** 포커스된 요소에서 보는 것 — `document.activeElement` 의 부분. */
 export interface FocusedElementLike {
@@ -56,26 +59,35 @@ export interface AppShortcutDeps {
 /** ↑/↓ 를 그 요소가 써야 하는가(입력 · 텍스트 영역 · 셀렉트 · contenteditable). */
 export function isEditableElement(el: FocusedElementLike | null | undefined): boolean {
   const tag = (el?.tagName || '').toLowerCase()
-  return tag === 'input' || tag === 'textarea' || tag === 'select' || !!el?.isContentEditable
+  // In a customizable select the option itself receives focus while the list is open.
+  return tag === 'input' || tag === 'textarea' || tag === 'select' || tag === 'option' || !!el?.isContentEditable
 }
 
 export function createAppKeydownHandler(deps: AppShortcutDeps): (e: AppShortcutEvent) => void {
   const stack = deps.modalStack ?? appModalStack
   return (e) => {
     if (deps.isGateOpen()) return
-    if (e.ctrlKey && e.key === 'g') { e.preventDefault(); deps.generate() }
-    if (e.ctrlKey && e.key === 's') { e.preventDefault(); deps.saveSettings() }
-    if (e.key === 'F5') { e.preventDefault(); deps.reloadHistory() }
-    if (e.ctrlKey && e.key === 'Tab') { e.preventDefault(); deps.navigateTabs(e.shiftKey ? -1 : 1) }
+    if (e.isComposing || e.keyCode === 229) return
+    const keyLower = e.key.toLowerCase()
+    const plainCtrl = e.ctrlKey && !e.altKey && !e.metaKey
+    const modalOpen = stack.isAnyOpen()
+    if (plainCtrl && !e.shiftKey && keyLower === 'g') { e.preventDefault(); if (!modalOpen) deps.generate() }
+    if (plainCtrl && !e.shiftKey && keyLower === 's') { e.preventDefault(); deps.saveSettings() }
+    if (!e.ctrlKey && !e.altKey && !e.metaKey && e.key === 'F5') { e.preventDefault(); if (!modalOpen) deps.reloadHistory() }
+    if (!modalOpen && plainCtrl && e.key === 'Tab') { e.preventDefault(); deps.navigateTabs(e.shiftKey ? -1 : 1) }
 
     // ESC — 열려 있는 오버레이/모달을 최상위 우선순위로 닫는다
     if (e.key === 'Escape') {
       // 0) 포커스된 위젯이 이미 쓴 ESC(열린 드롭다운 닫기 · 생성 중지)는 그 위젯의 몫 — 모달·파라미터 열을
       //    같이 닫지 않는다
-      if (e.defaultPrevented) return
+      if (e.defaultPrevented || deps.activeElement()?.tagName?.toLowerCase() === 'option') return
       // 1) 모달이 떠 있으면 맨 위 것부터(z-index 2000). 제 ESC 를 가진 모달(LoRA · 조건부 …)은 window
       //    capture 에서 stopPropagation 하므로 보통 여기까지 오지 않고, 와도 스택이 "먹기만" 한다.
-      if (stack.closeTop()) return
+      if (stack.closeTop()) {
+        // document에서 닫힌 모달의 ESC가 window의 패널·선택 해제까지 이어지지 않도록 한다.
+        e.preventDefault()
+        return
+      }
       // 2) 파라미터 열 → 프롬프트로
       if (deps.isParamsPanelOpen()) { deps.closeParamsPanel(); return }
     }

@@ -1,7 +1,7 @@
 # UR_IV 프론트엔드 (Vue 3 + Vite)
 
 PyQt6 창 안의 QWebEngineView(데스크톱)와 `web_main_ui.py`(브라우저) 가 같은 빌드를 띄운다.
-Python 쪽 계약·구조는 저장소 루트의 `CLAUDE.md` 를 본다.
+Python 쪽 계약·구조는 저장소 루트의 `AGENTS.md` 를 본다.
 
 모든 명령은 이 폴더(`frontend/`)에서 실행한다.
 

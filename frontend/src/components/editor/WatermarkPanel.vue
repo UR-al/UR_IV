@@ -24,7 +24,7 @@
 
       <div class="slider-group">
         <label class="slider-label">크기</label>
-        <input type="range" :min="8" :max="200" v-model.number="fontSize" class="slider" />
+        <input type="range" v-motif-range :min="8" :max="200" v-model.number="fontSize" class="slider" />
         <span class="slider-value">{{ fontSize }}</span>
       </div>
 
@@ -42,25 +42,25 @@
 
       <div class="slider-group">
         <label class="slider-label">X 위치 (%)</label>
-        <input type="range" :min="0" :max="100" v-model.number="textX" class="slider" />
+        <input type="range" v-motif-range :min="0" :max="100" v-model.number="textX" class="slider" />
         <span class="slider-value">{{ textX }}</span>
       </div>
 
       <div class="slider-group">
         <label class="slider-label">Y 위치 (%)</label>
-        <input type="range" :min="0" :max="100" v-model.number="textY" class="slider" />
+        <input type="range" v-motif-range :min="0" :max="100" v-model.number="textY" class="slider" />
         <span class="slider-value">{{ textY }}</span>
       </div>
 
       <div class="slider-group">
         <label class="slider-label">투명도</label>
-        <input type="range" :min="0" :max="100" v-model.number="textOpacity" class="slider" />
+        <input type="range" v-motif-range :min="0" :max="100" v-model.number="textOpacity" class="slider" />
         <span class="slider-value">{{ textOpacity }}</span>
       </div>
 
       <div class="slider-group">
         <label class="slider-label">회전</label>
-        <input type="range" :min="-180" :max="180" v-model.number="textRotation" class="slider" />
+        <input type="range" v-motif-range :min="-180" :max="180" v-model.number="textRotation" class="slider" />
         <span class="slider-value">{{ textRotation }}°</span>
       </div>
 
@@ -93,25 +93,25 @@
 
       <div class="slider-group">
         <label class="slider-label">X 위치 (%)</label>
-        <input type="range" :min="0" :max="100" v-model.number="imgX" class="slider" />
+        <input type="range" v-motif-range :min="0" :max="100" v-model.number="imgX" class="slider" />
         <span class="slider-value">{{ imgX }}</span>
       </div>
 
       <div class="slider-group">
         <label class="slider-label">Y 위치 (%)</label>
-        <input type="range" :min="0" :max="100" v-model.number="imgY" class="slider" />
+        <input type="range" v-motif-range :min="0" :max="100" v-model.number="imgY" class="slider" />
         <span class="slider-value">{{ imgY }}</span>
       </div>
 
       <div class="slider-group">
         <label class="slider-label">투명도</label>
-        <input type="range" :min="0" :max="100" v-model.number="imgOpacity" class="slider" />
+        <input type="range" v-motif-range :min="0" :max="100" v-model.number="imgOpacity" class="slider" />
         <span class="slider-value">{{ imgOpacity }}</span>
       </div>
 
       <div class="slider-group">
         <label class="slider-label">크기 (%)</label>
-        <input type="range" :min="10" :max="500" v-model.number="imgScale" class="slider" />
+        <input type="range" v-motif-range :min="10" :max="500" v-model.number="imgScale" class="slider" />
         <span class="slider-value">{{ imgScale }}</span>
       </div>
 
@@ -127,6 +127,7 @@
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../../theme/controls/motifRange'
 import { computed, ref, watch } from 'vue'
 import { vHostDialog } from '../../utils/hostDialogs'
 import {

@@ -75,10 +75,29 @@ describe('applyDeleteToHistory', () => {
     expect(applyDeleteToHistory(history, 'D:\\out\\a.png', null)).toBeNull()
   })
 
-  it('a successful move removes the entry and moves off the deleted current image', () => {
-    const r = applyDeleteToHistory(history, 'D:\\out\\a.png', parseImageDeleteResult(moved))!
-    expect(r.history).toEqual(['D:/out/c.png', 'D:/out/b.png'])
-    expect(r.current).toBe('D:/out/c.png')
+  it('a successful move removes the entry and moves to the adjacent neighbor instead of jumping to the top', () => {
+    // Deleting middle item selects the next item that slides into its slot
+    const mid = applyDeleteToHistory(history, 'D:\\out\\a.png', parseImageDeleteResult(moved))!
+    expect(mid.history).toEqual(['D:/out/c.png', 'D:/out/b.png'])
+    expect(mid.current).toBe('D:/out/b.png')
+
+    // Deleting the last item selects the previous neighbor right above it (not index 0)
+    const last = applyDeleteToHistory(
+      history,
+      'D:/out/b.png',
+      parseImageDeleteResult({ ...moved, path: 'D:/out/b.png' }),
+    )!
+    expect(last.history).toEqual(['D:/out/c.png', 'D:\\out\\a.png'])
+    expect(last.current).toBe('D:\\out\\a.png')
+
+    // Deleting the first item selects the new first item right below it
+    const first = applyDeleteToHistory(
+      history,
+      'D:/out/c.png',
+      parseImageDeleteResult({ ...moved, path: 'D:/out/c.png' }),
+    )!
+    expect(first.history).toEqual(['D:\\out\\a.png', 'D:/out/b.png'])
+    expect(first.current).toBe('D:\\out\\a.png')
   })
 
   it('an already-missing file is still dropped (nothing left to trash)', () => {

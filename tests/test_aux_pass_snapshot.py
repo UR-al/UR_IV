@@ -110,6 +110,25 @@ class HandlerTests(unittest.TestCase):
             out = aux.attach_sampling_snapshot(host, {"a": 1})
         self.assertEqual(out, {"a": 1})
 
+    def test_batch_view_replies_are_scoped_to_the_request_even_when_busy(self):
+        for handler, worker_path, extra in HANDLERS[:4]:
+            with self.subTest(handler=handler):
+                host = _Harness()
+                name = "adetailerResult" if "adetailer" in handler else "sam3Result"
+                replies = getattr(host.vue_bridge, name)
+                payload = {**extra, "request_id": "run-A", "settings": {}}
+                worker = self._run(host, handler, worker_path, payload)
+                self.assertNotIn("request_id", worker.args[1])
+                signal = worker.finished if handler.endswith("single") else worker.single_done
+                signal.slots[0](json.dumps({"after": "result.png"}))
+                self.assertEqual(json.loads(replies.calls[-1][0]), {"after": "result.png", "request_id": "run-A"})
+                worker.isRunning = lambda: True
+                getattr(host, handler)({**payload, "request_id": "run-B"})
+                refused = json.loads(replies.calls[-1][0])
+                self.assertEqual(refused["request_id"], "run-B")
+                self.assertTrue(refused.get("error"))
+                self.assertTrue(refused.get("rejected"))
+
     def test_adetailer_results_are_relayed_with_notices(self):
         for handler, worker_path, extra in HANDLERS[:2]:
             with self.subTest(handler=handler):

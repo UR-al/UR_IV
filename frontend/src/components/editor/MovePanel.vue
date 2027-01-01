@@ -15,13 +15,13 @@
     <!-- Rotation / Scale Sliders -->
     <div class="slider-group">
       <label class="slider-label">회전 (°)</label>
-      <input type="range" :min="-180" :max="180" v-model.number="rotation" class="slider" />
+      <input type="range" v-motif-range :min="-180" :max="180" v-model.number="rotation" class="slider" />
       <span class="slider-value">{{ rotation }}</span>
     </div>
 
     <div class="slider-group">
       <label class="slider-label">크기 (%)</label>
-      <input type="range" :min="10" :max="500" v-model.number="scale" class="slider" />
+      <input type="range" v-motif-range :min="10" :max="500" v-model.number="scale" class="slider" />
       <span class="slider-value">{{ scale }}</span>
     </div>
 
@@ -80,6 +80,7 @@
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../../theme/controls/motifRange'
 import { ref } from 'vue'
 import CustomSelect from '../CustomSelect.vue'
 

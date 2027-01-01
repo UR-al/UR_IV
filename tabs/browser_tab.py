@@ -5,7 +5,7 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import QUrl
 from PyQt6.QtWebEngineWidgets import QWebEngineView
 from PyQt6.QtWebEngineCore import QWebEngineSettings, QWebEnginePage, QWebEngineProfile
-from ui.native_dialogs import ThemedWebDialogs
+from ui.native_dialogs import BackdropFrame, ThemedWebDialogs
 
 #: Web 탭 전용 Chromium 프로필 이름 — 이름이 있어야 디스크에 남는다(빈 이름 = off-the-record).
 WEB_TAB_PROFILE_NAME = "web_tab"
@@ -43,7 +43,8 @@ class BrowserTab(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         
         # 네비게이션 바
-        nav_bar = QHBoxLayout()
+        toolbar = BackdropFrame(self)
+        nav_bar = QHBoxLayout(toolbar)
         nav_bar.setContentsMargins(5, 5, 5, 5)
         
         btn_back = QPushButton("◀")
@@ -71,7 +72,7 @@ class BrowserTab(QWidget):
         nav_bar.addWidget(btn_home)
         nav_bar.addWidget(self.url_input)
         nav_bar.addWidget(btn_go)
-        layout.addLayout(nav_bar)
+        layout.addWidget(toolbar)
         
         # 웹뷰 — 전용 영속 프로필을 쓴다. 프로필 없이 만든 페이지는 Qt 6 의 off-the-record
         # 기본 프로필을 써서 캐시/저장 경로 설정이 무시되고, 쿠키·localStorage(로그인)가

@@ -304,7 +304,11 @@ class PanelModeTests(unittest.TestCase):
 
     def test_stage_announces_the_tab_change(self):
         """레일 표시만 바뀌면 같은 화면으로 읽힌다 — 무대가 살짝 떠오르고, data-tab 으로 어느 탭인지 말한다."""
-        self.assertIn('<transition name="stage">', self.app)
+        self.assertRegex(self.app, r'<transition name="stage"[\s>]')
+        # 나가는 화면은 즉시 뗀다 — Vue 는 leave 규칙이 없어도 두 프레임(nextFrame) 남겨 두는데,
+        # 그사이 레일·옆 패널은 이미 바뀌어 옛 화면이 새 폭으로 한 번 더 그려졌다(허브 진입 '뚝').
+        self.assertRegex(self.app, r'<transition name="stage" @leave="\(_el, done\) => done\(\)">',
+                         "나가는 무대가 즉시 끝나지 않는다")
         # out-in 은 금지 — 나가는 전환이 끝나야 새 화면이 마운트되는데, 창이 가려져 프레임이
         # 멈추면 그 끝이 오지 않아 화면이 통째로 빈다. 들어올 때만 움직인다.
         self.assertNotIn('name="stage" mode=', self.app, "무대 전환에 mode 를 두지 않는다")

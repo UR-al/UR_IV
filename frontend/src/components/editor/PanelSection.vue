@@ -12,22 +12,11 @@
 </template>
 
 <script setup lang="ts">
-/**
- * 접이식 섹션.
- *
- * 사이드 패널이 화면보다 길어진 원인은 모든 섹션이 항상 펼쳐져 있는 것이다
- * (모자이크 탭 1077px = 화면의 135%). 접을 수 있으면 지금 쓰는 것만 펴 둘 수 있다.
- *
- * 열림 상태는 localStorage 에 남긴다 — 매번 같은 섹션을 다시 펴는 건 일이다.
- * `storageKey` 를 주지 않으면 기억하지 않는다(임시 섹션용).
- */
 import { ref } from 'vue'
 
 const props = withDefaults(defineProps<{
   title: string
-  /** 제목 오른쪽의 작은 보조 표시 — 접힌 상태에서 안에 뭐가 있는지 알려준다 */
   badge?: string | number
-  /** 처음 열려 있을지. 저장된 값이 있으면 그쪽이 이긴다. */
   defaultOpen?: boolean
   storageKey?: string
 }>(), {
@@ -56,16 +45,23 @@ function toggle() {
 .panel-section {
   display: flex;
   flex-direction: column;
-  border-bottom: 1px solid var(--rule);
+  background: color-mix(in srgb, var(--bg-card) 82%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  transition: border-color 160ms ease;
+}
+.panel-section.open {
+  border-color: color-mix(in srgb, var(--border-strong) 85%, transparent);
 }
 
 .ps-head {
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
+  gap: 8px;
   width: 100%;
-  height: 34px;
-  padding: 0 var(--sp-1);
+  min-height: 38px;
+  padding: 6px 12px;
   background: transparent;
   border: none;
   color: var(--text-muted);
@@ -73,29 +69,35 @@ function toggle() {
   text-align: left;
 }
 .ps-head:hover {
-  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--bg-button) 55%, transparent);
+  color: var(--text-primary);
 }
 
 .ps-title {
   flex: 1;
   color: var(--text-secondary);
   font-size: var(--fs-body);
-  font-weight: var(--fw-medium);
+  font-weight: var(--fw-bold);
 }
 .panel-section.open .ps-title {
   color: var(--text-primary);
 }
 
 .ps-badge {
-  color: var(--text-muted);
+  color: var(--accent);
+  background: var(--accent-dim);
+  padding: 2px 7px;
+  border-radius: 999px;
   font-size: var(--fs-label);
+  font-weight: var(--fw-medium);
   font-variant-numeric: tabular-nums;
 }
 
 .ps-body {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-2);
-  padding: 0 var(--sp-1) var(--sp-3);
+  gap: 10px;
+  padding: 4px 12px 12px;
+  border-top: 1px solid color-mix(in srgb, var(--rule) 65%, transparent);
 }
 </style>

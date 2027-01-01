@@ -68,6 +68,165 @@ def _blend(original: np.ndarray, filtered: np.ndarray, strength: float) -> np.nd
     return mixed.astype(dtype)
 
 
+def blend_with_mask(original: np.ndarray, processed: np.ndarray,
+                    mask: np.ndarray, feather: int = 0) -> np.ndarray:
+    """마스크 영역에만 처리 결과를 합성한다(선택적 경계 페더 지원, 알파 보존)."""
+    if mask is None:
+        return processed
+    orig_bgr, orig_alpha = split_alpha(original)
+    proc_bgr, proc_alpha = split_alpha(processed)
+    h, w = orig_bgr.shape[:2]
+    m = mask
+    if m.ndim == 3:
+        m = m[:, :, 0] if m.shape[2] < 4 else cv2.cvtColor(m, cv2.COLOR_BGRA2GRAY)
+    if m.shape[:2] != (h, w):
+        m = cv2.resize(m, (w, h), interpolation=cv2.INTER_NEAREST)
+    alpha_f = (m > 127).astype(np.float32)
+    f = max(0, min(64, int(round(float(feather or 0)))))
+    if f > 0:
+        k = (f * 2) | 1
+        alpha_f = cv2.GaussianBlur(alpha_f, (k, k), sigmaX=max(0.5, f * 0.5))
+        alpha_f = np.clip(alpha_f, 0.0, 1.0)
+    a3 = alpha_f[:, :, None]
+    out_bgr = _clip8(orig_bgr.astype(np.float32) * (1.0 - a3) + proc_bgr.astype(np.float32) * a3)
+    if orig_alpha is not None and proc_alpha is not None:
+        out_a = _clip8(orig_alpha.astype(np.float32) * (1.0 - alpha_f) + proc_alpha.astype(np.float32) * alpha_f)
+        return merge_alpha(out_bgr, out_a)
+    return merge_alpha(out_bgr, orig_alpha if orig_alpha is not None else proc_alpha)
+
+
+# ── 확장 기본 색보정 (밝기·대비·채도 + 하이라이트·섀도우·언샤프·그레인) ──
+
+@_preserve_alpha
+def color_adjust_extended(
+    bgr: np.ndarray,
+    brightness: float = 0,
+    contrast: float = 0,
+    saturation: float = 0,
+    highlights: float = 0,
+    shadows: float = 0,
+    sharpen: float = 0,
+    sharpen_radius: float = 1.2,
+    grain: float = 0,
+) -> np.ndarray:
+    """기본 색보정 + 하이라이트/섀도우 + 언샤프 마스크 + 필름 그레인."""
+    out = bgr.copy()
+    b_val = float(brightness or 0)
+    c_val = float(contrast or 0)
+    s_val = float(saturation or 0)
+    hi_val = max(-100.0, min(100.0, float(highlights or 0)))
+    sh_val = max(-100.0, min(100.0, float(shadows or 0)))
+    sharp_val = max(0.0, min(100.0, float(sharpen or 0)))
+    sharp_r = max(0.4, min(5.0, float(sharpen_radius or 1.2)))
+    grain_val = max(0.0, min(100.0, float(grain or 0)))
+
+    if b_val != 0:
+        out = cv2.convertScaleAbs(out, alpha=1, beta=b_val)
+    if c_val != 0:
+        factor = (100.0 + c_val) / 100.0
+        out = cv2.convertScaleAbs(out, alpha=factor, beta=0)
+    if s_val != 0:
+        hsv = cv2.cvtColor(out, cv2.COLOR_BGR2HSV).astype(np.float32)
+        hsv[:, :, 1] *= (100.0 + s_val) / 100.0
+        hsv[:, :, 1] = np.clip(hsv[:, :, 1], 0, 255)
+        out = cv2.cvtColor(hsv.astype(np.uint8), cv2.COLOR_HSV2BGR)
+
+    if hi_val != 0 or sh_val != 0:
+        f = out.astype(np.float32) / 255.0
+        # Rec.709 luminance in BGR order
+        lum = 0.0722 * f[:, :, 0] + 0.7152 * f[:, :, 1] + 0.2126 * f[:, :, 2]
+        delta = np.zeros_like(lum)
+        if hi_val != 0:
+            # smooth weight focusing on bright tones [0.45 .. 1.0]
+            hi_w = np.clip((lum - 0.45) / 0.55, 0.0, 1.0)
+            hi_w = hi_w * hi_w * (3.0 - 2.0 * hi_w)
+            delta += (hi_val / 100.0) * 0.42 * hi_w
+        if sh_val != 0:
+            # smooth weight focusing on dark tones [0.0 .. 0.55]
+            sh_w = np.clip((0.55 - lum) / 0.55, 0.0, 1.0)
+            sh_w = sh_w * sh_w * (3.0 - 2.0 * sh_w)
+            delta += (sh_val / 100.0) * 0.42 * sh_w
+        f = np.clip(f + delta[:, :, None], 0.0, 1.0)
+        out = _clip8(f * 255.0)
+
+    if sharp_val > 0:
+        blurred = cv2.GaussianBlur(out, (0, 0), sigmaX=sharp_r)
+        amount = (sharp_val / 100.0) * 2.2
+        f = out.astype(np.float32)
+        out = _clip8(f + amount * (f - blurred.astype(np.float32)))
+
+    if grain_val > 0:
+        h, w = out.shape[:2]
+        rng = np.random.default_rng(42)
+        sigma = (grain_val / 100.0) * 26.0
+        noise = rng.normal(0.0, sigma, size=(h, w, 1)).astype(np.float32)
+        out = _clip8(out.astype(np.float32) + noise)
+
+    return out
+
+
+# ── HSL 색별 보정 (8대 색상 대역) ───────────────────────────────────────────
+
+# OpenCV Hue 는 0~180 (도수 / 2). (중심 H, 반폭)
+_HSL_BANDS: dict[str, tuple[float, float]] = {
+    'red': (0.0, 15.0),
+    'orange': (15.0, 14.0),
+    'yellow': (30.0, 15.0),
+    'green': (60.0, 24.0),
+    'cyan': (90.0, 18.0),
+    'blue': (115.0, 20.0),
+    'purple': (140.0, 18.0),
+    'magenta': (162.0, 16.0),
+}
+
+
+@_preserve_alpha
+def hsl_adjust(bgr: np.ndarray, bands: dict) -> np.ndarray:
+    """8개 색상 대역(red~magenta)별 색조(h: -30~30°), 채도(s: -100~100), 명도(l: -100~100)."""
+    if not isinstance(bands, dict) or not bands:
+        return bgr
+    active = []
+    for name, cfg in bands.items():
+        if name not in _HSL_BANDS or not isinstance(cfg, dict):
+            continue
+        dh = max(-30.0, min(30.0, float(cfg.get('h', 0) or 0)))
+        ds = max(-100.0, min(100.0, float(cfg.get('s', 0) or 0)))
+        dl = max(-100.0, min(100.0, float(cfg.get('l', 0) or 0)))
+        if dh != 0 or ds != 0 or dl != 0:
+            active.append((name, dh, ds, dl))
+    if not active:
+        return bgr
+
+    hls = cv2.cvtColor(bgr, cv2.COLOR_BGR2HLS).astype(np.float32)
+    hue = hls[:, :, 0]        # 0..180
+    light = hls[:, :, 1]      # 0..255
+    sat = hls[:, :, 2]        # 0..255
+    # 무채색(채도 매우 낮음)은 특정 색상 대역 조절에서 자연스럽게 감쇠
+    chroma_w = np.clip(sat / 28.0, 0.0, 1.0)
+
+    hue_delta = np.zeros_like(hue)
+    sat_delta = np.zeros_like(sat)
+    light_delta = np.zeros_like(light)
+
+    for name, dh, ds, dl in active:
+        center, half_w = _HSL_BANDS[name]
+        dist = np.abs(hue - center)
+        dist = np.minimum(dist, 180.0 - dist)
+        t = np.clip(1.0 - dist / half_w, 0.0, 1.0)
+        w = 0.5 * (1.0 - np.cos(np.pi * t)) * chroma_w
+        if dh != 0:
+            hue_delta += (dh * 0.5) * w
+        if ds != 0:
+            sat_delta += (ds / 100.0) * sat * w if ds < 0 else (ds / 100.0) * (255.0 - sat) * 0.85 * w
+        if dl != 0:
+            light_delta += (dl / 100.0) * 80.0 * w
+
+    hls[:, :, 0] = np.mod(hue + hue_delta, 180.0)
+    hls[:, :, 1] = np.clip(light + light_delta, 0.0, 255.0)
+    hls[:, :, 2] = np.clip(sat + sat_delta, 0.0, 255.0)
+    return cv2.cvtColor(hls.astype(np.uint8), cv2.COLOR_HLS2BGR)
+
+
 # ── 자동 보정 ───────────────────────────────────────────────────────────────
 
 @_preserve_alpha
@@ -233,6 +392,58 @@ def _f_pixelart(bgr, *, alpha=None, pixel_scale=1.0, pixel_size=8, colors=16):
     return pixel_art(bgr, pixel_size=pixel_size, colors=colors, alpha=alpha, pixel_scale=pixel_scale)
 
 
+def _f_cinematic(bgr):
+    """시네마틱 룩 — 섀도우 틸 + 하이라이트 웜 골드 + 완만한 S-커브."""
+    f = bgr.astype(np.float32) / 255.0
+    # S-curve
+    f = np.clip(f * f * (3.0 - 2.0 * f) * 0.45 + f * 0.55, 0.0, 1.0)
+    lum = 0.0722 * f[:, :, 0] + 0.7152 * f[:, :, 1] + 0.2126 * f[:, :, 2]
+    sh = np.clip((0.55 - lum) / 0.55, 0.0, 1.0)
+    hi = np.clip((lum - 0.45) / 0.55, 0.0, 1.0)
+    f[:, :, 0] = np.clip(f[:, :, 0] + 0.07 * sh - 0.05 * hi, 0.0, 1.0)  # B
+    f[:, :, 1] = np.clip(f[:, :, 1] + 0.03 * sh + 0.02 * hi, 0.0, 1.0)  # G
+    f[:, :, 2] = np.clip(f[:, :, 2] - 0.03 * sh + 0.08 * hi, 0.0, 1.0)  # R
+    return _clip8(f * 255.0)
+
+
+def _f_film_portra(bgr):
+    """필름 룩 — 부드러운 피부 톤 + 살짝 들어 올린 블랙 + 은은한 따뜻함."""
+    f = bgr.astype(np.float32) / 255.0
+    # Lift blacks gently (0.04) and soften highlight rolloff
+    f = 0.04 + f * 0.93
+    f[:, :, 2] = np.clip(f[:, :, 2] * 1.05 + 0.01, 0.0, 1.0)  # R
+    f[:, :, 1] = np.clip(f[:, :, 1] * 1.02, 0.0, 1.0)         # G
+    f[:, :, 0] = np.clip(f[:, :, 0] * 0.95 + 0.015, 0.0, 1.0) # B
+    out = _clip8(f * 255.0)
+    return color_adjust_extended(out, saturation=-8, grain=14)
+
+
+def _f_anime_pop(bgr):
+    """애니 보정 — 선명한 로컬 대비 + 맑은 채도 부스트."""
+    lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB)
+    l_ch, a_ch, b_ch = cv2.split(lab)
+    clahe = cv2.createCLAHE(clipLimit=1.8, tileGridSize=(8, 8))
+    l_ch = clahe.apply(l_ch)
+    out = cv2.cvtColor(cv2.merge([l_ch, a_ch, b_ch]), cv2.COLOR_LAB2BGR)
+    return color_adjust_extended(out, contrast=8, saturation=18, sharpen=22, sharpen_radius=1.0)
+
+
+def _f_matte_fade(bgr):
+    """매트 페이드 — 에디토리얼 필름처럼 암부를 들어 올리고 채도를 차분히 낮춤."""
+    f = bgr.astype(np.float32) / 255.0
+    f = 0.08 + f * 0.84
+    out = _clip8(f * 255.0)
+    return color_adjust_extended(out, saturation=-18, highlights=-12)
+
+
+def _f_noir(bgr):
+    """느와르 — 고대비 흑백 + 은은한 비네트."""
+    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255.0
+    gray = np.clip((gray - 0.5) * 1.38 + 0.5, 0.0, 1.0)
+    out = cv2.cvtColor(_clip8(gray * 255.0), cv2.COLOR_GRAY2BGR)
+    return _blend(out, _f_vignette(out), 0.55)
+
+
 # ColorPanel.vue의 presets[].name 과 1:1 (이름이 어긋나면 필터가 조용히 죽는다)
 FILTERS = {
     'grayscale': _f_grayscale,
@@ -248,6 +459,11 @@ FILTERS = {
     'vignette': _f_vignette,
     'denoise': _f_denoise,
     'pixelart': _f_pixelart,
+    'cinematic': _f_cinematic,
+    'film_portra': _f_film_portra,
+    'anime_pop': _f_anime_pop,
+    'matte_fade': _f_matte_fade,
+    'noir': _f_noir,
 }
 
 FILTER_NAMES = tuple(FILTERS)
@@ -435,3 +651,137 @@ def flatten(img: np.ndarray, overlay_bgra=None, opacity: float = 1.0) -> np.ndar
         merged_a = _clip8(np.maximum(base_alpha.astype(np.float32), over_a * 255.0))
         return merge_alpha(out, merged_a)
     return out
+
+
+# ── 자유 각도 회전 (수평 맞추기) ─────────────────────────────────────────────
+
+def _rotated_rect_with_max_area(w: int, h: int, angle_rad: float) -> tuple[int, int]:
+    """회전한 직사각형 안에 들어가는 최대 축정렬 사각형 (w, h)."""
+    if w <= 0 or h <= 0:
+        return max(1, w), max(1, h)
+    width_is_longer = w >= h
+    side_long, side_short = (w, h) if width_is_longer else (h, w)
+    sin_a = abs(np.sin(angle_rad))
+    cos_a = abs(np.cos(angle_rad))
+    if side_short <= 2.0 * sin_a * cos_a * side_long or abs(sin_a - cos_a) < 1e-10:
+        x = 0.5 * side_short
+        wr, hr = (x / sin_a, x / cos_a) if width_is_longer else (x / cos_a, x / sin_a)
+    else:
+        cos_2a = cos_a * cos_a - sin_a * sin_a
+        wr = (w * cos_a - h * sin_a) / cos_2a
+        hr = (h * cos_a - w * sin_a) / cos_2a
+    return max(1, int(round(wr))), max(1, int(round(hr)))
+
+
+def rotate_angle(img: np.ndarray, angle_deg: float = 0.0, auto_crop: bool = True) -> np.ndarray:
+    """임의 각도(-45°~+45°) 회전. 양수 = 시계 방향(직관적 수평 보정).
+
+    auto_crop=True 이면 회전 뒤 모서리 여백이 없도록 최대 내접 사각형으로 자동 크롭한다.
+    """
+    angle = max(-45.0, min(45.0, float(angle_deg or 0.0)))
+    if abs(angle) < 1e-4:
+        return img
+    h, w = img.shape[:2]
+    # OpenCV getRotationMatrix2D 는 양수가 반시계 방향이라 부호를 뒤집어 시계 방향을 양수로 맞춘다
+    mat = cv2.getRotationMatrix2D((w / 2.0, h / 2.0), -angle, 1.0)
+    if auto_crop:
+        rotated = cv2.warpAffine(img, mat, (w, h), flags=cv2.INTER_CUBIC,
+                                 borderMode=cv2.BORDER_REFLECT_101)
+        cw, ch = _rotated_rect_with_max_area(w, h, np.deg2rad(angle))
+        x1 = max(0, (w - cw) // 2)
+        y1 = max(0, (h - ch) // 2)
+        return rotated[y1:y1 + ch, x1:x1 + cw].copy()
+
+    # 전체 포함 캔버스 확장 (투명 배경 또는 검은 배경)
+    rad = np.deg2rad(abs(angle))
+    cos_a, sin_a = float(np.cos(rad)), float(np.sin(rad))
+    nw = max(1, int(round(w * cos_a + h * sin_a)))
+    nh = max(1, int(round(h * cos_a + w * sin_a)))
+    mat[0, 2] += (nw - w) / 2.0
+    mat[1, 2] += (nh - h) / 2.0
+    if img.ndim == 3 and img.shape[2] == 4:
+        return cv2.warpAffine(img, mat, (nw, nh), flags=cv2.INTER_CUBIC,
+                              borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0, 0))
+    return cv2.warpAffine(img, mat, (nw, nh), flags=cv2.INTER_CUBIC,
+                          borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0))
+
+
+# ── 캔버스 확장 (Outpaint 여백 패딩) ────────────────────────────────────────
+
+MAX_EXPAND_PAD = 2048
+MAX_EXPAND_EDGE = 8192
+
+
+def _clamp_pad(val) -> int:
+    try:
+        return max(0, min(MAX_EXPAND_PAD, int(round(float(val or 0)))))
+    except (TypeError, ValueError):
+        return 0
+
+
+def expand_canvas(
+    img: np.ndarray,
+    top: int = 0,
+    right: int = 0,
+    bottom: int = 0,
+    left: int = 0,
+    fill_mode: str = 'reflect',
+) -> np.ndarray:
+    """상·하·좌·우 캔버스 여백을 확장한다(아웃페인팅 준비용).
+
+    fill_mode: 'reflect'(기본, 자연스러운 경계) | 'edge'(가장자리 반복) |
+               'transparent'(알파 0) | 'black' | 'white'
+    """
+    t, r, b, l = _clamp_pad(top), _clamp_pad(right), _clamp_pad(bottom), _clamp_pad(left)
+    if t == 0 and r == 0 and b == 0 and l == 0:
+        return img
+    h, w = img.shape[:2]
+    if w + l + r > MAX_EXPAND_EDGE or h + t + b > MAX_EXPAND_EDGE:
+        raise ValueError(f'캔버스 확장 결과는 최대 {MAX_EXPAND_EDGE}px 까지만 지원합니다')
+    mode = str(fill_mode or 'reflect').strip().lower()
+    if mode == 'transparent':
+        bgr, alpha = split_alpha(img)
+        if alpha is None:
+            alpha = np.full((h, w), 255, dtype=np.uint8)
+        bgra = merge_alpha(bgr, alpha)
+        return cv2.copyMakeBorder(bgra, t, b, l, r, cv2.BORDER_CONSTANT, value=(0, 0, 0, 0))
+    if mode == 'black':
+        val = (0, 0, 0, 255) if (img.ndim == 3 and img.shape[2] == 4) else (0, 0, 0)
+        return cv2.copyMakeBorder(img, t, b, l, r, cv2.BORDER_CONSTANT, value=val)
+    if mode == 'white':
+        val = (255, 255, 255, 255) if (img.ndim == 3 and img.shape[2] == 4) else (255, 255, 255)
+        return cv2.copyMakeBorder(img, t, b, l, r, cv2.BORDER_CONSTANT, value=val)
+    if mode == 'edge':
+        return cv2.copyMakeBorder(img, t, b, l, r, cv2.BORDER_REPLICATE)
+    # 기본 'reflect' — 패딩이 원본 변보다 크면 edge 로 안전 폴백
+    if t >= h or b >= h or l >= w or r >= w:
+        return cv2.copyMakeBorder(img, t, b, l, r, cv2.BORDER_REPLICATE)
+    return cv2.copyMakeBorder(img, t, b, l, r, cv2.BORDER_REFLECT_101)
+
+
+def expand_canvas_mask(
+    orig_w: int,
+    orig_h: int,
+    top: int = 0,
+    right: int = 0,
+    bottom: int = 0,
+    left: int = 0,
+    overlap: int = 16,
+) -> np.ndarray:
+    """확장된 여백 영역을 흰색(255)으로 칠한 아웃페인팅용 마스크 생성.
+
+    overlap > 0 이면 새 여백이 맞닿은 원본 테두리 안쪽으로 overlap px 만큼 겹쳐
+    인페인트 경계가 자연스럽게 이어지게 한다.
+    """
+    t, r, b, l = _clamp_pad(top), _clamp_pad(right), _clamp_pad(bottom), _clamp_pad(left)
+    nh = orig_h + t + b
+    nw = orig_w + l + r
+    mask = np.full((nh, nw), 255, dtype=np.uint8)
+    ov = max(0, min(64, int(round(float(overlap or 0)))))
+    kx1 = l + (ov if l > 0 else 0)
+    ky1 = t + (ov if t > 0 else 0)
+    kx2 = l + orig_w - (ov if r > 0 else 0)
+    ky2 = t + orig_h - (ov if b > 0 else 0)
+    if kx2 > kx1 and ky2 > ky1:
+        mask[ky1:ky2, kx1:kx2] = 0
+    return mask

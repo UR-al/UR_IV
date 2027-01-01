@@ -10,7 +10,10 @@
  * mtime 은 쓰지 않는다 — 부팅 중 연결 경로의 save_settings 가 prompt_settings.json 을 새로 쓴다.
  */
 
+import { PROMPT_UNDO_KEYS } from './promptUndoKeys'
+
 export interface SessionBackup {
+  editor?: Record<string,string>
   tab?: string
   prompt?: string
   negative?: string
@@ -22,6 +25,7 @@ export interface SessionBackup {
 }
 
 export interface SessionPrompts {
+  editor?: Record<string,string>
   prompt?: string | null
   negative?: string | null
 }
@@ -45,6 +49,11 @@ export function shouldOfferSessionRestore(
   current: SessionPrompts,
 ): boolean {
   if (!backup || backup.clean === true) return false
+  const saved = backup.editor
+  if (saved && current.editor && PROMPT_UNDO_KEYS.every(k => typeof saved[k] === 'string')) {
+    return PROMPT_UNDO_KEYS.some(k => text(saved[k]))
+      && PROMPT_UNDO_KEYS.some(k => saved[k] !== current.editor?.[k])
+  }
   const savedPrompt = text(backup.prompt)
   if (!savedPrompt) return false
   return savedPrompt !== text(current.prompt) || text(backup.negative) !== text(current.negative)
@@ -60,6 +69,7 @@ export function buildSessionBackup(
     tab: typeof tab === 'string' && tab ? tab : 't2i',
     prompt: typeof prompts.prompt === 'string' ? prompts.prompt : '',
     negative: typeof prompts.negative === 'string' ? prompts.negative : '',
+    ...(prompts.editor ? { editor: prompts.editor } : {}),
     savedAt: now,
   }
 }

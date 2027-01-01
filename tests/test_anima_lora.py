@@ -380,6 +380,23 @@ class ModelInspectionTests(unittest.TestCase):
         self.assertTrue(result.report.passthrough)
         self.assertIs(result.state_dict["lora_te_text_model_encoder_x"], value)
 
+    def test_inspect_does_not_trigger_comfy_model_config_getattr_warning(self):
+        class _WarningConfig:
+            def __init__(self):
+                self.unet_config = {"image_model": "anima"}
+                self.getattr_calls = []
+
+            def __getattr__(self, name: str):
+                self.getattr_calls.append(name)
+                return None
+
+        patcher = _ModelPatcher(40)
+        cfg = _WarningConfig()
+        patcher.model.model_config = cfg
+        info = inspect_anima_model(patcher)
+        self.assertTrue(info.is_anima)
+        self.assertEqual(cfg.getattr_calls, [])
+
 
 if __name__ == "__main__":
     unittest.main()

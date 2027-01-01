@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from core.generation_family import STANDARD_SEED_MAX
 
 logger = logging.getLogger(__name__)
 
@@ -85,14 +86,14 @@ class PayloadValidator:
         return v
 
     @staticmethod
-    def validate_seed(value, result: ValidationResult) -> int | None:
+    def validate_seed(value, result: ValidationResult, *, max_seed: int = SEED_MAX) -> int | None:
         try:
             v = int(value)
         except (TypeError, ValueError):
             result.add_error(f"시드가 정수가 아닙니다: {value!r}")
             return None
-        if not (SEED_MIN <= v <= SEED_MAX):
-            result.add_error(f"시드는 {SEED_MIN}~{SEED_MAX} 범위여야 합니다 (받은 값: {v})")
+        if not (SEED_MIN <= v <= max_seed):
+            result.add_error(f"시드는 {SEED_MIN}~{max_seed} 범위여야 합니다 (받은 값: {v})")
             return None
         return v
 
@@ -106,7 +107,7 @@ class PayloadValidator:
         return s
 
     @classmethod
-    def validate(cls, payload: dict) -> ValidationResult:
+    def validate(cls, payload: dict, *, comfy_standard: bool = False) -> ValidationResult:
         """payload 전체 일괄 검증. 값은 변경하지 않고 보고만 한다."""
         r = ValidationResult()
         cls.validate_dimension(payload.get('width'), '가로(width)', r)
@@ -114,7 +115,7 @@ class PayloadValidator:
         cls.validate_steps(payload.get('steps'), r)
         cls.validate_cfg(payload.get('cfg_scale'), r)
         if 'seed' in payload:
-            cls.validate_seed(payload.get('seed'), r)
+            cls.validate_seed(payload.get('seed'), r, max_seed=STANDARD_SEED_MAX if comfy_standard else SEED_MAX)
         cls.validate_prompt(payload.get('prompt', ''), '프롬프트', r)
         cls.validate_prompt(payload.get('negative_prompt', ''), '네거티브', r)
         return r

@@ -1,17 +1,23 @@
 <template>
-  <details class="spectrum-settings">
-    <summary><span class="field-label">Spectrum 가속 · 실험 기능</span> <span>{{ enabled ? 'ON' : 'OFF' }}</span></summary>
-    <p>ComfyUI의 DiTSpectrumPatch를 사용합니다. 기본값은 꺼짐이며, 속도·품질은 모델별 A/B 확인이 필요합니다. Forge와 Krea2 전용 생성에는 적용하지 않습니다.</p>
-    <label class="enable"><input v-model="enabled" type="checkbox" :disabled="!connected" @change="save" /> Spectrum 사용 (다음 Comfy 생성부터)</label>
-    <div v-if="enabled" class="fields">
-      <label v-for="field in fields" :key="field.key">{{ field.label }}
-        <input v-model.number="values[field.key]" type="number" :min="field.min" :max="field.max" :step="field.step" @input="markEdited" @change="save" />
-      </label>
+  <details class="spectrum-settings glass-card">
+    <summary>
+      <span class="field-label">Spectrum 가속 · 실험 기능</span>
+      <span class="spectrum-state" :class="{ on: enabled }">{{ enabled ? '사용 중' : '꺼짐' }}</span>
+    </summary>
+    <div class="spectrum-body">
+      <p>ComfyUI의 DiTSpectrumPatch를 사용합니다. 기본값은 꺼짐이며, 속도·품질은 모델별 A/B 확인이 필요합니다. Forge와 Krea2 전용 생성에는 적용하지 않습니다.</p>
+      <label class="enable"><input v-model="enabled" type="checkbox" :disabled="!connected" @change="save" /> <span>Spectrum 사용 (다음 Comfy 생성부터)</span></label>
+      <div v-if="enabled" class="fields">
+        <label v-for="field in fields" :key="field.key">
+          <span>{{ field.label }}</span>
+          <input v-model.number="values[field.key]" type="number" :min="field.min" :max="field.max" :step="field.step" @input="markEdited" @change="save" />
+        </label>
+      </div>
+      <p v-if="enabled" class="spectrum-callout">기본 생성 샘플러에만 적용합니다. Hires·상세 보정은 별도입니다. 매번 모델을 내리거나 서버 전체 캐시를 비우지 않습니다. 준비 + 마지막 단계보다 Steps를 크게 설정하세요.</p>
+      <p v-if="error" class="spectrum-error" role="alert">{{ error }}</p>
+      <small>설치된 외부 Spectrum 버전의 호환성은 아래 호환 조합 안내에서 확인하세요.</small>
+      <p class="spectrum-footnote">앱은 샘플러별 옵션을 분리하지만, 외부 노드 내부의 GPU 복사·훅 문제까지 수정하지는 않습니다. 오래된 Spectrum 버전에서 오류가 나면 끄고 해당 확장을 확인하세요.</p>
     </div>
-    <p v-if="enabled">기본 생성 샘플러에만 적용합니다. Hires·상세 보정은 별도입니다. 매번 모델을 내리거나 서버 전체 캐시를 비우지 않습니다. 준비 + 마지막 단계보다 Steps를 크게 설정하세요.</p>
-    <p v-if="error" role="alert">{{ error }}</p>
-    <small>설치된 외부 Spectrum 버전의 호환성은 아래 호환 조합 안내에서 확인하세요.</small>
-    <p>앱은 샘플러별 옵션을 분리하지만, 외부 노드 내부의 GPU 복사·훅 문제까지 수정하지는 않습니다. 오래된 Spectrum 버전에서 오류가 나면 끄고 해당 확장을 확인하세요.</p>
   </details>
 </template>
 <script setup lang="ts">
@@ -79,11 +85,132 @@ onMounted(async () => {
 onUnmounted(() => { disposed = true; disconnect?.() })
 </script>
 <style scoped>
-.spectrum-settings { margin: 16px 0; padding: 18px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg-secondary); color: var(--text-primary); overflow-wrap: anywhere; }
-summary { cursor: pointer; font-weight: var(--fw-bold); } summary span { font-size: 11px; margin-left: 8px; }
-p, small { color: var(--text-secondary); font-size: 12px; line-height: 1.6; }
-.enable { display: flex; align-items: center; gap: 8px; font-size: 13px; }
-.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 14px; }
-.fields label { min-width: 0; font-size: 12px; } .fields input { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; padding: 7px; color: var(--text-primary); background: var(--bg-primary); border: 1px solid var(--border); border-radius: 6px; }
-[role=alert] { color: var(--state-alert-fg); }
+.spectrum-settings {
+  margin: 16px 0 0;
+  padding: 20px 24px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 45%, var(--border));
+  border-radius: var(--radius-card);
+  background: var(--bg-card);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  list-style: none;
+  font-size: var(--fs-title);
+  font-weight: var(--fw-bold);
+  color: var(--text-primary);
+}
+summary::-webkit-details-marker { display: none; }
+summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 6px; }
+.field-label { display: inline-flex; align-items: center; gap: 8px; }
+.field-label::before {
+  content: '';
+  width: 0;
+  height: 0;
+  border-left: 5px solid var(--text-muted);
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  transition: transform 150ms ease;
+}
+.spectrum-settings[open] .field-label::before {
+  transform: rotate(90deg);
+  border-left-color: var(--accent);
+}
+.spectrum-state {
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 42%, var(--border));
+  background: var(--bg-input);
+  color: var(--text-muted);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-bold);
+  white-space: nowrap;
+}
+.spectrum-state.on {
+  border-color: color-mix(in srgb, var(--state-ok-fg) 40%, transparent);
+  background: color-mix(in srgb, var(--state-ok-fg) 12%, transparent);
+  color: var(--state-ok-fg);
+}
+.spectrum-body {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--rule));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+p, small {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+  line-height: 1.6;
+  word-break: keep-all;
+}
+small, .spectrum-footnote { color: var(--text-muted); font-size: var(--fs-label); }
+.enable {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-input) 82%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--border));
+  font-size: var(--fs-body);
+  font-weight: var(--fw-bold);
+  color: var(--text-primary);
+  white-space: normal;
+  cursor: pointer;
+}
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 12px;
+}
+.fields label {
+  min-width: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-medium);
+  color: var(--text-secondary);
+}
+.fields input {
+  display: block;
+  width: 100%;
+  height: 34px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  color: var(--text-primary);
+  background: var(--bg-input);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 42%, var(--border));
+  border-radius: 8px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-meta);
+}
+.fields input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-dim); outline: none; }
+.spectrum-callout {
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--state-info-fg) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--state-info-fg) 30%, transparent);
+  color: var(--text-secondary);
+}
+.spectrum-error {
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--state-alert-fg) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--state-alert-fg) 34%, transparent);
+  color: var(--state-alert-fg);
+}
+@media (max-width: 600px) { .spectrum-settings { padding: 16px; } }
 </style>

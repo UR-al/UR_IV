@@ -7,6 +7,8 @@
 """
 from __future__ import annotations
 
+import json
+
 from core.batch_job_state import JobProgress, completion_notice
 
 
@@ -26,6 +28,32 @@ def worker_running(mw, attr: str) -> bool:
         return bool(worker is not None and worker.isRunning())
     except RuntimeError:   # C++ 객체가 이미 지워짐
         return False
+
+
+def auxiliary_reply(mw, signal: str, payload: dict):
+    """Correlate shared ADetailer/SAM3 signals without changing worker settings."""
+    from ui.sam_extra_notices_ui import relay_worker_result
+    request = payload.get("request_id")
+
+    def reply(text: str) -> None:
+        if isinstance(request, str) and request:
+            try:
+                data = json.loads(text)
+                if not isinstance(data, dict):
+                    raise ValueError("invalid result")
+            except (TypeError, ValueError):
+                data = {"error": "처리 결과를 읽지 못했습니다."}
+            text = json.dumps({**data, "request_id": request}, ensure_ascii=False)
+        relay_worker_result(mw, signal, text)
+
+    return reply
+
+
+def reject_auxiliary(mw, signal: str, payload: dict, level: str, message: str) -> None:
+    notify(mw, level, message)
+    # Only unlock the requesting tab, never the job already in progress.
+    if payload.get("request_id"):
+        auxiliary_reply(mw, signal, payload)(json.dumps({"error": message, "rejected": True}))
 
 
 def replace_finished_worker(mw, attr: str, worker) -> None:

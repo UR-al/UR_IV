@@ -1,3 +1,5 @@
+import type { PreviewOptions } from '../theme/controls/previewOptions'
+
 /**
  * 오른쪽 히스토리 스트립의 키보드 이동(↑/↓, 보조키+↑/↓) — 순수 인덱스 계산(App.vue 에서 추출).
  * 목록의 0 번이 최신이다.
@@ -29,4 +31,38 @@ export function historyPageOf(index: number, perPage: number): number {
 export function historyPageSlice<T>(list: readonly T[], page: number, perPage: number): T[] {
   const start = page * perPage
   return list.slice(start, start + perPage)
+}
+
+const HISTORY_GAP = 8
+export const HISTORY_COLUMN_MAX_WIDTH = 440
+
+/** Keep the five full-width cards on desktop. In compact workspaces the
+ * history takes the whole screen, so allow more height per thumbnail. */
+export function workspaceHistoryLayout(
+  options: Pick<PreviewOptions, 't2iHistory' | 'size'>,
+  { width, height }: { width: number; height: number },
+) {
+  const grid = options.t2iHistory === 'grid'
+  if (grid && width > 0 && height > 0) return { grid, ...historyGrid(width, height, options.size) }
+  const minHeight = Math.max(96, Math.min(width, HISTORY_COLUMN_MAX_WIDTH) / 2)
+  const perPage = height > 0 ? Math.min(5, fitCount(height, minHeight, HISTORY_GAP)) : 5
+  return { grid, columns: 1, perPage }
+}
+
+function fitCount(space: number, size: number, gap: number) {
+  return Math.max(1, Math.floor((space + gap) / (size + gap)))
+}
+
+// The observer reports the content box, without padding or scrollbars.
+export function historyGrid(width: number, height: number, size: number, gap = HISTORY_GAP) {
+  const columns = fitCount(width, size, gap)
+  const rows = fitCount(height, size, gap)
+  return { columns, perPage: columns * rows }
+}
+
+/** When the user is browsing a different page, keep that page's first item in view. */
+export function resizeHistoryPage(page: number, oldSize: number, newSize: number, length: number, selected: number) {
+  const first = page * oldSize
+  const anchor = selected >= first && selected < first + oldSize ? selected : first
+  return historyPageOf(Math.max(0, Math.min(length - 1, anchor)), newSize)
 }

@@ -91,8 +91,12 @@ class I2IRequest:
         """
         if self.pending_image is None:
             return
-        encoded = encode_image_bytes(self.pending_image, label=LABEL)
-        payload["init_images"] = [encoded.b64]
+        if payload.get("_workspace_params"):
+            # Workspace graphs restore source alpha. Conversion to oriented PNG runs in the worker.
+            payload["init_images"] = [base64.b64encode(self.pending_image).decode("ascii")]
+        else:
+            encoded = encode_image_bytes(self.pending_image, label=LABEL)
+            payload["init_images"] = [encoded.b64]
 
 
 def input_image_exts() -> frozenset[str]:

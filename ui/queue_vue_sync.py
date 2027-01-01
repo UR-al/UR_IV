@@ -18,6 +18,7 @@ from typing import Any, Optional
 
 from core.coalesced_call import CoalescedCall, Scheduler, qt_scheduler
 from core.queue_model import queue_item_added_payload, vue_queue_state
+from ui.queue_coordination import queue_eta_metrics
 
 
 class QueueVueSync:
@@ -48,6 +49,7 @@ class QueueVueSync:
         manager = getattr(self._host, 'queue_manager', None)
         index_of_processing = getattr(panel, 'processing_index', None)
         processing = index_of_processing() if callable(index_of_processing) else -1
+        avg_duration_sec, eta_seconds = queue_eta_metrics(panel, manager=manager)
         return vue_queue_state(
             list(getattr(panel, 'queue_items', []) or []),
             running=bool(manager is not None and getattr(manager, 'is_running', False)),
@@ -57,6 +59,9 @@ class QueueVueSync:
             processing_index=processing,
             # 자동화가 돌면 대기열 '시작'은 거절된다(ui/queue_coordination) — Vue 가 버튼을 끈다
             automating=bool(getattr(self._host, 'is_automating', False)),
+            avg_duration_sec=avg_duration_sec,
+            eta_seconds=eta_seconds,
+            include_metrics=True,
         )
 
     def _bridge(self):

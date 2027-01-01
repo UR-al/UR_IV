@@ -15,10 +15,9 @@
         <div class="pane-state" :class="stateClass"><span class="state-dot" />{{ stateLabel }}</div>
         <div class="section-heading">
           <div><span class="section-kicker">MiniMax H3</span><h3>영상 생성</h3></div>
-          <div class="segmented">
-            <button v-for="mode in videoModes" :key="mode.id" :class="{ active: videoForm.mode === mode.id }"
-              @click="videoForm.mode = mode.id">{{ mode.label }}</button>
-          </div>
+          <label class="field"><span>생성 모드</span>
+            <select v-model="videoForm.mode"><option v-for="mode in videoModes" :key="mode.id" :value="mode.id">{{ mode.label }}</option></select>
+          </label>
         </div>
 
         <label class="field wide"><span>프롬프트</span>
@@ -30,21 +29,21 @@
 
         <div v-if="videoForm.mode !== 't2v'" class="media-slot">
           <div class="slot-preview">
-            <video v-if="videoForm.mode === 'v2v' && videoForm.sourcePath" :src="displayMedia(videoForm.sourcePath)" muted />
-            <img v-else-if="videoForm.sourcePath" :src="displayMedia(videoForm.sourcePath)" alt="Video source" />
+            <video v-if="referenceVideoMode && sourcePath" :src="displayMedia(sourcePath)" muted />
+            <img v-else-if="sourcePath" :src="displayMedia(sourcePath)" alt="시작 이미지" />
             <span v-else>{{ videoForm.mode === 'i2v' ? 'SOURCE IMAGE' : 'SOURCE VIDEO' }}</span>
           </div>
-          <div class="slot-info"><b>{{ videoForm.mode.toUpperCase() }} SOURCE</b><small>{{ videoForm.sourcePath || 'No media selected' }}</small></div>
-          <button class="secondary-button" v-host-dialog="'creator_select_media'" @click="pickMedia('video_source')">선택</button>
-          <button v-if="videoForm.sourcePath" class="icon-button" title="Clear" @click="videoForm.sourcePath = ''">×</button>
+          <div class="slot-info"><b>{{ referenceVideoMode ? '원본 영상' : '시작 이미지' }}</b><small>{{ sourcePath || (videoForm.mode === 'ref2va' ? '참조 이미지 또는 영상 필요' : '파일을 선택하세요') }}</small></div>
+          <button class="secondary-button" v-host-dialog="'creator_select_media'" @click="pickMedia(referenceVideoMode ? 'video_motion' : 'video_frame')">선택</button>
+          <button v-if="sourcePath" class="icon-button" title="원본 지우기" @click="sourcePath = ''">×</button>
         </div>
 
-        <div v-if="videoForm.mode === 'v2v'" class="media-slot">
+        <div v-if="referenceVideoMode" class="media-slot">
           <div class="slot-preview">
             <img v-if="videoForm.identityPath" :src="displayMedia(videoForm.identityPath)" alt="Identity reference" />
             <span v-else>아이덴티티</span>
           </div>
-          <div class="slot-info"><b>아이덴티티 참조</b><small>{{ videoForm.identityPath || 'Optional character reference' }}</small></div>
+          <div class="slot-info"><b>아이덴티티 참조</b><small>{{ videoForm.identityPath || (videoForm.mode === 'person_swap' ? '교체할 인물 이미지 필요' : '참조 이미지 선택') }}</small></div>
           <button class="secondary-button" v-host-dialog="'creator_select_media'" @click="pickMedia('video_identity')">선택</button>
           <button v-if="videoForm.identityPath" class="icon-button" title="Clear" @click="videoForm.identityPath = ''">×</button>
         </div>
@@ -52,11 +51,25 @@
         <div class="field-grid four">
           <label class="field"><span>너비</span><input v-model.number="videoForm.width" type="number" min="256" step="32" /></label>
           <label class="field"><span>높이</span><input v-model.number="videoForm.height" type="number" min="256" step="32" /></label>
-          <label class="field"><span>프레임</span><input v-model.number="videoForm.frames" type="number" min="9" step="4" /></label>
+          <label class="field"><span>프레임{{ videoForm.mode === 'person_swap' ? ' · 원본 영상 최소 1초' : '' }}</span><select v-model.number="videoForm.frames">
+            <option v-for="n in frameChoices" :key="n" :value="n" :disabled="videoForm.mode === 'person_swap' && n < 24">{{ n }}</option>
+          </select></label>
           <label class="field"><span>FPS · H3 기본값</span><input v-model.number="videoForm.fps" type="number" min="24" max="24" readonly /></label>
           <label class="field span-two"><span>시드</span><input v-model.number="videoForm.seed" type="number" min="-1" /></label>
           <label class="toggle-field span-two"><input v-model="videoForm.includeAudio" type="checkbox" /><span>오디오 유지 · 생성</span></label>
+          <label class="field span-two"><span>샘플링</span><select v-model="fastVideo" :disabled="videoForm.mode === 'v2v'">
+            <option :value="false">Quality · 20 steps</option><option :value="true">{{ referenceVideoMode ? '참조 Turbo' : 'PDMD' }} · 4 steps</option>
+          </select></label>
+          <label class="toggle-field"><input v-model="firstBlockCache" type="checkbox" />FirstBlockCache</label>
+          <label class="toggle-field"><input v-model="motionBooster" type="checkbox" />MotionBooster V2</label>
+          <template v-if="referenceVideoMode">
+            <label class="toggle-field"><input v-model="videoForm.identityPriority" :disabled="!videoForm.identityPath" type="checkbox" />IdentityPriority</label>
+            <label class="toggle-field"><input v-model="videoForm.refinePose" :disabled="!sourcePath" type="checkbox" />RefinePose</label>
+          </template>
         </div>
+        <details class="model-presets"><summary>모델 프리셋</summary>
+          <CreatorModelPreset v-model="videoForm.modelPreset" :fields="videoModelFields" :choices="modelChoices" />
+        </details>
         <template v-if="videoForm.includeAudio">
           <label class="field wide"><span>사운드</span>
             <textarea v-model="videoForm.audioPrompt" rows="2" placeholder="Ambient sound, Foley, music and timing..." />
@@ -84,6 +97,7 @@
       <section class="settings-pane scroll-pane">
         <div class="pane-state" :class="stateClass"><span class="state-dot" />{{ stateLabel }}</div>
         <div class="section-heading"><div><span class="section-kicker">Krea2</span><h3>아이덴티티 편집</h3></div></div>
+        <p class="field-caption">Krea2 정지 이미지 생성은 모델 허브에서 Krea2를 선택한 뒤 T2I에서 시작하세요.</p>
         <label class="field wide"><span>편집 프롬프트</span>
           <textarea v-model="kreaForm.prompt" rows="6" placeholder="Describe the desired edit while preserving identity..." />
         </label>
@@ -99,19 +113,30 @@
             <b>참조</b><small>{{ basename(kreaForm.referencePath) || 'Select image' }}</small>
           </button>
         </div>
+        <div class="dual-media">
+          <button class="secondary-button" :disabled="!kreaForm.sourcePath" @click="kreaForm.sourcePath = ''">원본 지우기</button>
+          <button class="secondary-button" :disabled="!kreaForm.referencePath" @click="kreaForm.referencePath = ''">참조 지우기</button>
+        </div>
         <label class="range-field">
           <span><b>아이덴티티 유지도</b><output>{{ kreaForm.fidelity.toFixed(2) }}</output></span>
-          <input v-model.number="kreaForm.fidelity" type="range" min="0.5" max="12" step="0.25" />
+          <input v-model.number="kreaForm.fidelity" type="range" v-motif-range min="0.5" max="12" step="0.25" />
           <small>Lower values allow larger edits; higher values preserve the reference identity.</small>
         </label>
         <div class="field-grid two">
           <label class="field"><span>시드</span><input v-model.number="kreaForm.seed" type="number" min="-1" /></label>
+          <label class="field"><span>샘플러</span><select v-model="kreaForm.sampler"><option v-for="s in kreaSamplers" :key="s">{{ s }}</option></select></label>
+          <label class="field"><span>Steps</span><input v-model.number="kreaForm.steps" type="number" min="1" max="80" /></label>
+          <label class="field"><span>CFG</span><input v-model.number="kreaForm.cfg" type="number" min="1" max="10" step="0.1" /></label>
+          <label class="toggle-field"><input v-model="kreaForm.useTextFusion" type="checkbox" />TextFusion LoRA</label>
           <label class="toggle-field"><input v-model="kreaForm.hires" type="checkbox" /><span>Hires pass</span></label>
           <template v-if="kreaForm.hires">
             <label class="field"><span>고해상도 배율</span><input v-model.number="kreaForm.hiresScale" type="number" min="1" max="4" step="0.25" /></label>
-            <label class="field"><span>디노이즈</span><input v-model.number="kreaForm.hiresDenoise" type="number" min="0" max="1" step="0.05" /></label>
+            <label class="field"><span>디노이즈</span><input v-model.number="kreaForm.hiresDenoise" type="number" min="0.05" max="1" step="0.05" /></label>
           </template>
         </div>
+        <details class="model-presets"><summary>모델 프리셋</summary>
+          <CreatorModelPreset v-model="kreaForm.modelPreset" :fields="kreaModelFields" :choices="modelChoices" />
+        </details>
         <div class="action-row sticky-actions">
           <button class="primary-button" :disabled="!canGenerateKrea || progress.visible" @click="generateKrea">Krea2 편집 생성</button>
           <button v-if="progress.visible" class="danger-button" @click="cancelCreator">취소</button>
@@ -143,8 +168,8 @@
         <div class="divider" />
         <label class="field wide"><span>문서 제목</span><input v-model="comicDoc.title" type="text" /></label>
         <div class="toolbar-row">
-          <button class="tool-button" :disabled="!canUndo" title="Undo" @click="undo"><Icon name="undo" /> 실행 취소</button>
-          <button class="tool-button" :disabled="!canRedo" title="Redo" @click="redo"><Icon name="redo" /> 다시 실행</button>
+          <button class="tool-button" :disabled="!canUndo" title="실행 취소" @click="undo"><Icon name="undo" /> 실행 취소</button>
+          <button class="tool-button" :disabled="!canRedo" title="다시 실행" @click="redo"><Icon name="redo" /> 다시 실행</button>
           <span class="save-state">{{ saveStatus }}</span>
         </div>
         <span class="field-caption">레이아웃</span>
@@ -175,8 +200,8 @@
         <div class="comic-stage-toolbar">
           <span>{{ comicDoc.panels.length }} PANELS · {{ comicDoc.style }}</span>
           <div>
-            <button class="tool-button" @click="exportComic('png')">PNG 내보내기</button>
-            <button class="tool-button" @click="exportComic('webp')">WebP 내보내기</button>
+            <button class="tool-button" :disabled="comicExporting" @click="exportComic('png')">PNG 내보내기</button>
+            <button class="tool-button" :disabled="comicExporting" @click="exportComic('webp')">WebP 내보내기</button>
             <button class="tool-button" :disabled="!allPanelsHaveVideos" @click="exportLivingComic">리빙 내보내기</button>
           </div>
         </div>
@@ -236,11 +261,13 @@
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../theme/controls/motifRange'
 import { computed, defineComponent, h, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { onBackendEvent } from '../bridge.js'
 import { requestAction } from '../stores/widgetStore.js'
 import { vHostDialog } from '../utils/hostDialogs'
 import {
+  comicPageDimension,
   createComicRecoveryMirror,
   parseComicRecovery,
   prepareComicDocumentForBackend,
@@ -251,8 +278,10 @@ import {
 } from '../utils/comicRecovery'
 import { mediaUrl } from '../utils/media.js'
 import { useViewMode } from '../composables/useViewMode'
+import { useWorkspaceFamily } from '../composables/useWorkspaceFamily'
+import CreatorModelPreset from '../components/CreatorModelPreset.vue'
 
-type VideoMode = 't2v' | 'i2v' | 'v2v'
+type VideoMode = 't2v' | 'i2v' | 'v2v' | 'ref2va' | 'person_swap'
 type BubbleKind = 'speech' | 'thought' | 'narration'
 
 interface ComicBubble { id: string; text: string; kind: BubbleKind; x: number; y: number; width: number; height: number }
@@ -271,7 +300,23 @@ const videoModes = [
   { id: 't2v' as VideoMode, label: 'T2V' },
   { id: 'i2v' as VideoMode, label: 'I2V' },
   { id: 'v2v' as VideoMode, label: 'V2V' },
+  { id: 'ref2va' as VideoMode, label: 'Singularity Ref2VA' },
+  { id: 'person_swap' as VideoMode, label: 'PersonSwap' },
 ]
+const frameChoices = [5, 22, 39, 56, 73, 90, 107, 124]
+const kreaSamplers = ['euler', 'heun', 'dpmpp_sde', 'dpmpp_2m_sde']
+const videoModelFields = [
+  ['h3_unet', 'T2V / I2V 모델', 'unet'], ['h3_ref_unet', 'V2V / PersonSwap 모델', 'unet'],
+  ['h3_singularity_unet', 'Singularity Ref2VA 모델', 'unet'], ['h3_clip', 'H3 텍스트 인코더', 'clip'],
+  ['h3_video_vae', 'Video VAE', 'vae'], ['h3_audio_vae', 'Audio VAE', 'vae'],
+  ['h3_pdmd_lora', 'PDMD LoRA', 'lora'], ['h3_turbo_lora', 'T2V / I2V Turbo LoRA', 'lora'],
+  ['h3_ref_turbo_lora', '참조 Turbo LoRA', 'lora'], ['krea2_clip', 'PersonSwap 인코더', 'clip'],
+] as const
+const kreaModelFields = [
+  ['krea2_unet', 'Krea2 모델', 'unet'], ['krea2_clip', '텍스트 인코더', 'clip'],
+  ['krea2_vae', 'VAE', 'vae'], ['krea2_identity_lora', 'Identity Edit LoRA', 'lora'],
+  ['krea2_textfusion_lora', 'TextFusion LoRA', 'lora'], ['krea2_upscaler', '업스케일러', 'upscaler'],
+] as const
 const layouts = [
   { id: 'auto', label: 'Auto' },
   { id: 'grid', label: 'Grid' },
@@ -283,6 +328,7 @@ const comicStyles = ['Anime', 'Manga', 'Webtoon', 'Cinematic', 'Painterly', 'Gra
 
 /** 모드는 왼쪽 레일이 정한다 — 여기선 읽기만 한다. `useViewMode` 참조. */
 const { mode: creatorMode } = useViewMode('creator')
+const { h3Acceleration, setH3Acceleration, modelChoices, activeFamily, acceleration, globalAcceleration } = useWorkspaceFamily()
 const creatorState = ref<any>({ status: 'idle', ready: false })
 const lastResult = ref<CreatorResult | null>(null)
 const progress = ref({ visible: false, percent: 0, stage: '', message: '' })
@@ -290,12 +336,16 @@ const unsubscribers: Array<() => void> = []
 
 const savedForms = loadJson(FORM_STORAGE_KEY, {})
 const videoForm = ref({
-  mode: (savedForms.video?.mode || 't2v') as VideoMode,
+  mode: (videoModes.find(mode => mode.id === savedForms.video?.mode)?.id || 't2v') as VideoMode,
   prompt: savedForms.video?.prompt || '', negative: savedForms.video?.negative || '',
-  sourcePath: savedForms.video?.sourcePath || '', identityPath: savedForms.video?.identityPath || '',
+  firstFramePath: savedForms.video?.firstFramePath ?? (savedForms.video?.mode === 'i2v' ? savedForms.video.sourcePath || '' : ''),
+  motionPath: savedForms.video?.motionPath ?? (savedForms.video?.mode === 'v2v' ? savedForms.video.sourcePath || '' : ''),
+  identityPath: savedForms.video?.identityPath || '',
+  identityPriority: savedForms.video?.identityPriority === true, refinePose: savedForms.video?.refinePose === true,
+  modelPreset: savedForms.video?.modelPreset || {},
   audioPrompt: savedForms.video?.audioPrompt || '', dialogue: savedForms.video?.dialogue || '',
   width: Number(savedForms.video?.width) || 768, height: Number(savedForms.video?.height) || 448,
-  frames: Number(savedForms.video?.frames) || 121, fps: 24,
+  frames: frameChoices.find(n => n >= (Number(savedForms.video?.frames) || 124)) || 124, fps: 24,
   seed: Number.isFinite(Number(savedForms.video?.seed)) ? Number(savedForms.video.seed) : -1,
   includeAudio: savedForms.video?.includeAudio !== false,
 })
@@ -305,8 +355,34 @@ const kreaForm = ref({
   fidelity: Number.isFinite(Number(savedForms.krea?.fidelity)) ? clamp(Number(savedForms.krea.fidelity), 0.5, 12, 4) : 4,
   seed: Number.isFinite(Number(savedForms.krea?.seed)) ? Number(savedForms.krea.seed) : -1,
   hires: !!savedForms.krea?.hires, hiresScale: Number(savedForms.krea?.hiresScale) || 2,
-  hiresDenoise: Number.isFinite(Number(savedForms.krea?.hiresDenoise)) ? Number(savedForms.krea.hiresDenoise) : 0.25,
+  hiresDenoise: clamp(Number(savedForms.krea?.hiresDenoise ?? 0.25), 0.05, 1, 0.25),
+  steps: clamp(Number(savedForms.krea?.steps ?? 15), 1, 80, 15), cfg: clamp(Number(savedForms.krea?.cfg ?? 1), 1, 10, 1),
+  sampler: kreaSamplers.includes(savedForms.krea?.sampler) ? savedForms.krea.sampler : 'euler',
+  modelPreset: savedForms.krea?.modelPreset || {}, useTextFusion: savedForms.krea?.useTextFusion === true,
 })
+const referenceVideoMode = computed(() => ['v2v', 'ref2va', 'person_swap'].includes(videoForm.value.mode))
+const sourcePath = computed({
+  get: () => referenceVideoMode.value ? videoForm.value.motionPath : videoForm.value.firstFramePath,
+  set: (path: string) => {
+    if (referenceVideoMode.value) videoForm.value.motionPath = path
+    else videoForm.value.firstFramePath = path
+  },
+})
+const fastVideo = computed({
+  get: () => videoForm.value.mode !== 'v2v' && h3Acceleration.value.h3_pdmd_4step,
+  set: (enabled: boolean) => setH3Acceleration({ h3_pdmd_4step: enabled }),
+})
+const firstBlockCache = computed({
+  get: () => h3Acceleration.value.h3_first_block_cache,
+  set: (enabled: boolean) => setH3Acceleration({ h3_first_block_cache: enabled }),
+})
+const motionBooster = computed({
+  get: () => h3Acceleration.value.h3_motion_booster,
+  set: (enabled: boolean) => setH3Acceleration({ h3_motion_booster: enabled }),
+})
+watch(() => videoForm.value.mode, mode => {
+  if (mode === 'person_swap' && videoForm.value.frames < 24) videoForm.value.frames = 39
+}, { immediate: true })
 
 const planner = ref({ scene: '', panelCount: 4, style: 'Anime' })
 const storedComicRecoveryRaw = window.localStorage.getItem(STORAGE_KEY)
@@ -322,9 +398,12 @@ const selectedPanelId = ref(comicDoc.value.panels[0]?.id || '')
 const saveStatus = ref('백엔드 확인 중')
 const historyEntries = ref<string[]>([snapshot(comicDoc.value)])
 const historyIndex = ref(0)
+const comicExporting = ref(false)
 let historyTimer: ReturnType<typeof setTimeout> | null = null
 let saveTimer: ReturnType<typeof setTimeout> | null = null
 let formsTimer: ReturnType<typeof setTimeout> | null = null
+let recoveryTimer: ReturnType<typeof setTimeout> | null = null
+let recoveryPendingDirty = false
 let restoringHistory = false
 let applyingBackendDocument = false
 let persistenceReady = false
@@ -351,8 +430,18 @@ const stateLabel = computed(() => {
   return STATE_LABELS[raw] ?? raw
 })
 const stateClass = computed(() => creatorState.value.status === 'error' ? 'error' : creatorState.value.ready ? 'ready' : '')
-const canGenerateVideo = computed(() => !!videoForm.value.prompt.trim() && (videoForm.value.mode === 't2v' || !!videoForm.value.sourcePath))
-const canGenerateKrea = computed(() => !!kreaForm.value.prompt.trim() && !!kreaForm.value.sourcePath && !!kreaForm.value.referencePath)
+const canGenerateVideo = computed(() => {
+  const form = videoForm.value
+  if (form.mode === 'person_swap') return !!form.motionPath && !!form.identityPath
+  if (!form.prompt.trim()) return false
+  if (form.mode === 'ref2va') return !!form.motionPath || !!form.identityPath
+  return form.mode === 't2v' || !!sourcePath.value
+})
+const canGenerateKrea = computed(() => {
+  const f = kreaForm.value
+  return !!f.prompt.trim() && !!f.sourcePath && Number.isInteger(f.steps) && f.steps >= 1 && f.steps <= 80
+    && f.cfg >= 1 && f.cfg <= 10 && (!f.hires || (f.hiresDenoise >= 0.05 && f.hiresDenoise <= 1 && f.hiresScale >= 1 && f.hiresScale <= 4))
+})
 const allPanelsHaveImages = computed(() => !!comicDoc.value.panels.length && comicDoc.value.panels.every(panel => !!panel.imagePath))
 const allPanelsHaveVideos = computed(() => !!comicDoc.value.panels.length && comicDoc.value.panels.every(panel => !!panel.videoPath))
 const selectedPanel = computed(() => comicDoc.value.panels.find(p => p.id === selectedPanelId.value) || null)
@@ -387,12 +476,32 @@ const OutputPreview = defineComponent({
   },
 })
 
+function scheduleComicRecovery(dirty: boolean) {
+  recoveryPendingDirty = recoveryPendingDirty || dirty
+  if (recoveryTimer) clearTimeout(recoveryTimer)
+  recoveryTimer = setTimeout(() => {
+    recoveryTimer = null
+    const nextDirty = recoveryPendingDirty
+    recoveryPendingDirty = false
+    void persistComicRecovery(nextDirty)
+  }, 200)
+}
+
+function flushComicRecovery() {
+  if (!recoveryTimer) return
+  clearTimeout(recoveryTimer)
+  recoveryTimer = null
+  const nextDirty = recoveryPendingDirty
+  recoveryPendingDirty = false
+  void persistComicRecovery(nextDirty)
+}
+
 watch(comicDoc, () => {
   if (applyingBackendDocument) return
   documentChangeSequence += 1
-  saveStatus.value = 'SAVING...'
+  saveStatus.value = '저장 중…'
   pendingSave = true
-  void persistComicRecovery(true)
+  scheduleComicRecovery(true)
   if (saveTimer) clearTimeout(saveTimer)
   saveTimer = setTimeout(sendComicSave, 280)
   if (restoringHistory) return
@@ -448,9 +557,9 @@ watch([videoForm, kreaForm], () => {
   }, 300)
 }, { deep: true })
 
-watch(() => comicDoc.value.panels, (panels) => {
-  if (!panels.some(p => p.id === selectedPanelId.value)) selectedPanelId.value = panels[0]?.id || ''
-}, { deep: true })
+watch(() => comicDoc.value.panels.map((p) => p.id), (ids) => {
+  if (!ids.includes(selectedPanelId.value)) selectedPanelId.value = ids[0] || ''
+})
 
 function uid(prefix = 'id') {
   try { return `${prefix}-${crypto.randomUUID()}` } catch { return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2)}` }
@@ -490,7 +599,8 @@ function normalizeDocument(raw: any): ComicDocument {
     version: 1, id: String(raw?.id || uid('comic')), title: String(raw?.title || 'Untitled Comic'),
     scene: String(raw?.scene || ''), style: String(raw?.style || 'Anime'),
     layout: layouts.some(l => l.id === raw?.layout) ? raw.layout : 'auto',
-    width: 1400, height: 2100, panels: panelRaw.map(normalizePanel),
+    width: comicPageDimension(raw?.width, 1400), height: comicPageDimension(raw?.height, 2100),
+    panels: panelRaw.map(normalizePanel),
     revision: Math.max(0, Math.trunc(Number(raw?.revision) || 0)),
     contentHash: String(raw?.contentHash || raw?.content_hash || ''),
     updatedAt: Number(raw?.updatedAt || raw?.updated_at) || 0,
@@ -515,14 +625,17 @@ function generateVideo() {
   const form = videoForm.value
   requestAction('creator_generate', {
     mode: `h3_${form.mode}`, prompt: form.prompt.trim(), negative: form.negative.trim(),
-    // 보이는 슬롯만 보낸다 — 원본은 t2v 에서 숨고, 아이덴티티는 v2v 전용(i2v 에 남은 사진이
-    // 시작 프레임을 덮지 않게; 백엔드도 mode 가 읽지 않는 입력은 올리지 않는다).
-    sourcePath: form.mode === 't2v' ? '' : form.sourcePath,
-    identityPath: form.mode === 'v2v' ? form.identityPath : '',
+    sourcePath: form.mode === 't2v' ? '' : sourcePath.value,
+    identityPath: referenceVideoMode.value ? form.identityPath : '',
+    quality: fastVideo.value ? 'pdmd' : 'quality',
+    acceleration: { ...h3Acceleration.value },
+    model_preset: { ...form.modelPreset },
+    identity_priority: referenceVideoMode.value && !!form.identityPath && form.identityPriority,
+    refine_pose: referenceVideoMode.value && !!form.motionPath && form.refinePose,
     width: Math.max(64, Math.round(form.width / 32) * 32),
     height: Math.max(64, Math.round(form.height / 32) * 32),
     frames: Math.round(form.frames), fps: Math.round(form.fps), seed: Math.round(form.seed),
-    includeAudio: form.includeAudio, audioPrompt: form.audioPrompt.trim(), dialogue: form.dialogue.trim(),
+    includeAudio: form.includeAudio, audioPrompt: form.includeAudio ? form.audioPrompt.trim() : '', dialogue: form.includeAudio ? form.dialogue.trim() : '',
   })
 }
 function generateKrea() {
@@ -531,6 +644,13 @@ function generateKrea() {
   requestAction('creator_generate', {
     mode: 'krea2', prompt: form.prompt.trim(), sourcePath: form.sourcePath,
     referencePath: form.referencePath, fidelity: form.fidelity, seed: Math.round(form.seed),
+    sampler: form.sampler, steps: form.steps, cfg: form.cfg, model_preset: { ...form.modelPreset },
+    use_textfusion: form.useTextFusion,
+    attention_mode: activeFamily.value === 'krea2' ? acceleration.value.attention_mode : globalAcceleration.value.attention_mode,
+    torch_compile: activeFamily.value === 'krea2' ? acceleration.value.torch_compile : globalAcceleration.value.torch_compile,
+    compile_vae: activeFamily.value === 'krea2' ? acceleration.value.compile_vae : globalAcceleration.value.compile_vae,
+    fast_png_transfer: activeFamily.value === 'krea2' ? acceleration.value.fast_png_transfer : globalAcceleration.value.fast_png_transfer,
+    disable_live_preview: activeFamily.value === 'krea2' ? acceleration.value.disable_live_preview : globalAcceleration.value.disable_live_preview,
     hires: form.hires, hiresScale: form.hiresScale, hiresDenoise: form.hiresDenoise,
   })
 }
@@ -546,7 +666,9 @@ function generateAllPanels() { requestAction('comic_generate_all', { document: b
 function animateAllPanels() {
   requestAction('comic_animate_all', {
     document: backendComicDocument(),
-    videoSettings: { width: 608, height: 352, frames: 124, fps: 24, includeAudio: true },
+    videoSettings: { width: 608, height: 352, frames: videoForm.value.frames, fps: 24, includeAudio: true,
+      acceleration: { ...h3Acceleration.value },
+      model_preset: { ...videoForm.value.modelPreset } },
   })
 }
 function exportLivingComic() {
@@ -817,10 +939,17 @@ async function renderComic(format: 'png' | 'webp') {
   return canvas.toDataURL(format === 'webp' ? 'image/webp' : 'image/png', 0.94)
 }
 async function exportComic(format: 'png' | 'webp') {
+  if (comicExporting.value) return
+  comicExporting.value = true
   try {
     const dataUrl = await renderComic(format)
     requestAction('comic_export_page', { format, dataUrl, document: backendComicDocument() })
-  } catch (error: any) { toast('error', `Comic export failed: ${error?.message || error}`) }
+  } catch (error: any) {
+    console.error('[CreatorStudio] 만화 내보내기 실패:', error)
+    toast('error', '만화 내보내기 실패')
+  } finally {
+    comicExporting.value = false
+  }
 }
 
 function handleCreatorState(raw: any) { creatorState.value = { ...creatorState.value, ...decodePayload(raw) } }
@@ -838,15 +967,12 @@ function handleResult(raw: any) {
   const data = decodePayload(raw)
   if (data.error) { progress.value.visible = false; toast('error', String(data.error)); return }
   progress.value.visible = false; lastResult.value = data
-  if (data.panelId && data.path) {
-    const panel = comicDoc.value.panels.find(p => p.id === data.panelId)
-    if (panel) panel.imagePath = data.path
-  }
 }
 function handleMediaSelected(raw: any) {
   const data = decodePayload(raw), slot = String(data.slot || ''), path = String(data.path || '')
   if (!path) return
-  if (slot === 'video_source') videoForm.value.sourcePath = path
+  if (slot === 'video_motion') videoForm.value.motionPath = path
+  else if (slot === 'video_frame') videoForm.value.firstFramePath = path
   else if (slot === 'video_identity') videoForm.value.identityPath = path
   else if (slot === 'krea_source') kreaForm.value.sourcePath = path
   else if (slot === 'krea_reference') kreaForm.value.referencePath = path
@@ -857,6 +983,7 @@ function handleMediaSelected(raw: any) {
 }
 
 onMounted(async () => {
+  window.addEventListener('pagehide', flushComicRecovery)
   unsubscribers.push(onBackendEvent('creatorStateChanged', handleCreatorState))
   unsubscribers.push(onBackendEvent('creatorProgress', handleProgress))
   unsubscribers.push(onBackendEvent('creatorResult', handleResult))
@@ -877,6 +1004,8 @@ onMounted(async () => {
   requestAction('creator_get_state', { comicRecovery: recoveryForBackend })
 })
 onUnmounted(() => {
+  window.removeEventListener('pagehide', flushComicRecovery)
+  flushComicRecovery()
   unsubscribers.splice(0).forEach(off => { try { off() } catch {} })
   if (historyTimer) clearTimeout(historyTimer)
   if (saveTimer) clearTimeout(saveTimer)
@@ -893,12 +1022,12 @@ onUnmounted(() => {
 .pane-state { display: flex; align-items: center; justify-content: flex-end; gap: 7px; margin-bottom: 2px; color: var(--text-secondary); font-size: var(--fs-label); font-weight: var(--fw-bold); letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* 표시등 점은 배지가 아니다 — 위에 글자를 얹지 않고 배경 위에서 자기가 읽혀야 하므로
    채움색(--state-ok)이 아니라 글자색(--state-ok-fg)을 쓴다. 채움색을 쓰면 어두운 테마에서 점이 잠긴다. */
-.state-dot { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; background: var(--edge); box-shadow: 0 0 0 3px rgba(102,102,102,.12); }
-.pane-state.ready { color: var(--state-ok-fg); }.pane-state.ready .state-dot { background: var(--state-ok-fg); box-shadow: 0 0 0 3px rgba(74,222,128,.12); }
+.state-dot { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; background: var(--edge); box-shadow: 0 0 0 3px color-mix(in srgb, var(--edge) 18%, transparent); }
+.pane-state.ready { color: var(--state-ok-fg); }.pane-state.ready .state-dot { background: var(--state-ok-fg); box-shadow: 0 0 0 3px color-mix(in srgb, var(--state-ok-fg) 20%, transparent); }
 .pane-state.error { color: var(--state-alert-fg); }.pane-state.error .state-dot { background: var(--state-alert-fg); }
 /* 오른쪽 여백은 알림 종 자리다 (style.css --notif-gutter). 이 줄은 자체 헤더가 사라지면서
    창 맨 위로 올라왔고, 마지막 칸이 취소 버튼이다 — 가리면 작업을 멈출 수 없다. */
-.global-progress { display: grid; grid-template-columns: minmax(170px, 260px) 1fr 50px auto; align-items: center; gap: 12px; padding: 8px var(--notif-gutter) 8px 18px; border-bottom: 1px solid var(--accent-dim); background: rgba(250, 204, 21, .045); }
+.global-progress { display: grid; grid-template-columns: minmax(170px, 260px) 1fr 50px auto; align-items: center; gap: 12px; padding: 8px var(--notif-gutter) 8px 18px; border-bottom: 1px solid var(--accent-dim); background: var(--accent-dim); }
 .progress-copy { min-width: 0; display: flex; flex-direction: column; }.progress-copy strong { color: var(--accent); font-size: var(--fs-meta); }.progress-copy span { color: var(--text-muted); font-size: var(--fs-label); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .progress-track { height: 6px; overflow: hidden; border-radius: 6px; background: var(--bg-button); }.progress-fill { height: 100%; border-radius: inherit; background: var(--accent); transition: width .2s ease; }
 .progress-value { color: var(--accent); font: 10px monospace; text-align: right; }
@@ -908,39 +1037,38 @@ onUnmounted(() => {
 .section-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 2px; }.section-heading.compact { margin-bottom: 10px; }
 /* 검사기는 창 오른쪽 끝에 붙는다 — 첫 줄의 버튼이 알림 종 밑에 깔리지 않게 자리를 비운다 */
 .inspector .section-heading { padding-right: calc(var(--notif-gutter) - 18px); }
-.segmented { display: flex; padding: 2px; background: var(--bg-input); border: 1px solid var(--border); border-radius: 7px; }
-.segmented button { min-height: 28px; padding: 5px 11px; border: 0; border-radius: var(--radius-base); color: var(--text-secondary); background: transparent; font-size: var(--fs-meta); font-weight: var(--fw-bold); cursor: pointer; }.segmented button.active { color: var(--on-accent); background: var(--accent-fill); }
+.model-presets summary { color: var(--text-secondary); cursor: pointer; font-size: var(--fs-meta); }
 .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }.field > span, .field-caption { color: var(--text-muted); font-size: var(--fs-label); font-weight: var(--fw-bold); letter-spacing: 0; }
 .field input, .field textarea, .field select, .bubble-editor textarea, .bubble-editor select, .bubble-position input { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--border); border-radius: 7px; outline: 0; background: var(--bg-input); color: var(--text-primary); font: inherit; font-size: 11px; }
 .field textarea, .bubble-editor textarea { resize: vertical; line-height: 1.5; }.field input:focus, .field textarea:focus, .field select:focus, .bubble-editor textarea:focus { border-color: var(--accent); }
-.field select, .bubble-editor select { color-scheme: dark; }.field.wide { width: 100%; }
+.field.wide { width: 100%; }
 .field-grid { display: grid; gap: 10px; }.field-grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }.field-grid.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }.span-two { grid-column: span 2; }
-.toggle-field { min-height: 31px; display: flex; align-items: center; gap: 8px; padding-top: 14px; color: var(--text-secondary); font-size: var(--fs-meta); font-weight: var(--fw-medium); }.toggle-field input { width: 16px; height: 16px; accent-color: var(--accent); }
+.toggle-field { min-height: 30px; display: flex; align-items: center; gap: 8px; padding-top: 4px; color: var(--text-secondary); font-size: var(--fs-meta); font-weight: var(--fw-medium); }.toggle-field input { width: 16px; height: 16px; accent-color: var(--accent); }
 .media-slot { min-height: 58px; display: flex; align-items: center; gap: 10px; padding: 8px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-card); }.slot-preview { width: 64px; height: 46px; flex: 0 0 auto; display: grid; place-items: center; overflow: hidden; border-radius: 5px; background: var(--bg-primary); color: var(--text-muted); font-size: var(--fs-label); }.slot-preview img, .slot-preview video { width: 100%; height: 100%; object-fit: cover; }.slot-preview.audio { color: var(--accent); font-size: 20px; }
 .slot-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }.slot-info b { font-size: var(--fs-meta); letter-spacing: 0; }.slot-info small { color: var(--text-muted); font-size: var(--fs-label); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-button { font-family: inherit; }.primary-button, .secondary-button, .danger-button, .tool-button { min-height: 32px; border-radius: 7px; font-size: var(--fs-meta); font-weight: var(--fw-bold); letter-spacing: 0; cursor: pointer; transition: .15s ease; }.primary-button { min-height: 36px; padding: 9px 15px; border: 0; background: var(--accent-fill); color: var(--on-accent); }.primary-button:hover:not(:disabled) { filter: brightness(1.08); transform: translateY(-1px); }.primary-button:disabled, button:disabled { opacity: .35; cursor: not-allowed; }
+button { font-family: inherit; }.primary-button, .secondary-button, .danger-button, .tool-button { min-height: 32px; border-radius: 7px; font-size: var(--fs-meta); font-weight: var(--fw-bold); letter-spacing: 0; cursor: pointer; transition: .15s ease; }.primary-button { min-height: 36px; padding: 9px 15px; border: 0; background: var(--accent-fill); color: var(--on-accent); box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 26%, transparent); }.primary-button:hover:not(:disabled) { background: var(--accent-fill-hover); transform: translateY(-1px); box-shadow: 0 6px 20px color-mix(in srgb, var(--accent) 38%, transparent); }.primary-button:disabled, button:disabled { opacity: .35; cursor: not-allowed; box-shadow: none; }
 .secondary-button { padding: 7px 12px; border: 1px solid var(--border); background: var(--bg-button); color: var(--text-secondary); }.secondary-button:hover { color: var(--accent); border-color: var(--accent); }.secondary-button.full { width: 100%; min-height: 34px; }
-.danger-button { padding: 8px 13px; border: 1px solid rgba(248,113,113,.4); color: var(--state-alert-fg); background: rgba(248,113,113,.08); }.danger-button.compact { padding: 5px 9px; }.icon-button { width: 26px; height: 26px; border: 0; border-radius: 50%; color: var(--state-alert-fg); background: transparent; cursor: pointer; }
+.danger-button { padding: 8px 13px; border: 1px solid color-mix(in srgb, var(--state-alert-fg) 42%, transparent); color: var(--state-alert-fg); background: color-mix(in srgb, var(--state-alert-fg) 10%, transparent); }.danger-button.compact { padding: 5px 9px; }.icon-button { width: 26px; height: 26px; border: 0; border-radius: 50%; color: var(--state-alert-fg); background: transparent; cursor: pointer; }
 .action-row { display: flex; gap: 8px; }.action-row .primary-button { flex: 1; }.sticky-actions { position: sticky; bottom: -22px; margin: auto -22px -22px; padding: 14px 22px 20px; background: linear-gradient(transparent, var(--bg-primary) 25%); }
-.output-pane { min-width: 0; min-height: 0; display: grid; place-items: center; padding: 24px; background-image: radial-gradient(circle at 1px 1px, var(--border) 1px, transparent 0); background-size: 18px 18px; }
+.output-pane { min-width: 0; min-height: 0; display: grid; place-items: center; padding: 24px 24px 64px; background-image: radial-gradient(circle at 1px 1px, var(--border) 1px, transparent 0); background-size: 18px 18px; }
 :deep(.output-empty) { max-width: 380px; display: flex; flex-direction: column; align-items: center; text-align: center; color: var(--text-muted); }:deep(.output-empty .output-mark) { color: var(--accent); font-size: 54px; opacity: .4; }:deep(.output-empty b) { color: var(--text-secondary); font-size: 12px; letter-spacing: 0; }:deep(.output-empty p) { font-size: var(--fs-meta); line-height: 1.6; }
 :deep(.output-result) { width: 100%; height: 100%; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }:deep(.output-result img), :deep(.output-result video) { max-width: 100%; max-height: calc(100% - 52px); min-height: 0; object-fit: contain; border-radius: 9px; box-shadow: 0 12px 40px rgba(0,0,0,.45); }:deep(.result-meta) { width: min(720px, 100%); display: flex; align-items: center; gap: 10px; }:deep(.result-meta b) { color: var(--accent); font-size: var(--fs-label); }:deep(.result-meta small) { flex: 1; color: var(--text-muted); font-size: var(--fs-label); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dual-media { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }.media-tile { min-height: 190px; display: grid; grid-template-rows: 1fr auto auto; gap: 3px; padding: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-card); color: var(--text-primary); cursor: pointer; overflow: hidden; }.media-tile:hover { border-color: var(--accent); }.media-tile img { width: 100%; height: 150px; object-fit: cover; border-radius: 6px; }.media-tile b { font-size: var(--fs-label); }.media-tile > small { color: var(--text-muted); font-size: var(--fs-label); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.media-empty { min-height: 145px; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--accent); font-size: 28px; background: var(--bg-input); border-radius: 6px; }.media-empty small { color: var(--text-muted); font-size: var(--fs-label); letter-spacing: 0; }
 .range-field { display: flex; flex-direction: column; gap: 7px; }.range-field > span { display: flex; justify-content: space-between; color: var(--text-muted); font-size: var(--fs-label); letter-spacing: 0; }.range-field output { color: var(--accent); font: 11px monospace; }.range-field input { width: 100%; accent-color: var(--accent); }.range-field small { color: var(--text-muted); font-size: var(--fs-label); line-height: 1.5; }
-.comic-mode { display: grid; grid-template-columns: 360px minmax(300px, 1fr) 320px; }.comic-sidebar, .inspector { min-width: 0; padding: 18px; border-right: 1px solid var(--border); background: var(--bg-secondary); }.inspector { border-right: 0; border-left: 1px solid var(--border); }
-.divider { height: 1px; flex: 0 0 auto; margin: 14px 0; background: var(--border); }.toolbar-row, .bubble-heading, .comic-stage-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 7px; }.tool-button { padding: 6px 9px; border: 1px solid var(--border); background: var(--bg-button); color: var(--text-muted); }.tool-button:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); }.save-state { margin-left: auto; color: var(--text-muted); font-size: var(--fs-label); }
-.layout-presets { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin: 6px 0 12px; }.layout-presets button { min-width: 0; padding: 5px 2px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg-input); color: var(--text-muted); font-size: 7px; cursor: pointer; }.layout-presets button.active { color: var(--accent); border-color: var(--accent); }.layout-icon { width: 22px; height: 18px; margin: 0 auto 3px; display: grid; grid-template-columns: 1fr 1fr; gap: 1px; }.layout-icon i { background: currentColor; opacity: .65; }.layout-icon.vertical { grid-template-columns: 1fr; }.layout-icon.horizontal { grid-template-columns: repeat(4,1fr); }.layout-icon.hero i:first-child { grid-column: 1 / -1; }
+.comic-mode { display: grid; grid-template-columns: 360px minmax(300px, 1fr) 320px; }.comic-sidebar, .inspector { min-width: 0; padding: 18px 18px 36px; border-right: 1px solid var(--border); background: var(--bg-secondary); }.inspector { padding-bottom: 72px; border-right: 0; border-left: 1px solid var(--border); }
+.divider { height: 1px; flex: 0 0 auto; margin: 14px 0; background: var(--border); }.toolbar-row, .bubble-heading, .comic-stage-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 7px; }.tool-button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; padding: 6px 9px; border: 1px solid var(--border); background: var(--bg-button); color: var(--text-muted); }.tool-button:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); }.save-state { margin-left: auto; color: var(--text-muted); font-size: var(--fs-label); }
+.layout-presets { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin: 6px 0 12px; }.layout-presets button { min-width: 0; padding: 5px 2px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg-input); color: var(--text-muted); font-size: 10px; cursor: pointer; }.layout-presets button.active { color: var(--accent); border-color: var(--accent); }.layout-icon { width: 22px; height: 18px; margin: 0 auto 3px; display: grid; grid-template-columns: 1fr 1fr; gap: 1px; }.layout-icon i { background: currentColor; opacity: .65; }.layout-icon.vertical { grid-template-columns: 1fr; }.layout-icon.horizontal { grid-template-columns: repeat(4,1fr); }.layout-icon.hero i:first-child { grid-column: 1 / -1; }
 .panel-list { display: flex; flex-direction: column; gap: 5px; margin-bottom: 8px; }.panel-list-item { width: 100%; min-height: 45px; display: flex; align-items: center; gap: 8px; padding: 6px 8px; text-align: left; border: 1px solid transparent; border-radius: 6px; background: var(--bg-input); color: var(--text-secondary); cursor: pointer; }.panel-list-item.active { border-color: var(--accent); background: var(--accent-dim); }.panel-number { color: var(--accent); font: 10px monospace; }.panel-list-item > span:last-child { min-width: 0; display: flex; flex-direction: column; gap: 2px; }.panel-list-item b, .panel-list-item small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.panel-list-item b { font-size: var(--fs-label); }.panel-list-item small { color: var(--text-muted); font-size: var(--fs-label); }
-.comic-canvas-pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg-primary); }.comic-stage-toolbar { min-height: 40px; padding: 0 12px; border-bottom: 1px solid var(--border); color: var(--text-muted); font-size: var(--fs-label); font-weight: var(--fw-bold); letter-spacing: 0; }.comic-stage-toolbar > div { display: flex; gap: 5px; }.page-shell { flex: 1; min-height: 0; overflow: auto; display: grid; place-items: center; padding: 22px; background-image: radial-gradient(circle at 1px 1px, var(--rule) 1px, transparent 0); background-size: 18px 18px; }
+.comic-canvas-pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg-primary); }.comic-stage-toolbar { min-height: 40px; padding: 0 12px; border-bottom: 1px solid var(--border); color: var(--text-muted); font-size: var(--fs-label); font-weight: var(--fw-bold); letter-spacing: 0; }.comic-stage-toolbar > div { display: flex; gap: 5px; }.page-shell { flex: 1; min-height: 0; overflow: auto; display: grid; place-items: center; padding: 22px 22px 60px; background-image: radial-gradient(circle at 1px 1px, var(--rule) 1px, transparent 0); background-size: 18px 18px; }
 /* 아래 만화 지면·칸·말풍선 색은 UI 크롬이 아니라 작품 자체다. canvas 내보내기
    (renderComic)가 같은 값을 그리므로, 토큰화하면 화면 미리보기와 내보낸
    이미지가 갈라진다. 테마와 무관하게 고정. */
 .comic-page { width: min(54vh, 92%); aspect-ratio: 2 / 3; padding: 2.8%; display: grid; gap: 1.2%; box-sizing: border-box; background: #f4f1e8; box-shadow: 0 15px 50px #000; }.comic-panel { position: relative; min-width: 0; min-height: 0; padding: 0; overflow: hidden; border: max(2px, .35vw) solid #080808; background: #252525; color: #fff; cursor: pointer; }.comic-panel.selected { outline: 3px solid var(--accent); outline-offset: -3px; }.comic-panel.hero { grid-column: 1 / -1; grid-row: span 2; }.comic-panel > img, .comic-panel > video { width: 100%; height: 100%; object-fit: cover; }.panel-placeholder { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; padding: 8px; box-sizing: border-box; text-align: center; }.panel-placeholder b { color: #555; font-size: 32px; }.panel-placeholder small { color: #888; font-size: 7px; line-height: 1.35; overflow: hidden; }
 .comic-bubble { position: absolute; z-index: 2; display: flex; align-items: center; justify-content: center; box-sizing: border-box; padding: 4%; border: 1.5px solid #111; border-radius: 50%; background: #fff; color: #111; font-size: clamp(5px, .65vw, 10px); font-weight: var(--fw-bold); line-height: 1.15; text-align: center; overflow: hidden; pointer-events: none; }.comic-bubble.thought { border-style: dotted; }.comic-bubble.narration { border-radius: 2px; background: #fff4b8; }
-.inspector-image { height: 135px; position: relative; display: grid; place-items: center; margin-bottom: 12px; overflow: hidden; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-input); color: var(--text-muted); font-size: var(--fs-label); }.inspector-image img, .inspector-image video { width: 100%; height: 100%; object-fit: cover; }.inspector-image button { position: absolute; right: 6px; bottom: 6px; padding: 5px 8px; border: 1px solid var(--accent); border-radius: 5px; background: rgba(0,0,0,.78); color: var(--accent); font-size: var(--fs-label); font-weight: var(--fw-bold); cursor: pointer; }
+.inspector-image { height: 135px; position: relative; display: grid; place-items: center; margin-bottom: 12px; overflow: hidden; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-input); color: var(--text-muted); font-size: var(--fs-label); }.inspector-image img, .inspector-image video { width: 100%; height: 100%; object-fit: cover; }.inspector-image button { position: absolute; right: 6px; bottom: 6px; padding: 5px 9px; border: 1px solid var(--border-strong); border-radius: 6px; background: color-mix(in srgb, var(--bg-card) 92%, transparent); backdrop-filter: blur(6px); color: var(--text-primary); font-size: var(--fs-label); font-weight: var(--fw-bold); cursor: pointer; }.inspector-image button:hover { border-color: var(--accent); color: var(--accent); }
 .bubble-heading { margin-bottom: 7px; }.mini-accent { padding: 3px 7px; border: 1px solid var(--accent-dim); border-radius: 4px; background: var(--accent-dim); color: var(--accent); font-size: var(--fs-label); font-weight: var(--fw-bold); cursor: pointer; }.empty-small, .empty-inspector { color: var(--text-muted); font-size: var(--fs-label); text-align: center; padding: 15px 5px; }.empty-inspector { margin-top: 40px; }
-.panel-heading { margin-top: 10px; }.panel-delete { align-self: center; padding: 4px 7px; border: 1px solid rgba(248,113,113,.3); border-radius: 4px; background: rgba(248,113,113,.06); color: var(--state-alert-fg); font-size: 7px; font-weight: var(--fw-bold); cursor: pointer; }
-.bubble-editor { margin-bottom: 8px; padding: 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-card); }.bubble-editor-head { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 6px; margin-bottom: 5px; }.bubble-editor-head select { padding: 4px 6px; }.bubble-editor-head span { color: var(--text-muted); font-size: var(--fs-label); }.bubble-editor-head button { border: 0; background: transparent; color: var(--state-alert-fg); font-size: 15px; cursor: pointer; }.bubble-position { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 5px; }.bubble-position label { color: var(--text-muted); font-size: 7px; }.bubble-position input { padding: 4px; margin-top: 2px; }
+.panel-heading { margin-top: 10px; }.panel-delete { align-self: center; padding: 4px 9px; border: 1px solid color-mix(in srgb, var(--state-alert-fg) 36%, transparent); border-radius: 5px; background: color-mix(in srgb, var(--state-alert-fg) 10%, transparent); color: var(--state-alert-fg); font-size: var(--fs-label); font-weight: var(--fw-bold); cursor: pointer; }
+.bubble-editor { margin-bottom: 8px; padding: 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-card); }.bubble-editor-head { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 6px; margin-bottom: 5px; }.bubble-editor-head select { padding: 4px 6px; }.bubble-editor-head span { color: var(--text-muted); font-size: var(--fs-label); }.bubble-editor-head button { border: 0; background: transparent; color: var(--state-alert-fg); font-size: 15px; cursor: pointer; }.bubble-position { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 5px; }.bubble-position label { color: var(--text-muted); font-size: var(--fs-label); }.bubble-position input { padding: 4px; margin-top: 2px; }
 
 @media (max-width: 1150px) {
   .comic-mode { grid-template-columns: 320px minmax(280px, 1fr) 280px; }

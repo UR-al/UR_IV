@@ -35,12 +35,16 @@ theme = ThemeManager()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_exit_confirmation_matches_current_theme_each_time_it_opens(self):
+        # 종료 확인은 QMessageBox 가 아니라 테마 카드(ui/native_dialogs.ExitConfirmDialog)다.
+        # 자세한 색 · 키 · 재진입 검사는 tests/test_exit_dialog_theme.py.
         self.qt_probe('''
 import ast
 from PyQt6.QtGui import QCloseEvent
 from PyQt6.QtCore import Qt
 from PyQt6.QtTest import QTest
-from ui.native_dialogs import apply_native_shell_theme
+import utils.theme_manager as theme_module
+theme_module._instance = theme
+from ui.native_dialogs import ExitConfirmDialog, apply_native_shell_theme
 tree = ast.parse(Path('ui/generator_main.py').read_text(encoding='utf-8'))
 method = next(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == 'closeEvent')
 scope = {}
@@ -49,49 +53,44 @@ window = QMainWindow()
 quit_calls, errors, observed = [], [], []
 window._quit_app = lambda: quit_calls.append(True)
 cases = [
-    {'theme': 'light'}, {'theme': 'dark'}, {'theme': 'default'}, {'theme': 'light'},
+    {'theme': 'light'}, {'theme': 'dark'}, {'theme': 'default'}, {'theme': 'cosmos'}, {'theme': 'washi'},
     {'theme': 'light', 'themeOverrides': {'accent': '#123456'}},
 ]
-responses = ('no', 'escape', 'close', 'yes')
+responses = ('cancel', 'escape', 'close', 'enter', 'confirm')
 def inspect_and_respond():
-    box = next(w for w in app.topLevelWidgets() if isinstance(w, QMessageBox) and w.isVisible())
+    box = next(w for w in app.topLevelWidgets() if isinstance(w, ExitConfirmDialog) and w.isVisible())
     try:
         colors = theme.get_colors()
-        background = box.palette().color(QPalette.ColorRole.Window).name()
-        observed.append(background)
-        assert background == colors['bg_primary'].lower(), (prefs, background, colors['bg_primary'])
+        observed.append(box.colors['accent_fill'])
+        assert box.colors == colors, (prefs, box.colors['accent'], colors['accent'])
         assert box.parentWidget() is window
-        assert box.defaultButton() is box.button(QMessageBox.StandardButton.No)
-        for label in box.findChildren(QLabel):
-            if label.text():
-                foreground = label.palette().color(QPalette.ColorRole.WindowText).name()
-                assert contrast_ratio(foreground, background) >= 4.5, (foreground, background)
-        for standard in (QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.No):
-            button = box.button(standard)
-            foreground = button.palette().color(QPalette.ColorRole.ButtonText).name()
-            fill = button.palette().color(QPalette.ColorRole.Button).name()
-            assert contrast_ratio(foreground, fill) >= 4.5, (standard, foreground, fill)
+        assert box.cancel_button.isDefault()
+        assert colors['accent_fill'] in box.styleSheet() and colors['bg_card'] in box.styleSheet()
+        assert contrast_ratio(colors['on_accent'], colors['accent_fill']) >= 4.5
+        assert contrast_ratio(colors['text_primary'], colors['bg_card']) >= 4.5
     except Exception as exc:
         errors.append(repr(exc))
     finally:
         if response == 'escape':
             QTest.keyClick(box, Qt.Key.Key_Escape)
+        elif response == 'enter':
+            QTest.keyClick(box, Qt.Key.Key_Return)
         elif response == 'close':
             box.close()
+        elif response == 'confirm':
+            box.confirm_button.click()
         else:
-            standard = QMessageBox.StandardButton.Yes if response == 'yes' else QMessageBox.StandardButton.No
-            box.button(standard).click()
-with patch('utils.theme_manager.get_theme_manager', return_value=theme):
-    for prefs in cases:
-        theme.apply_prefs(prefs)
-        apply_native_shell_theme(window, theme)
-        for response in responses:
-            previous_quit_count = len(quit_calls)
-            QTimer.singleShot(0, inspect_and_respond)
-            event = QCloseEvent()
-            scope['closeEvent'](window, event)
-            assert event.isAccepted() == (response == 'yes'), response
-            assert len(quit_calls) - previous_quit_count == int(response == 'yes'), response
+            box.cancel_button.click()
+for prefs in cases:
+    theme.apply_prefs(prefs)
+    apply_native_shell_theme(window, theme)
+    for response in responses:
+        previous_quit_count = len(quit_calls)
+        QTimer.singleShot(0, inspect_and_respond)
+        event = QCloseEvent()
+        scope['closeEvent'](window, event)
+        assert event.isAccepted() == (response == 'confirm'), response
+        assert len(quit_calls) - previous_quit_count == int(response == 'confirm'), response
 assert len(observed) == len(cases) * len(responses), observed
 assert len(quit_calls) == len(cases), quit_calls
 assert not errors, errors

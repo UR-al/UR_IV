@@ -77,8 +77,7 @@ _CHCP_UTF8 = re.compile(rb'(?im)^[ \t]*@?(?:"[^"\r\n]*\\chcp\.com"|chcp(?:\.com)
 _CHCP_RESTORE = re.compile(rb'(?i)\bchcp(?:\.com)?"?[ \t]+%(\w+)%')
 # 파일 내용을 콘솔에 쏟는 `type` 명령 줄(`if exist X type X` 포함).
 _TYPE_COMMAND = re.compile(rb'(?im)^[ \t]*(?:if exist \S+ )?type[ \t]')
-_LAUNCHERS = {"new_run_main_ui.bat": "new_main_ui.py", "run_gui.bat": "new_main_ui.py",
-              "run_WEB_gui.bat": "web_main_ui.py"}
+_LAUNCHERS = {"new_run_main_ui.bat": "new_main_ui.py", "run_WEB_gui.bat": "web_main_ui.py"}
 # Ctrl+C 로 끊길 수 있는(사람을 기다리거나 오래 도는) 명령 — 앱 실행 줄은 _LAUNCHERS 로 따로 본다.
 _INTERRUPTIBLE = re.compile(r"(?i)^[ \t]*(?:if defined \w+ )?(?:pause|powershell(?:\.exe)?)\b")
 _EXIT_LINE = re.compile(r"(?i)\bexit /b\b")

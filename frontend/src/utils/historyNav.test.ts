@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { edgeHistoryIndex, historyPageOf, historyPageSlice, stepHistoryIndex } from './historyNav'
+import { edgeHistoryIndex, historyGrid, historyPageOf, historyPageSlice, resizeHistoryPage, stepHistoryIndex, workspaceHistoryLayout } from './historyNav'
+import { normalizePreview } from '../theme/controls/previewOptions'
 
 const LIST = ['a', 'b', 'c', 'd']
 
@@ -28,6 +29,51 @@ describe('edgeHistoryIndex', () => {
 })
 
 describe('paging', () => {
+  it('defaults workspace history to one full-width column even with an older size setting or a wider panel', () => {
+    for (const saved of [undefined, { size: 68 }, { size: 114 }, { t2iHistory: 'unknown' }]) {
+      const options = normalizePreview(saved)
+      for (const [width, perPage] of [[147, 5], [191, 5], [323, 3]]) {
+        expect(workspaceHistoryLayout(options, { width, height: 612 }))
+          .toEqual({ grid: false, columns: 1, perPage })
+      }
+    }
+  })
+  it('reduces the number of cards on short screens instead of squeezing all five', () => {
+    const layout = (height: number) => workspaceHistoryLayout(normalizePreview(), { width: 191, height })
+    expect(layout(375)).toEqual({ grid: false, columns: 1, perPage: 3 })
+    expect(layout(80).perPage).toBe(1)
+    expect(layout(0).perPage).toBe(5)
+  })
+  it('gives wide single-column cards more height on phones and tablets', () => {
+    const layout = (width: number, height: number) =>
+      workspaceHistoryLayout(normalizePreview(), { width, height })
+    expect(layout(359, 602)).toEqual({ grid: false, columns: 1, perPage: 3 })
+    expect(layout(639, 480)).toEqual({ grid: false, columns: 1, perPage: 2 })
+    expect(layout(323, 866)).toEqual({ grid: false, columns: 1, perPage: 5 })
+  })
+  it('respects the saved T2I layout and tile size for the shared workspace history', () => {
+    const box = { width: 191, height: 612 }
+    const grid = { grid: true, columns: 2, perPage: 16 }
+    const options = normalizePreview({ size: 68, t2iHistory: 'grid' })
+    expect(workspaceHistoryLayout(options, box)).toEqual(grid)
+    expect(workspaceHistoryLayout({ ...options, size: 122 }, box)).toEqual({ grid: true, columns: 1, perPage: 4 })
+    expect(workspaceHistoryLayout({ ...options, t2iHistory: 'column' }, box)).toEqual({ grid: false, columns: 1, perPage: 5 })
+  })
+
+  it('counts full squares only, including the gap between neighbouring cards', () => {
+    expect(historyGrid(144, 220, 68)).toEqual({ columns: 2, perPage: 6 })
+    expect(historyGrid(143.95, 219.99, 68)).toEqual({ columns: 1, perPage: 2 })
+    expect(historyGrid(0, 0, 136)).toEqual({ columns: 1, perPage: 1 })
+  })
+
+  it('anchors an on-page selection but keeps the browsing position if selection is elsewhere', () => {
+    expect(resizeHistoryPage(2, 14, 5, 97, 31)).toBe(6)
+    expect(resizeHistoryPage(2, 14, 5, 97, 4)).toBe(5)
+    expect(resizeHistoryPage(2, 14, 5, 97, 42)).toBe(5)
+    expect(resizeHistoryPage(2, 14, 5, 8, -1)).toBe(1)
+    expect(resizeHistoryPage(2, 14, 5, 0, -1)).toBe(0)
+  })
+
   it('finds the page of an index and slices a page', () => {
     expect(historyPageOf(0, 5)).toBe(0)
     expect(historyPageOf(4, 5)).toBe(0)

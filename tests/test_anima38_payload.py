@@ -725,6 +725,16 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(boot_notices.flush_boot_notices(host), 0)
         host.vue_bridge.showNotification.emit.assert_called_once()
 
+    def test_startup_backend_selection_skips_forge_migration_toast_on_comfy(self):
+        from backends import BackendType
+
+        host = SimpleNamespace(anima38_widgets=a38_widgets(), vue_bridge=SimpleNamespace(showNotification=mock.Mock()))
+        with mock.patch("backends.get_backend_type", return_value=BackendType.WEBUI):
+            aui.apply_saved_settings(host, {}, only_present=False)
+        with mock.patch("backends.get_backend_type", return_value=BackendType.COMFYUI):
+            self.assertEqual(boot_notices.flush_boot_notices(host), 0)
+        host.vue_bridge.showNotification.emit.assert_not_called()
+
     def test_saved_key_restores_quietly_and_first_run_has_no_toast(self):
         host = SimpleNamespace(anima38_widgets=a38_widgets())
         aui.apply_saved_settings(host, {a38.SETTINGS_KEY: {"negative": "false"}}, only_present=False)

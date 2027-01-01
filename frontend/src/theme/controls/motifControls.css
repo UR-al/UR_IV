@@ -1,0 +1,269 @@
+@import './motifRange.css';
+
+/* Root tokens also reach Teleports (select lists, modals, tips and notifications). */
+:root[data-surface]:not([data-surface="flat"]) {
+  --iv-radius: 10px;
+  --iv-check-radius: 4px;
+  --iv-switch-cut: 50%;
+  --iv-switch-mask: none;
+  --iv-off: color-mix(in srgb, var(--text-muted) 37%, var(--motif-panel));
+  --iv-float: color-mix(in srgb, var(--motif-panel) 64%, var(--bg-button-hover));
+  --iv-outline: color-mix(in srgb, var(--motif-symbol) 16%, var(--border));
+  --iv-raised: 0 9px 29px -10px rgb(0 0 0 / 42%), 0 1px 4px rgb(0 0 0 / 9%);
+  --iv-knob: var(--motif-panel);
+  --iv-checked: var(--motif-key);
+}
+:root[data-surface][data-theme-mode="light"]:not([data-surface="flat"]) {
+  --iv-float: color-mix(in srgb, var(--motif-panel) 42%, var(--bg-card));
+  --iv-raised: 0 9px 24px -9px rgb(0 0 0 / 16%), 0 2px 5px rgb(0 0 0 / 6%);
+}
+:root[data-surface="cosmos"][data-theme-preset] {
+  --iv-switch-mask: radial-gradient(circle at 73% 34%, transparent 41%, black 44%);
+}
+:root[data-surface="botanical"][data-theme-preset] {
+  --iv-switch-cut: 75% 16% 75% 16%;
+  --iv-check-radius: 50% 3px 50% 3px;
+  --iv-radius: 13px 6px 13px 6px;
+  --iv-checked: var(--motif-symbol);
+}
+:root[data-surface="abyssal"][data-theme-preset] {
+  --iv-switch-mask: radial-gradient(circle at 34% 32%, transparent 9%, black 13%);
+  --iv-check-radius: 50%;
+  --iv-radius: 14px;
+}
+:root[data-surface="ember"][data-theme-preset] {
+  --iv-switch-cut: 40%;
+  --iv-check-radius: 5px;
+  --iv-radius: 8px;
+}
+:root[data-surface="glacier"][data-theme-preset] {
+  --iv-switch-cut: 1px;
+  --iv-switch-mask: linear-gradient(black, black);
+  --iv-check-radius: 2px;
+  --iv-radius: 7px;
+}
+:root[data-surface="washi"][data-theme-preset] {
+  --iv-switch-cut: 2.5px;
+  --iv-check-radius: 3px 2px;
+  --iv-radius: 5px;
+}
+
+@media (forced-colors: none) {
+  /* Keep checkboxes native to Vue and the form. Checked/indeterminate becomes
+     visible on the same frame, including bridge-driven changes. */
+  :root[data-surface]:not([data-surface="flat"]) input[type="checkbox"]:not(.toggle-row input) {
+    appearance: none;
+    display: inline-grid;
+    place-content: center;
+    min-width: 12px;
+    min-height: 12px;
+    padding: 0;
+    border: 1px solid var(--edge);
+    border-radius: var(--iv-check-radius);
+    background: transparent;
+    box-shadow: none;
+    transition: none;
+    vertical-align: middle;
+  }
+  :root[data-surface]:not([data-surface="flat"]) input[type="checkbox"]:not(.toggle-row input):is(:checked, :indeterminate),
+  :root[data-surface]:not([data-surface="flat"]) .gallery-workspace .card-select-check.checked {
+    background: var(--iv-checked);
+    color: var(--iv-knob);
+    border-color: var(--iv-checked);
+  }
+  :root[data-surface]:not([data-surface="flat"]) input[type="checkbox"]:not(.toggle-row input):is(:checked, :indeterminate)::after {
+    content: "";
+    display: block;
+    width: 10px;
+    height: 10px;
+    background: currentColor;
+    clip-path: polygon(0 47%, 12% 35%, 36% 62%, 87% 7%, 100% 20%, 36% 87%);
+  }
+  :root[data-surface]:not([data-surface="flat"]) input[type="checkbox"]:not(.toggle-row input):indeterminate::after {
+    clip-path: inset(40% 4%);
+  }
+  :root[data-surface]:not([data-surface="flat"]) input:is([type="checkbox"],[type="radio"]):disabled {
+    opacity: .55;
+    cursor: default;
+  }
+  :root[data-surface]:not([data-surface="flat"]) .gallery-workspace .card-select-check {
+    border-radius: var(--iv-check-radius);
+  }
+  :root[data-surface]:not([data-surface="flat"]) :is(input[type="radio"],progress) {
+    accent-color: var(--motif-key);
+  }
+  /* .tsw is the common switch. The three defaults in Settings use a label
+     with a checkbox, so keep the label's native Space and click behaviour. */
+  :root[data-surface]:not([data-surface="flat"]) :is(.tsw,.toggle-row input[type="checkbox"]) {
+    padding: 0;
+    background: var(--iv-off);
+    border-color: transparent;
+    box-shadow: none;
+  }
+  :root[data-surface]:not([data-surface="flat"]) .tsw .tsw-knob,
+  :root[data-surface]:not([data-surface="flat"]) .toggle-row input[type="checkbox"]::before {
+    background: ghostwhite;
+    scale: .88;
+  }
+  :root[data-surface]:not([data-surface="flat"]) :is(.tsw.on,.toggle-row input[type="checkbox"]:checked) {
+    background: var(--motif-key);
+    border-color: transparent;
+  }
+  :root[data-surface]:not([data-surface="flat"]) .tsw.on .tsw-knob,
+  :root[data-surface]:not([data-surface="flat"]) .toggle-row input[type="checkbox"]:checked::before {
+    border-radius: var(--iv-switch-cut);
+    background: var(--iv-knob);
+    mask: var(--iv-switch-mask);
+  }
+  :root[data-surface="washi"] .tsw.on .tsw-knob,
+  :root[data-surface="washi"] .toggle-row input[type="checkbox"]:checked::before { rotate: -4deg; }
+  :root[data-surface="glacier"] .tsw.on .tsw-knob,
+  :root[data-surface="glacier"] .toggle-row input[type="checkbox"]:checked::before {
+    clip-path: polygon(50% 0,100% 50%,50% 100%,0 50%);
+  }
+  :root[data-surface="ember"] .tsw.on .tsw-knob,
+  :root[data-surface="ember"] .toggle-row input[type="checkbox"]:checked::before { scale: .76 .88; }
+  :root[data-surface]:not([data-surface="flat"]) button[role="switch"][aria-checked="true"]:not(.tsw) {
+    background: color-mix(in srgb, var(--motif-key) 11%, var(--bg-input));
+    color: var(--motif-key);
+    border-color: color-mix(in srgb, var(--motif-key) 52%, var(--border));
+  }
+  :root[data-surface]:not([data-surface="flat"]) .cm-preset-switch.on .cm-switch-dot {
+    background: var(--motif-key);
+    border-radius: var(--iv-switch-cut);
+    mask: var(--iv-switch-mask);
+  }
+  :root[data-surface]:not([data-surface="flat"]) :is(.tsw, input[type="checkbox"], .card-select-check):focus-visible {
+    outline: 2px solid var(--motif-key);
+    outline-offset: 2px;
+  }
+
+  :root[data-surface]:not([data-surface="flat"]) ::-webkit-scrollbar-thumb {
+    background-color: color-mix(in srgb, var(--motif-symbol) 47%, transparent);
+    border-radius: var(--iv-check-radius);
+  }
+  :root[data-surface]:not([data-surface="flat"]) ::-webkit-scrollbar-thumb:hover,
+  :root[data-surface]:not([data-surface="flat"]) ::-webkit-scrollbar-thumb:active {
+    background-color: var(--motif-symbol);
+  }
+  :root[data-surface]:not([data-surface="flat"]) :is(
+    .app-tooltip, .nr-tip, .tb-tip, .notif-panel, .toast, .toast-clear-all, .image-peek,
+    .modern-ctx-menu, .qdk-menu, .ss-popover, .export-popover, .ai-menu, .ac-popup, .ac-popup-block, .pe-lora-detail,
+    .unsaved-dialog, .editor-confirm
+  ) {
+    background: var(--iv-float);
+    color: var(--text-primary);
+    border: 1px solid var(--iv-outline);
+    box-shadow: var(--iv-raised);
+    border-radius: var(--iv-radius);
+  }
+  :root[data-surface]:not([data-surface="flat"]) .app-tooltip {
+    padding: 6px 10px;
+    font-weight: var(--fw-medium);
+    border-radius: 7px;
+    word-break: keep-all;
+  }
+  :root[data-surface]:not([data-surface="flat"]) .notif-panel {
+    max-width: calc(100vw - 36px);
+  }
+  :root[data-surface]:not([data-surface="flat"]) .toast-container {
+    top: auto;
+    bottom: 54px;
+    left: 50%;
+    right: auto;
+    translate: -50% 0;
+    width: max-content;
+    max-width: calc(100vw - 32px);
+  }
+  :root[data-surface]:not([data-surface="flat"]) .toast-stack {
+    align-items: center;
+    pointer-events: none;
+  }
+  :root[data-surface]:not([data-surface="flat"]) .toast-stack:has(.toast:nth-child(2)) {
+    pointer-events: auto;
+    max-height: calc(100dvh - 130px);
+    overflow-y: auto;
+    padding: 12px;
+    margin: -12px;
+  }
+  :root[data-surface]:not([data-surface="flat"]) .toast-stack .toast {
+    position: relative;
+    flex-shrink: 0;
+    overflow: hidden;
+    border-radius: var(--iv-radius);
+    width: max-content;
+    min-width: min(271px, 100%);
+    max-width: min(400px, 100%);
+    box-shadow: var(--iv-raised);
+    font-weight: var(--fw-medium);
+    --iv-notice: var(--motif-key);
+  }
+  :root[data-surface]:not([data-surface="flat"]) .toast-stack .toast.error { --iv-notice: var(--state-alert-fg); }
+  :root[data-surface]:not([data-surface="flat"]) .toast-stack .toast.warning { --iv-notice: var(--state-warn-fg); }
+  :root[data-surface]:not([data-surface="flat"]) .toast-stack .toast.info { --iv-notice: var(--state-info-fg); }
+  :root[data-surface]:not([data-surface="flat"]) .toast-icon {
+    color: var(--iv-notice);
+    display: grid;
+    place-items: center;
+  }
+  :root[data-surface]:not([data-surface="flat"]) .toast-msg {
+    min-width: 0;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+    max-height: 28dvh;
+    overflow-y: auto;
+  }
+  :root[data-surface]:not([data-surface="flat"]) .toast-close {
+    background: transparent;
+    color: var(--text-secondary);
+    width: 24px;
+    height: 24px;
+  }
+  :root[data-surface]:not([data-surface="flat"]) :is(.toast-close:hover, .toast-count, .toast-clear-all:hover) {
+    background: color-mix(in srgb, var(--motif-key) 13%, var(--bg-secondary));
+    color: var(--text-primary);
+  }
+  :root[data-surface]:not([data-surface="flat"]) .notif-item.success .notif-ico { color: var(--motif-key); }
+}
+.preview-marked {
+  position: absolute; top: 5px; right: 5px; width: 18px; height: 18px; border-radius: 50%;
+  display: grid; place-items: center; color: var(--motif-key); background: var(--motif-panel);
+  pointer-events: none;
+}
+/* 작업실이 한 패널씩 표시될 때 하단 생성 버튼을 가리지 않는다. */
+:root[data-surface]:not([data-surface="flat"]) body:has(.app-container[data-compact-page]) .toast-container {
+  top: 58px;
+  bottom: auto;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-ui-motion="on"]:not([data-surface="flat"]) .toast-enter-active {
+    animation: iv-notice 170ms cubic-bezier(.2,.7,.3,1) both;
+  }
+  :root[data-ui-motion="on"]:not([data-surface="flat"]) .toast-leave-active {
+    animation: iv-notice 130ms ease-in reverse both;
+  }
+  :root[data-ui-motion="on"]:not([data-surface="flat"]) .toast-life {
+    position: absolute;
+    pointer-events: none;
+    inset: auto 0 0;
+    height: 2px;
+    background: var(--iv-notice);
+    opacity: .7;
+    transform-origin: left;
+    animation: iv-life var(--toast-duration) linear both;
+  }
+}
+@keyframes iv-notice { from { opacity: 0; transform: translateY(4px); } }
+@keyframes iv-life { to { transform: scaleX(0); } }
+
+:root[data-ui-motion="off"] :is(.tsw,.tsw-knob,.toggle-row input[type="checkbox"],.app-tooltip,.toast,.csel-option),
+:root[data-ui-motion="off"] .toggle-row input[type="checkbox"]::before {
+  transition: none;
+  animation: none;
+}
+@media (forced-colors: active) {
+  .tsw, .tsw.on { border: 1px solid ButtonText; }
+  .tsw[aria-checked] .tsw-knob { forced-color-adjust: none; background: ButtonText; }
+  .tsw[aria-checked="true"] { forced-color-adjust: none; background: Highlight; }
+  .tsw[aria-checked="true"] .tsw-knob { background: HighlightText; }
+}

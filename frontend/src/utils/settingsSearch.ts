@@ -7,6 +7,12 @@ export function normalizeSettingSearch(value: string): string {
 export function searchSettings(entries: SettingSearchEntry[], query: string): SettingSearchEntry[] {
   const key = normalizeSettingSearch(query)
   if (!key) return []
+  function score(entry: SettingSearchEntry) {
+    const title = normalizeSettingSearch(entry.title)
+    if (title === key) return 3
+    if (title.startsWith(key)) return 2
+    return normalizeSettingSearch(entry.keywords || '').startsWith(key) ? 1 : 0
+  }
   return entries.filter(entry => normalizeSettingSearch(`${entry.title} ${entry.keywords || ''}`).includes(key))
-    .sort((a, b) => Number(normalizeSettingSearch(b.title) === key) - Number(normalizeSettingSearch(a.title) === key))
+    .sort((a, b) => score(b) - score(a))
 }

@@ -18,6 +18,8 @@ import json
 from pathlib import Path
 from typing import Any, Mapping
 
+from core.creator_workflows import CreatorWorkflow, CreatorWorkflowError
+
 _CACHE_DESCRIPTOR_NODES = frozenset({
     "ForgeNeoH3ConditioningCachePrepare",
     "ForgeNeoH3ConditioningCacheLoad",
@@ -25,9 +27,12 @@ _CACHE_DESCRIPTOR_NODES = frozenset({
 
 
 def check_required_nodes(built: Mapping[str, Any], available: set[str] | frozenset[str]) -> None:
-    missing = sorted(set(built.get("required_node_types", ())) - set(available))
+    missing = set(built.get("required_node_types", ())) - available
+    if isinstance(built, CreatorWorkflow) and missing.intersection({"GemmaVideoReferencePreprocessor", "GemmaH3PDMDLoRA"}):
+        built.bind_server(dict.fromkeys(available, {}), classes_only=True)
+        missing = set(built.required_node_types) - available
     if missing:
-        raise RuntimeError("ComfyUI 필수 노드가 없습니다: " + ", ".join(missing))
+        raise RuntimeError("ComfyUI 필수 노드가 없습니다: " + ", ".join(sorted(missing)))
 
 
 def _graph_nodes(graph: Any):
@@ -73,7 +78,8 @@ def _resolve_node(node: dict, object_info: Mapping[str, Any]) -> None:
         return
     definitions = _input_definitions(object_info, class_type)
     for name, value in list(inputs.items()):
-        if class_type == "LoadImage" and name == "image":
+        if (class_type, name) in {("LoadImage", "image"), ("LoadImageMask", "image"), ("LoadVideo", "file"),
+                                  ("GemmaVideoReferencePreprocessor", "file"), ("GemmaPersonSwapVideo", "file")}:
             # 방금 올린 파일은 이 /object_info 스냅샷보다 새로울 수 있다.
             continue
         definition = definitions.get(name)
@@ -90,6 +96,11 @@ def _resolve_node(node: dict, object_info: Mapping[str, Any]) -> None:
 
 def resolve_choices(built: Mapping[str, Any], object_info: Mapping[str, Any]) -> None:
     """build() 결과(workflow + stages + H3 캐시 descriptor)의 combo 값을 제자리에서 맞춘다."""
+    if isinstance(built, CreatorWorkflow):
+        try:
+            built.bind_server(object_info)
+        except CreatorWorkflowError as exc:
+            raise RuntimeError(str(exc)) from exc
     graphs: list[Any] = [built.get("workflow", {})]
     graphs.extend(stage.get("workflow", {}) for stage in built.get("stages", []) or []
                   if isinstance(stage, Mapping))

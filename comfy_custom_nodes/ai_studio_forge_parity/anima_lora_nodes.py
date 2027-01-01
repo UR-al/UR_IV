@@ -17,6 +17,8 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from .anima_lora import PreparedAnimaLora, prepare_anima_lora_for_model
+from .moss_lora_layout import is_moss_model, prepare_moss_lora
+from .routed_lokr import RoutedLokrError, is_routed_metadata
 from .compat import filename_choices, folder_paths_module, node_result, provider_class
 
 
@@ -270,6 +272,8 @@ def _load_anima_lora_block_weight(
     a_value: float,
     b_value: float,
     block_vector: str,
+    *,
+    module_role: str = "",
 ) -> tuple[Any, Any, str]:
     block_count = prepared.report.target_blocks
     if block_count is None:
@@ -341,6 +345,8 @@ def _load_anima_lora_block_weight(
                 f"{key_name}"
             )
 
+    from .lora_block_roles import module_role_ratio
+
     for key, weights in loaded.items():
         key_name = str(key[0] if isinstance(key, tuple) else key)
         match = _ANIMA_PATCH_BLOCK_RE.match(key_name)
@@ -350,9 +356,17 @@ def _load_anima_lora_block_weight(
                 raise RuntimeError(
                     f"ANIMA LoRA patch targets out-of-range block {block_index}"
                 )
-            ratio = vector.blocks[block_index]
+            ratio = (
+                module_role_ratio(module_role, block_index, key_name, block_count)
+                if module_role
+                else vector.blocks[block_index]
+            )
         else:
-            ratio = vector.base
+            ratio = (
+                module_role_ratio(module_role, None, key_name, block_count)
+                if module_role
+                else vector.base
+            )
         if ratio == 0.0:
             continue
         if owner_key(key_name, model_targets) is not None:
@@ -381,6 +395,14 @@ def prepare_selected_lora(
 
     loader = cache if cache is not None else AnimaLoraStateCache()
     raw_state, metadata = loader.load(str(lora_name))
+    if is_routed_metadata(metadata if isinstance(metadata, dict) else None):
+        # Its keys (<m>.shared.*, <m>.experts.<e>.*) are not a plain LoRA: ComfyUI would load none of them and the
+        # image would silently have no LoRA.  The routed loader picks the expert from the prompt's trigger.
+        raise RoutedLokrError(
+            f"{lora_name} is a routed-lokr file (shared + per-era experts): load it with 'AI Studio LoRA Stack' "
+            "(<lora:...> tag + trigger in the prompt) or the 'AI Studio Routed LoRA' node — "
+            "routed 파일은 AI Studio LoRA Stack 이나 Routed LoRA 노드로 거세요"
+        )
     prepared = prepare_anima_lora_for_model(raw_state, model)
     if prepared.report.changed:
         LOGGER.info(
@@ -417,6 +439,8 @@ def load_lora_for_models(
         _comfy_lora, state_dict, _model_map, _clip_map = (
             _prepare_comfy_lora_payload(model, clip, state_dict)
         )
+    elif is_moss_model(model):
+        state_dict = prepare_moss_lora(model, clip, state_dict, lora_name)
     comfy_sd = importlib.import_module("comfy.sd")
     result = comfy_sd.load_lora_for_models(
         model,
@@ -560,6 +584,48 @@ class ForgeNeoAnimaLoraLoader:
             strength_clip,
             cache=self._cache,
         )
+
+    def load_lora_role(
+        self,
+        model,
+        clip,
+        lora_name,
+        strength_model,
+        strength_clip,
+        role,
+    ):
+        from .lora_block_roles import (
+            block_vector_for_role,
+            is_module_aware_role,
+            sanitize_block_role,
+        )
+
+        clean_role = sanitize_block_role(role)
+        if not clean_role:
+            return self.load_lora(model, clip, lora_name, strength_model, strength_clip)
+        if float(strength_model) == 0.0 and float(strength_clip) == 0.0:
+            return model, clip
+        prepared, metadata = prepare_selected_lora(model, lora_name, cache=self._cache)
+        if prepared.report.model_is_anima and prepared.report.target_blocks:
+            vec = block_vector_for_role(clean_role, prepared.report.target_blocks)
+            out_model, out_clip, _ = _load_anima_lora_block_weight(
+                model,
+                clip,
+                prepared,
+                metadata,
+                strength_model,
+                strength_clip,
+                False,
+                0,
+                4.0,
+                1.0,
+                vec,
+                module_role=clean_role if is_module_aware_role(clean_role) else "",
+            )
+            _attach_lora_metadata(out_model, out_clip, metadata)
+            return out_model, out_clip
+        LOGGER.info("LoRA blk=%s ignored on non-ANIMA model for %s (loaded on all blocks)", clean_role, lora_name)
+        return self.load_lora(model, clip, lora_name, strength_model, strength_clip)
 
 
 class ForgeNeoAnimaLoraLoaderModelOnly:

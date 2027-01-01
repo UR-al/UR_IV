@@ -93,15 +93,16 @@ function hideTip() {
 
 <style scoped>
 .editor-toolbar {
-  width: 48px;
+  width: 50px;
   flex-shrink: 0;
-  background: var(--bg-primary);
-  border-right: 1px solid var(--rule);
+  background: color-mix(in srgb, var(--bg-secondary) 90%, transparent);
+  backdrop-filter: blur(10px);
+  border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: var(--sp-1) 0;
-  gap: 2px;
+  padding: 8px 0;
+  gap: 3px;
   overflow-y: auto;
 }
 

@@ -2,19 +2,23 @@
   <div class="settings-workspace" @keydown.ctrl.f.prevent="focusSearch">
     <!-- Left: Sub-navigation -->
     <aside class="settings-nav">
-      <div class="nav-header">환경설정</div>
+      <div class="nav-header">설정</div>
       <div class="settings-search-wrap">
+        <Icon name="search" size="13" class="search-icon" />
         <input ref="searchInputRef" v-model="settingsSearch" class="settings-search"
           placeholder="설정 검색 (Ctrl+F)" />
-        <button v-if="settingsSearch" class="search-clear" @click="settingsSearch = ''" title="지우기"><Icon name="close" /></button>
+        <button v-if="settingsSearch" class="search-clear" @click="settingsSearch = ''" title="지우기" aria-label="검색어 지우기"><Icon name="close" size="12" /></button>
       </div>
-      <button v-for="tab in filteredSubTabs" :key="tab.id"
-        class="nav-item" :class="{ active: currentTab === tab.id }"
-        @click="currentTab = tab.id"
-      >
-        <Icon :name="tab.icon" size="16" />
-        <span class="label">{{ tab.label }}</span>
-      </button>
+      <div class="nav-list" role="tablist" aria-label="설정 카테고리">
+        <button v-for="tab in filteredSubTabs" :key="tab.id"
+          type="button" role="tab" :aria-selected="currentTab === tab.id"
+          class="nav-item" :class="{ active: currentTab === tab.id }"
+          @click="currentTab = tab.id"
+        >
+          <Icon :name="tab.icon" size="15" />
+          <span class="label">{{ tab.label }}</span>
+        </button>
+      </div>
       <div v-if="settingMatches.length" class="settings-search-results" aria-label="하위 설정 검색 결과">
         <button v-for="entry in settingMatches" :key="entry.id" type="button" @click="revealSetting(entry, true)">
           <small>{{ subTabs.find(tab => tab.id === entry.tab)?.label }}</small>
@@ -29,33 +33,94 @@
     <!-- Right: Content Area -->
     <main ref="settingsBodyRef" class="settings-body">
       <div class="settings-content">
+        <header v-if="activeSubTab" class="settings-page-header">
+          <span class="page-header-icon" aria-hidden="true">
+            <Icon :name="activeSubTab.icon" size="18" />
+          </span>
+          <div class="page-header-copy">
+            <h1>{{ activeSubTab.label }}</h1>
+            <p>{{ activeSubTab.summary }}</p>
+          </div>
+        </header>
+
         <div v-if="currentTab === 'models'" data-settings-tab="models" class="section-fade">
           <ModelDownloadsSettings />
+          <section class="glass-card mt-16">
+            <h3>ComfyUI 모델 가속 · 정밀도 정책</h3>
+            <div class="toggle-grid">
+              <div class="toggle-row">
+                <label for="workspace-attention">어텐션 모드</label>
+                <select id="workspace-attention" class="policy-select" :value="acceleration.attention_mode"
+                  @change="setAcceleration({ attention_mode: ($event.target as HTMLSelectElement).value === 'sage' ? 'sage' : 'sdpa' })">
+                  <option value="sdpa">SDPA 무손실 (기본)</option>
+                  <option value="sage">SageAttention (Opt-in, 품질 저하 주의)</option>
+                </select>
+              </div>
+              <div class="toggle-row">
+                <div class="def-field">
+                  <label for="workspace-torch-compile">torch.compile 무손실 커널 퓨전</label>
+                  <small class="hint-inline">수학적 손실 없이 연산 커널을 합쳐 가속합니다. 동적 해상도 모드는 해상도가 바뀌어도 리컴파일을 방지하며, Inductor 디스크 캐시를 자동 사용합니다.</small>
+                </div>
+                <select id="workspace-torch-compile" class="policy-select" :value="acceleration.torch_compile"
+                  @change="setAcceleration({ torch_compile: normalizeTorchCompileMode(($event.target as HTMLSelectElement).value) })">
+                  <option value="off">끔 (기본)</option>
+                  <option value="inductor_dynamic">Inductor 동적 해상도 (권장 · 해상도 변경 지원)</option>
+                  <option value="inductor_static">Inductor 고정 해상도 최대 속도 (Max-Autotune)</option>
+                </select>
+              </div>
+              <div v-for="option in accelerationSwitches" :key="option.key" class="toggle-row">
+                <span>{{ option.label }}</span>
+                <ToggleSwitch :model-value="acceleration[option.key]" :aria-label="option.label"
+                  @update:model-value="setAcceleration({ [option.key]: $event })" />
+              </div>
+              <div class="toggle-row">
+                <span>앱 시작 시 모델 허브 먼저 열기</span>
+                <ToggleSwitch :model-value="openHubOnStart" aria-label="앱 시작 시 모델 허브 먼저 열기"
+                  @update:model-value="setOpenHubOnStart" />
+              </div>
+            </div>
+          </section>
+          <section class="glass-card mt-16">
+            <h3>확장 노드 팩 (ur_iv_creator_pack)</h3>
+            <div class="info-row">
+              <span class="desc" role="status">{{ creatorPackMessage }}</span>
+              <div class="info-row-actions">
+                <button class="btn-pill compact" :disabled="creatorPackBusy" @click="requestCreatorPack(false)">상태 새로고침</button>
+                <button v-if="!generationApiWebMode" class="btn-pill compact primary" data-setting-label :disabled="creatorPackBusy || !creatorPackCanSync"
+                  @click="requestCreatorPack(true)">데스크톱 동기화</button>
+              </div>
+            </div>
+          </section>
           <H3CacheSettings />
           <SpectrumSettings />
           <ComfyCompatibilitySettings @open-runtime="openComfyRecipeRuntime" />
-          <ComfyWorkflowControls />
+          <section class="glass-card mt-16">
+            <ComfyWorkflowControls />
+          </section>
         </div>
         <!-- 1. General & Backend -->
         <div v-show="currentTab === 'general'" data-settings-tab="general" class="section-fade">
           <div class="glass-card">
             <label>시스템 상태</label>
-            <div class="info-row">
-              <span class="desc">코어 버전</span>
-              <span class="val-badge">{{ appUpdate.currentDisplay || '확인 중…' }}</span>
-            </div>
-            <div class="info-row mt-12">
-              <span class="desc">API 오케스트레이터</span>
-              <button class="btn-pill" :disabled="generationApiWebMode" @click="act('show_api_manager')">백엔드 관리</button>
+            <div class="info-stack">
+              <div class="info-row">
+                <span class="desc">코어 버전</span>
+                <span class="val-badge">{{ appUpdate.currentDisplay || '확인 중…' }}</span>
+              </div>
+              <div class="info-row">
+                <span class="desc">API 오케스트레이터</span>
+                <button class="btn-pill compact primary" :disabled="generationApiWebMode" @click="act('show_api_manager')">백엔드 관리</button>
+              </div>
             </div>
           </div>
           <div class="glass-card mt-16">
             <label>미리보기</label>
-            <div class="defaults-grid">
-              <div class="def-field">
-                <span>히스토리 미리보기 품질
-                  <small class="hint-inline">히스토리 카드에 쓰는 썸네일 해상도. 목록 전체를 미리 만들어 두므로 위아래로 넘겨도 로딩이 없습니다. 클수록 선명하지만 캐시가 커집니다.</small>
-                </span>
+            <div class="setting-select-row">
+              <div class="def-field setting-select-copy">
+                <span>히스토리 미리보기 품질</span>
+                <small class="hint-inline">히스토리 카드에 쓰는 썸네일 해상도. 목록 전체를 미리 만들어 두므로 위아래로 넘겨도 로딩이 없습니다. 클수록 선명하지만 캐시가 커집니다.</small>
+              </div>
+              <div class="setting-select-control">
                 <CustomSelect :model-value="previewThumbLabel" :options="previewThumbOptions"
                   @update:model-value="setPreviewThumbByLabel($event)" />
               </div>
@@ -193,10 +258,10 @@
               </div>
               <div class="generation-api-badges">
                 <span class="generation-api-badge" :class="{ on: generationApi.running }">
-                  {{ generationApi.running ? 'RUNNING' : 'STOPPED' }}
+                  {{ generationApi.running ? '실행 중' : '중지됨' }}
                 </span>
                 <span class="generation-api-badge" :class="{ on: generationApi.enabled }">
-                  {{ generationApi.enabled ? 'AUTO START' : 'MANUAL' }}
+                  {{ generationApi.enabled ? '자동 시작' : '수동' }}
                 </span>
               </div>
             </header>
@@ -232,7 +297,7 @@
                 <input :type="generationApiTokenVisible ? 'text' : 'password'" :value="generationApi.token || generationApi.tokenPreview"
                   readonly spellcheck="false" placeholder="SAVE 또는 ROTATE로 token 생성" />
                 <button class="btn-pill compact" @click="generationApiTokenVisible = !generationApiTokenVisible">
-                  {{ generationApiTokenVisible ? 'HIDE' : 'SHOW' }}
+                  {{ generationApiTokenVisible ? '숨기기' : '보기' }}
                 </button>
                 <button class="btn-pill compact" :disabled="!generationApi.token" @click="copyGenerationApiToken">복사</button>
                 <button class="btn-pill compact" :disabled="generationApiMutationDisabled" @click="runGenerationApiAction('rotate_token')">회전</button>
@@ -249,7 +314,7 @@
               <button class="btn-pill primary" :disabled="generationApiMutationDisabled" @click="saveGenerationApiConfig">설정 적용</button>
               <button class="btn-pill" :disabled="generationApiMutationDisabled || generationApi.running" @click="runGenerationApiAction('start')">시작</button>
               <button class="btn-pill" :disabled="generationApiMutationDisabled || !generationApi.running" @click="runGenerationApiAction('stop')">중지</button>
-              <button class="btn-pill" :disabled="generationApiWebMode" @click="act('show_api_manager')">백엔드 관리</button>
+              <button class="btn-pill primary" :disabled="generationApiWebMode" @click="act('show_api_manager')">백엔드 관리</button>
             </div>
             <p v-if="generationApiStatus" class="generation-api-status">{{ generationApiStatus }}</p>
           </section>
@@ -260,7 +325,7 @@
                 <div class="generation-api-eyebrow">허용된 원격 대상</div>
                 <h2>Forge/WebUI · ComfyUI 연결</h2>
               </div>
-              <button class="btn-pill" :disabled="generationApiMutationDisabled" @click="addGenerationApiTarget">+ ADD TARGET</button>
+              <button class="btn-pill compact" :disabled="generationApiMutationDisabled" @click="addGenerationApiTarget">+ 대상 추가</button>
             </header>
 
             <label class="generation-api-field mt-16">
@@ -372,7 +437,7 @@
                 :disabled="runtimeMutationDisabled(engineId) || primaryModelEngine === engineId"
                 @click="setPrimaryModelEngine(engineId)">
                 <span>{{ runtimeEngines[engineId].name }}</span>
-                <strong>{{ primaryModelEngine === engineId ? 'MAIN' : 'SET AS MAIN' }}</strong>
+                <strong>{{ primaryModelEngine === engineId ? '메인 라이브러리' : '메인으로 지정' }}</strong>
               </button>
             </div>
           </div>
@@ -389,24 +454,24 @@
                   <div class="runtime-eyebrow">앱 전용 런타임</div>
                   <h2>{{ runtimeEngines[engineId].name }}</h2>
                 </div>
-                <div class="runtime-badges" aria-label="Runtime status">
+                <div class="runtime-badges" aria-label="런타임 상태">
                   <span class="runtime-badge" :class="{ on: runtimeEngines[engineId].installed }">
-                    {{ runtimeEngines[engineId].installed ? 'INSTALLED' : 'NOT INSTALLED' }}
+                    {{ runtimeEngines[engineId].installed ? '설치됨' : '미설치' }}
                   </span>
                   <span class="runtime-badge" :class="{ on: runtimeEngines[engineId].running }">
-                    {{ runtimeEngines[engineId].running ? 'RUNNING' : 'STOPPED' }}
+                    {{ runtimeEngines[engineId].running ? '실행 중' : '중지됨' }}
                   </span>
                   <span class="runtime-badge health" :class="{ on: runtimeEngines[engineId].healthy }">
-                    {{ runtimeEngines[engineId].healthy ? 'HEALTHY' : 'NOT READY' }}
+                    {{ runtimeEngines[engineId].healthy ? '정상' : '준비 전' }}
                   </span>
                   <span class="runtime-badge busy" :class="{ on: runtimeEngines[engineId].busy }">
                     {{ runtimeEngines[engineId].busy ? '사용 중' : '대기' }}
                   </span>
                   <span class="runtime-badge active" :class="{ on: runtimeEngines[engineId].active }">
-                    {{ runtimeEngines[engineId].active ? 'ACTIVE' : 'NOT ACTIVE' }}
+                    {{ runtimeEngines[engineId].active ? '활성' : '비활성' }}
                   </span>
                   <span class="runtime-badge source" :class="{ existing: runtimeEngines[engineId].sourceMode === 'existing' }">
-                    {{ runtimeEngines[engineId].sourceMode === 'existing' ? 'EXISTING' : 'MANAGED' }}
+                    {{ runtimeEngines[engineId].sourceMode === 'existing' ? '외부 연결' : '앱 관리' }}
                   </span>
                   <span v-if="primaryModelEngine === engineId" class="runtime-badge primary-source">모델 메인</span>
                 </div>
@@ -546,7 +611,7 @@
                     placeholder="--xformers --medvram"
                     :disabled="runtimeMutationDisabled(engineId)"
                     @input="runtimeExtraArgsDirty[engineId] = true"
-                    @keydown.enter="saveRuntimeExtraArgs(engineId)"
+                    @keydown.enter="onRuntimeExtraArgsEnter($event, engineId)"
                   />
                   <button
                     class="btn-pill compact primary"
@@ -554,6 +619,30 @@
                     :title="runtimeMutationTitle"
                     @click="saveRuntimeExtraArgs(engineId)"
                   >저장</button>
+                </div>
+                <div v-if="engineId === 'comfyui'" class="runtime-arg-presets">
+                  <span class="runtime-arg-presets-label">무손실 추천 프리셋</span>
+                  <button
+                    type="button"
+                    class="btn-pill compact"
+                    :disabled="runtimeMutationDisabled(engineId)"
+                    title="Anima · MOSS · Krea2 등 DiT 모델 권장 (VRAM 여유 시 풀 상주, 32GB 초과 대형 모델은 자동 CPU 오프로드로 OOM 방지)"
+                    @click="applyComfyLosslessArgs('--use-pytorch-cross-attention --disable-dynamic-vram')"
+                  >무손실 DiT · 32GB 권장 (OOM 방지)</button>
+                  <button
+                    type="button"
+                    class="btn-pill compact"
+                    :disabled="runtimeMutationDisabled(engineId)"
+                    title="SDXL·VAE Conv2d 최적화용 channels-last + autotune (완전 무손실)"
+                    @click="applyComfyLosslessArgs('--use-pytorch-cross-attention --disable-dynamic-vram --fast autotune --force-channels-last')"
+                  >SDXL · VAE 특화 (+channels-last)</button>
+                  <button
+                    type="button"
+                    class="btn-pill compact"
+                    :disabled="runtimeMutationDisabled(engineId)"
+                    title="소형 모델(Anima/SDXL)만 단독 실행 시 VRAM 강제 상주 (Krea2/MOSS/H3는 32GB에서 OOM 위험)"
+                    @click="applyComfyLosslessArgs('--use-pytorch-cross-attention --highvram')"
+                  >소형 모델 전용 (+highvram)</button>
                 </div>
               </section>
 
@@ -570,19 +659,21 @@
                   </div>
                 </div>
                 <label class="runtime-toggle-row" v-if="runtimeEngines[engineId].sourceMode === 'existing'">
+                  <div>
+                    <strong>실행 배치 파일의 인자 자동 사용</strong>
+                    <small v-if="runtimeEngines[engineId].detectedArgsSource">{{ fileName(runtimeEngines[engineId].detectedArgsSource) }}</small>
+                    <small v-else-if="runtimeEngines[engineId].importLaunchArgs">배치 파일을 찾지 못했습니다 (webui-user.bat / run_nvidia_gpu.bat)</small>
+                  </div>
                   <ToggleSwitch :model-value="runtimeEngines[engineId].importLaunchArgs" :disabled="runtimeMutationDisabled(engineId)"
                     @update:model-value="setRuntimeLaunchOption(engineId, 'importLaunchArgs', $event)" />
-                  <span>실행 배치 파일의 인자 자동 사용
-                    <small v-if="runtimeEngines[engineId].detectedArgsSource">· {{ fileName(runtimeEngines[engineId].detectedArgsSource) }}</small>
-                    <small v-else-if="runtimeEngines[engineId].importLaunchArgs">· 배치 파일을 찾지 못했습니다 (webui-user.bat / run_nvidia_gpu.bat)</small>
-                  </span>
                 </label>
                 <label class="runtime-toggle-row" v-if="engineId === 'comfyui'">
+                  <div>
+                    <strong>fp16 accumulation 빠른 실행 <code>--fast fp16_accumulation</code></strong>
+                    <small>run_nvidia_gpu_fast_fp16_accumulation.bat 와 같은 실행</small>
+                  </div>
                   <ToggleSwitch :model-value="runtimeEngines[engineId].fastFp16" :disabled="runtimeMutationDisabled(engineId)"
                     @update:model-value="setRuntimeLaunchOption(engineId, 'fastFp16', $event)" />
-                  <span>fp16 accumulation 빠른 실행 <code>--fast fp16_accumulation</code>
-                    <small>· run_nvidia_gpu_fast_fp16_accumulation.bat 와 같은 실행</small>
-                  </span>
                 </label>
                 <div class="runtime-detected-args" v-if="runtimeEngines[engineId].detectedArgs">
                   <span class="runtime-detected-label">가져온 인자</span>
@@ -614,7 +705,7 @@
                     spellcheck="false"
                     placeholder="https://github.com/owner/repository.git"
                     :disabled="runtimeMutationDisabled(engineId) || !runtimeExtensionWritable(engineId)"
-                    @keyup.enter="installRuntimeExtension(engineId)"
+                    @keydown.enter="onRuntimeRepoEnter($event, engineId)"
                   />
                   <button
                     class="btn-pill primary"
@@ -691,12 +782,12 @@
           <div class="glass-card">
             <div class="forge-card-heading">
               <label>Forge Neo 모델 경로</label>
-              <span v-if="forgeBusy" class="forge-scanning">SCANNING…</span>
+              <span v-if="forgeBusy" class="forge-scanning">스캔 중…</span>
             </div>
             <div class="forge-path-list">
               <div v-for="field in forgePathFields" :key="field.key" class="forge-path-row">
                 <div class="forge-path-label">
-                  <span>{{ field.label }}</span>
+                  <span data-setting-label :data-keywords="field.keywords">{{ field.label }}</span>
                   <small>{{ field.description }}</small>
                 </div>
                 <div class="forge-path-control">
@@ -754,11 +845,11 @@
                 <ToggleSwitch :model-value="cleanUnderscore" @update:model-value="cleanUnderscore = $event; saveCleanPrefs()" />
               </div>
               <div class="toggle-row">
-                <span>태그 블록 모드</span>
+                <span title="인물·메인 태그 등 세부 입력칸과 네거티브에 적용합니다. 최종 프롬프트는 입력창에서 원문 강조와 태그 편집을 전환할 수 있습니다.">세부 입력칸 태그 블록 모드</span>
                 <ToggleSwitch :model-value="tagBlockMode" @update:model-value="setTagBlockMode($event)" />
               </div>
               <div class="toggle-row">
-                <span>갤러리 메타데이터 패널</span>
+                <span title="이미지를 누르면 오른쪽에 메타데이터가 열립니다. 상단 사진을 누르면 확대·편집할 수 있습니다. 끄면 바로 확대합니다.">갤러리 메타데이터 패널</span>
                 <ToggleSwitch :model-value="galleryShowMetadata" @update:model-value="setGalleryShowMetadata($event)" />
               </div>
               <div class="toggle-row">
@@ -766,7 +857,7 @@
                 <ToggleSwitch :model-value="autoAddCopyright" @update:model-value="autoAddCopyright = $event; saveCopyrightPref()" />
               </div>
               <div class="toggle-row">
-                <span>HISTORY 선택 이미지 테두리 깜빡임</span>
+                <span>히스토리 선택 이미지 테두리 깜빡임</span>
                 <ToggleSwitch :model-value="historyBlink" @update:model-value="historyBlink = $event; saveHistoryBlink()" />
               </div>
             </div>
@@ -784,14 +875,15 @@
         <div v-show="currentTab === 'tabs'" data-settings-tab="tabs" class="section-fade">
           <div class="glass-card">
             <label>탭 순서</label>
-            <div class="drag-list">
+            <p class="card-note">항목을 드래그해 왼쪽 내비게이션의 탭 순서를 원하는 대로 바꿀 수 있습니다.</p>
+            <div class="drag-list mt-12">
               <div v-for="(tab, i) in tabOrder" :key="tab"
                 class="drag-item"
                 draggable="true"
                 @dragstart="dragStart(i)" @dragover.prevent @drop="dragDrop(i)"
               >
                 <span class="handle">⠿</span>
-                <span class="name">{{ tab }}</span>
+                <span class="name">{{ tabLabels[tab] ?? tab }}</span>
               </div>
             </div>
             <div class="btn-row-2 mt-16">
@@ -803,12 +895,15 @@
 
         <!-- 5. Theme -->
         <div v-show="currentTab === 'theme'" data-settings-tab="theme" class="section-fade">
+          <StudioAppearance :active="currentTab === 'theme'" @select="selectThemePreset" />
           <div class="glass-card">
             <label>프리셋</label>
-            <p class="theme-note">고르면 바로 적용됩니다. 미리보기는 아래에서 직접 바꾼 색까지 반영한 실제 모습입니다.</p>
+            <p class="theme-note">작업실 히스토리에서 한 열을 선택하면 패널 너비에 맞춰 이미지를 크게 표시합니다. 격자에서는 썸네일 크기에 따라 열 수가 바뀝니다. 여백·배율·잔광은 T2I 결과에, 이미지 정보는 히스토리·갤러리·즐겨찾기의 확대 미리보기에 적용됩니다. 설정은 자동 저장됩니다.</p>
+
+            <div class="theme-group-title">기본 프리셋</div>
             <div class="theme-preset-grid">
               <button
-                v-for="card in themePresetCards" :key="card.id" type="button"
+                v-for="card in flatThemePresetCards" :key="card.id" type="button"
                 class="theme-preset" :class="{ selected: card.id === themePreset }"
                 :aria-pressed="card.id === themePreset"
                 @click="selectThemePreset(card.id)"
@@ -837,8 +932,124 @@
                   <span>{{ card.label }}</span>
                   <Icon v-if="card.id === themePreset" name="check" size="13" />
                 </span>
+                <span v-if="card.signature" class="theme-preset-sig">{{ card.signature }}</span>
               </button>
             </div>
+
+            <div class="theme-group-title mt-16">아트워크 테마</div>
+            <p class="theme-note">전용 일러스트 배경과 초경량 2D 환경 입자, 테마별 고유 조형·버튼 애니메이션이 어우러지는 6종 테마입니다.</p>
+            <div class="theme-preset-grid">
+              <button
+                v-for="card in artworkThemePresetCards" :key="card.id" type="button"
+                class="theme-preset theme-preset-artwork" :class="{ selected: card.id === themePreset }"
+                :data-preview-surface="card.surface"
+                :aria-pressed="card.id === themePreset"
+                @click="selectThemePreset(card.id)"
+              >
+                <span
+                  class="theme-preview theme-preview-art"
+                  :style="{
+                    backgroundColor: card.colors['bg-primary'],
+                    backgroundImage: card.artworkUrl ? `url(${card.artworkUrl})` : undefined,
+                    borderColor: card.colors.border,
+                  }"
+                >
+                  <span class="theme-preview-art-scrim" :class="card.colors.mode === 'light' ? 'light' : 'dark'">
+                    <span class="theme-preview-bar" :style="{ background: card.colors['bg-secondary'], borderColor: card.colors.rule }">
+                      <span class="theme-preview-dot" :style="{ background: card.colors.accent }"></span>
+                      <span class="theme-preview-line" :style="{ background: card.colors['text-muted'] }"></span>
+                      <span class="theme-preview-mode" :style="{ color: card.colors['text-muted'] }">{{ card.colors.mode === 'light' ? '라이트' : '다크' }}</span>
+                    </span>
+                    <span class="theme-preview-body">
+                      <span class="theme-preview-card" :style="{ background: card.colors['bg-card'], borderColor: card.colors.border }">
+                        <span class="theme-preview-line wide" :style="{ background: card.colors['text-primary'] }"></span>
+                        <span class="theme-preview-line" :style="{ background: card.colors['text-secondary'] }"></span>
+                        <span class="theme-preview-btn" :style="{ background: card.colors['accent-fill'], color: card.colors['on-accent'] }">Aa</span>
+                      </span>
+                      <span class="theme-preview-states">
+                        <span :style="{ background: card.colors['state-info'] }"></span>
+                        <span :style="{ background: card.colors['state-ok'] }"></span>
+                        <span :style="{ background: card.colors['state-alert'] }"></span>
+                        <span :style="{ background: card.colors['state-warn'] }"></span>
+                      </span>
+                    </span>
+                  </span>
+                </span>
+                <span class="theme-preset-name">
+                  <span>{{ card.label }}</span>
+                  <Icon v-if="card.id === themePreset" name="check" size="13" />
+                </span>
+                <span v-if="card.signature" class="theme-preset-sig">{{ card.signature }}</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="glass-card mt-16">
+            <div class="theme-card-head">
+              <label>배경 및 모션</label>
+              <span class="icon-animation-stage">{{ isCurrentArtworkTheme ? '아트워크 테마 적용 중' : '기본 플랫 테마' }}</span>
+            </div>
+            <p class="theme-note">
+              아트워크 배경, 배경 입자 애니메이션, UI 마이크로 애니메이션을 각각 독립적으로 켜고 끌 수 있습니다.
+            </p>
+            <div class="toggle-grid mt-12">
+              <div class="toggle-row">
+                <span>아트워크 배경
+                  <small class="hint-inline">아트워크 테마 선택 시 왼쪽 레일과 작업 공간 뒤에 테마 일러스트를 표시합니다. 끄면 팔레트 색상만 깔끔하게 유지합니다.</small>
+                </span>
+                <ToggleSwitch
+                  :model-value="themeArtworkEnabled"
+                  @update:model-value="setThemeArtworkEnabled($event)"
+                />
+              </div>
+              <div class="toggle-row">
+                <span>배경 움직임 (생성 중 자동 일시정지)
+                  <small class="hint-inline">별빛·반딧불·꽃잎 등 초경량 2D 캔버스 배경 효과를 재생합니다. 이미지 생성 중이거나 창이 가려지면 자동으로 일시정지됩니다 (VRAM 0).</small>
+                </span>
+                <ToggleSwitch
+                  :model-value="themeBgAnimationEnabled"
+                  @update:model-value="setThemeBgAnimationEnabled($event)"
+                />
+              </div>
+              <div class="toggle-row">
+                <span>테마별 작업 메뉴
+                  <small class="hint-inline">프롬프트·파라미터, TOOLS, BATCH 바로가기를 함께 표시합니다. 끄면 기존 목록으로 돌아갑니다. 이름 표시 여부는 테마마다 저장됩니다.</small>
+                </span>
+                <ToggleSwitch
+                  aria-label="테마별 작업 메뉴"
+                  :model-value="themeMenuEnabled"
+                  @update:model-value="setThemeMenuEnabled($event)"
+                />
+              </div>
+              <div class="toggle-row">
+                <span>UI 마이크로 애니메이션
+                  <small class="hint-inline">드롭다운 열림, 버튼 촉각 피드백, 패널 펼침 전환을 적용합니다. 시스템 동작 줄이기 설정을 존중합니다.</small>
+                </span>
+                <ToggleSwitch
+                  :model-value="themeUiMotionEnabled"
+                  @update:model-value="setThemeUiMotionEnabled($event)"
+                />
+              </div>
+              <div class="toggle-row">
+                <span>생성 완료 축하 이펙트
+                  <small class="hint-inline">이미지 생성이 끝났을 때 상단에서 재생되는 테마 축하 입자 효과를 끄거나 켤 수 있습니다.</small>
+                </span>
+                <ToggleSwitch
+                  :model-value="themeCelebrationEnabled"
+                  @update:model-value="setThemeCelebrationEnabled($event)"
+                />
+              </div>
+            </div>
+            <MenuControls v-if="themeMenuEnabled && isCurrentArtworkTheme" />
+          </div>
+
+          <div class="glass-card mt-16 generation-settings">
+            <h3 data-keywords="테마 생성 중 진행률 로딩바 A/B 전체 화면 작은 로딩바 스텝 미리보기">이미지 생성 로딩바</h3>
+            <p class="theme-note">
+                T2I에서 화면이 비어 있으면 전체 연출을 보여줍니다. 기존 이미지가 있거나 스텝 미리보기가 켜져 있으면
+                처음부터 이미지 아래에 작은 로딩바가 표시됩니다. I2I와 인페인트에서는 생성 버튼 위에 표시됩니다.
+            </p>
+            <GenerationLoaderSettings :active="currentTab === 'theme'" />
           </div>
 
           <div class="glass-card mt-16 icon-animation-card">
@@ -908,7 +1119,7 @@
             </div>
           </div>
           <div class="glass-card mt-16">
-            <label>HISTORY 네비게이션</label>
+            <label>히스토리 네비게이션</label>
             <div class="shortcut-grid">
               <div class="s-row"><span>이전 / 다음 이미지</span><kbd><Icon name="arrow-up" /><Icon name="arrow-down" /></kbd></div>
               <div class="s-row">
@@ -922,11 +1133,11 @@
             </div>
           </div>
           <div class="glass-card mt-16">
-            <label>EDITOR 탭 단축키</label>
+            <label>에디터 탭 단축키</label>
             <div class="shortcut-grid">
               <div class="s-row"><span>파일 열기</span><kbd>Ctrl + O</kbd></div>
               <div class="s-row"><span>클립보드 붙여넣기</span><kbd>Ctrl + V</kbd></div>
-              <div class="s-row"><span>저장 (원본 덮어쓰기)</span><kbd>Ctrl + S</kbd></div>
+              <div class="s-row"><span>편집 사본 저장 (원본 보존)</span><kbd>Ctrl + S</kbd></div>
               <div class="s-row"><span>다른 이름으로 저장</span><kbd>Ctrl + Shift + S</kbd></div>
               <div class="s-row"><span>편집 Undo</span><kbd>Ctrl + Z</kbd></div>
               <div class="s-row"><span>편집 Redo</span><kbd>Ctrl + Y</kbd></div>
@@ -957,7 +1168,7 @@
             값은 SD 호환을 위해 저장할 때 8배수로 정렬됩니다.
           </div>
           <div class="glass-card">
-            <label>ANIMA 해상도 가드</label>
+            <label>Anima 해상도 가드</label>
             <div class="toggle-grid">
               <div class="toggle-row">
                 <span>해상도 제한 활성화</span>
@@ -979,13 +1190,15 @@
                   @change="saveAnimaGuardSettings" />
               </div>
             </div>
-            <div class="info-row mt-16">
-              <span class="desc">현재 총 픽셀 한도</span>
-              <span class="val-badge">{{ animaGuardMaxAreaSide }} × {{ animaGuardMaxAreaSide }} · {{ animaGuardMegapixels }} MP</span>
-            </div>
-            <div class="info-row mt-12">
-              <span class="desc">긴 변 한도</span>
-              <span class="val-badge">{{ animaGuardMaxSide }} px</span>
+            <div class="info-stack mt-16">
+              <div class="info-row">
+                <span class="desc">현재 총 픽셀 한도</span>
+                <span class="val-badge">{{ animaGuardMaxAreaSide }} × {{ animaGuardMaxAreaSide }} · {{ animaGuardMegapixels }} MP</span>
+              </div>
+              <div class="info-row">
+                <span class="desc">긴 변 한도</span>
+                <span class="val-badge">{{ animaGuardMaxSide }} px</span>
+              </div>
             </div>
             <button class="btn-pill mt-16" @click="resetAnimaGuardSettings">안전 기본값으로</button>
           </div>
@@ -994,11 +1207,14 @@
         <!-- 8. 기본값 설정 (탭별) -->
         <div v-show="currentTab === 'defaults'" data-settings-tab="defaults" class="section-fade">
           <!-- UI 크기 조절 -->
-          <div class="glass-card mt-16">
-            <label>UI 크기 (전역 zoom)</label>
+          <div class="glass-card">
+            <label>UI 크기 (전역 배율)</label>
             <div class="def-field-wide">
-              <span>{{ Math.round(uiScale * 100) }}% — 폰트·아이콘·패딩 비례 확대</span>
-              <input type="range" min="0.8" max="1.5" step="0.05" v-model.number="uiScale"
+              <div class="slider-meta-head">
+                <span>폰트 · 아이콘 · 패딩 비례 확대</span>
+                <span class="slider-value-chip">{{ Math.round(uiScale * 100) }}%</span>
+              </div>
+              <input type="range" v-motif-range min="0.8" max="1.5" step="0.05" v-model.number="uiScale"
                 @input="onUiScaleChange()" @change="onUiScaleChange(true)" class="w-slider" />
               <div class="scale-presets">
                 <button v-for="p in [0.9, 1.0, 1.1, 1.2, 1.3]" :key="p"
@@ -1013,8 +1229,8 @@
 
           <div class="glass-card mt-16">
             <label>T2I 기본값 <span class="sync-badge" v-if="t2iSynced">동기화됨</span></label>
-            <p class="desc">앱을 시작할 때 비어 있는 칸(첫 실행이면 전부)에 채웁니다. '전역 저장'을 누르면 스텝 · CFG · 너비 · 높이 · Seed 는 현재 T2I 값으로 함께 갱신됩니다. Denoising 은 I2I 화면의 처음 값입니다.</p>
-            <div class="defaults-grid">
+            <p class="card-note">앱을 시작할 때 비어 있는 칸(첫 실행이면 전부)에 채웁니다. '전역 저장'을 누르면 스텝 · CFG · 너비 · 높이 · Seed 는 현재 T2I 값으로 함께 갱신됩니다. Denoising 은 I2I 화면의 처음 값입니다.</p>
+            <div class="defaults-grid mt-12">
               <div class="def-field"><span>스텝</span><input type="number" v-model.number="defaults.steps" /></div>
               <div class="def-field"><span>CFG</span><input type="number" v-model.number="defaults.cfg" step="0.5" /></div>
               <div class="def-field"><span>너비</span><input type="number" v-model.number="defaults.width" /></div>
@@ -1028,32 +1244,35 @@
                 <CustomSelect v-model="defaults.scheduler" :options="['', ...schedulerList]" placeholder="Auto" />
               </div>
             </div>
-            <button class="btn-pill mt-12" @click="syncFromT2I">T2I에서 가져오기</button>
+            <button class="btn-pill mt-16" @click="syncFromT2I">T2I에서 가져오기</button>
           </div>
 
           <div class="glass-card mt-16">
-            <label>EDITOR 기본값</label>
-            <p class="desc">에디터의 마스크 브러시 크기 · 효과 세기 · YOLO 신뢰도 · 자석 올가미 스냅 반경의 처음 값입니다. 에디터에서 직접 바꾼 값은 그대로 둡니다.</p>
-            <div class="defaults-grid">
+            <label>에디터 기본값</label>
+            <p class="card-note">에디터의 마스크 브러시 크기 · 효과 세기 · YOLO 신뢰도 · 자석 올가미 스냅 반경의 처음 값입니다. 에디터에서 직접 바꾼 값은 그대로 둡니다.</p>
+            <div class="defaults-grid mt-12">
               <div class="def-field"><span>브러시 크기</span><input type="number" v-model.number="defaults.brushSize" /></div>
               <div class="def-field"><span>효과 세기</span><input type="number" v-model.number="defaults.effectStrength" /></div>
               <div class="def-field"><span>YOLO 신뢰도</span><input type="number" v-model.number="defaults.yoloConf" step="0.05" /></div>
               <div class="def-field"><span>스냅 반경</span><input type="number" v-model.number="defaults.snapRadius" /></div>
             </div>
-            <div class="def-field-wide mt-12">
-              <span>사이드 패널 너비 ({{ editorSidePanelWidth }}px)</span>
-              <input type="range" min="200" max="500" step="10" v-model.number="editorSidePanelWidth"
+            <div class="def-field-wide mt-16">
+              <div class="slider-meta-head">
+                <span>사이드 패널 너비</span>
+                <span class="slider-value-chip">{{ editorSidePanelWidth }}px</span>
+              </div>
+              <input type="range" v-motif-range min="200" max="500" step="10" v-model.number="editorSidePanelWidth"
                 @input="onSidePanelWidthChange()" @change="onSidePanelWidthChange(true)" class="w-slider" />
             </div>
           </div>
 
           <div class="glass-card mt-16">
             <label>확장 기본값 <span class="sync-badge">첫 실행 시에만</span></label>
-            <p class="desc">저장된 생성 설정이 없는 첫 실행에만 적용합니다. 그 뒤로는 마지막으로 쓴 켜짐/꺼짐 상태를 그대로 복원합니다. NegPiP 는 항상 켜져 있습니다.</p>
-            <div class="toggle-grid">
-              <label class="toggle-row"><input type="checkbox" v-model="defaults.hires_enabled" /><span>Hires.fix 기본 활성화 (첫 실행 시에만)</span></label>
-              <label class="toggle-row"><input type="checkbox" v-model="defaults.ad_enabled" /><span>ADetailer 기본 활성화 (첫 실행 시에만)</span></label>
-              <label class="toggle-row"><input type="checkbox" v-model="defaults.sam3_enabled" /><span>SAM3 기본 활성화 (첫 실행 시에만)</span></label>
+            <p class="card-note">저장된 생성 설정이 없는 첫 실행에만 적용합니다. 그 뒤로는 마지막으로 쓴 켜짐/꺼짐 상태를 그대로 복원합니다. NegPiP 는 항상 켜져 있습니다.</p>
+            <div class="toggle-grid mt-12">
+              <label class="toggle-row"><span>Hires.fix 기본 활성화 (첫 실행 시에만)</span><input type="checkbox" v-model="defaults.hires_enabled" /></label>
+              <label class="toggle-row"><span>ADetailer 기본 활성화 (첫 실행 시에만)</span><input type="checkbox" v-model="defaults.ad_enabled" /></label>
+              <label class="toggle-row"><span>SAM3 기본 활성화 (첫 실행 시에만)</span><input type="checkbox" v-model="defaults.sam3_enabled" /></label>
             </div>
           </div>
           <div class="btn-row-2 mt-16">
@@ -1067,43 +1286,139 @@
           <SettingsDataBackup />
         </div>
 
-        <!-- 9. AI Assist (Ollama) -->
+        <!-- 9. AI Assist (5-LLM) -->
         <div v-show="currentTab === 'ollama'" data-settings-tab="ollama" class="section-fade">
           <div class="glass-card">
-            <label>Ollama 설정</label>
+            <label>AI 어시스트 공급자 설정</label>
             <div class="input-stack">
               <div class="input-unit">
+                <span class="unit-label">공급자</span>
+                <select
+                  v-model="aiAssistProvider"
+                  class="policy-select ai-provider-select"
+                  aria-label="AI 어시스트 공급자"
+                  @change="onAiAssistProviderChange"
+                >
+                  <option v-for="item in AI_ASSIST_PROVIDERS" :key="item.id" :value="item.id">
+                    {{ item.label }}
+                  </option>
+                </select>
+              </div>
+              <div class="input-unit mt-12">
                 <span class="unit-label">서버 URL</span>
-                <input v-model="ollamaUrl" @change="saveOllamaUrl" :placeholder="DEFAULT_OLLAMA_URL" />
+                <input
+                  v-if="aiAssistProvider === 'ollama'"
+                  v-model="ollamaUrl"
+                  @change="saveOllamaUrl"
+                  :placeholder="DEFAULT_OLLAMA_URL"
+                />
+                <input
+                  v-else
+                  v-model.trim="aiAssistUrl"
+                  :readonly="aiAssistIsCloud && !aiAssistCanManageKeys"
+                  :placeholder="aiAssistProviderInfo.defaultUrl"
+                  :title="aiAssistIsCloud && !aiAssistCanManageKeys ? '웹 모드에서는 기본 API 주소를 사용합니다.' : undefined"
+                  @change="saveAiAssistProfile"
+                />
               </div>
               <div class="input-unit mt-12">
                 <span class="unit-label">모델</span>
-                <CustomSelect v-if="ollamaModels.length" v-model="ollamaModel" :options="ollamaModels" placeholder="모델 선택..." @update:modelValue="saveOllamaModel" />
-                <input v-else v-model="ollamaModel" @change="saveOllamaModel" placeholder="gemma4:e4b, qwen3.5:9b 등" />
+                <template v-if="aiAssistProvider === 'ollama'">
+                  <CustomSelect v-if="ollamaModels.length" v-model="ollamaModel" :options="ollamaModels" placeholder="모델 선택..." @update:modelValue="saveOllamaModel" />
+                  <input v-else v-model="ollamaModel" @change="saveOllamaModel" placeholder="gemma4:e4b, qwen3.5:9b 등" />
+                </template>
+                <template v-else>
+                  <CustomSelect
+                    v-if="aiAssistModels.length"
+                    v-model="aiAssistModel"
+                    :options="aiAssistModels"
+                    placeholder="모델 선택..."
+                    @update:modelValue="saveAiAssistProfile"
+                  />
+                  <input
+                    v-else
+                    v-model.trim="aiAssistModel"
+                    :placeholder="aiAssistProviderInfo.modelPlaceholder"
+                    @change="saveAiAssistProfile"
+                  />
+                </template>
               </div>
-              <label class="ollama-unload-row mt-12">
+
+              <div v-if="aiAssistIsCloud" class="ai-key-box mt-12">
+                <div class="ai-key-status-row">
+                  <span class="unit-label">API 키 상태</span>
+                  <span class="ai-key-badge" :class="aiKeySourceClass" role="status">
+                    {{ aiKeySourceLabel }}<template v-if="aiKeyMasked"> · {{ aiKeyMasked }}</template>
+                  </span>
+                </div>
+                <form v-if="aiAssistCanManageKeys" class="ai-key-form" @submit.prevent="submitAiAssistKey">
+                  <input
+                    ref="aiKeyInputRef"
+                    type="password"
+                    required
+                    autocomplete="new-password"
+                    spellcheck="false"
+                    aria-label="AI 어시스트 API 키"
+                    :disabled="aiKeyPending"
+                    :placeholder="aiKeyConfigured ? (aiKeyMasked || '••••••••') : 'API 키 입력 (로컬 보안 저장소)'"
+                  />
+                  <button type="submit" class="btn-pill compact primary" :disabled="aiKeyPending">키 저장</button>
+                  <button
+                    type="button"
+                    class="btn-pill compact"
+                    :disabled="aiKeyPending || aiKeySource !== 'vault'"
+                    @click="removeAiAssistKey"
+                  >키 삭제</button>
+                </form>
+                <p v-else class="rec-note">API 키 저장·삭제는 데스크톱 앱에서 관리할 수 있습니다.</p>
+                <p v-if="aiKeyError" class="ai-conn-error" role="alert">{{ aiKeyError }}</p>
+              </div>
+
+              <label v-if="aiAssistProvider === 'ollama'" class="ollama-unload-row mt-12">
                 <input type="checkbox" v-model="ollamaUnloadOnGen" @change="saveOllamaUnloadOnGen" />
                 <span>이미지 생성 시 LLM 언로드 (VRAM 확보) — 12B 등 큰 모델 + SD 공유 시 권장</span>
               </label>
             </div>
             <div class="btn-row-2 mt-16">
-              <button class="btn-pill primary" @click="testOllama">연결 테스트</button>
-              <button class="btn-pill" @click="loadOllamaModels">모델 새로고침</button>
+              <button
+                type="button"
+                class="btn-pill primary"
+                :disabled="ollamaTesting || ollamaLoadingModels"
+                @click="testAiAssistConnection"
+              >{{ ollamaTesting ? '테스트 중…' : '연결 테스트' }}</button>
+              <button
+                type="button"
+                class="btn-pill"
+                :disabled="ollamaTesting || ollamaLoadingModels"
+                @click="refreshAiAssistModels"
+              >{{ ollamaLoadingModels ? '불러오는 중…' : '모델 새로고침' }}</button>
             </div>
-            <div class="info-row mt-12" v-if="ollamaModels.length">
-              <span class="desc">AVAILABLE MODELS ({{ ollamaModels.length }})</span>
-              <span class="val-badge">{{ ollamaModel }}</span>
+            <div
+              v-if="aiConnResult"
+              class="ai-conn-pill mt-12"
+              :class="{ ok: aiConnResult.ok, fail: !aiConnResult.ok }"
+              role="status"
+            >
+              <span class="ai-conn-dot" aria-hidden="true"></span>
+              <span class="ai-conn-text">{{ aiConnResult.ok ? aiConnResult.message : aiConnResult.error }}</span>
+              <span v-if="aiConnResult.ok && aiConnResult.latencyMs > 0" class="ai-conn-latency">{{ aiConnResult.latencyMs }}ms</span>
+            </div>
+            <div class="info-row mt-12" v-if="activeAiAssistModels.length">
+              <span class="desc">사용 가능한 모델 ({{ activeAiAssistModels.length }})</span>
+              <span class="val-badge">{{ activeAiAssistModel || activeAiAssistModels[0] }}</span>
             </div>
           </div>
-          <div class="glass-card mt-16">
+          <div v-if="aiAssistProvider === 'ollama'" class="glass-card mt-16">
             <label>추천 모델 — 전부 이미지를 보는(vision) 모델</label>
             <div class="recommend-grid">
               <button v-for="rec in OLLAMA_RECOMMENDED" :key="rec.name" type="button" class="rec-item"
                 :class="{ best: rec.best, installed: isOllamaModelInstalled(rec.name), selected: ollamaModel === rec.name }"
                 :title="isOllamaModelInstalled(rec.name) ? '설치됨 — 눌러서 선택' : `설치 안 됨 — ollama pull ${rec.name}`"
                 @click="pickRecommendedOllamaModel(rec.name)">
-                <span class="rec-name">{{ rec.name }}<span v-if="isOllamaModelInstalled(rec.name)" class="rec-tag">설치됨</span></span>
-                <span class="rec-desc">{{ rec.desc }}</span>
+                <span class="rec-main">
+                  <span class="rec-name">{{ rec.name }}<span v-if="isOllamaModelInstalled(rec.name)" class="rec-tag">설치됨</span></span>
+                  <span class="rec-desc">{{ rec.desc }}</span>
+                </span>
                 <span class="rec-vram">{{ rec.vram }}</span>
               </button>
             </div>
@@ -1121,11 +1436,16 @@
 </template>
 
 <script setup lang="ts">
+import { vMotifRange } from '../theme/controls/motifRange'
 import { ref, reactive, computed, nextTick, onMounted, onUnmounted, onActivated, onDeactivated, watch } from 'vue'
 import { useTabDefaultsEditor } from '../composables/useTabDefaultsEditor'
+import { useWorkspaceFamily } from '../composables/useWorkspaceFamily'
+import { createLatestRequest, wasAbandoned } from '../utils/bridgeRequest'
+import { routes } from '../router.js'
 import { searchSettings, type SettingSearchEntry } from '../utils/settingsSearch'
 import { requestAction, useWidgetStore } from '../stores/widgetStore.js'
 import { vHostDialog } from '../utils/hostDialogs'
+import { isImeComposing } from '../utils/imeComposition'
 import {
   appUpdateState,
   initialiseAppUpdates,
@@ -1145,8 +1465,20 @@ import ForgeOptionOverridesSettings from '../components/ForgeOptionOverridesSett
 import ComfyCompatibilitySettings from '../components/ComfyCompatibilitySettings.vue'
 import ComfyWorkflowControls from '../components/ComfyWorkflowControls.vue'
 import AiAssistInstructionsSettings from '../components/AiAssistInstructionsSettings.vue'
+import MenuControls from '../components/workspace/menu/MenuControls.vue'
+import GenerationLoaderSettings from '../components/GenerationLoaderSettings.vue'
+import StudioAppearance from '../theme/controls/StudioAppearance.vue'
 import { DEFAULT_PRESET, EDITABLE_KEYS, PRESETS, PRESET_IDS, type EditableKey } from '../theme/presets'
-import { getThemeState, reconcileTheme, resolveTheme, setTheme } from '../theme/applyTheme'
+import {
+  getThemeState,
+  isArtworkPreset,
+  reconcileTheme,
+  resolveTheme,
+  setTheme,
+  subscribeTheme,
+  type ThemePersistPayload,
+} from '../theme/applyTheme'
+import { getArtworkUrl } from '../theme/artworkAssets'
 import {
   DEFAULT_ICON_ANIMATION_STYLE,
   ICON_ANIMATION_OPTIONS,
@@ -1176,6 +1508,7 @@ interface SubTab {
   id: string
   label: string
   icon: string
+  summary: string
   keywords: string
 }
 
@@ -1271,22 +1604,72 @@ async function studioClient(): Promise<StudioClient> {
 
 const subTabs: SubTab[] = [
   // keywords: 사용자 검색 시 라벨 외에도 매칭할 한/영 키워드들
-  { id: 'general',   label: '일반',       icon: 'settings', keywords: 'general 일반 시스템 코어 버전' },
-  { id: 'updates',   label: '앱 업데이트', icon: 'download', keywords: 'update 업데이트 github release 릴리스 패치노트 버전 알림 재시작' },
-  { id: 'api',       label: '네트워크',   icon: 'globe', keywords: 'network api 네트워크 webui comfy url 백엔드 연결' },
-  { id: 'runtimes',  label: '런타임 · 엔진', icon: 'cpu', keywords: 'runtime engine forge neo comfyui install update start stop extension 확장 설치 업데이트 실행' },
-  { id: 'models', label: '모델 다운로드', icon: 'download', keywords: 'model download anima krea2 h3 cache 모델 다운로드 영상 캐시 인코딩 텍스트 인코더 vae' },
-  { id: 'forge',     label: 'Forge',      icon: 'package', keywords: 'forge neo checkpoint model lora vae te text encoder 경로 폴더 모델 로라 sam-extra 옵션 설정 덮어쓰기 override 상주 resident fp32 캐시 dedup separable sparse dave' },
-  { id: 'prompt',    label: '로직',       icon: 'pencil', keywords: 'logic 로직 프롬프트 와일드카드 wildcard 제외 exclude 조건부' },
-  { id: 'tabs',      label: '워크스페이스', icon: 'layers', keywords: 'workspace 워크스페이스 탭 순서 tab order layout' },
-  { id: 'theme',     label: '테마',       icon: 'palette', keywords: 'theme 테마 색 컬러 다크 라이트 강조색 accent color dark light icon 아이콘 animation 애니메이션 claude 클로드 gpt' },
-  { id: 'shortcuts', label: '단축키',     icon: 'keyboard', keywords: 'hotkeys shortcuts 단축키 키보드 ctrl shift z y s g' },
-  { id: 'guard',     label: '가드',       icon: 'shield', keywords: 'anima guard 가드 자동 해상도 제한 최대 면적 픽셀 긴 변 resolution cap vram oom' },
-  { id: 'defaults',  label: '기본값',     icon: 'sliders', keywords: 'defaults 기본값 t2i i2i inpaint 해상도 steps cfg sampler 시드 denoising editor 에디터 브러시 yolo 스냅' },
-  { id: 'data',      label: '데이터 · 백업', icon: 'save', keywords: 'backup restore 백업 복원 내보내기 가져오기 export import zip 재시작 restart preset 프리셋 공유 캐릭터 character' },
-  { id: 'ollama',    label: 'AI 어시스트', icon: 'sparkles', keywords: 'ollama ai assist 어시스트 자동완성 번역 사용자 지침 공통 태그 확장 추천 자연어 캡션 영문 장면 창의 네거티브 자동 변환' },
+  { id: 'general',   label: '일반',       icon: 'settings', summary: '앱 상태, 미리보기 품질, VRAM 및 출력 저장 정책을 관리합니다.', keywords: 'general 일반 시스템 코어 버전' },
+  { id: 'updates',   label: '앱 업데이트', icon: 'download', summary: '공식 GitHub 릴리스 확인, 자동 업데이트 점검 및 패치 노트를 봅니다.', keywords: 'update 업데이트 github release 릴리스 패치노트 버전 알림 재시작' },
+  { id: 'api',       label: '네트워크',   icon: 'globe',    summary: '인증 생성 API 게이트웨이와 허용된 원격 백엔드 연결을 설정합니다.', keywords: 'network api 네트워크 webui comfy url 백엔드 연결' },
+  { id: 'runtimes',  label: '런타임 · 엔진', icon: 'cpu',   summary: 'Forge Neo · ComfyUI 설치, 실행 옵션, 모델 메인 소스 및 확장을 관리합니다.', keywords: 'runtime engine forge neo comfyui install update start stop extension 확장 설치 업데이트 실행' },
+  { id: 'models',    label: '모델 다운로드', icon: 'download', summary: '기능별 모델 다운로드, ComfyUI 가속 정책, H3 캐시 및 호환성을 관리합니다.', keywords: 'model download anima krea2 h3 cache 모델 다운로드 영상 캐시 인코딩 텍스트 인코더 vae' },
+  { id: 'forge',     label: 'Forge',      icon: 'package',  summary: 'Forge Neo 모델 디렉터리와 요청별 sam-extra 옵션 덮어쓰기를 설정합니다.', keywords: 'forge neo checkpoint model lora vae te text encoder 경로 폴더 모델 로라 sam-extra 옵션 설정 덮어쓰기 override 상주 resident fp32 캐시 dedup separable sparse dave' },
+  { id: 'prompt',    label: '로직',       icon: 'pencil',   summary: '프롬프트 자동 정리, 태그 블록 표시, 갤러리 메타데이터 동작을 정합니다.', keywords: 'logic 로직 프롬프트 와일드카드 wildcard 제외 exclude 조건부 history 히스토리' },
+  { id: 'tabs',      label: '워크스페이스', icon: 'layers', summary: '왼쪽 내비게이션 레일에 표시되는 작업 탭의 순서를 조정합니다.', keywords: 'workspace 워크스페이스 탭 순서 tab order layout' },
+  { id: 'theme',     label: '테마',       icon: 'palette',  summary: '기본 · 아트워크 프리셋, 배경 모션, 아이콘 애니메이션과 강조색을 고릅니다.', keywords: 'theme 테마 색 컬러 다크 라이트 강조색 accent color dark light icon 아이콘 animation 애니메이션 claude 클로드 gpt 아트워크 배경 모션 코스모스 보태니컬 어비설 엠버 와시 글레이셔 cosmos botanical abyssal ember washi glacier artwork motion' },
+  { id: 'shortcuts', label: '단축키',     icon: 'keyboard', summary: '전역, 히스토리, 에디터, 프롬프트 편집에서 사용하는 키보드 단축키 안내입니다.', keywords: 'hotkeys shortcuts 단축키 키보드 ctrl shift z y s g' },
+  { id: 'guard',     label: '가드',       icon: 'shield',   summary: '자동 해상도와 고해상도 배율 적용 시 최대 픽셀 한도를 안전하게 제한합니다.', keywords: 'anima guard 가드 자동 해상도 제한 최대 면적 픽셀 긴 변 resolution cap vram oom' },
+  { id: 'defaults',  label: '기본값',     icon: 'sliders',  summary: 'UI 전역 배율과 T2I · 에디터 · 확장 기능의 초기 기본값을 조정합니다.', keywords: 'defaults 기본값 t2i i2i inpaint 해상도 steps cfg sampler 시드 denoising editor 에디터 브러시 yolo 스냅' },
+  { id: 'data',      label: '데이터 · 백업', icon: 'save',  summary: '설정 ZIP 백업 · 복원, 앱 재시작 및 생성 · 캐릭터 프리셋을 공유합니다.', keywords: 'backup restore 백업 복원 내보내기 가져오기 export import zip 재시작 restart preset 프리셋 공유 캐릭터 character' },
+  { id: 'ollama',    label: 'AI 어시스트', icon: 'sparkles', summary: '로컬 Ollama 연결, 비전 추천 모델 선택 및 AI 어시스트 사용자 지침을 관리합니다.', keywords: 'ollama ai assist 어시스트 자동완성 번역 사용자 지침 공통 태그 확장 추천 자연어 캡션 영문 장면 창의 네거티브 자동 변환' },
 ]
 const currentTab = ref('general')
+const activeSubTab = computed(() => subTabs.find(t => t.id === currentTab.value) ?? subTabs[0])
+const { globalAcceleration: acceleration, setAcceleration, openHubOnStart, setOpenHubOnStart } = useWorkspaceFamily()
+function normalizeTorchCompileMode(value: string): 'off' | 'inductor_dynamic' | 'inductor_static' {
+  if (value === 'inductor_dynamic' || value === 'inductor_static') return value
+  return 'off'
+}
+function applyComfyLosslessArgs(presetArgs: string) {
+  runtimeExtraArgsDrafts.comfyui = presetArgs
+  runtimeExtraArgsDirty.comfyui = presetArgs.trim() !== (runtimeEngines.comfyui.extraArgs || '').trim()
+}
+const accelerationSwitches = [
+  { key: 'compile_vae', label: 'VAE 전용 torch.compile (무손실 · LoRA 변경 무관)' },
+  { key: 'fast_png_transfer', label: '빠른 PNG 전송 (무손실 · ComfyUI 중복 저장 생략)' },
+  { key: 'disable_live_preview', label: '생성 중 중간 프리뷰 끄기 (무손실 · GPU 동기화 제거)' },
+  { key: 'fp32_stream', label: 'MOSS FP32 Stream' },
+  { key: 'spectrum', label: 'Spectrum 가속 (Opt-in)' },
+  { key: 'qwen2d_vae', label: 'Anima Qwen2D VAE' },
+  { key: 'h3_first_block_cache', label: 'H3 FirstBlockCache' },
+  { key: 'h3_pdmd_4step', label: 'H3 PDMD 4-step' },
+  { key: 'h3_motion_booster', label: 'H3 MotionBooster V2' },
+] as const
+const creatorPackStates: Record<string, string> = {
+  no_comfy_root: '설정된 로컬 ComfyUI 폴더가 없습니다.',
+  missing: '미설치', unowned_conflict: '같은 이름의 사용자 설치 폴더가 있습니다.',
+  up_to_date: '최신 버전', outdated: '업데이트 가능', tampered: '설치 파일 변경됨',
+}
+const creatorPackMessage = ref('상태 확인 대기')
+const creatorPackBusy = ref(false)
+const creatorPackCanSync = ref(false)
+const packRequest = createLatestRequest<{
+  requestId: string; status?: string; installedVersion?: string; restartRequired?: boolean; canSync?: boolean; error?: string
+}>({ prefix: 'creator-pack', timeoutMs: 30000 })
+async function requestCreatorPack(sync: boolean) {
+  if (creatorPackBusy.value || (sync && (generationApiWebMode || !creatorPackCanSync.value))) return
+  creatorPackBusy.value = true
+  creatorPackMessage.value = sync ? '동기화 중…' : '상태 확인 중…'
+  const ticket = packRequest.begin()
+  if (sync) requestAction('creator_pack_sync', { requestId: ticket.id })
+  else requestAction('creator_pack_status', { requestId: ticket.id })
+  const result = await ticket.done
+  if (wasAbandoned(ticket.outcome())) return
+  creatorPackBusy.value = false
+  creatorPackCanSync.value = result?.canSync === true
+  creatorPackMessage.value = result ? (result.error || [
+    creatorPackStates[result.status || ''] || '상태를 확인할 수 없습니다.',
+    result.installedVersion && `v${result.installedVersion}`,
+    result.restartRequired && 'ComfyUI를 재시작하면 변경 사항이 적용됩니다.',
+  ].filter(Boolean).join(' · ')) : '응답이 없습니다. 연결을 확인한 뒤 상태를 새로고침하세요.'
+}
+watch(currentTab, tab => { if (tab === 'models') requestCreatorPack(false) })
 const settingsSearch = ref('')
 const searchInputRef = ref<HTMLInputElement | null>(null)
 const settingsBodyRef = ref<HTMLElement | null>(null)
@@ -1294,7 +1677,23 @@ const settingEntries = ref<SettingSearchEntry[]>([])
 const settingMatches = computed(() => searchSettings(settingEntries.value, settingsSearch.value))
 const settingElements = new Map<string, HTMLElement>()
 let settingsObserver: MutationObserver | undefined
+let indexLabelsTimer: ReturnType<typeof setTimeout> | null = null
 let settingHighlight: HTMLElement | null = null
+function scheduleIndexSettingLabels() {
+  if (indexLabelsTimer) clearTimeout(indexLabelsTimer)
+  indexLabelsTimer = setTimeout(() => {
+    indexLabelsTimer = null
+    indexSettingLabels()
+  }, 250)
+}
+function connectSettingsObserver() {
+  if (!settingsObserver) settingsObserver = new MutationObserver(scheduleIndexSettingLabels)
+  if (settingsBodyRef.value) settingsObserver.observe(settingsBodyRef.value, { childList: true, subtree: true })
+}
+function disconnectSettingsObserver() {
+  if (indexLabelsTimer) { clearTimeout(indexLabelsTimer); indexLabelsTimer = null }
+  settingsObserver?.disconnect()
+}
 // Most tabs already use v-show; index their labels without mounting extra tools,
 // reading input values (API secrets), or maintaining a second list of controls.
 function indexSettingLabels() {
@@ -1303,19 +1702,29 @@ function indexSettingLabels() {
   for (const section of settingsBodyRef.value?.querySelectorAll<HTMLElement>('[data-settings-tab]') || []) {
     const tab = section.dataset.settingsTab || ''
     const seen = new Set<string>()
-    const labels = section.querySelectorAll<HTMLElement>('label, h2, h3, strong, .toggle-row > span, .def-field > span, .desc, .s-row > span, .field-label, .runtime-meta > span')
+    const labels = section.querySelectorAll<HTMLElement>('label, h2, h3, strong, [data-setting-label], .toggle-row > span, .def-field > span, .desc, .s-row > span, .field-label, .runtime-meta > span')
     for (const element of labels) {
       const title = (element.textContent || '').replace(/\s+/g, ' ').trim()
       if (!title || title.length > 160 || seen.has(title)) continue
       seen.add(title)
       const id = `${tab}-${entries.length}`
-      entries.push({ id, tab, title, keywords: subTabs.find(t => t.id === tab)?.label })
+      entries.push({ id, tab, title, keywords: element.dataset.keywords || (title === '어텐션 모드' ? 'attention SDPA 무손실 SageAttention 품질' : subTabs.find(t => t.id === tab)?.label) })
       settingElements.set(id, element)
     }
   }
   // The download panel is deliberately lazy so searching never queries disks.
-  for (const title of ['기능별 모델 다운로드', 'H3 인코딩 캐시', '최대 용량 (GB)', '최대 항목 수', '캐시 비우기', 'Spectrum 가속 · 실험 기능', 'ComfyUI 호환 조합 안내', 'ComfyUI 워크플로 도구']) {
-    if (!entries.some(entry => entry.tab === 'models' && entry.title === title)) entries.push({ id: `models-${title}`, tab: 'models', title })
+  for (const title of ['기능별 모델 다운로드', 'H3 인코딩 캐시', '최대 용량 (GB)', '최대 항목 수', '캐시 비우기',
+    'Spectrum 가속 · 실험 기능', 'ComfyUI 호환 조합 안내', 'ComfyUI 워크플로 도구', 'ComfyUI 모델 가속 · 정밀도 정책',
+    '어텐션 모드', 'torch.compile 무손실 커널 퓨전', ...accelerationSwitches.map(o => o.label),
+    '앱 시작 시 모델 허브 먼저 열기', '확장 노드 팩 (ur_iv_creator_pack)', '데스크톱 동기화']) {
+    if (!entries.some(entry => entry.tab === 'models' && entry.title === title)) entries.push({
+      id: `models-${title}`, tab: 'models', title,
+      keywords: title === '어텐션 모드'
+        ? 'attention SDPA 무손실 SageAttention 품질'
+        : title === 'torch.compile 무손실 커널 퓨전'
+          ? 'torch.compile inductor dynamic autotune 속도 무손실 컴파일'
+          : undefined,
+    })
   }
   settingEntries.value = entries
 }
@@ -1327,7 +1736,7 @@ async function revealSetting(entry: SettingSearchEntry, focus = false) {
   const element = refreshed ? settingElements.get(refreshed.id) : undefined
   settingHighlight?.classList.remove('settings-search-hit')
   if (!element) return
-  settingHighlight = element.closest<HTMLElement>('.toggle-row, .def-field, .generation-api-field, .forge-path-field, .runtime-meta') || element
+  settingHighlight = element.closest<HTMLElement>('.toggle-row, .def-field, .generation-api-field, .forge-path-row, .runtime-meta') || element
   settingHighlight.classList.add('settings-search-hit')
   settingHighlight.scrollIntoView({ block: 'center', behavior: 'auto' })
   if (focus) {
@@ -1351,16 +1760,38 @@ watch(filteredSubTabs, (val) => {
   }
 })
 watch(settingsSearch, query => {
-  if (!query.trim()) { settingHighlight?.classList.remove('settings-search-hit'); return }
+  settingHighlight?.classList.remove('settings-search-hit')
+  if (!query.trim()) return
   const first = settingMatches.value[0]
   if (first) void revealSetting(first)
 })
+let stopCreatorPack: (() => void) | undefined
 onMounted(() => {
+  stopCreatorPack = onBackendEvent('creatorPackStatus', (json: string) => packRequest.receive(json))
   indexSettingLabels()
-  settingsObserver = new MutationObserver(indexSettingLabels)
-  if (settingsBodyRef.value) settingsObserver.observe(settingsBodyRef.value, { childList: true, subtree: true, characterData: true })
+  connectSettingsObserver()
 })
-onUnmounted(() => settingsObserver?.disconnect())
+onActivated(() => {
+  indexSettingLabels()
+  connectSettingsObserver()
+})
+onDeactivated(() => {
+  disconnectSettingsObserver()
+})
+onUnmounted(() => {
+  packRequest.cancel()
+  stopCreatorPack?.()
+  disconnectSettingsObserver()
+  if (_ollamaBusyTimer) { clearTimeout(_ollamaBusyTimer); _ollamaBusyTimer = null }
+})
+function onRuntimeExtraArgsEnter(e: KeyboardEvent, engineId: any) {
+  if (isImeComposing(e)) return
+  void saveRuntimeExtraArgs(engineId)
+}
+function onRuntimeRepoEnter(e: KeyboardEvent, engineId: any) {
+  if (isImeComposing(e)) return
+  void installRuntimeExtension(engineId)
+}
 function focusSearch() {
   searchInputRef.value?.focus()
   searchInputRef.value?.select()
@@ -1747,11 +2178,11 @@ const runtimePrimaryCandidates = computed<RuntimeEngineId[]>(() =>
   runtimeEngineOrder.filter(engineId => runtimeEngines[engineId].installed)
 )
 
-const forgePathFields: Array<{ key: ForgePathKey; label: string; description: string }> = [
-  { key: 'checkpoint_dir', label: 'CHECKPOINT / MODEL', description: 'Stable-diffusion 모델 폴더' },
-  { key: 'lora_dir', label: 'LORA', description: 'LoRA 가중치 폴더' },
-  { key: 'vae_dir', label: 'VAE', description: 'VAE 모듈 폴더' },
-  { key: 'text_encoder_dir', label: 'TEXT ENCODER (TE)', description: 'CLIP / T5 등 TE 모듈 폴더' },
+const forgePathFields: Array<{ key: ForgePathKey; label: string; description: string; keywords: string }> = [
+  { key: 'checkpoint_dir', label: 'CHECKPOINT / MODEL', description: 'Stable-diffusion 모델 폴더', keywords: '모델 경로 모델 폴더 checkpoint 경로 checkpoint 폴더 체크포인트 경로 체크포인트 폴더 model 경로 stable-diffusion 폴더' },
+  { key: 'lora_dir', label: 'LORA', description: 'LoRA 가중치 폴더', keywords: 'LoRA 경로 LoRA 폴더 로라 경로 로라 폴더 LoRA 가중치 폴더' },
+  { key: 'vae_dir', label: 'VAE', description: 'VAE 모듈 폴더', keywords: 'VAE 경로 VAE 폴더 VAE 모듈 폴더' },
+  { key: 'text_encoder_dir', label: 'TEXT ENCODER (TE)', description: 'CLIP / T5 등 TE 모듈 폴더', keywords: 'TE 경로 TE 폴더 text encoder 경로 text encoder 폴더 텍스트 인코더 경로 텍스트 인코더 폴더 CLIP 경로 T5 경로' },
 ]
 const forgePaths = reactive<Record<ForgePathKey, string>>({
   checkpoint_dir: '', lora_dir: '', vae_dir: '', text_encoder_dir: '',
@@ -1889,11 +2320,12 @@ function applyUiPrefs(prefs: any) {
   if (typeof prefs.animaGuardEnabled === 'boolean') animaGuardEnabled.value = prefs.animaGuardEnabled
   animaGuardMaxAreaSide.value = normalizeGuardDimension(prefs.animaGuardMaxAreaSide, 1536)
   animaGuardMaxSide.value = normalizeGuardDimension(prefs.animaGuardMaxSide, 2048)
-  if (mirrored.has('tabOrder')) tabOrder.value = [...prefs.tabOrder]
-  // Ollama 설정 복원
+  if (mirrored.has('tabOrder')) tabOrder.value = completeTabOrder(prefs.tabOrder)
+  // Ollama / AI 어시스트 설정 복원
   if (mirrored.has('ollamaUrl')) ollamaUrl.value = prefs.ollamaUrl
   if (mirrored.has('ollamaModel')) ollamaModel.value = prefs.ollamaModel
   if (typeof prefs.ollamaUnloadOnGen === 'boolean') ollamaUnloadOnGen.value = prefs.ollamaUnloadOnGen
+  restoreAiAssistPrefs(prefs)
   if (typeof prefs.unloadModelsAfterGen === 'boolean') unloadModelsAfterGen.value = prefs.unloadModelsAfterGen
   if (typeof prefs.forgeSaveOutputs === 'boolean') forgeSaveOutputs.value = prefs.forgeSaveOutputs
   if (typeof prefs.comfySam3KeepInRam === 'boolean') comfySam3KeepInRam.value = prefs.comfySam3KeepInRam
@@ -2477,12 +2909,16 @@ let disconnectBackendRuntimeEvent: (() => void) | null = null
 let disconnectGenerationApiEvent: (() => void) | null = null
 let disconnectModelPathsEvent: (() => void) | null = null
 let disconnectOllamaModelsEvent: (() => void) | null = null
+let disconnectAiModelsEvent: (() => void) | null = null
+let disconnectAiProviderStatusEvent: (() => void) | null = null
 let disconnectUiPrefsEvent: (() => void) | null = null
 let settingsDisposed = false
 onMounted(async () => {
   settingsDisposed = false
   void initialiseAppUpdates(false)
   disconnectOllamaModelsEvent = onBackendEvent('ollamaModelsReady', handleOllamaModels)
+  disconnectAiModelsEvent = onBackendEvent('chatModelsReady', handleAiAssistModelsReady)
+  disconnectAiProviderStatusEvent = onBackendEvent('chatProviderStatus', handleAiAssistProviderStatus)
   let studio: StudioClient
   try {
     studio = await studioClient()
@@ -2525,6 +2961,10 @@ onMounted(async () => {
   }))
   disconnectModelPathsEvent = studio.subscribe('model_paths', event => handleModelPathsEvent(event.data))
   autoLoadOllamaModels()   // AI Assistant 모델 목록 시작 시 자동 로드
+  if (aiAssistProvider.value !== 'ollama') {
+    requestAiAssistKeyStatus()
+    requestAiAssistModels()
+  }
   // defaults 로드
   const bk: any = await getBackend()
   if (settingsDisposed) return
@@ -2565,8 +3005,13 @@ onUnmounted(() => {
   disconnectModelPathsEvent = null
   disconnectOllamaModelsEvent?.()
   disconnectOllamaModelsEvent = null
+  disconnectAiModelsEvent?.()
+  disconnectAiModelsEvent = null
+  disconnectAiProviderStatusEvent?.()
+  disconnectAiProviderStatusEvent = null
   disconnectUiPrefsEvent?.()
   disconnectUiPrefsEvent = null
+  clearAiAssistTimers()
 })
 // keep-alive 로 남은 이 화면의 Ollama URL·모델은 마운트 시점 값에 머문다 — 대화 탭(ChatView.saveModel)
 // 이나 부팅 자동 교체(App ensureOllamaModel)가 바꾼 뒤 여기서 저장하면 옛 모델로 되돌렸다(감사 #41).
@@ -2576,12 +3021,23 @@ onActivated(() => {
   ollamaUrl.value = storedOllamaUrl()
   ollamaModel.value = storedOllamaModel()
 })
+// 업데이트 초기화가 실패했으면 다시 열 때 다시 시도한다 — 실패 상태에선 패널 버튼이 모두 비활성이라
+// 이것 말고 다시 시도할 계기가 없다. 성공한 초기화는 캐시라 아무 일도 안 한다.
+onActivated(() => {
+  void initialiseAppUpdates(false)
+})
 
-const defaultOrder = ['T2I','I2I','Inpaint','Event Gen','Search','Batch / Upscale','Gallery','XYZ Plot','PNG Info','Favorites','Settings']
+// NavRail 은 route.meta.title 을 저장 키로 쓴다. 이전 버전에 저장된 순서에는 새 탭을 덧붙인다.
+const defaultOrder = routes.map(route => route.meta.title)
+const tabLabels: Record<string, string> = { Creator: 'Creator Studio', 대화: '대화 (Chat)' }
+function completeTabOrder(saved: unknown): string[] {
+  const previous = Array.isArray(saved) ? saved.filter((item): item is string => typeof item === 'string') : []
+  return [...new Set([...previous, ...defaultOrder])]
+}
 function _loadTabOrder() {
   try {
     const saved = JSON.parse(window.localStorage.getItem('tabOrder') || '[]')
-    if (saved.length > 0) return saved
+    return completeTabOrder(saved)
   } catch {}
   return [...defaultOrder]
 }
@@ -2616,30 +3072,61 @@ const resetTabOrder = () => {
 // 하고, 계산·적용·영속은 전부 theme/applyTheme.ts 에 맡긴다.
 const themePreset = ref(getThemeState().preset)
 const themeOverrides = ref<Record<string, string>>(getThemeState().overrides)
+const themeArtworkEnabled = ref<boolean>(getThemeState().artworkEnabled)
+const themeBgAnimationEnabled = ref<boolean>(getThemeState().bgAnimationEnabled)
+const themeMenuEnabled = ref(getThemeState().menuEnabled)
+const themeUiMotionEnabled = ref<boolean>(getThemeState().uiMotionEnabled)
+const themeCelebrationEnabled = ref<boolean>(getThemeState().celebrationEnabled)
+// 작업실의 빠른 선택창에서 바꿔도 keep-alive 된 테마 카드와 배경 설정을 동기화한다.
+onUnmounted(subscribeTheme(syncThemeState))
 
 /** setTheme 이 걸러낸 결과를 되읽는다 — 화면이 실제 적용값과 어긋나지 않게. */
 function syncThemeState() {
   const state = getThemeState()
   themePreset.value = state.preset
   themeOverrides.value = state.overrides
+  themeArtworkEnabled.value = state.artworkEnabled
+  themeBgAnimationEnabled.value = state.bgAnimationEnabled
+  themeUiMotionEnabled.value = state.uiMotionEnabled
+  themeMenuEnabled.value = state.menuEnabled
+  themeCelebrationEnabled.value = state.celebrationEnabled
 }
 
-function persistTheme(payload: { theme: string; themeOverrides: Record<string, string> }) {
+function persistTheme(payload: ThemePersistPayload) {
   requestAction('save_ui_prefs', payload)
 }
+
+const isCurrentArtworkTheme = computed(() => isArtworkPreset(themePreset.value))
 
 /** 현재 최종 색 — ColorField 의 대비 계산 배경도 여기서 꺼낸다. */
 const themeColors = computed(() => resolveTheme(themePreset.value, themeOverrides.value))
 
+const THEME_SIGNATURE_COPY: Record<string, string> = {
+  cosmos: '성좌 · 유성 · 오로라',
+  botanical: '반딧불 · 숲빛 · 잎새',
+  abyssal: '심해 파동 · 소나 · 버블',
+  ember: '불씨 · 칠흑금박 · 등불',
+  washi: '벚꽃잎 · 금박 · 한지인장',
+  glacier: '눈결정 · 빙하프리즘',
+}
+
 // 프리셋 카드 미리보기는 **덮어쓰기를 반영한** 색으로 그린다. 프리셋 원본 색만
 // 보여 주면 "고르면 이렇게 된다" 는 약속이 거짓말이 된다.
 const themePresetCards = computed(() =>
-  PRESET_IDS.map(id => ({
-    id,
-    label: PRESETS[id].label || id,
-    colors: resolveTheme(id, themeOverrides.value),
-  })),
+  PRESET_IDS.map(id => {
+    const surface = PRESETS[id].surface || 'flat'
+    return {
+      id,
+      label: PRESETS[id].label || id,
+      signature: THEME_SIGNATURE_COPY[surface] || '',
+      surface,
+      artworkUrl: getArtworkUrl(surface),
+      colors: resolveTheme(id, themeOverrides.value),
+    }
+  }),
 )
+const flatThemePresetCards = computed(() => themePresetCards.value.filter(card => card.surface === 'flat'))
+const artworkThemePresetCards = computed(() => themePresetCards.value.filter(card => card.surface !== 'flat'))
 
 interface ThemeColorField {
   key: EditableKey
@@ -2674,21 +3161,32 @@ function themeColor(key: EditableKey): string {
 function selectThemePreset(id: string) {
   // 덮어쓰기는 일부러 유지한다 — 고른 강조색이 프리셋 전환으로 사라지면 놀란다.
   setTheme({ preset: id }, persistTheme)
-  syncThemeState()
+}
+function setThemeArtworkEnabled(value: boolean) {
+  setTheme({ artworkEnabled: value }, persistTheme)
+}
+function setThemeBgAnimationEnabled(value: boolean) {
+  setTheme({ bgAnimationEnabled: value }, persistTheme)
+}
+function setThemeMenuEnabled(value: boolean) {
+  setTheme({ menuEnabled: value }, persistTheme)
+}
+function setThemeUiMotionEnabled(value: boolean) {
+  setTheme({ uiMotionEnabled: value }, persistTheme)
+}
+function setThemeCelebrationEnabled(value: boolean) {
+  setTheme({ celebrationEnabled: value }, persistTheme)
 }
 function setThemeColor(key: EditableKey, value: string) {
   setTheme({ overrides: { ...themeOverrides.value, [key]: value } }, persistTheme)
-  syncThemeState()
 }
 function resetThemeColor(key: EditableKey) {
   const next = { ...themeOverrides.value }
   delete next[key]
   setTheme({ overrides: next }, persistTheme)
-  syncThemeState()
 }
 function resetThemeOverrides() {
   setTheme({ overrides: {} }, persistTheme)
-  syncThemeState()
   requestAction('show_toast', { type: 'success', msg: '직접 바꾼 색을 모두 프리셋 기본값으로 되돌렸습니다' })
 }
 
@@ -2830,13 +3328,361 @@ function saveOllamaUnloadOnGen() {
   persistUiPrefs({ ollamaUnloadOnGen: ollamaUnloadOnGen.value })
 }
 
-async function testOllama() {
-  _ollamaRequestMode = 'test'
-  const backend: any = await getBackend()
-  // 결과는 ollamaModelsReady → handleOllamaModels (동기 ollamaListModels 는 없앴다)
-  if (backend.requestOllamaModels) backend.requestOllamaModels(ollamaUrl.value)
+// ── AI 어시스트 5-LLM 공급자 설정 ──
+type AiAssistProviderId = 'ollama' | 'lmstudio' | 'gemini' | 'openai' | 'anthropic'
+interface AiAssistProviderDef {
+  id: AiAssistProviderId
+  label: string
+  defaultUrl: string
+  cloud: boolean
+  defaultModel: string
+  modelPlaceholder: string
 }
-function loadOllamaModels() { testOllama() }
+const AI_ASSIST_PROVIDERS: readonly AiAssistProviderDef[] = [
+  { id: 'ollama', label: 'Ollama (로컬)', defaultUrl: DEFAULT_OLLAMA_URL, cloud: false, defaultModel: '', modelPlaceholder: 'gemma4:e4b, qwen3.5:9b 등' },
+  { id: 'lmstudio', label: 'LM Studio (로컬)', defaultUrl: 'http://localhost:1234', cloud: false, defaultModel: '', modelPlaceholder: '로컬 모델 ID 입력' },
+  { id: 'gemini', label: 'Google Gemini', defaultUrl: 'https://generativelanguage.googleapis.com/v1beta', cloud: true, defaultModel: 'gemini-2.5-flash', modelPlaceholder: 'gemini-2.5-flash, gemini-2.5-pro 등' },
+  { id: 'openai', label: 'OpenAI', defaultUrl: 'https://api.openai.com/v1', cloud: true, defaultModel: 'gpt-4.1-mini', modelPlaceholder: 'gpt-4.1-mini, gpt-5.2 등' },
+  { id: 'anthropic', label: 'Anthropic', defaultUrl: 'https://api.anthropic.com', cloud: true, defaultModel: 'claude-sonnet-4-6', modelPlaceholder: 'claude-sonnet-4-6, claude-haiku-4-5 등' },
+]
+
+function _safeStorageGet(key: string): string {
+  try { return String(window?.localStorage?.getItem?.(key) || '').trim() } catch { return '' }
+}
+function _safeStorageSet(key: string, value: string): void {
+  try { window?.localStorage?.setItem?.(key, value) } catch {}
+}
+function _normalizeAiAssistProvider(raw: unknown): AiAssistProviderId {
+  const id = String(raw || '').trim().toLowerCase()
+  return AI_ASSIST_PROVIDERS.some(p => p.id === id) ? (id as AiAssistProviderId) : 'ollama'
+}
+function _providerDef(id: AiAssistProviderId): AiAssistProviderDef {
+  return AI_ASSIST_PROVIDERS.find(p => p.id === id) || AI_ASSIST_PROVIDERS[0]
+}
+function _isDesktopKeyHost(): boolean {
+  try {
+    const host = window as Window & { qt?: { webChannelTransport?: unknown }; __AISTUDIO_WS_PORT__?: unknown; __AISTUDIO_WS_URL__?: unknown }
+    return !!host?.qt?.webChannelTransport && !host.__AISTUDIO_WS_PORT__ && !host.__AISTUDIO_WS_URL__
+  } catch {
+    return false
+  }
+}
+function _readAiAssistProfile(id: AiAssistProviderId): { url: string; model: string } {
+  const def = _providerDef(id)
+  if (id === 'ollama') return { url: ollamaUrl.value || DEFAULT_OLLAMA_URL, model: ollamaModel.value }
+  const url = _safeStorageGet(`aiAssist.${id}.url`) || def.defaultUrl
+  const model = _safeStorageGet(`aiAssist.${id}.model`) || def.defaultModel
+  return { url, model }
+}
+
+const aiAssistProvider = ref<AiAssistProviderId>(_normalizeAiAssistProvider(_safeStorageGet('aiAssistProvider')))
+const _initialAiProfile = _readAiAssistProfile(aiAssistProvider.value)
+const aiAssistUrl = ref(_initialAiProfile.url)
+const aiAssistModel = ref(_initialAiProfile.model)
+const aiAssistModels = ref<string[]>([])
+const aiAssistCanManageKeys = _isDesktopKeyHost()
+const aiAssistProviderInfo = computed(() => _providerDef(aiAssistProvider.value))
+const aiAssistIsCloud = computed(() => aiAssistProviderInfo.value.cloud)
+const activeAiAssistUrl = computed(() => aiAssistProvider.value === 'ollama' ? ollamaUrl.value : aiAssistUrl.value)
+const activeAiAssistModel = computed(() => aiAssistProvider.value === 'ollama' ? ollamaModel.value : aiAssistModel.value)
+const activeAiAssistModels = computed(() => aiAssistProvider.value === 'ollama' ? ollamaModels.value : aiAssistModels.value)
+
+const aiKeyInputRef = ref<HTMLInputElement | null>(null)
+const aiKeyConfigured = ref(false)
+const aiKeyMasked = ref('')
+const aiKeySource = ref<'vault' | 'env' | 'none'>('none')
+const aiKeyPending = ref(false)
+const aiKeyError = ref('')
+const aiKeySourceLabel = computed(() => {
+  if (aiKeyPending.value) return '확인 중…'
+  if (aiKeySource.value === 'vault') return '보안 저장소 (Vault)'
+  if (aiKeySource.value === 'env') return '환경변수 (ENV)'
+  return aiKeyConfigured.value ? '보안 저장소 (Vault)' : '미등록'
+})
+const aiKeySourceClass = computed(() => ({
+  ok: aiKeySource.value === 'vault' || (aiKeyConfigured.value && aiKeySource.value !== 'env'),
+  info: aiKeySource.value === 'env',
+  warn: !aiKeyConfigured.value && aiKeySource.value === 'none',
+}))
+
+interface AiConnTestResult {
+  ok: boolean
+  provider: string
+  model: string
+  latencyMs: number
+  modelCount: number
+  message: string
+  error: string
+}
+const aiConnResult = ref<AiConnTestResult | null>(null)
+let _aiKeyReqId = ''
+let _aiKeyMutated = false
+let _aiKeyTimer: ReturnType<typeof setTimeout> | null = null
+let _aiModelsReqId = ''
+let _aiModelsTimer: ReturnType<typeof setTimeout> | null = null
+let _aiConnReqId = ''
+let _aiConnTimer: ReturnType<typeof setTimeout> | null = null
+
+function _aiUid(prefix: string): string {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
+}
+function clearAiAssistTimers() {
+  if (_aiKeyTimer) { clearTimeout(_aiKeyTimer); _aiKeyTimer = null }
+  if (_aiModelsTimer) { clearTimeout(_aiModelsTimer); _aiModelsTimer = null }
+  if (_aiConnTimer) { clearTimeout(_aiConnTimer); _aiConnTimer = null }
+}
+function _buildAiAssistProfilesPayload(): Record<string, { url?: string; model: string }> {
+  const out: Record<string, { url?: string; model: string }> = {}
+  for (const def of AI_ASSIST_PROVIDERS) {
+    const prof = _readAiAssistProfile(def.id)
+    out[def.id] = def.cloud ? { model: prof.model } : prof
+  }
+  return out
+}
+function saveAiAssistProfile() {
+  const id = aiAssistProvider.value
+  _safeStorageSet('aiAssistProvider', id)
+  if (id !== 'ollama') {
+    const def = _providerDef(id)
+    const nextUrl = (aiAssistUrl.value || '').trim() || def.defaultUrl
+    aiAssistUrl.value = nextUrl
+    _safeStorageSet(`aiAssist.${id}.url`, nextUrl)
+    _safeStorageSet(`aiAssist.${id}.model`, aiAssistModel.value.trim())
+  }
+  persistUiPrefs({
+    aiAssistProvider: id,
+    aiAssistUrl: aiAssistIsCloud.value ? _providerDef(id).defaultUrl : activeAiAssistUrl.value,
+    aiAssistModel: activeAiAssistModel.value,
+    aiAssistProfiles: _buildAiAssistProfilesPayload(),
+  })
+}
+function restoreAiAssistPrefs(prefs: Record<string, any>) {
+  if (!prefs || typeof prefs !== 'object') return
+  const profiles = prefs.aiAssistProfiles
+  if (profiles && typeof profiles === 'object') {
+    for (const def of AI_ASSIST_PROVIDERS) {
+      if (def.id === 'ollama') continue
+      const p = profiles[def.id]
+      if (!p || typeof p !== 'object') continue
+      if (typeof p.model === 'string') _safeStorageSet(`aiAssist.${def.id}.model`, p.model.trim())
+      if (!def.cloud && typeof p.url === 'string' && p.url.trim()) _safeStorageSet(`aiAssist.${def.id}.url`, p.url.trim())
+    }
+  }
+  if (typeof prefs.aiAssistProvider === 'string') {
+    const nextProv = _normalizeAiAssistProvider(prefs.aiAssistProvider)
+    aiAssistProvider.value = nextProv
+    _safeStorageSet('aiAssistProvider', nextProv)
+  }
+  const restored = _readAiAssistProfile(aiAssistProvider.value)
+  if (aiAssistProvider.value !== 'ollama') {
+    aiAssistUrl.value = restored.url
+    aiAssistModel.value = (typeof prefs.aiAssistModel === 'string' && prefs.aiAssistModel.trim()) || restored.model
+    requestAiAssistKeyStatus()
+    requestAiAssistModels()
+  }
+}
+function onAiAssistProviderChange() {
+  aiConnResult.value = null
+  aiAssistModels.value = []
+  const next = _readAiAssistProfile(aiAssistProvider.value)
+  if (aiAssistProvider.value !== 'ollama') {
+    aiAssistUrl.value = next.url
+    aiAssistModel.value = next.model
+  }
+  saveAiAssistProfile()
+  if (aiAssistProvider.value === 'ollama') {
+    void autoLoadOllamaModels()
+  } else {
+    requestAiAssistKeyStatus()
+    requestAiAssistModels()
+  }
+}
+function requestAiAssistKeyStatus() {
+  if (_aiKeyTimer) { clearTimeout(_aiKeyTimer); _aiKeyTimer = null }
+  _aiKeyReqId = ''
+  aiKeyConfigured.value = false
+  aiKeyMasked.value = ''
+  aiKeySource.value = 'none'
+  aiKeyError.value = ''
+  aiKeyPending.value = false
+  if (!aiAssistIsCloud.value) return
+  _aiKeyReqId = _aiUid('ai-key')
+  _aiKeyMutated = false
+  aiKeyPending.value = true
+  const reqId = _aiKeyReqId
+  _aiKeyTimer = setTimeout(() => {
+    if (_aiKeyReqId !== reqId) return
+    aiKeyPending.value = false
+    aiKeyError.value = 'API 키 상태 응답이 없습니다.'
+  }, 10000)
+  requestAction('chat_get_provider_status', { id: reqId, provider: aiAssistProvider.value })
+}
+function submitAiAssistKey() {
+  const input = aiKeyInputRef.value
+  const raw = input?.value?.trim() || ''
+  if (!aiAssistIsCloud.value || !aiAssistCanManageKeys || !raw || aiKeyPending.value) return
+  if (input) input.value = ''
+  _aiKeyReqId = _aiUid('ai-key-save')
+  _aiKeyMutated = true
+  aiKeyPending.value = true
+  aiKeyError.value = ''
+  const reqId = _aiKeyReqId
+  if (_aiKeyTimer) clearTimeout(_aiKeyTimer)
+  _aiKeyTimer = setTimeout(() => {
+    if (_aiKeyReqId !== reqId) return
+    aiKeyPending.value = false
+    aiKeyError.value = 'API 키 저장 응답이 없습니다.'
+  }, 12000)
+  requestAction('chat_save_api_key', { id: reqId, provider: aiAssistProvider.value, key: raw })
+}
+function removeAiAssistKey() {
+  if (!aiAssistIsCloud.value || !aiAssistCanManageKeys || aiKeyPending.value || aiKeySource.value !== 'vault') return
+  if (aiKeyInputRef.value) aiKeyInputRef.value.value = ''
+  _aiKeyReqId = _aiUid('ai-key-del')
+  _aiKeyMutated = true
+  aiKeyPending.value = true
+  aiKeyError.value = ''
+  const reqId = _aiKeyReqId
+  if (_aiKeyTimer) clearTimeout(_aiKeyTimer)
+  _aiKeyTimer = setTimeout(() => {
+    if (_aiKeyReqId !== reqId) return
+    aiKeyPending.value = false
+    aiKeyError.value = 'API 키 삭제 응답이 없습니다.'
+  }, 12000)
+  requestAction('chat_delete_api_key', { id: reqId, provider: aiAssistProvider.value })
+}
+function requestAiAssistModels() {
+  if (aiAssistProvider.value === 'ollama') { void loadOllamaModels(); return }
+  _aiModelsReqId = _aiUid('ai-models')
+  const reqId = _aiModelsReqId
+  ollamaLoadingModels.value = true
+  if (_aiModelsTimer) clearTimeout(_aiModelsTimer)
+  _aiModelsTimer = setTimeout(() => {
+    if (_aiModelsReqId !== reqId) return
+    ollamaLoadingModels.value = false
+  }, 12000)
+  requestAction('chat_models', { id: reqId, provider: aiAssistProvider.value, url: aiAssistUrl.value })
+}
+function refreshAiAssistModels() {
+  if (aiAssistProvider.value === 'ollama') { void loadOllamaModels(); return }
+  requestAiAssistModels()
+}
+function testAiAssistConnection() {
+  if (ollamaTesting.value || ollamaLoadingModels.value) return
+  _aiConnReqId = _aiUid('ai-conn')
+  const reqId = _aiConnReqId
+  ollamaTesting.value = true
+  aiConnResult.value = null
+  if (_aiConnTimer) clearTimeout(_aiConnTimer)
+  _aiConnTimer = setTimeout(() => {
+    if (_aiConnReqId !== reqId) return
+    ollamaTesting.value = false
+    aiConnResult.value = {
+      ok: false,
+      provider: aiAssistProvider.value,
+      model: activeAiAssistModel.value,
+      latencyMs: 0,
+      modelCount: 0,
+      message: '',
+      error: '연결 테스트 응답 시간이 초과되었습니다.',
+    }
+  }, 16000)
+  requestAction('chat_test_connection' as ActionName, {
+    id: reqId,
+    provider: aiAssistProvider.value,
+    url: activeAiAssistUrl.value,
+    model: activeAiAssistModel.value,
+  })
+}
+function handleAiAssistModelsReady(raw: string) {
+  try {
+    const ev = JSON.parse(raw)
+    if (!ev || ev.id !== _aiModelsReqId || (ev.provider && ev.provider !== aiAssistProvider.value)) return
+    if (_aiModelsTimer) { clearTimeout(_aiModelsTimer); _aiModelsTimer = null }
+    ollamaLoadingModels.value = false
+    if (!ev.ok || !Array.isArray(ev.models)) return
+    const list = ev.models.filter((item: unknown): item is string => typeof item === 'string' && !!item.trim())
+    aiAssistModels.value = list
+    if (list.length && !aiAssistModel.value) {
+      aiAssistModel.value = list[0]
+      saveAiAssistProfile()
+    }
+  } catch {}
+}
+function handleAiAssistProviderStatus(raw: string) {
+  try {
+    const ev = JSON.parse(raw)
+    if (!ev || typeof ev !== 'object') return
+    if (ev.kind === 'connection_test') {
+      if (!_aiConnReqId || ev.id !== _aiConnReqId) return
+      if (_aiConnTimer) { clearTimeout(_aiConnTimer); _aiConnTimer = null }
+      _aiConnReqId = ''
+      ollamaTesting.value = false
+      aiConnResult.value = {
+        ok: ev.ok === true,
+        provider: String(ev.provider || aiAssistProvider.value),
+        model: String(ev.model || activeAiAssistModel.value),
+        latencyMs: Number(ev.latencyMs) || 0,
+        modelCount: Number(ev.modelCount) || 0,
+        message: String(ev.message || ''),
+        error: String(ev.error || '연결에 실패했습니다.'),
+      }
+      if (aiConnResult.value.ok) {
+        requestAction('show_toast', { type: 'success', msg: aiConnResult.value.message })
+        refreshAiAssistModels()
+      } else {
+        requestAction('show_toast', { type: 'error', msg: aiConnResult.value.error })
+      }
+      return
+    }
+    if (!_aiKeyReqId || ev.id !== _aiKeyReqId || ev.provider !== aiAssistProvider.value) return
+    if (_aiKeyTimer) { clearTimeout(_aiKeyTimer); _aiKeyTimer = null }
+    _aiKeyReqId = ''
+    aiKeyPending.value = false
+    if (!ev.ok) { aiKeyError.value = String(ev.error || 'API 키 상태를 확인하지 못했습니다.'); return }
+    aiKeyError.value = ''
+    aiKeyConfigured.value = ev.configured === true
+    aiKeyMasked.value = aiKeyConfigured.value && typeof ev.masked === 'string' ? ev.masked : ''
+    const src = ev.source
+    aiKeySource.value = src === 'vault' || src === 'env' || src === 'none'
+      ? src
+      : (aiKeyConfigured.value ? 'vault' : 'none')
+    if (_aiKeyMutated) {
+      _aiKeyMutated = false
+      requestAiAssistModels()
+    }
+  } catch {}
+}
+
+const ollamaTesting = ref(false)
+const ollamaLoadingModels = ref(false)
+let _ollamaBusyTimer: ReturnType<typeof setTimeout> | null = null
+function _clearOllamaBusy() {
+  ollamaTesting.value = false
+  ollamaLoadingModels.value = false
+  if (_ollamaBusyTimer) { clearTimeout(_ollamaBusyTimer); _ollamaBusyTimer = null }
+}
+function _armOllamaBusyTimeout() {
+  if (_ollamaBusyTimer) clearTimeout(_ollamaBusyTimer)
+  _ollamaBusyTimer = setTimeout(() => { _clearOllamaBusy() }, 15000)
+}
+async function _requestOllamaModels(kind: 'test' | 'refresh') {
+  if (ollamaTesting.value || ollamaLoadingModels.value) return
+  if (kind === 'test') ollamaTesting.value = true
+  else ollamaLoadingModels.value = true
+  _ollamaRequestMode = 'test'
+  _armOllamaBusyTimeout()
+  try {
+    const backend: any = await getBackend()
+    // 결과는 ollamaModelsReady → handleOllamaModels (동기 ollamaListModels 는 없앴다)
+    if (backend.requestOllamaModels) backend.requestOllamaModels(ollamaUrl.value)
+    else _clearOllamaBusy()
+  } catch {
+    _clearOllamaBusy()
+  }
+}
+async function testOllama() { await _requestOllamaModels('test') }
+async function loadOllamaModels() { await _requestOllamaModels('refresh') }
 // 시작 시 조용히 모델 목록 자동 로드 (caption 탭과 동일). 실패하면 Ollama 연결부터 안내.
 async function autoLoadOllamaModels() {
   _ollamaRequestMode = 'auto'
@@ -2852,9 +3698,11 @@ function handleOllamaModels(json: string) {
     const models = Array.isArray(payload) ? payload : payload.models
     if (!Array.isArray(payload) && payload.url && payload.url !== ollamaUrl.value) {
       _ollamaRequestMode = null
+      _clearOllamaBusy()
       return
     }
     _ollamaRequestMode = null
+    _clearOllamaBusy()
     if (!Array.isArray(models)) throw new Error('invalid models payload')
     ollamaModels.value = models
     if (models.length > 0) {
@@ -2870,128 +3718,545 @@ function handleOllamaModels(json: string) {
     }
   } catch {
     _ollamaRequestMode = null
+    _clearOllamaBusy()
     requestAction('show_toast', { type: 'error', msg: 'Ollama 연결 실패 — Ollama 실행/URL을 확인하세요' })
   }
 }
 </script>
 
 <style scoped>
-.settings-workspace { height: 100%; display: flex; background: var(--bg-primary); }
+.policy-select {
+  width: auto;
+  min-width: 220px;
+  max-width: 310px;
+  height: 34px;
+  padding: 0 30px 0 11px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 45%, var(--border));
+  border-radius: 8px;
+  color: var(--text-primary);
+  background-color: var(--bg-card);
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-medium);
+}
+.policy-select:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-dim);
+}
+.runtime-arg-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.runtime-arg-presets-label {
+  font-size: var(--fs-label);
+  font-weight: var(--fw-medium);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
 
-/* Navigation */
+.settings-workspace {
+  height: 100%;
+  display: flex;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+}
+
+/* ── 좌측 카테고리 내비게이션 ── */
 .settings-nav {
-  width: 240px; background: var(--bg-secondary); border-right: 1px solid var(--border);
-  padding: 24px 12px; display: flex; flex-direction: column; gap: 4px;
+  width: 244px; flex-shrink: 0; min-height: 0; overflow-y: auto;
+  background: var(--bg-secondary);
+  border-right: 1px solid var(--border);
+  padding: 20px 10px 80px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
-.nav-header { font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--text-muted); letter-spacing: 0; padding: 0 12px 12px; }
-.settings-search-wrap { position: relative; padding: 0 12px 12px; }
+.nav-header {
+  font-size: var(--fs-title);
+  font-weight: var(--fw-bold);
+  color: var(--text-primary);
+  letter-spacing: 0;
+  padding: 2px 12px 8px;
+}
+.settings-search-wrap { position: relative; padding: 0 12px; margin-bottom: 12px; }
+.search-icon {
+  position: absolute;
+  left: 22px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  pointer-events: none;
+}
 .settings-search {
-  width: 100%; padding: 7px 28px 7px 10px;
-  background: var(--bg-input); border: 1px solid var(--border); border-radius: 6px;
-  color: var(--text-primary); font-size: 11px; outline: none;
+  width: 100%;
+  height: 34px;
+  padding: 0 30px 0 31px;
+  background: var(--bg-input);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 42%, var(--border));
+  border-radius: 8px;
+  color: var(--text-primary);
+  font-size: var(--fs-meta);
+  outline: none;
   font-family: inherit;
+  transition: border-color 140ms ease, box-shadow 140ms ease, background 140ms ease;
 }
-.settings-search:focus { border-color: var(--accent); }
+.settings-search::placeholder { color: var(--text-muted); }
+.settings-search:focus {
+  border-color: var(--accent);
+  background: var(--bg-card);
+  box-shadow: 0 0 0 2px var(--accent-dim);
+}
 .search-clear {
-  position: absolute; right: 16px; top: 50%; transform: translateY(-50%);
-  background: none; border: none; color: var(--text-muted); cursor: pointer;
-  font-size: 12px; padding: 0 4px;
+  position: absolute;
+  right: 17px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  border-radius: 5px;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 0;
 }
-.search-clear:hover { color: var(--state-alert-fg); }
-.nav-empty { padding: 12px; font-size: 11px; color: var(--text-muted); text-align: center; font-style: italic; }
-.settings-search-results { display: grid; gap: 5px; padding-top: 10px; border-top: 1px solid var(--border); }
-.settings-search-results button { min-width: 0; display: grid; gap: 4px; text-align: left; padding: 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-card); color: var(--text-primary); white-space: normal; overflow-wrap: anywhere; cursor: pointer; }
-.settings-search-results small { color: var(--text-muted); }
+.search-clear:hover {
+  background: var(--bg-button-hover);
+  color: var(--state-alert-fg);
+}
+.nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.nav-empty {
+  padding: 16px 12px;
+  font-size: var(--fs-meta);
+  color: var(--text-muted);
+  text-align: center;
+}
+.settings-search-results {
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.settings-search-results button {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+  text-align: left;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: var(--fs-meta);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+.settings-search-results button:hover {
+  border-color: var(--edge);
+  background: var(--bg-button-hover);
+}
+.settings-search-results small {
+  color: var(--accent);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-bold);
+}
 .settings-search-results button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-:deep(.settings-search-hit) { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 5px; scroll-margin: 32px; }
+:deep(.settings-search-hit) { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 8px; scroll-margin: 32px; }
+
 .nav-item {
-  height: 44px; padding: 0 16px; border: none; background: transparent;
-  border-radius: var(--radius-base); display: flex; align-items: center; gap: 12px;
-  cursor: pointer; transition: var(--transition);
+  position: relative;
+  height: 37px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
 }
-/* 이모지였을 땐 opacity 로 죽였지만, 선 아이콘은 흐려지면 형태가 안 읽힌다 — 색으로 구분한다 */
-.nav-item .icon { flex-shrink: 0; color: var(--text-muted); transition: var(--transition); }
-.nav-item .label { font-size: var(--fs-body); font-weight: var(--fw-medium); color: var(--text-secondary); letter-spacing: 0; }
-.nav-item:hover { background: var(--bg-input); }
+/* 선 아이콘은 흐려지면 형태가 안 읽힌다 — 색으로 구분한다 */
+.nav-item .icon { flex-shrink: 0; color: var(--text-muted); transition: color 140ms ease; }
+.nav-item .label {
+  font-size: var(--fs-body);
+  font-weight: var(--fw-medium);
+  color: var(--text-secondary);
+  letter-spacing: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nav-item:hover {
+  background: color-mix(in srgb, var(--bg-button) 75%, transparent);
+  border-color: color-mix(in srgb, var(--border) 90%, transparent);
+}
 .nav-item:hover .icon, .nav-item:hover .label { color: var(--text-primary); }
-.nav-item.active { background: var(--accent-dim); }
-.nav-item.active .icon, .nav-item.active .label { color: var(--accent); }
+.nav-item.active {
+  background: var(--accent-dim);
+  border-color: color-mix(in srgb, var(--accent) 36%, transparent);
+}
+.nav-item.active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
+}
+.nav-item.active .icon, .nav-item.active .label {
+  color: var(--accent);
+  font-weight: var(--fw-bold);
+}
 
-/* Content Area */
-.settings-body { flex: 1; overflow-y: auto; padding: 40px; }
-.settings-content { max-width: 700px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
+/* ── 우측 콘텐츠 영역 ── */
+.settings-body {
+  flex: 1; min-width: 0; overflow-y: auto;
+  padding: 28px max(40px, var(--notif-gutter)) 88px 40px;
+}
+.settings-content {
+  max-width: 780px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
 
-.section-fade { animation: fadeIn 0.3s ease-out; }
-@keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+.settings-page-header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 2px 2px 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border-strong) 40%, var(--rule));
+}
+.page-header-icon {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent-dim);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  color: var(--accent);
+}
+.page-header-copy { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.page-header-copy h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: var(--fw-bold);
+  color: var(--text-primary);
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+.page-header-copy p {
+  margin: 0;
+  font-size: var(--fs-meta);
+  color: var(--text-secondary);
+  line-height: 1.5;
+  word-break: keep-all;
+}
 
-.glass-card { background: rgba(255,255,255,0.02); border: 1px solid var(--border); border-radius: var(--radius-card); padding: 24px; }
+.section-fade { animation: fadeIn 0.22s ease-out; }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 
-.info-row { display: flex; justify-content: space-between; align-items: center; }
-.desc { font-size: 12px; font-weight: var(--fw-bold); color: var(--text-secondary); }
-.val-badge { background: var(--border); padding: 4px 12px; border-radius: var(--radius-pill); font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--accent); }
+/* ── 공용 프로스티드 카드 및 섹션 헤더 ── */
+.glass-card { background: var(--bg-card); border: 1px solid color-mix(in srgb, var(--border-strong) 45%, var(--border)); border-radius: var(--radius-card); padding: 22px 24px; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
 
-/* Application updates */
+.glass-card > label,
+.glass-card > h3 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding-bottom: 11px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--rule));
+  font-size: var(--fs-title);
+  font-weight: var(--fw-bold);
+  color: var(--text-primary);
+  letter-spacing: 0;
+  line-height: 1.35;
+}
+.forge-card-heading,
+.theme-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 11px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--rule));
+}
+.forge-card-heading > label,
+.theme-card-head > label {
+  margin: 0;
+  font-size: var(--fs-title);
+  font-weight: var(--fw-bold);
+  color: var(--text-primary);
+  letter-spacing: 0;
+}
+
+.card-note {
+  margin: 0;
+  font-size: var(--fs-meta);
+  color: var(--text-secondary);
+  line-height: 1.6;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+.info-stack { display: flex; flex-direction: column; gap: 10px; }
+.info-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-input) 82%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--border));
+}
+.info-row-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.desc {
+  font-size: var(--fs-body);
+  font-weight: var(--fw-medium);
+  color: var(--text-primary);
+  line-height: 1.5;
+  word-break: keep-all;
+}
+.val-badge {
+  background: var(--accent-dim);
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-bold);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+.setting-select-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 13px 16px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-input) 82%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--border));
+}
+.setting-select-copy { flex: 1; min-width: 0; }
+.setting-select-copy > span {
+  font-size: var(--fs-body);
+  font-weight: var(--fw-bold);
+  color: var(--text-primary);
+}
+.setting-select-control {
+  width: 224px;
+  flex-shrink: 0;
+}
+
+/* 공용 인라인 설명 */
+small.hint-inline {
+  display: block;
+  margin-top: 4px;
+  font-size: var(--fs-meta);
+  color: var(--text-muted);
+  font-weight: var(--fw-normal);
+  line-height: 1.58;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+/* 버튼 위계 보정 */
+.btn-pill {
+  min-height: 36px;
+  padding: 7px 16px;
+  border-radius: 9px;
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-bold);
+  white-space: nowrap;
+}
+.btn-pill.compact {
+  min-width: 72px;
+  min-height: 32px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: var(--fs-meta);
+}
+
+/* ── 앱 업데이트 ── */
 .app-update-section { width: 100%; container-type: inline-size; }
 .update-readonly {
-  background: rgba(251,191,36,.07); border-color: rgba(251,191,36,.3); color: var(--text-secondary);
+  background: color-mix(in srgb, var(--state-warn-fg) 10%, transparent);
+  border-color: color-mix(in srgb, var(--state-warn-fg) 36%, transparent);
+  color: var(--text-secondary);
 }
 .update-readonly strong { color: var(--state-warn-fg); margin-right: 5px; }
-.app-update-card { border-color: color-mix(in srgb, var(--accent) 24%, var(--border)); }
+.app-update-card { border-color: color-mix(in srgb, var(--accent) 26%, var(--border)); }
 .app-update-header, .app-update-notes-head {
-  display: flex; align-items: flex-start; justify-content: space-between; gap: 18px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--rule));
 }
 .app-update-eyebrow {
-  color: var(--accent); font-size: var(--fs-label); font-weight: var(--fw-bold); letter-spacing: .04em;
+  color: var(--accent);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-bold);
+  letter-spacing: 0.04em;
 }
 .app-update-header h2, .app-update-notes-head h2 {
-  margin: 4px 0 0; color: var(--text-primary); font-size: 18px;
+  margin: 4px 0 0;
+  color: var(--text-primary);
+  font-size: 17px;
+  font-weight: var(--fw-bold);
 }
-.app-update-header p { margin: 7px 0 0; color: var(--text-muted); font-size: var(--fs-label); }
-.app-update-header p b { color: var(--text-secondary); }
+.app-update-header p { margin: 6px 0 0; color: var(--text-secondary); font-size: var(--fs-meta); }
+.app-update-header p b { color: var(--text-primary); }
 .app-update-state {
-  flex-shrink: 0; padding: 5px 9px; border: 1px solid var(--border); border-radius: var(--radius-pill);
-  background: var(--bg-input); color: var(--text-muted); font-size: var(--fs-label); font-weight: var(--fw-bold);
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 45%, var(--border));
+  border-radius: var(--radius-pill);
+  background: var(--bg-input);
+  color: var(--text-muted);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-bold);
+  white-space: nowrap;
 }
-.app-update-state.available { border-color: rgba(251,191,36,.42); background: rgba(251,191,36,.1); color: var(--state-warn-fg); }
-.app-update-state.current { border-color: rgba(74,222,128,.4); background: rgba(74,222,128,.09); color: var(--state-ok-fg); }
-.app-update-state.busy { border-color: rgba(96,165,250,.42); background: rgba(96,165,250,.09); color: var(--state-info-fg); }
-.app-update-version-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.app-update-state.available {
+  border-color: color-mix(in srgb, var(--state-warn-fg) 42%, transparent);
+  background: color-mix(in srgb, var(--state-warn-fg) 12%, transparent);
+  color: var(--state-warn-fg);
+}
+.app-update-state.current {
+  border-color: color-mix(in srgb, var(--state-ok-fg) 42%, transparent);
+  background: color-mix(in srgb, var(--state-ok-fg) 12%, transparent);
+  color: var(--state-ok-fg);
+}
+.app-update-state.busy {
+  border-color: color-mix(in srgb, var(--state-info-fg) 42%, transparent);
+  background: color-mix(in srgb, var(--state-info-fg) 12%, transparent);
+  color: var(--state-info-fg);
+}
+.app-update-version-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .app-update-version {
-  min-width: 0; padding: 13px 14px; border: 1px solid var(--border); border-radius: 8px;
-  background: var(--bg-input); display: flex; flex-direction: column; gap: 5px;
+  min-width: 0;
+  padding: 13px 15px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--border));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-input) 82%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
 }
 .app-update-version span, .app-update-version small { color: var(--text-muted); font-size: var(--fs-label); }
 .app-update-version strong {
-  overflow: hidden; text-overflow: ellipsis; color: var(--text-primary); font-size: 12px; white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-primary);
+  font-size: var(--fs-body);
+  font-family: var(--font-mono);
+  white-space: nowrap;
 }
 .app-update-toggle {
-  display: flex; align-items: center; justify-content: space-between; gap: 20px;
-  padding: 12px 14px; border-radius: 8px; background: var(--bg-input);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 13px 15px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--border));
+  background: color-mix(in srgb, var(--bg-input) 82%, transparent);
 }
 .app-update-toggle > div { display: flex; flex-direction: column; gap: 3px; }
-.app-update-toggle strong { color: var(--text-secondary); font-size: var(--fs-label); }
-.app-update-toggle small { color: var(--text-muted); font-size: var(--fs-label); line-height: 1.4; }
+.app-update-toggle strong { color: var(--text-primary); font-size: var(--fs-body); font-weight: var(--fw-bold); }
+.app-update-toggle small { color: var(--text-muted); font-size: var(--fs-meta); line-height: 1.45; }
 .app-update-notice {
-  padding: 10px 12px; border: 1px solid rgba(251,191,36,.3); border-radius: 7px;
-  background: rgba(251,191,36,.07); color: var(--state-warn-fg); font-size: var(--fs-label); line-height: 1.55;
+  padding: 11px 13px;
+  border: 1px solid color-mix(in srgb, var(--state-warn-fg) 36%, transparent);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--state-warn-fg) 10%, transparent);
+  color: var(--state-warn-fg);
+  font-size: var(--fs-meta);
+  line-height: 1.55;
 }
-.app-update-notice.development { border-color: rgba(96,165,250,.3); background: rgba(96,165,250,.07); color: var(--state-info-fg); }
+.app-update-notice.development {
+  border-color: color-mix(in srgb, var(--state-info-fg) 36%, transparent);
+  background: color-mix(in srgb, var(--state-info-fg) 10%, transparent);
+  color: var(--state-info-fg);
+}
 .app-update-receipt {
-  display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid rgba(74,222,128,.3);
-  border-radius: 7px; background: rgba(74,222,128,.07); color: var(--state-ok-fg); font-size: var(--fs-label); line-height: 1.5;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 11px 13px;
+  border: 1px solid color-mix(in srgb, var(--state-ok-fg) 36%, transparent);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--state-ok-fg) 10%, transparent);
+  color: var(--state-ok-fg);
+  font-size: var(--fs-meta);
+  line-height: 1.5;
 }
-.app-update-receipt.failed { border-color: rgba(248,113,113,.32); background: rgba(248,113,113,.07); color: var(--state-alert-fg); }
+.app-update-receipt.failed {
+  border-color: color-mix(in srgb, var(--state-alert-fg) 38%, transparent);
+  background: color-mix(in srgb, var(--state-alert-fg) 10%, transparent);
+  color: var(--state-alert-fg);
+}
 .app-update-receipt span { color: var(--text-secondary); }
 .app-update-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .app-update-message {
-  margin: 12px 0 0; padding: 9px 11px; border: 1px solid var(--border); border-radius: 7px;
-  background: var(--bg-input); color: var(--text-secondary); font-size: var(--fs-label); line-height: 1.5;
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+  line-height: 1.5;
 }
-.app-update-checked { margin-top: 9px; color: var(--text-muted); font-size: var(--fs-label); text-align: right; }
+.app-update-checked { margin-top: 10px; color: var(--text-muted); font-size: var(--fs-label); text-align: right; }
 .app-update-notes {
-  max-height: 420px; margin: 16px 0 0; padding: 14px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
-  border: 1px solid var(--border); border-radius: 8px; background: var(--bg-input); color: var(--text-secondary);
-  font-family: inherit; font-size: var(--fs-label); line-height: 1.65;
+  max-height: 420px;
+  margin: 14px 0 0;
+  padding: 14px 16px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: var(--fs-meta);
+  line-height: 1.65;
 }
 
 @container (max-width: 460px) {
@@ -3003,456 +4268,1208 @@ function handleOllamaModels(json: string) {
   .app-update-checked { text-align: left; }
 }
 
-.input-stack { display: flex; flex-direction: column; gap: 16px; }
-.input-unit { position: relative; }
-.unit-label { position: absolute; left: 12px; top: -8px; background: var(--bg-primary); padding: 0 6px; font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--text-muted); letter-spacing: 0; }
+.input-stack { display: flex; flex-direction: column; gap: 14px; }
+.input-unit { display: flex; flex-direction: column; gap: 6px; }
+.unit-label {
+  position: static;
+  background: transparent;
+  padding: 0;
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-medium);
+  color: var(--text-secondary);
+  letter-spacing: 0;
+}
 
-/* Authenticated generation API gateway */
+/* ── 인증 생성 API 게이트웨이 ── */
 .generation-api-section { width: 100%; }
 .generation-api-security {
-  background: rgba(34,211,238,.07); border-color: rgba(34,211,238,.3); color: var(--text-secondary);
+  background: color-mix(in srgb, var(--state-info-fg) 10%, transparent);
+  border-color: color-mix(in srgb, var(--state-info-fg) 34%, transparent);
+  color: var(--text-secondary);
 }
 .generation-api-security strong { display: block; margin-bottom: 4px; color: var(--state-info-fg); letter-spacing: 0; }
 .generation-api-security b { color: var(--text-primary); }
 .generation-api-readonly {
-  background: rgba(251,191,36,.07); border-color: rgba(251,191,36,.3); color: var(--text-secondary);
+  background: color-mix(in srgb, var(--state-warn-fg) 10%, transparent);
+  border-color: color-mix(in srgb, var(--state-warn-fg) 36%, transparent);
+  color: var(--text-secondary);
 }
 .generation-api-readonly strong { margin-right: 5px; color: var(--state-warn-fg); }
-.generation-api-card { border-color: rgba(34,211,238,.17); }
-.generation-api-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
-.generation-api-eyebrow { color: var(--state-info-fg); font-size: var(--fs-label); font-weight: var(--fw-bold); letter-spacing: 0; }
-.generation-api-header h2 { margin: 4px 0 0; color: var(--text-primary); font-size: 18px; }
-.generation-api-badges { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
-.generation-api-badge {
-  padding: 4px 7px; border: 1px solid var(--border); border-radius: var(--radius-pill);
-  background: var(--bg-input); color: var(--text-muted); font-size: var(--fs-label); font-weight: var(--fw-bold); letter-spacing: 0;
+.generation-api-card { border-color: color-mix(in srgb, var(--state-info-fg) 22%, var(--border)); }
+.generation-api-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--rule));
 }
-.generation-api-badge.on { border-color: rgba(74,222,128,.42); background: rgba(74,222,128,.09); color: var(--state-ok-fg); }
+.generation-api-eyebrow { color: var(--state-info-fg); font-size: var(--fs-label); font-weight: var(--fw-bold); letter-spacing: 0; }
+.generation-api-header h2 { margin: 4px 0 0; color: var(--text-primary); font-size: 17px; font-weight: var(--fw-bold); }
+.generation-api-badges { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.generation-api-badge {
+  padding: 4px 9px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 45%, var(--border));
+  border-radius: var(--radius-pill);
+  background: var(--bg-input);
+  color: var(--text-muted);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-bold);
+  white-space: nowrap;
+}
+.generation-api-badge.on {
+  border-color: color-mix(in srgb, var(--state-ok-fg) 42%, transparent);
+  background: color-mix(in srgb, var(--state-ok-fg) 12%, transparent);
+  color: var(--state-ok-fg);
+}
 .generation-api-toggle-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 20px;
-  margin-top: 18px; padding: 12px 14px; border-radius: 8px; background: var(--bg-input);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  margin-top: 16px;
+  padding: 13px 15px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--border));
+  background: color-mix(in srgb, var(--bg-input) 82%, transparent);
 }
 .generation-api-toggle-row > div { display: flex; flex-direction: column; gap: 3px; }
-.generation-api-toggle-row strong { color: var(--text-secondary); font-size: var(--fs-label); letter-spacing: 0; }
-.generation-api-toggle-row small { color: var(--text-muted); font-size: var(--fs-label); line-height: 1.4; }
+.generation-api-toggle-row strong { color: var(--text-primary); font-size: var(--fs-body); font-weight: var(--fw-bold); }
+.generation-api-toggle-row small { color: var(--text-muted); font-size: var(--fs-meta); line-height: 1.45; }
 .generation-api-toggle-row :deep(.tsw:disabled) { opacity: .45; cursor: not-allowed; }
 .generation-api-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.generation-api-field { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.generation-api-field { min-width: 0; display: flex; flex-direction: column; gap: 6px; margin-bottom: 0; }
 .generation-api-field > span, .generation-api-endpoint > span {
-  color: var(--text-muted); font-size: var(--fs-label); font-weight: var(--fw-bold); letter-spacing: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-medium);
+  letter-spacing: 0;
 }
-.generation-api-field > small { color: var(--text-muted); font-size: var(--fs-label); line-height: 1.4; }
+.generation-api-field > small { color: var(--text-muted); font-size: var(--fs-label); line-height: 1.45; }
 .generation-api-field input, .generation-api-field select {
-  width: 100%; min-width: 0; box-sizing: border-box; padding: 9px 11px;
-  border: 1px solid var(--border); border-radius: 7px; outline: none;
-  background: var(--bg-primary); color: var(--text-primary); font-family: 'Consolas', monospace; font-size: var(--fs-label);
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  height: 36px;
+  padding: 0 11px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 42%, var(--border));
+  border-radius: 8px;
+  outline: none;
+  background-color: var(--bg-input);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--fs-meta);
 }
-.generation-api-field input:focus, .generation-api-field select:focus { border-color: var(--state-info-fg); }
+.generation-api-field select { padding-right: 28px; }
+.generation-api-field input:focus, .generation-api-field select:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-dim);
+}
 .generation-api-field input:disabled, .generation-api-field select:disabled { opacity: .5; cursor: not-allowed; }
 .generation-api-secret { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 7px; }
 .generation-api-lan-warning {
-  margin-top: 10px; padding: 9px 11px; border: 1px solid rgba(248,113,113,.35); border-radius: 7px;
-  background: rgba(248,113,113,.07); color: var(--state-alert-fg); font-size: var(--fs-label); line-height: 1.5;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--state-alert-fg) 38%, transparent);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--state-alert-fg) 10%, transparent);
+  color: var(--state-alert-fg);
+  font-size: var(--fs-meta);
+  line-height: 1.55;
 }
 .generation-api-endpoint {
-  min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px;
-  padding: 10px 12px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-input);
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 13px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--border));
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--bg-input) 82%, transparent);
 }
 .generation-api-endpoint code {
-  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  color: var(--state-info-fg); font-family: 'Consolas', monospace; font-size: var(--fs-label);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--state-info-fg);
+  font-family: var(--font-mono);
+  font-size: var(--fs-meta);
 }
 .generation-api-actions { display: grid; grid-template-columns: 1.25fr 1fr 1fr 1.2fr; gap: 8px; }
 .generation-api-actions .btn-pill { min-width: 0; }
 .generation-api-status {
-  margin: 12px 0 0; padding: 9px 11px; border: 1px solid var(--border); border-radius: 7px;
-  background: var(--bg-input); color: var(--text-secondary); font-size: var(--fs-label); line-height: 1.5;
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+  line-height: 1.5;
 }
 .generation-api-empty {
-  padding: 14px; border: 1px dashed var(--border); border-radius: 7px;
-  color: var(--text-muted); text-align: center; font-size: var(--fs-label); line-height: 1.5;
+  padding: 16px;
+  border: 1px dashed color-mix(in srgb, var(--border-strong) 55%, var(--border));
+  border-radius: 9px;
+  color: var(--text-muted);
+  text-align: center;
+  font-size: var(--fs-meta);
+  line-height: 1.5;
 }
 .generation-api-target {
-  padding: 14px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-input);
+  padding: 16px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 38%, var(--border));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-input) 78%, transparent);
 }
 .generation-api-target-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
-.generation-api-target-head > strong { color: var(--text-primary); font-size: 11px; }
-.generation-api-enabled { color: var(--text-muted); font-size: var(--fs-label); font-weight: var(--fw-bold); letter-spacing: 0; }
-.generation-api-enabled input { accent-color: var(--state-info); vertical-align: -2px; }
+.generation-api-target-head > strong { color: var(--text-primary); font-size: var(--fs-body); }
+.generation-api-enabled {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-medium);
+}
+.generation-api-enabled input { accent-color: var(--accent); }
 .generation-api-target-actions { display: flex; justify-content: flex-end; gap: 7px; }
-.generation-api-jobs { display: flex; flex-direction: column; gap: 7px; }
+.generation-api-jobs { display: flex; flex-direction: column; gap: 8px; }
 .generation-api-job {
-  min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 10px 12px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-input);
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 13px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--border));
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--bg-input) 82%, transparent);
 }
 .generation-api-job > div { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.generation-api-job strong { color: var(--text-secondary); font-size: var(--fs-label); }
+.generation-api-job strong { color: var(--text-primary); font-size: var(--fs-meta); }
 .generation-api-job code { overflow: hidden; text-overflow: ellipsis; color: var(--text-muted); font-size: var(--fs-label); white-space: nowrap; }
 .generation-api-job-state {
-  flex-shrink: 0; padding: 3px 7px; border-radius: var(--radius-pill); background: var(--border);
-  color: var(--text-muted); font-size: var(--fs-label); font-weight: var(--fw-bold); letter-spacing: 0;
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-button);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-bold);
 }
-.generation-api-job-state.completed { background: rgba(74,222,128,.1); color: var(--state-ok-fg); }
-.generation-api-job-state.running { background: rgba(96,165,250,.1); color: var(--state-info-fg); }
-.generation-api-job-state.failed, .generation-api-job-state.cancelled { background: rgba(248,113,113,.1); color: var(--state-alert-fg); }
+.generation-api-job-state.completed {
+  border-color: color-mix(in srgb, var(--state-ok-fg) 38%, transparent);
+  background: color-mix(in srgb, var(--state-ok-fg) 12%, transparent);
+  color: var(--state-ok-fg);
+}
+.generation-api-job-state.running {
+  border-color: color-mix(in srgb, var(--state-info-fg) 38%, transparent);
+  background: color-mix(in srgb, var(--state-info-fg) 12%, transparent);
+  color: var(--state-info-fg);
+}
+.generation-api-job-state.failed, .generation-api-job-state.cancelled {
+  border-color: color-mix(in srgb, var(--state-alert-fg) 38%, transparent);
+  background: color-mix(in srgb, var(--state-alert-fg) 12%, transparent);
+  color: var(--state-alert-fg);
+}
 
-/* App-managed runtimes */
+/* ── 앱 관리 런타임 ── */
 .runtime-section { width: 100%; }
 .runtime-safety-warning {
-  background: rgba(248,113,113,.08); border-color: rgba(248,113,113,.35);
+  background: color-mix(in srgb, var(--state-alert-fg) 10%, transparent);
+  border-color: color-mix(in srgb, var(--state-alert-fg) 36%, transparent);
 }
-.runtime-safety-warning strong { display: block; color: var(--state-alert-fg); letter-spacing: 0; margin-bottom: 3px; }
+.runtime-safety-warning strong { display: block; color: var(--state-alert-fg); margin-bottom: 4px; }
 .runtime-safety-warning b { color: var(--text-primary); }
 .runtime-readonly-warning {
-  background: rgba(251,191,36,.07); border-color: rgba(251,191,36,.3); color: var(--text-secondary);
+  background: color-mix(in srgb, var(--state-warn-fg) 10%, transparent);
+  border-color: color-mix(in srgb, var(--state-warn-fg) 36%, transparent);
+  color: var(--text-secondary);
 }
 .runtime-readonly-warning strong { color: var(--state-warn-fg); margin-right: 5px; }
 .runtime-primary-card {
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, .7fr); gap: 20px;
-  margin-bottom: 18px; border-color: rgba(96,165,250,.28);
-  background: linear-gradient(135deg, rgba(96,165,250,.08), var(--bg-card));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, .75fr);
+  gap: 20px;
+  margin-bottom: 18px;
+  border-color: color-mix(in srgb, var(--state-info-fg) 34%, var(--border));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--state-info-fg) 9%, var(--bg-card)), var(--bg-card));
 }
-.runtime-primary-copy h2 { margin: 4px 0 7px; color: var(--text-primary); font-size: 17px; }
-.runtime-primary-copy p { margin: 0; color: var(--text-muted); font-size: var(--fs-label); line-height: 1.6; }
-.runtime-primary-copy b { color: var(--text-secondary); }
+.runtime-primary-copy h2 { margin: 4px 0 7px; color: var(--text-primary); font-size: 17px; font-weight: var(--fw-bold); }
+.runtime-primary-copy p { margin: 0; color: var(--text-secondary); font-size: var(--fs-meta); line-height: 1.6; word-break: keep-all; }
+.runtime-primary-copy b { color: var(--text-primary); }
 .runtime-primary-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-self: center; }
 .runtime-primary-option {
-  min-width: 0; padding: 12px 10px; border: 1px solid var(--border); border-radius: 8px;
-  background: var(--bg-input); color: var(--text-secondary); cursor: pointer;
-  display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 40%, var(--border));
+  border-radius: 9px;
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
 }
-.runtime-primary-option span { font-size: 11px; font-weight: var(--fw-bold); }
-.runtime-primary-option strong { color: var(--text-muted); font-size: var(--fs-label); letter-spacing: 0; }
+.runtime-primary-option span { font-size: var(--fs-meta); font-weight: var(--fw-bold); color: var(--text-primary); }
+.runtime-primary-option strong { color: var(--text-muted); font-size: var(--fs-label); }
 .runtime-primary-option:hover:not(:disabled), .runtime-primary-option.selected {
-  border-color: var(--state-info-fg); background: rgba(96,165,250,.12); color: var(--state-info-fg);
+  border-color: var(--state-info-fg);
+  background: color-mix(in srgb, var(--state-info-fg) 12%, transparent);
+  color: var(--state-info-fg);
 }
+.runtime-primary-option.selected span,
 .runtime-primary-option.selected strong { color: var(--state-info-fg); }
-.runtime-primary-option:disabled { cursor: default; opacity: .72; }
+.runtime-primary-option:disabled { cursor: default; opacity: .76; }
+
 .runtime-card-list { display: flex; flex-direction: column; gap: 18px; }
 .runtime-card { position: relative; overflow: hidden; }
 .runtime-card::before {
-  content: ''; position: absolute; inset: 0 auto 0 0; width: 3px;
-  background: var(--runtime-accent, var(--accent)); opacity: .85;
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--runtime-accent, var(--accent));
+  opacity: .9;
 }
 .runtime-card-forge { --runtime-accent: var(--tag-wear); }
 .runtime-card-comfyui { --runtime-accent: var(--tag-scene); }
-.runtime-card-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; }
-.runtime-eyebrow { color: var(--runtime-accent); font-size: var(--fs-label); font-weight: var(--fw-bold); letter-spacing: 0; }
-.runtime-card h2 { margin: 4px 0 0; color: var(--text-primary); font-size: 20px; letter-spacing: -.2px; }
-.runtime-badges { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; max-width: 360px; }
-.runtime-badge {
-  padding: 4px 7px; border: 1px solid var(--border); border-radius: var(--radius-pill);
-  background: var(--bg-input); color: var(--text-muted); font-size: var(--fs-label); font-weight: var(--fw-bold); letter-spacing: 0;
+.runtime-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 18px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--rule));
 }
-.runtime-badge.on { border-color: rgba(96,165,250,.45); background: rgba(96,165,250,.11); color: var(--state-info-fg); }
-.runtime-badge.health.on { border-color: rgba(74,222,128,.45); background: rgba(74,222,128,.1); color: var(--state-ok-fg); }
-.runtime-badge.busy.on { border-color: rgba(251,191,36,.45); background: rgba(251,191,36,.1); color: var(--state-warn-fg); animation: runtimePulse 1.25s ease-in-out infinite; }
-.runtime-badge.active.on { border-color: color-mix(in srgb, var(--runtime-accent) 55%, transparent); background: color-mix(in srgb, var(--runtime-accent) 12%, transparent); color: var(--runtime-accent); }
-.runtime-badge.source { border-color: rgba(96,165,250,.35); background: rgba(96,165,250,.09); color: var(--state-info-fg); }
-.runtime-badge.source.existing { border-color: rgba(251,191,36,.4); background: rgba(251,191,36,.1); color: var(--state-warn-fg); }
-.runtime-badge.primary-source { border-color: rgba(74,222,128,.4); background: rgba(74,222,128,.1); color: var(--state-ok-fg); }
+.runtime-eyebrow { color: var(--runtime-accent); font-size: var(--fs-label); font-weight: var(--fw-bold); }
+.runtime-card h2 {
+  margin: 4px 0 0;
+  color: var(--text-primary);
+  font-size: 19px;
+  font-weight: var(--fw-bold);
+  letter-spacing: -0.01em;
+}
+.runtime-badges { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 380px; }
+.runtime-badge {
+  padding: 3px 9px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 42%, var(--border));
+  border-radius: var(--radius-pill);
+  background: var(--bg-input);
+  color: var(--text-muted);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-bold);
+  white-space: nowrap;
+}
+.runtime-badge.on {
+  border-color: color-mix(in srgb, var(--state-info-fg) 42%, transparent);
+  background: color-mix(in srgb, var(--state-info-fg) 12%, transparent);
+  color: var(--state-info-fg);
+}
+.runtime-badge.health.on {
+  border-color: color-mix(in srgb, var(--state-ok-fg) 42%, transparent);
+  background: color-mix(in srgb, var(--state-ok-fg) 12%, transparent);
+  color: var(--state-ok-fg);
+}
+.runtime-badge.busy.on {
+  border-color: color-mix(in srgb, var(--state-warn-fg) 42%, transparent);
+  background: color-mix(in srgb, var(--state-warn-fg) 12%, transparent);
+  color: var(--state-warn-fg);
+  animation: runtimePulse 1.25s ease-in-out infinite;
+}
+.runtime-badge.active.on {
+  border-color: color-mix(in srgb, var(--runtime-accent) 55%, transparent);
+  background: color-mix(in srgb, var(--runtime-accent) 13%, transparent);
+  color: var(--runtime-accent);
+}
+.runtime-badge.source {
+  border-color: color-mix(in srgb, var(--state-info-fg) 36%, transparent);
+  background: color-mix(in srgb, var(--state-info-fg) 10%, transparent);
+  color: var(--state-info-fg);
+}
+.runtime-badge.source.existing {
+  border-color: color-mix(in srgb, var(--state-warn-fg) 40%, transparent);
+  background: color-mix(in srgb, var(--state-warn-fg) 12%, transparent);
+  color: var(--state-warn-fg);
+}
+.runtime-badge.primary-source {
+  border-color: color-mix(in srgb, var(--state-ok-fg) 40%, transparent);
+  background: color-mix(in srgb, var(--state-ok-fg) 12%, transparent);
+  color: var(--state-ok-fg);
+}
 @keyframes runtimePulse { 50% { opacity: .52; } }
+
 .runtime-meta-grid {
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px;
-  margin-top: 18px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  margin-top: 16px;
 }
 .runtime-meta {
-  min-width: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 7px;
-  background: var(--bg-input); display: flex; flex-direction: column; gap: 4px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--border));
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--bg-input) 82%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 .runtime-meta-wide { grid-column: 1 / -1; }
-.runtime-meta > span { color: var(--text-muted); font-size: var(--fs-label); font-weight: var(--fw-bold); letter-spacing: 0; }
+.runtime-meta > span { color: var(--text-muted); font-size: var(--fs-label); font-weight: var(--fw-bold); }
 .runtime-meta code, .runtime-meta strong {
-  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  color: var(--text-secondary); font-family: 'Consolas', monospace; font-size: var(--fs-label); font-weight: var(--fw-bold);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-medium);
 }
 .runtime-meta strong.update-ready { color: var(--state-warn-fg); }
-.runtime-model-paths > div { min-width: 0; display: grid; grid-template-columns: 100px minmax(0, 1fr); gap: 8px; align-items: center; }
+.runtime-model-paths > div { min-width: 0; display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 8px; align-items: center; }
 .runtime-model-paths > div + div { margin-top: 4px; }
-.runtime-model-paths > div strong { color: var(--runtime-accent); font-size: var(--fs-label); letter-spacing: 0; }
+.runtime-model-paths > div strong { color: var(--runtime-accent); font-size: var(--fs-label); }
 .runtime-install-source b, .runtime-dependency-note b { color: var(--text-primary); }
+
 .runtime-toggle-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 20px;
-  margin-top: 12px; padding: 12px 14px; border-radius: 8px; background: var(--bg-input);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  margin-top: 12px;
+  padding: 12px 15px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--border));
+  background: color-mix(in srgb, var(--bg-input) 82%, transparent);
+  cursor: pointer;
 }
-.runtime-toggle-row > div { display: flex; flex-direction: column; gap: 3px; }
-.runtime-toggle-row strong { color: var(--text-secondary); font-size: var(--fs-label); letter-spacing: 0; }
-.runtime-toggle-row small { color: var(--text-muted); font-size: var(--fs-label); line-height: 1.4; }
+.runtime-toggle-row > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.runtime-toggle-row strong { color: var(--text-primary); font-size: var(--fs-body); font-weight: var(--fw-bold); }
+.runtime-toggle-row small { display: block; color: var(--text-muted); font-size: var(--fs-meta); line-height: 1.45; }
+.runtime-toggle-row code {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--bg-button);
+  border: 1px solid var(--border);
+  font-size: var(--fs-label);
+  font-family: var(--font-mono);
+}
+.runtime-toggle-row :deep(.tsw) { flex-shrink: 0; }
 .runtime-toggle-row :deep(.tsw:disabled) { opacity: .45; cursor: not-allowed; }
-.runtime-subsection { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
-.runtime-subheading { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 9px; }
-.runtime-subheading h3 { margin: 0; color: var(--text-primary); font-size: var(--fs-label); letter-spacing: 0; }
-.runtime-subheading p { margin: 3px 0 0; color: var(--text-muted); font-size: var(--fs-label); line-height: 1.45; }
+
+.runtime-subsection { margin-top: 16px; padding-top: 16px; border-top: 1px solid color-mix(in srgb, var(--border-strong) 30%, var(--rule)); }
+.runtime-subheading { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 10px; }
+.runtime-subheading h3 { margin: 0; color: var(--text-primary); font-size: var(--fs-body); font-weight: var(--fw-bold); }
+.runtime-subheading p { margin: 4px 0 0; color: var(--text-secondary); font-size: var(--fs-meta); line-height: 1.5; word-break: keep-all; }
 .runtime-unsaved, .extension-update-badge {
-  flex-shrink: 0; padding: 3px 6px; border-radius: 4px; background: rgba(251,191,36,.12);
-  color: var(--state-warn-fg); font-size: var(--fs-label); font-weight: var(--fw-bold); letter-spacing: 0;
+  flex-shrink: 0;
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--state-warn-fg) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--state-warn-fg) 36%, transparent);
+  color: var(--state-warn-fg);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-bold);
 }
-.runtime-path-control { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 7px; }
-.runtime-toggle-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: var(--fs-body); color: var(--text-primary); cursor: pointer; }
-.runtime-toggle-row small { display: block; margin-top: 2px; color: var(--text-muted); font-size: var(--fs-label); }
-.runtime-toggle-row code { padding: 1px 5px; border-radius: 4px; background: var(--bg-input); font-size: var(--fs-meta); }
+.runtime-path-control { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; }
 .runtime-detected-args { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
-.runtime-detected-label { font-size: var(--fs-label); color: var(--text-muted); }
-.runtime-detected-args code { padding: 4px 8px; border-radius: 6px; background: var(--bg-input); border: 1px solid var(--border); font-size: var(--fs-meta); color: var(--text-primary); word-break: break-all; }
+.runtime-detected-label { font-size: var(--fs-label); color: var(--text-muted); font-weight: var(--fw-bold); }
+.runtime-detected-args code {
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  font-size: var(--fs-label);
+  font-family: var(--font-mono);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
 .runtime-detected-args small { flex-basis: 100%; color: var(--text-muted); font-size: var(--fs-label); }
 .runtime-install-path-control { grid-template-columns: minmax(0, 1fr) auto auto auto; }
 .runtime-repo-control { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 .runtime-path-control input, .runtime-repo-control input {
-  width: 100%; min-width: 0; padding: 9px 11px; border: 1px solid var(--border); border-radius: 7px;
-  background: var(--bg-primary); color: var(--text-primary); outline: none;
-  font-family: 'Consolas', monospace; font-size: var(--fs-label); box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  padding: 0 11px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 42%, var(--border));
+  border-radius: 8px;
+  background: var(--bg-input);
+  color: var(--text-primary);
+  outline: none;
+  font-family: var(--font-mono);
+  font-size: var(--fs-meta);
+  box-sizing: border-box;
 }
-.runtime-path-control input:focus, .runtime-repo-control input:focus { border-color: var(--runtime-accent); }
+.runtime-path-control input:focus, .runtime-repo-control input:focus {
+  border-color: var(--runtime-accent);
+  box-shadow: 0 0 0 2px var(--accent-dim);
+}
 .runtime-path-control input:disabled, .runtime-repo-control input:disabled { opacity: .52; cursor: not-allowed; }
 .runtime-dependency-note {
-  margin-top: 8px; padding: 8px 10px; border: 1px solid rgba(251,191,36,.28); border-radius: 7px;
-  background: rgba(251,191,36,.06); color: var(--state-warn-fg); font-size: var(--fs-label); line-height: 1.5;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--state-warn-fg) 34%, transparent);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--state-warn-fg) 9%, transparent);
+  color: var(--state-warn-fg);
+  font-size: var(--fs-meta);
+  line-height: 1.55;
 }
-.runtime-action-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+.runtime-action-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 16px; }
 .runtime-action-grid .btn-pill { min-width: 0; }
-.btn-pill.danger:not(:disabled) { border-color: rgba(248,113,113,.4); color: var(--state-alert-fg); }
-.btn-pill.accent:not(:disabled) { border-color: var(--runtime-accent, var(--accent)); color: var(--runtime-accent, var(--accent)); }
+.btn-pill.danger:not(:disabled) {
+  border-color: color-mix(in srgb, var(--state-alert-fg) 42%, transparent);
+  color: var(--state-alert-fg);
+}
+.btn-pill.danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--state-alert-fg) 12%, transparent);
+  border-color: var(--state-alert-fg);
+}
+.btn-pill.accent:not(:disabled) {
+  border-color: var(--runtime-accent, var(--accent));
+  color: var(--runtime-accent, var(--accent));
+}
 .runtime-extension-section { margin-top: 18px; }
-.runtime-extension-list { display: flex; flex-direction: column; gap: 7px; margin-top: 12px; }
+.runtime-extension-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
 .runtime-empty {
-  padding: 13px; border: 1px dashed var(--border); border-radius: 7px;
-  color: var(--text-muted); text-align: center; font-size: var(--fs-label);
+  padding: 16px;
+  border: 1px dashed color-mix(in srgb, var(--border-strong) 55%, var(--border));
+  border-radius: 9px;
+  color: var(--text-muted);
+  text-align: center;
+  font-size: var(--fs-meta);
 }
 .runtime-extension-item {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 10px 11px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-input);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 13px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--border));
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--bg-input) 82%, transparent);
 }
 .runtime-extension-copy { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .runtime-extension-copy > div { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
-.runtime-extension-copy strong { color: var(--text-primary); font-size: 11px; }
+.runtime-extension-copy strong { color: var(--text-primary); font-size: var(--fs-meta); }
 .runtime-extension-copy span:not(.extension-update-badge) { color: var(--text-muted); font-size: var(--fs-label); }
 .runtime-extension-copy code {
-  min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  color: var(--text-muted); font-family: 'Consolas', monospace; font-size: var(--fs-label);
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-label);
 }
 .runtime-extension-actions { flex-shrink: 0; display: flex; gap: 6px; }
 .runtime-message, .runtime-global-status {
-  margin-top: 12px; padding: 9px 11px; border-radius: 7px; background: var(--bg-input);
-  color: var(--text-secondary); font-size: var(--fs-label); line-height: 1.5;
-}
-.runtime-global-status { border: 1px solid var(--border); }
-
-/* Forge model directories */
-.forge-hint code {
-  padding: 1px 5px; border-radius: 4px; background: var(--bg-button);
-  color: var(--accent); font-family: 'Consolas', monospace; font-size: var(--fs-label);
-}
-.forge-readonly-warning { margin-top: 10px; border-color: rgba(245,158,11,.28); }
-.forge-readonly-warning strong { color: var(--state-warn-fg); margin-right: 5px; }
-.forge-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.forge-scanning { color: var(--accent); font-size: var(--fs-label); font-weight: var(--fw-bold); letter-spacing: 0; }
-.forge-path-list { display: flex; flex-direction: column; gap: 14px; margin-top: 18px; }
-.forge-path-row {
-  padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-base);
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 9px;
   background: var(--bg-input);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+  line-height: 1.5;
+}
+
+/* ── Forge 모델 디렉터리 ── */
+.forge-hint code {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--bg-button);
+  border: 1px solid var(--border);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: var(--fs-label);
+}
+.forge-readonly-warning {
+  margin-top: 10px;
+  border-color: color-mix(in srgb, var(--state-warn-fg) 36%, transparent);
+  background: color-mix(in srgb, var(--state-warn-fg) 10%, transparent);
+}
+.forge-readonly-warning strong { color: var(--state-warn-fg); margin-right: 5px; }
+.forge-scanning { color: var(--accent); font-size: var(--fs-label); font-weight: var(--fw-bold); }
+.forge-path-list { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; }
+.forge-path-row {
+  padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--border));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-input) 82%, transparent);
 }
 .forge-path-label { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
-.forge-path-label > span { color: var(--text-primary); font-size: 11px; font-weight: var(--fw-bold); letter-spacing: 0; }
+.forge-path-label > span { color: var(--text-primary); font-size: var(--fs-body); font-weight: var(--fw-bold); }
 .forge-path-label small { color: var(--text-muted); font-size: var(--fs-label); text-align: right; }
 .forge-path-control { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 .forge-path-control input {
-  min-width: 0; padding: 9px 11px; border: 1px solid var(--border); border-radius: 7px;
-  background: var(--bg-primary); color: var(--text-primary); outline: none;
-  font-family: 'Consolas', monospace; font-size: 11px;
+  min-width: 0;
+  height: 36px;
+  padding: 0 11px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 42%, var(--border));
+  border-radius: 8px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  outline: none;
+  font-family: var(--font-mono);
+  font-size: var(--fs-meta);
 }
-.forge-path-control input:focus { border-color: var(--accent); }
-.forge-path-control input.invalid { border-color: var(--state-alert-fg); box-shadow: 0 0 0 1px rgba(248,113,113,.15); }
+.forge-path-control input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-dim); }
+.forge-path-control input.invalid {
+  border-color: var(--state-alert-fg);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--state-alert-fg) 18%, transparent);
+}
 .forge-path-control input:disabled { opacity: .62; cursor: not-allowed; }
-.btn-pill.compact { min-width: 74px; padding: 7px 11px; font-size: var(--fs-label); }
-.forge-path-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; margin-top: 7px; color: var(--text-muted); font-size: var(--fs-label); }
-.path-ok { color: var(--state-ok-fg); }
-.path-missing, .path-error { color: var(--state-alert-fg); }
-.path-error { width: 100%; }
-.env-lock { padding: 2px 6px; border-radius: 4px; background: rgba(96,165,250,.12); color: var(--state-info-fg); font-weight: var(--fw-bold); }
-.forge-actions { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 10px; }
-.forge-status { color: var(--text-muted); font-size: var(--fs-label); line-height: 1.5; }
-
-.toggle-grid { display: flex; flex-direction: column; gap: 8px; }
-.toggle-row {
-  display: flex; justify-content: space-between; align-items: center;
-  padding: 12px 16px; background: var(--bg-input); border-radius: var(--radius-base);
-  cursor: pointer; transition: var(--transition);
+.forge-path-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+  color: var(--text-muted);
+  font-size: var(--fs-label);
 }
-.toggle-row:hover { background: var(--bg-button); }
-.toggle-row span { font-size: 13px; font-weight: var(--fw-bold); color: var(--text-secondary); }
-/* 체크박스 → 토글 스위치.
-   켜짐 표시는 '면'이 아니라 표시등이라 어두운 채움(--state-ok)이 아닌 -fg 를 쓴다
-   (ToggleSwitch.vue 와 같은 이유 — 초록 틴트 트랙 위에서 채움색 노브는 대비가 죽는다). */
+.path-ok { color: var(--state-ok-fg); font-weight: var(--fw-medium); }
+.path-missing, .path-error { color: var(--state-alert-fg); font-weight: var(--fw-medium); }
+.path-error { width: 100%; }
+.env-lock {
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--state-info-fg) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--state-info-fg) 32%, transparent);
+  color: var(--state-info-fg);
+  font-weight: var(--fw-bold);
+}
+.forge-actions { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 10px; }
+.forge-status { color: var(--text-secondary); font-size: var(--fs-meta); line-height: 1.5; }
+
+/* ── 설정 토글 행 ── */
+.toggle-grid { display: flex; flex-direction: column; gap: 10px; }
+.toggle-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  padding: 13px 16px;
+  background: color-mix(in srgb, var(--bg-input) 82%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--border));
+  border-radius: 10px;
+  cursor: pointer;
+  white-space: normal;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+.toggle-row:hover {
+  background: color-mix(in srgb, var(--bg-button) 80%, transparent);
+  border-color: color-mix(in srgb, var(--border-strong) 62%, var(--border));
+}
+.toggle-row > span,
+.toggle-row > label {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-bold);
+  color: var(--text-primary);
+  line-height: 1.45;
+  word-break: keep-all;
+}
+.toggle-row :deep(.tsw) { flex-shrink: 0; }
+/* 체크박스 → 토글 스위치 */
 .toggle-row input[type="checkbox"] {
-  appearance: none; -webkit-appearance: none; margin: 0; flex-shrink: 0;
-  width: 42px; height: 22px; border-radius: 12px;
-  background: var(--bg-button); border: 1px solid var(--border);
-  position: relative; cursor: pointer; transition: background .18s, border-color .18s;
+  appearance: none;
+  -webkit-appearance: none;
+  margin: 0;
+  flex-shrink: 0;
+  width: 40px;
+  height: 22px;
+  border-radius: 12px;
+  background: var(--bg-button);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 55%, var(--border));
+  position: relative;
+  cursor: pointer;
+  transition: background 160ms ease, border-color 160ms ease;
 }
 .toggle-row input[type="checkbox"]::before {
-  content: ''; position: absolute; top: 2px; left: 2px;
-  width: 16px; height: 16px; border-radius: 50%;
-  background: var(--text-muted); transition: left .18s, background .18s;
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  transition: left 160ms ease, background 160ms ease;
 }
-.toggle-row input[type="checkbox"]:checked { background: rgba(74,222,128,0.28); border-color: var(--state-ok-fg); }
-.toggle-row input[type="checkbox"]:checked::before { left: 22px; background: var(--state-ok-fg); }
+.toggle-row input[type="checkbox"]:checked {
+  background: color-mix(in srgb, var(--state-ok-fg) 24%, transparent);
+  border-color: var(--state-ok-fg);
+}
+.toggle-row input[type="checkbox"]:checked::before { left: 20px; background: var(--state-ok-fg); }
 
-.btn-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.btn-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.mt-12 { margin-top: 12px; }
 .mt-16 { margin-top: 16px; }
 
-.drag-list { display: flex; flex-direction: column; gap: 6px; }
+/* ── 탭 순서 드래그 목록 ── */
+.drag-list { display: flex; flex-direction: column; gap: 7px; }
 .drag-item {
-  display: flex; align-items: center; gap: 12px; padding: 12px 16px;
-  background: var(--bg-input); border: 1px solid var(--border); border-radius: 8px;
-  cursor: grab; transition: var(--transition);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 15px;
+  background: color-mix(in srgb, var(--bg-input) 82%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--border));
+  border-radius: 9px;
+  cursor: grab;
+  transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
 }
-.drag-item:active { cursor: grabbing; background: var(--bg-button); scale: 0.98; }
-.drag-item .handle { color: var(--text-muted); }
-.drag-item .name { font-size: 12px; font-weight: var(--fw-bold); letter-spacing: 0; color: var(--text-primary); }
+.drag-item:hover {
+  background: color-mix(in srgb, var(--bg-button) 80%, transparent);
+  border-color: var(--edge);
+}
+.drag-item:active { cursor: grabbing; background: var(--bg-button-hover); transform: scale(0.99); }
+.drag-item .handle { color: var(--text-muted); font-size: 14px; }
+.drag-item .name { font-size: var(--fs-body); font-weight: var(--fw-bold); letter-spacing: 0; color: var(--text-primary); }
 
-/* Theme */
-.theme-note { margin: 8px 0 0; color: var(--text-muted); font-size: var(--fs-label); line-height: 1.55; }
-.theme-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+/* ── 테마 ── */
+.theme-note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+  line-height: 1.6;
+  word-break: keep-all;
+}
 .icon-animation-stage {
-  padding: 4px 8px; border: 1px solid var(--border); border-radius: var(--radius-pill);
-  background: var(--bg-input); color: var(--text-muted); font-size: var(--fs-label); font-weight: var(--fw-bold);
+  padding: 4px 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border));
+  border-radius: var(--radius-pill);
+  background: var(--accent-dim);
+  color: var(--accent);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-bold);
+  white-space: nowrap;
 }
-.icon-animation-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin-top: 14px; }
+.icon-animation-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
 .icon-animation-option {
-  min-width: 0; min-height: 76px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
-  padding: 12px; border: 1px solid var(--border); border-radius: 9px;
-  background: var(--bg-input); color: var(--text-secondary); text-align: left; cursor: pointer;
+  min-width: 0;
+  min-height: 82px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 13px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 38%, var(--border));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-input) 82%, transparent);
+  color: var(--text-secondary);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
 }
-.icon-animation-option:hover { border-color: var(--edge); color: var(--text-primary); }
-.icon-animation-option.selected { border-color: var(--accent); background: var(--accent-dim); color: var(--accent); }
+.icon-animation-option:hover { border-color: var(--edge); color: var(--text-primary); background: var(--bg-button); }
+.icon-animation-option.selected {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+  color: var(--accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
+}
 .icon-animation-option-head { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.icon-animation-selected { font-size: var(--fs-label); font-weight: var(--fw-bold); }
-.icon-animation-option strong { font-size: var(--fs-body); font-weight: var(--fw-bold); }
-.icon-animation-option small { color: var(--text-muted); font-size: var(--fs-label); line-height: 1.45; }
-.theme-preset-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
-.theme-preset {
-  min-width: 0; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-base);
-  background: var(--bg-input); cursor: pointer; transition: var(--transition);
-  display: flex; flex-direction: column; gap: 8px;
+.icon-animation-selected {
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-bold);
 }
-.theme-preset:hover { border-color: var(--edge); }
-.theme-preset.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent-dim); }
+.icon-animation-option strong { font-size: var(--fs-body); font-weight: var(--fw-bold); color: var(--text-primary); }
+.icon-animation-option.selected strong { color: var(--accent); }
+.icon-animation-option small { color: var(--text-muted); font-size: var(--fs-label); line-height: 1.48; word-break: keep-all; }
+
+.theme-preset-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+.theme-group-title {
+  margin-top: 16px;
+  margin-bottom: 4px;
+  color: var(--text-primary);
+  font-size: var(--fs-body);
+  font-weight: var(--fw-bold);
+}
+.theme-preset {
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 38%, var(--border));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-input) 82%, transparent);
+  cursor: pointer;
+  transition: border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.theme-preset:hover { border-color: var(--edge); transform: translateY(-1px); }
+.theme-preset.selected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 7%, var(--bg-input));
+  box-shadow: 0 0 0 2px var(--accent-dim);
+}
 .theme-preset-name {
-  display: flex; align-items: center; justify-content: center; gap: 5px;
-  color: var(--text-secondary); font-size: 12px; font-weight: var(--fw-bold); letter-spacing: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  color: var(--text-primary);
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-bold);
 }
 .theme-preset.selected .theme-preset-name { color: var(--accent); }
+.theme-preset-sig {
+  display: block;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: var(--fs-label);
+  line-height: 1.35;
+  margin-top: -3px;
+  word-break: keep-all;
+}
+/* 프리셋 카드 미리보기 안의 도트·카드 모서리도 테마 고유 조형을 축소 반영 */
+.theme-preset-artwork[data-preview-surface="cosmos"] .theme-preview-dot {
+  border-radius: 0; width: 8px; height: 8px;
+  clip-path: polygon(50% 0%, 64% 36%, 100% 50%, 64% 64%, 50% 100%, 36% 64%, 0% 50%, 36% 36%);
+}
+.theme-preset-artwork[data-preview-surface="botanical"] .theme-preview-dot { border-radius: 1px 6px 1px 6px; }
+.theme-preset-artwork[data-preview-surface="botanical"] .theme-preview-card { border-radius: 10px 3px 10px 3px; }
+.theme-preset-artwork[data-preview-surface="ember"] .theme-preview-dot { border-radius: 1px; transform: rotate(45deg); }
+.theme-preset-artwork[data-preview-surface="ember"] .theme-preview-card { border-radius: 3px; }
+.theme-preset-artwork[data-preview-surface="washi"] .theme-preview-dot {
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, white 78%, transparent);
+}
+.theme-preset-artwork[data-preview-surface="glacier"] .theme-preview-dot {
+  border-radius: 0; width: 7px; height: 7px;
+  clip-path: polygon(50% 0%, 93% 25%, 93% 75%, 50% 100%, 7% 75%, 7% 25%);
+}
 
-/* 미리보기 안쪽은 토큰이 아니라 **그 프리셋의 색**을 인라인으로 받는다 —
-   토큰을 쓰면 어떤 카드든 지금 테마 색으로 보여서 미리보기가 거짓말이 된다. */
-.theme-preview { display: block; overflow: hidden; height: 92px; border: 1px solid; border-radius: 6px; }
-.theme-preview-bar { display: flex; align-items: center; gap: 5px; height: 16px; padding: 0 6px; border-bottom: 1px solid; }
+/* 미리보기 안쪽은 토큰이 아니라 그 프리셋의 색을 인라인으로 받는다 */
+.theme-preview { display: block; overflow: hidden; height: 94px; border: 1px solid; border-radius: 7px; }
+.theme-preview-art {
+  background-size: cover;
+  background-position: left center;
+  background-repeat: no-repeat;
+  position: relative;
+}
+.theme-preview-art-scrim {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+}
+.theme-preview-art-scrim.dark {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, black 10%, transparent) 0%,
+    color-mix(in srgb, black 45%, transparent) 45%,
+    color-mix(in srgb, black 72%, transparent) 100%
+  );
+}
+.theme-preview-art-scrim.light {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, white 10%, transparent) 0%,
+    color-mix(in srgb, white 46%, transparent) 48%,
+    color-mix(in srgb, white 74%, transparent) 100%
+  );
+}
+.theme-preview-art .theme-preview-bar,
+.theme-preview-art .theme-preview-card {
+  opacity: 0.92;
+}
+.theme-preview-mode {
+  margin-left: auto;
+  font-size: 9px;
+  font-weight: var(--fw-medium);
+  flex-shrink: 0;
+}
+.theme-preview-bar { display: flex; align-items: center; gap: 5px; height: 17px; padding: 0 6px; border-bottom: 1px solid; }
 .theme-preview-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
 .theme-preview-line { display: block; width: 60%; height: 3px; border-radius: 2px; opacity: .8; }
 .theme-preview-line.wide { width: 85%; height: 4px; opacity: 1; }
 .theme-preview-body { display: flex; flex-direction: column; gap: 6px; padding: 8px; }
 .theme-preview-card {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 5px;
-  padding: 7px; border: 1px solid; border-radius: 5px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  padding: 7px;
+  border: 1px solid;
+  border-radius: 5px;
 }
 .theme-preview-btn { padding: 1px 8px 2px; border-radius: 4px; font-size: 9px; font-weight: var(--fw-bold); line-height: 1.6; }
 .theme-preview-states { display: flex; gap: 4px; }
 .theme-preview-states > span { flex: 1; height: 5px; border-radius: 3px; }
 
-.theme-field-list { display: flex; flex-direction: column; gap: 18px; margin-top: 16px; }
-
-.shortcut-grid { display: flex; flex-direction: column; gap: 4px; }
-.s-row {
-  display: flex; justify-content: space-between; align-items: center;
-  padding: 8px 10px; border-radius: 6px;
-  transition: background 0.15s;
+.theme-field-list { display: flex; flex-direction: column; gap: 14px; margin-top: 16px; }
+.theme-field-list > :deep(.cf) {
+  padding: 14px 15px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-input) 78%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--border));
 }
-.s-row:hover { background: rgba(255, 255, 255, 0.025); }
-.s-row span { font-size: 13px; color: var(--text-secondary); }
-.hjm-select { background: var(--bg-input); border: 1px solid var(--border); border-radius: 6px; color: var(--text-primary); font-size: 12px; font-weight: var(--fw-bold); padding: 4px 10px; cursor: pointer; }
-/* kbd 단축키 표시 — style.css의 .keycap 스타일 토큰을 그대로 사용
-   (전역 일관성 위해 클래스 없이도 키캡 모양이 나오도록) */
+
+/* ── 단축키 ── */
+.shortcut-grid { display: flex; flex-direction: column; gap: 2px; }
+.s-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--rule) 55%, transparent);
+  transition: background 140ms ease;
+}
+.s-row:last-child { border-bottom: none; }
+.s-row:hover { background: var(--bg-button-hover); }
+.s-row span { font-size: var(--fs-body); color: var(--text-primary); }
+.hjm-select {
+  width: auto;
+  min-width: 104px;
+  height: 32px;
+  background-color: var(--bg-input);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 45%, var(--border));
+  border-radius: 7px;
+  color: var(--text-primary);
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-bold);
+  padding: 0 28px 0 10px;
+  cursor: pointer;
+}
 kbd {
-  display: inline-block;
-  min-width: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 24px;
   padding: 4px 10px 5px;
   margin: 0 1px;
-  background: var(--keycap-bg-grad);
-  border: 1px solid var(--keycap-border);
+  background: var(--bg-button);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 65%, var(--border));
   border-bottom-width: 2px;
-  border-radius: 5px;
-  box-shadow: var(--keycap-shadow);
-  color: var(--keycap-color);
-  font-family: 'Consolas', 'JetBrains Mono', monospace;
-  font-size: 11px;
+  border-radius: 6px;
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--border-strong) 50%, transparent);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--fs-label);
   font-weight: var(--fw-bold);
   line-height: 1;
-  letter-spacing: 0;
+  white-space: nowrap;
+  flex-shrink: 0;
   vertical-align: middle;
 }
 .hint-banner {
-  background: rgba(96, 165, 250, 0.08); border: 1px solid rgba(96, 165, 250, 0.3);
-  border-radius: 8px; padding: 12px 14px; margin-bottom: 16px;
-  font-size: 12px; line-height: 1.6; color: var(--text-secondary);
+  background: color-mix(in srgb, var(--state-info-fg) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--state-info-fg) 34%, transparent);
+  border-radius: 10px;
+  padding: 13px 16px;
+  margin-bottom: 16px;
+  font-size: var(--fs-meta);
+  line-height: 1.6;
+  color: var(--text-secondary);
+  word-break: keep-all;
 }
-.hint-banner kbd { font-size: var(--fs-label); padding: 3px 7px 4px; }
+.hint-banner kbd { font-size: var(--fs-label); padding: 2px 7px 3px; }
 .hint-banner strong { color: var(--accent); }
 
-/* Defaults */
-.defaults-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.def-field { display: flex; flex-direction: column; gap: 3px; }
-.def-field-wide { display: flex; flex-direction: column; gap: 6px; }
-.def-field-wide span { font-size: 11px; color: var(--text-secondary); font-weight: var(--fw-bold); }
-.guard-fields-disabled { opacity: 0.45; }
-.w-slider { width: 100%; accent-color: var(--accent); cursor: pointer; }
+/* ── 기본값 · 슬라이더 ── */
+.defaults-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; }
+.def-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.def-field > span { font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--text-secondary); }
+.def-field input, .def-field select {
+  height: 36px;
+  padding: 0 12px;
+  font-size: var(--fs-body);
+  border-color: color-mix(in srgb, var(--border-strong) 42%, var(--border));
+}
+.def-field-wide { display: flex; flex-direction: column; gap: 8px; }
+.slider-meta-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: var(--fs-body);
+  color: var(--text-secondary);
+  font-weight: var(--fw-medium);
+}
+.slider-value-chip {
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-dim);
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-bold);
+}
+.guard-fields-disabled { opacity: 0.48; }
+.w-slider {
+  width: 100%;
+  height: 6px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: var(--bg-input);
+  accent-color: var(--accent);
+  cursor: pointer;
+}
 
 /* UI 크기 프리셋 버튼 */
-.scale-presets { display: flex; gap: 6px; margin-top: 10px; }
+.scale-presets { display: flex; gap: 7px; margin-top: 4px; }
 .scale-btn {
-  flex: 1; padding: 8px 6px; background: var(--bg-input);
-  border: 1px solid var(--border); border-radius: 6px;
-  color: var(--text-secondary); font-size: 11px; font-weight: var(--fw-bold);
-  cursor: pointer; transition: all 0.15s; font-family: 'Consolas', monospace;
+  flex: 1;
+  height: 34px;
+  padding: 0 8px;
+  background: var(--bg-input);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 42%, var(--border));
+  border-radius: 8px;
+  color: var(--text-secondary);
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-bold);
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+  font-family: var(--font-mono);
 }
-.scale-btn:hover { background: var(--bg-button); color: var(--text-primary); border-color: var(--text-muted); }
+.scale-btn:hover { background: var(--bg-button-hover); color: var(--text-primary); border-color: var(--edge); }
 .scale-btn.active {
-  background: var(--accent-dim); border-color: var(--accent); color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent-dim);
+  background: var(--accent-dim);
+  border-color: var(--accent);
+  color: var(--accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent);
 }
-.def-field span { font-size: var(--fs-label); font-weight: var(--fw-bold); color: var(--text-muted); }
-/* 채움용 --state-ok 는 '흰 글자와 4.6:1' 로 맞춘 값이라 그 위 글자는 흰색 고정이다
-   (--text-primary 는 라이트 테마에서 검정이 되어 이 면 위에서 안 읽힌다). */
-.sync-badge { background: var(--state-ok); color: #fff; padding: 1px 6px; border-radius: 4px; font-size: var(--fs-label); font-weight: var(--fw-bold); margin-left: 8px; }
-.def-field input, .def-field select { padding: 8px 10px; font-size: 12px; }
-.ollama-unload-row { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; color: var(--text-secondary); cursor: pointer; line-height: 1.4; }
-.ollama-unload-row input { margin-top: 2px; accent-color: var(--accent); }
+.sync-badge {
+  background: color-mix(in srgb, var(--state-ok-fg) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--state-ok-fg) 36%, transparent);
+  color: var(--state-ok-fg);
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-bold);
+}
 
-/* Ollama */
-.model-select { width: 100%; padding: 10px 12px; background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-base); color: var(--text-primary); font-size: 13px; font-weight: var(--fw-bold); }
-.model-select:focus { border-color: var(--accent); outline: none; }
+/* ── Ollama / AI Assist ── */
+.ai-provider-select {
+  width: 100%;
+  max-width: none;
+}
+.ai-key-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-input) 82%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--border));
+}
+.ai-key-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ai-key-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-bold);
+  background: var(--bg-button);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+.ai-key-badge.ok {
+  color: var(--state-ok-fg);
+  border-color: color-mix(in srgb, var(--state-ok-fg) 42%, var(--border));
+  background: color-mix(in srgb, var(--state-ok-fg) 12%, transparent);
+}
+.ai-key-badge.info {
+  color: var(--state-info-fg);
+  border-color: color-mix(in srgb, var(--state-info-fg) 42%, var(--border));
+  background: color-mix(in srgb, var(--state-info-fg) 12%, transparent);
+}
+.ai-key-badge.warn {
+  color: var(--state-warn-fg);
+  border-color: color-mix(in srgb, var(--state-warn-fg) 42%, var(--border));
+  background: color-mix(in srgb, var(--state-warn-fg) 12%, transparent);
+}
+.ai-key-form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.ai-key-form input {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.ai-conn-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  font-size: var(--fs-meta);
+  color: var(--text-primary);
+}
+.ai-conn-pill.ok {
+  border-color: color-mix(in srgb, var(--state-ok-fg) 45%, var(--border));
+  background: color-mix(in srgb, var(--state-ok-fg) 10%, var(--bg-input));
+  color: var(--state-ok-fg);
+}
+.ai-conn-pill.fail {
+  border-color: color-mix(in srgb, var(--state-alert-fg) 45%, var(--border));
+  background: color-mix(in srgb, var(--state-alert-fg) 10%, var(--bg-input));
+  color: var(--state-alert-fg);
+}
+.ai-conn-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: currentColor;
+}
+.ai-conn-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ai-conn-latency {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-button);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: var(--fs-label);
+  font-family: var(--font-mono);
+  font-weight: var(--fw-bold);
+}
+.ai-conn-error {
+  margin: 0;
+  font-size: var(--fs-label);
+  color: var(--state-alert-fg);
+  overflow-wrap: anywhere;
+}
+.ollama-unload-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-input) 82%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--border));
+  font-size: var(--fs-meta);
+  color: var(--text-primary);
+  cursor: pointer;
+  line-height: 1.5;
+  white-space: normal;
+  word-break: keep-all;
+}
+.ollama-unload-row input { accent-color: var(--accent); flex-shrink: 0; }
 
 .recommend-grid { display: flex; flex-direction: column; gap: 8px; }
 .rec-item {
-  display: flex; justify-content: space-between; align-items: center;
-  padding: 10px 14px; background: var(--bg-input); border: 1px solid var(--border);
-  border-radius: var(--radius-base); transition: var(--transition);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 15px;
+  background: color-mix(in srgb, var(--bg-input) 82%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--border));
+  border-radius: 10px;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  transition: border-color 140ms ease, background 140ms ease;
 }
-.rec-item:hover { border-color: var(--border-strong); }
-.rec-item.best { border-color: var(--accent-dim); background: rgba(250, 204, 21, 0.03); }
-.rec-item { text-align: left; cursor: pointer; font: inherit; color: inherit; }
-.rec-item.installed { border-color: var(--state-ok-fg); }
+.rec-item:hover { border-color: var(--edge); background: color-mix(in srgb, var(--bg-button) 80%, transparent); }
+.rec-item.best {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+  background: color-mix(in srgb, var(--accent) 6%, var(--bg-input));
+}
+.rec-item.installed { border-color: color-mix(in srgb, var(--state-ok-fg) 52%, var(--border)); }
 .rec-item.selected { background: var(--accent-dim); border-color: var(--accent); }
-.rec-tag { margin-left: 6px; padding: 1px 6px; border-radius: 4px; background: var(--state-ok); color: var(--state-ok-fg); font-size: var(--fs-label); font-weight: var(--fw-medium); }
-.rec-vram { display: block; margin-top: 4px; color: var(--text-muted); font-size: var(--fs-label); }
-.rec-name { font-size: 13px; font-weight: var(--fw-bold); color: var(--text-primary); min-width: 120px; font-family: 'Consolas', monospace; }
+.rec-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.rec-name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-bold);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+}
 .rec-item.best .rec-name { color: var(--accent); }
-.rec-desc { font-size: 11px; color: var(--text-muted); text-align: right; }
-.rec-note { font-size: 11px; color: var(--text-muted); line-height: 1.6; }
-.rec-note code { background: var(--bg-button); padding: 2px 8px; border-radius: 4px; font-size: 11px; color: var(--accent); }
+.rec-tag {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--state-ok-fg) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--state-ok-fg) 36%, transparent);
+  color: var(--state-ok-fg);
+  font-family: inherit;
+  font-size: var(--fs-label);
+  font-weight: var(--fw-bold);
+}
+.rec-desc { font-size: var(--fs-meta); color: var(--text-secondary); line-height: 1.45; word-break: keep-all; }
+.rec-vram {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-button);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: var(--fs-label);
+  font-family: var(--font-mono);
+  font-weight: var(--fw-bold);
+  white-space: nowrap;
+}
+.rec-note {
+  font-size: var(--fs-meta);
+  color: var(--text-muted);
+  line-height: 1.65;
+  word-break: keep-all;
+}
+.rec-note code {
+  background: var(--bg-button);
+  border: 1px solid var(--border);
+  padding: 2px 8px;
+  border-radius: 5px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-label);
+  color: var(--accent);
+}
 
+/* ── 반응형 ── */
 @media (max-width: 820px) {
-  .settings-nav { width: 190px; }
-  .settings-body { padding: 24px; }
+  .settings-nav { width: 196px; }
+  .settings-body { padding: 24px max(24px, var(--notif-gutter)) 88px 24px; }
+  .setting-select-row { flex-direction: column; align-items: stretch; gap: 10px; }
+  .setting-select-control { width: 100%; }
   .generation-api-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .runtime-primary-card { grid-template-columns: 1fr; }
   .runtime-card-header { flex-direction: column; }
@@ -3465,16 +5482,19 @@ kbd {
 @media (max-width: 620px) {
   .settings-workspace { flex-direction: column; }
   .settings-nav {
-    width: 100%; max-height: 168px; padding: 10px; border-right: 0; border-bottom: 1px solid var(--border);
-    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); overflow-y: auto; box-sizing: border-box;
+    width: 100%; max-height: 184px; padding: 10px; border-right: 0; border-bottom: 1px solid var(--border);
+    overflow-y: auto; box-sizing: border-box;
   }
-  .nav-header, .settings-search-wrap, .nav-empty { grid-column: 1 / -1; }
-  .nav-item { height: 38px; padding: 0 10px; }
-  .nav-item .label { font-size: var(--fs-label); letter-spacing: 0; }
+  .nav-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+  .nav-item { height: 36px; padding: 0 10px; }
+  .nav-item .label { font-size: var(--fs-meta); }
   .theme-preset-grid { grid-template-columns: 1fr; }
   .icon-animation-options { grid-template-columns: 1fr; }
-  .settings-body { padding: 16px 12px 28px; }
-  .glass-card { padding: 17px; }
+  .defaults-grid { grid-template-columns: 1fr; }
+  .settings-body { padding: 16px 14px 88px; }
+  .glass-card { padding: 18px; }
+  .info-row { flex-direction: column; align-items: flex-start; }
+  .policy-select { width: 100%; min-width: 0; max-width: none; }
   .generation-api-header { flex-direction: column; }
   .generation-api-badges { justify-content: flex-start; }
   .generation-api-grid { grid-template-columns: 1fr; }
@@ -3499,7 +5519,4 @@ kbd {
   .generation-api-secret { grid-template-columns: 1fr; }
   .generation-api-secret input { grid-column: auto; }
 }
-
-/* 토글 설명 한 줄 (생성 후 모델 언로드) */
-.toggle-row small.hint-inline { display: block; font-size: var(--fs-label); color: var(--text-muted); margin-top: 2px; font-weight: var(--fw-normal); }
 </style>

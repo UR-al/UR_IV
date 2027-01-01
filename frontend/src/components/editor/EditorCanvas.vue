@@ -5,13 +5,38 @@
     @pointerleave="onMouseUp" @pointercancel="onMouseUp" @contextmenu.prevent
     @dblclick="onDblClick"
   >
-    <canvas ref="canvasEl" :style="baseCanvasStyle" />
+    <canvas ref="canvasEl" :style="baseCanvasStyle" class="base-canvas" />
     <!-- 실시간 프리뷰 표시 전용. 백엔드 축소본(긴 변 1024)을 원본 크기로 늘려 그린다.
          예전에는 프리뷰를 이미지 자체로 갈아 끼워서, 큰 이미지에서 마스크·드로잉 레이어·
          복원 스냅숏이 전부 초기화됐다. 원본(base) 캔버스는 프리뷰 동안에도 그대로다. -->
     <canvas v-show="previewShown" ref="previewCanvasEl" :style="previewLayerStyle" class="preview-layer" />
     <canvas ref="drawCanvasEl" :style="drawLayerStyle" class="draw-layer" />
+    <!-- 원본 비교 오버레이 ('hold' = 전체 원본 보기, 'split' = 좌측 원본 / 우측 편집본) -->
+    <img
+      v-if="showOriginalOverlay"
+      :src="originalSrc"
+      :style="originalCompareStyle"
+      class="compare-original"
+      alt=""
+      draggable="false"
+    />
     <canvas ref="maskCanvasEl" :style="canvasStyle" class="mask-overlay" />
+
+    <!-- 분할 비교 드래그 핸들 -->
+    <div
+      v-if="compareMode === 'split' && originalSrc"
+      class="compare-divider"
+      :style="{ left: compareSplit + '%' }"
+      @pointerdown.stop="onSplitPointerDown"
+      @pointermove.stop="onSplitPointerMove"
+      @pointerup.stop="onSplitPointerUp"
+      @pointercancel.stop="onSplitPointerUp"
+    >
+      <span class="compare-pill left">원본</span>
+      <span class="compare-knob" aria-hidden="true">⇄</span>
+      <span class="compare-pill right">편집본</span>
+    </div>
+    <div v-else-if="compareMode === 'hold' && originalSrc" class="compare-hold-badge">원본 비교 중</div>
 
     <!-- 텍스트 도구: 클릭한 자리에서 바로 입력받는다. 별도 다이얼로그를 띄우면
          어디에 찍힐지 보이지 않아 위치를 짐작해야 한다. -->
@@ -21,16 +46,52 @@
         v-model="textDraft"
         class="text-entry-input"
         placeholder="텍스트 입력 후 Enter"
-        @keydown.enter.stop.prevent="confirmText"
+        @keydown.enter="onTextEnter"
         @keydown.esc.stop.prevent="dismissText"
         @blur="confirmText"
       />
     </div>
 
-    <div class="canvas-info">
-      {{ imgWidth }} × {{ imgHeight }}
-      <template v-if="hasMask"> | 마스크 활성</template>
-      | {{ Math.round(zoom * 100) }}% | {{ Math.round(rotation) }}°
+    <!-- 하단 플로팅 캔버스 HUD (줌 · 맞춤 · 1:1 · 원본 비교) -->
+    <div class="canvas-hud canvas-info" @pointerdown.stop @wheel.stop>
+      <div class="hud-group">
+        <button type="button" class="hud-btn" title="축소" @click="zoomOut">−</button>
+        <button type="button" class="hud-val" title="100% / 화면 맞춤 전환 (1)" @click="toggleZoom100">
+          {{ Math.round(zoom * 100) }}%
+        </button>
+        <button type="button" class="hud-btn" title="확대" @click="zoomIn">+</button>
+        <button type="button" class="hud-chip" title="화면 맞춤 (0)" @click="resetTransform">맞춤</button>
+      </div>
+      <span v-if="Math.round(rotation) !== 0" class="hud-sep" />
+      <button v-if="Math.round(rotation) !== 0" type="button" class="hud-chip" title="보기 회전 초기화" @click="rotation = 0">
+        {{ Math.round(rotation) }}°
+      </button>
+      <span class="hud-sep" />
+      <div class="hud-group">
+        <button
+          type="button"
+          class="hud-chip"
+          :class="{ active: compareMode === 'hold' }"
+          :disabled="!originalSrc"
+          title="누르고 있으면 원본 보기 (백슬래시 키 홀드)"
+          @pointerdown="emit('compare-mode-change', 'hold')"
+          @pointerup="emit('compare-mode-change', 'off')"
+          @pointerleave="compareMode === 'hold' && emit('compare-mode-change', 'off')"
+        >원본 보기</button>
+        <button
+          type="button"
+          class="hud-chip"
+          :class="{ active: compareMode === 'split' }"
+          :disabled="!originalSrc"
+          title="좌우 분할 원본 비교"
+          @click="emit('compare-mode-change', compareMode === 'split' ? 'off' : 'split')"
+        >분할 비교</button>
+      </div>
+      <span class="hud-sep" />
+      <span class="hud-meta">
+        {{ imgWidth }}×{{ imgHeight }}
+        <span v-if="hasMask" class="hud-mask-dot">· 마스크</span>
+      </span>
     </div>
   </div>
 </template>
@@ -44,10 +105,16 @@ import { downscaleMaskNearest, previewDims, shouldDeferPreviewHide } from '../..
 import { buildMoveBackground, composeMoveFrame, holeColorFor, type PixelRect } from '../../utils/movePreview'
 // 마스크 픽셀 연산·undo 기록·엣지맵은 InpaintView 와 같은 코드를 쓴다(예전엔 복사본이 갈라졌다)
 import {
-  MaskHistory, appendLassoPoint, dragRect, encodeMaskPng, fillPolygon, fillRect, paintMaskOverlay,
-  rectIsApplicable, snapshotsOnPress, stampCircle, strokeLine, type MaskEdit, type Point,
+  MaskHistory, appendLassoPoint, dragRect, encodeMaskPng, fillPolygon, fillRect, invertMaskData,
+  morphMaskData, paintMaskOverlay, rectIsApplicable, snapshotsOnPress, stampCircle, strokeLine,
+  type MaskEdit, type Point,
 } from '../../utils/maskOps'
+import {
+  applyCropDrag, cropHandlePoints, fitCropToRatio, hitTestCropHandle, initialCropRect,
+  type CropHandle, type CropRect,
+} from '../../utils/cropBox'
 import { decodeEdgeMap, snapToEdge as snapToEdgeMap, type EdgeMap } from '../../utils/edgeMap'
+import { isImeComposing } from '../../utils/imeComposition'
 import { PristineSource, restoreStrokeMode } from '../../utils/pristineSnapshot'
 
 interface SelectionBounds { x: number; y: number; w: number; h: number }
@@ -75,6 +142,10 @@ const props = withDefaults(defineProps<{
   drawParams?: DrawParams
   /** 드로잉 레이어 표시 투명도 0~100. 병합 전까지는 화면에만 반영된다. */
   layerOpacity?: number
+  /** 처음 연 원본 이미지 URL (원본 비교 · 분할 슬라이더용) */
+  originalSrc?: string
+  /** 원본 비교 모드: off | hold(\ 키 누름) | split(좌우 분할) */
+  compareMode?: 'off' | 'hold' | 'split'
 }>(), {
   imageSrc: '',
   previewSrc: '',
@@ -93,10 +164,12 @@ const props = withDefaults(defineProps<{
     tool: 'pen', color: '#000000', size: 3, opacity: 1, filled: false, gradientEnd: '#000000',
   }),
   layerOpacity: 100,
+  originalSrc: '',
+  compareMode: 'off',
 })
 
 const emit = defineEmits<{
-  'selection-changed': [bounds: SelectionBounds]
+  'selection-changed': [bounds: SelectionBounds | null]
   'mask-changed': [arg: any]
   // 모자이크 지우개 스트로크가 끝났다 — 부모가 백엔드에 커밋해야 파일에 반영된다
   'restore-ready': []
@@ -106,6 +179,10 @@ const emit = defineEmits<{
   'mesh-changed': [dst: number[][]]
   // 격자 변형 되돌리기가 '가장자리 고정'도 되돌렸다 — 부모가 체크를 맞춘다
   'mesh-pin-restored': [on: boolean]
+  // 인터랙티브 자르기 사각형이 바뀌었다
+  'crop-changed': [rect: CropRect | null]
+  // 하단 HUD 에서 원본 비교 모드를 바꿨다
+  'compare-mode-change': [mode: 'off' | 'hold' | 'split']
 }>()
 
 const containerRef = ref<HTMLDivElement | null>(null)
@@ -201,17 +278,68 @@ let perspectiveDragIdx = -1
 const PERSPECTIVE_HANDLE_PX = 9   // 화면 기준 반경 (줌과 무관하게 일정하게 보이도록)
 const PERSPECTIVE_LABELS = ['1', '2', '3', '4']
 
+// ── 인터랙티브 자르기(Crop Box) 상태 ──
+let cropActive = false
+let cropRect: CropRect | null = null
+let cropAspect: number | null = null
+let cropDragHandle: CropHandle | null = null
+let cropStartRect: CropRect | null = null
+let cropDragOrigin: Point = { x: 0, y: 0 }
+
+// ── 원본 비교(Before / After) 상태 ──
+const compareSplit = ref(50)
+let splitDragging = false
+const showOriginalOverlay = computed(() =>
+  Boolean(props.originalSrc && (props.compareMode === 'hold' || props.compareMode === 'split')),
+)
+const originalCompareStyle = computed(() => {
+  const base: Record<string, string> = {
+    transform: `translate(${panX.value}px, ${panY.value}px) scale(${zoom.value}) rotate(${rotation.value}deg)`,
+    transformOrigin: 'center center',
+    pointerEvents: 'none',
+  }
+  if (props.compareMode === 'split') {
+    base.clipPath = `inset(0 ${Math.max(0, Math.min(100, 100 - compareSplit.value))}% 0 0)`
+  }
+  return base
+})
+function updateSplitFromClientX(clientX: number) {
+  const el = containerRef.value
+  if (!el) return
+  const r = el.getBoundingClientRect()
+  if (r.width <= 0) return
+  compareSplit.value = Math.max(2, Math.min(98, ((clientX - r.left) / r.width) * 100))
+}
+function onSplitPointerDown(e: PointerEvent) {
+  splitDragging = true
+  try { (e.currentTarget as Element)?.setPointerCapture?.(e.pointerId) } catch {}
+  updateSplitFromClientX(e.clientX)
+}
+function onSplitPointerMove(e: PointerEvent) {
+  if (!splitDragging) return
+  updateSplitFromClientX(e.clientX)
+}
+function onSplitPointerUp(e: PointerEvent) {
+  splitDragging = false
+  try { (e.currentTarget as Element)?.releasePointerCapture?.(e.pointerId) } catch {}
+}
+
 const canvasStyle = computed(() => {
   let cursor = 'crosshair'
   if (panning) cursor = 'grabbing'
-  else if (props.tool === 'perspective' || props.tool === 'mesh_warp') cursor = 'move'
-  else if (props.tool === 'brush' || props.tool === 'eraser' || props.tool === 'stamp') {
-    const rawSize = Math.round(props.brushSize * zoom.value * 2)
-    if (rawSize <= 120) {
+  else if (props.tool === 'perspective' || props.tool === 'mesh_warp' || props.tool === 'crop') cursor = 'move'
+  else if (props.tool === 'brush' || props.tool === 'eraser' || props.tool === 'stamp'
+           || props.tool === 'pen' || props.tool === 'draw_eraser') {
+    const diameterPx = (props.tool === 'pen' || props.tool === 'draw_eraser')
+      ? Math.round((props.drawParams?.size || 10) * zoom.value)
+      : Math.round(props.brushSize * zoom.value * 2)
+    if (diameterPx <= 120) {
       // 작은 크기: SVG 커서
-      const displaySize = Math.max(6, rawSize)
+      const displaySize = Math.max(6, diameterPx)
       const half = displaySize / 2
-      const color = props.tool === 'eraser' ? '%23f87171' : props.tool === 'stamp' ? '%2360a5fa' : '%23E2B340'
+      const color = (props.tool === 'eraser' || props.tool === 'draw_eraser') ? '%23f87171'
+        : props.tool === 'stamp' ? '%2360a5fa'
+        : props.tool === 'pen' ? '%23ffffff' : '%23E2B340'
       const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='${displaySize}' height='${displaySize}'><circle cx='${half}' cy='${half}' r='${half-1}' fill='none' stroke='${color}' stroke-width='1.5'/><line x1='${half}' y1='${half-3}' x2='${half}' y2='${half+3}' stroke='${color}' stroke-width='0.8'/><line x1='${half-3}' y1='${half}' x2='${half+3}' y2='${half}' stroke='${color}' stroke-width='0.8'/></svg>`
       cursor = `url("data:image/svg+xml,${svg}") ${half} ${half}, crosshair`
     } else {
@@ -370,6 +498,13 @@ watch(textAnchor, (anchor) => {
 /** 텍스트 입력칸에 포커스를 준다. 호출 시점이 중요해서 함수로 뺐다 — 아래 설명 참고. */
 function focusTextEntry() {
   nextTick(() => textInputEl.value?.focus())
+}
+
+function onTextEnter(e: KeyboardEvent) {
+  if (isImeComposing(e)) return
+  e.stopPropagation()
+  e.preventDefault()
+  confirmText()
 }
 
 function confirmText() {
@@ -690,6 +825,7 @@ function imagePerScreenPx(): number {
 function drawTransientOverlay() {
   if (!maskCtx) return
   if (perspectiveActive) { drawPerspectiveGuide(); return }
+  if (cropActive) { drawCropGuide(); return }
   if (meshHandles.isActive()) { meshHandles.draw(maskCtx); return }
   if (drawing && props.tool === 'box') {
     strokeDashRect(startX, startY, lastBrushX - startX, lastBrushY - startY, '#E2B340')
@@ -865,6 +1001,114 @@ function cancelPerspective() {
   flushMaskOverlay()
 }
 
+// ── 인터랙티브 자르기(Crop Box) ──────────────────────────────────────────────
+
+function drawCropGuide() {
+  if (!maskCtx || !cropRect || !sourceImg) return
+  const ctx2 = maskCtx
+  const px = imagePerScreenPx()
+  const w = sourceImg.naturalWidth
+  const h = sourceImg.naturalHeight
+  const r = cropRect
+
+  // 바깥 영역 어둡게
+  ctx2.save()
+  ctx2.beginPath()
+  ctx2.rect(0, 0, w, h)
+  ctx2.rect(r.x, r.y, r.w, r.h)
+  ctx2.fillStyle = 'rgba(0, 0, 0, 0.56)'
+  ctx2.fill('evenodd')
+  ctx2.restore()
+
+  // 3분할 가이드
+  ctx2.strokeStyle = 'rgba(255, 255, 255, 0.32)'
+  ctx2.lineWidth = 1 * px
+  for (const t of [1 / 3, 2 / 3]) {
+    ctx2.beginPath(); ctx2.moveTo(r.x + r.w * t, r.y); ctx2.lineTo(r.x + r.w * t, r.y + r.h); ctx2.stroke()
+    ctx2.beginPath(); ctx2.moveTo(r.x, r.y + r.h * t); ctx2.lineTo(r.x + r.w, r.y + r.h * t); ctx2.stroke()
+  }
+
+  // 외곽선
+  ctx2.strokeStyle = '#FFFFFF'
+  ctx2.lineWidth = 2 * px
+  ctx2.strokeRect(r.x, r.y, r.w, r.h)
+
+  // 8방향 핸들
+  const pts = cropHandlePoints(r)
+  const hr = 5.5 * px
+  for (const [key, pt] of Object.entries(pts)) {
+    const isCorner = key.length === 2
+    const active = key === cropDragHandle
+    ctx2.fillStyle = active ? '#E2B340' : '#FFFFFF'
+    ctx2.strokeStyle = 'rgba(0, 0, 0, 0.72)'
+    ctx2.lineWidth = 1.5 * px
+    const half = isCorner ? hr : hr * 0.78
+    ctx2.fillRect(pt.x - half, pt.y - half, half * 2, half * 2)
+    ctx2.strokeRect(pt.x - half, pt.y - half, half * 2, half * 2)
+  }
+}
+
+function beginCrop(ratio: number | null = null): CropRect | null {
+  if (!sourceImg) return null
+  const w = sourceImg.naturalWidth
+  const h = sourceImg.naturalHeight
+  cropAspect = ratio
+  cropRect = initialCropRect(w, h, ratio)
+  cropDragHandle = null
+  cropActive = true
+  markDirtyAll()
+  flushMaskOverlay()
+  emit('crop-changed', { ...cropRect })
+  return { ...cropRect }
+}
+
+function setCropAspect(ratio: number | null): CropRect | null {
+  cropAspect = ratio
+  if (!cropActive || !sourceImg) return null
+  if (!cropRect) cropRect = initialCropRect(sourceImg.naturalWidth, sourceImg.naturalHeight, ratio)
+  else cropRect = fitCropToRatio(cropRect, sourceImg.naturalWidth, sourceImg.naturalHeight, ratio)
+  markDirtyAll()
+  flushMaskOverlay()
+  emit('crop-changed', { ...cropRect })
+  return { ...cropRect }
+}
+
+function endCrop(): CropRect | null {
+  if (!cropActive || !cropRect) return null
+  const result = { ...cropRect }
+  cropActive = false
+  cropRect = null
+  cropDragHandle = null
+  markDirtyAll()
+  flushMaskOverlay()
+  emit('crop-changed', null)
+  return result
+}
+
+function cancelCrop() {
+  cropActive = false
+  cropRect = null
+  cropDragHandle = null
+  markDirtyAll()
+  flushMaskOverlay()
+  emit('crop-changed', null)
+}
+
+function zoomIn() { zoom.value = Math.min(10, Number((zoom.value * 1.25).toFixed(3))) }
+function zoomOut() { zoom.value = Math.max(0.1, Number((zoom.value / 1.25).toFixed(3))) }
+function zoomTo100() {
+  const c = canvasEl.value
+  if (!c || !c.clientWidth || !c.width) { zoom.value = 1; return }
+  // CSS max-width 로 줄어든 기본 배율(baseScale)의 역수를 주면 1:1 픽셀 등배가 된다
+  const baseScale = c.clientWidth / c.width
+  zoom.value = Math.max(0.1, Math.min(10, 1 / Math.max(0.05, baseScale)))
+  panX.value = 0; panY.value = 0
+}
+function toggleZoom100() {
+  if (Math.abs(zoom.value - 1) < 0.04) zoomTo100()
+  else resetTransform()
+}
+
 /** 하위 호환 alias — 외부/기존 호출부가 쓰던 이름 */
 function renderMaskOverlay() {
   markDirtyAll()
@@ -978,6 +1222,18 @@ function onMouseDown(e: PointerEvent) {
     if (drawing) { markGuideDirty(); scheduleOverlay() }
     return
   }
+  // 인터랙티브 자르기 모드 — 8핸들 및 내부 이동
+  if (cropActive && cropRect) {
+    const p = getImagePos(e)
+    cropDragHandle = hitTestCropHandle(cropRect, p.x, p.y, 12 * imagePerScreenPx())
+    if (cropDragHandle) {
+      drawing = true
+      cropStartRect = { ...cropRect }
+      cropDragOrigin = { ...p }
+      markGuideDirty(); scheduleOverlay()
+    }
+    return
+  }
   // 격자 변형 모드 — 손잡이만 잡는다
   if (meshHandles.isActive()) { meshHandles.pointerDown(getImagePos(e)); return }
 
@@ -1077,6 +1333,24 @@ function onMouseMove(e: PointerEvent) {
     }
     return
   }
+  if (cropActive) {
+    if (drawing && cropDragHandle && cropStartRect && sourceImg) {
+      const p = getImagePos(e)
+      cropRect = applyCropDrag(
+        cropStartRect,
+        cropDragHandle,
+        p.x - cropDragOrigin.x,
+        p.y - cropDragOrigin.y,
+        sourceImg.naturalWidth,
+        sourceImg.naturalHeight,
+        cropAspect,
+      )
+      markGuideDirty()
+      scheduleOverlay()
+      emit('crop-changed', { ...cropRect })
+    }
+    return
+  }
   if (meshHandles.isActive()) { meshHandles.pointerMove(getImagePos(e)); return }
   if (moveActive && drawing) {
     const pos = getImagePos(e)
@@ -1144,6 +1418,13 @@ function onMouseUp(e: PointerEvent) {
   if (perspectiveActive) {
     drawing = false
     perspectiveDragIdx = -1
+    markGuideDirty(); scheduleOverlay()
+    return
+  }
+  if (cropActive) {
+    drawing = false
+    cropDragHandle = null
+    cropStartRect = null
     markGuideDirty(); scheduleOverlay()
     return
   }
@@ -1355,8 +1636,56 @@ function snapToEdge(x: number, y: number): Point {
 
 function emitMaskBounds() {
   const sel = getSelection()
-  if (sel) emit('selection-changed', sel)
+  emit('selection-changed', sel)
   hasMask.value = sel !== null
+}
+
+/** 마스크 반전 (선택 ↔ 비선택) — undo 1단계로 기록 */
+function invertMask(): boolean {
+  initMask()
+  if (!maskData || !sourceImg) return false
+  saveMaskState()
+  maskPixelCount = invertMaskData(maskData)
+  boundsDirty = true
+  recomputeBounds()
+  markDirtyAll()
+  flushMaskOverlay()
+  emitMaskBounds()
+  return true
+}
+
+/** 마스크 확장(+px) / 축소(-px) — undo 1단계로 기록 */
+function morphMask(deltaPx: number): boolean {
+  if (!maskData || !sourceImg || !getSelection()) return false
+  saveMaskState()
+  maskPixelCount = morphMaskData(maskData, sourceImg.naturalWidth, sourceImg.naturalHeight, deltaPx)
+  boundsDirty = true
+  recomputeBounds()
+  markDirtyAll()
+  flushMaskOverlay()
+  emitMaskBounds()
+  return true
+}
+
+/** 현재 화면 합성본(베이스/프리뷰 + 드로잉 레이어)을 PNG Blob 으로 반환(웹 클립보드 복사용) */
+function getCompositeBlob(): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    const base = previewShown.value && previewCanvasEl.value ? previewCanvasEl.value : canvasEl.value
+    if (!base || !base.width || !base.height) { resolve(null); return }
+    const out = document.createElement('canvas')
+    out.width = base.width
+    out.height = base.height
+    const octx = out.getContext('2d')
+    if (!octx) { resolve(null); return }
+    octx.drawImage(base, 0, 0)
+    if (drawCanvasEl.value && props.layerOpacity > 0) {
+      octx.save()
+      octx.globalAlpha = Math.max(0, Math.min(100, props.layerOpacity)) / 100
+      octx.drawImage(drawCanvasEl.value, 0, 0)
+      octx.restore()
+    }
+    out.toBlob((blob) => resolve(blob), 'image/png')
+  })
 }
 
 function onWheel(e: WheelEvent) {
@@ -1526,13 +1855,17 @@ function resetView() { resetTransform() }  // 하위 호환 alias
 
 defineExpose({
   clearSelection, getSelection, getMaskBase64, loadMaskFromBase64, cancelMaskLoad, loadEdgeMap, clearEdgeMap,
-  drawAll, resetView, resetTransform, undoMask, redoMask, maskUndoCount, maskRedoCount,
+  invertMask, morphMask, getCompositeBlob,
+  drawAll, resetView, resetTransform, zoomIn, zoomOut, zoomTo100, toggleZoom100,
+  undoMask, redoMask, maskUndoCount, maskRedoCount,
   // 모자이크 지우개 커밋용 — 화면에만 있던 복원을 백엔드에 반영하기 위해
   getRestoreMaskBase64, hasPendingRestore, clearRestoreMask, resetPristine,
   // 영역 이동
   beginMove, endMove, cancelMove,
   // 원근 보정
   beginPerspective, endPerspective, cancelPerspective,
+  // 인터랙티브 자르기
+  beginCrop, setCropAspect, endCrop, cancelCrop,
   // 격자 변형 — 점은 정규화 좌표 [[u, v] × 16] 로 돌려준다
   beginMeshWarp: meshHandles.begin,
   endMeshWarp: meshHandles.end,
@@ -1540,7 +1873,7 @@ defineExpose({
   resetMeshWarp: meshHandles.reset,
   undoMeshStep: meshHandles.undoStep,
   setMeshPinEdges: meshHandles.setPinEdges,
-  // 드로잉 레이어 — 병합·복원 브러시·되돌리기
+  // 다중 드로잉 레이어 — 병합·복원 브러시·되돌리기·레이어 관리
   getDrawOverlayBase64: drawLayer.getOverlayBase64,
   getHealMaskBase64: drawLayer.getHealMaskBase64,
   clearDrawLayer: drawLayer.clear,
@@ -1549,6 +1882,17 @@ defineExpose({
   drawUndoCount: drawLayer.undoCount,
   hasDrawContent: drawLayer.hasContent,
   hasHealMask: drawLayer.hasHeal,
+  drawLayers: drawLayer.layers,
+  activeDrawLayerId: drawLayer.activeLayerId,
+  addDrawLayer: drawLayer.addLayer,
+  duplicateDrawLayer: drawLayer.duplicateLayer,
+  removeDrawLayer: drawLayer.removeLayer,
+  selectDrawLayer: drawLayer.selectLayer,
+  setDrawLayerVisible: drawLayer.setLayerVisible,
+  setDrawLayerOpacity: drawLayer.setLayerOpacity,
+  setDrawLayerBlendMode: drawLayer.setLayerBlendMode,
+  moveDrawLayer: drawLayer.moveLayer,
+  mergeDownDrawLayer: drawLayer.mergeDownLayer,
   // 레이어 내용 리비전 — 부모가 '저장 뒤 레이어가 바뀌었는지'(미저장 변경)를 판단한다
   drawRevision: drawLayer.revision,
 })
@@ -1568,37 +1912,179 @@ onBeforeUnmount(() => {
 .canvas-container {
   width: 100%; height: 100%; position: relative;
   display: flex; align-items: center; justify-content: center;
-  overflow: hidden; background: var(--bg-secondary);
+  overflow: hidden;
+  background: color-mix(in srgb, var(--bg-primary) 78%, var(--bg-secondary));
+  padding: 20px 20px 56px;
+  box-sizing: border-box;
 }
 /* 90% 제한은 고정폭 사이드패널과 겹쳐 이미지가 창의 약 59%만 쓰게 했다.
    baseScale(=clientWidth/width)이 실측값을 읽으므로 좌표 변환은 그대로 성립한다. */
-canvas { max-width: 100%; max-height: 100%; position: absolute; }
+canvas, .compare-original { max-width: 100%; max-height: 100%; position: absolute; }
+/* 투명 배경(배경 제거 · 투명 캔버스 확장)이 한눈에 보이도록 미세한 스튜디오 체커보드 */
+.base-canvas {
+  background-color: var(--bg-card);
+  background-image:
+    linear-gradient(45deg, color-mix(in srgb, var(--text-muted) 12%, transparent) 25%, transparent 25%),
+    linear-gradient(-45deg, color-mix(in srgb, var(--text-muted) 12%, transparent) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, color-mix(in srgb, var(--text-muted) 12%, transparent) 75%),
+    linear-gradient(-45deg, transparent 75%, color-mix(in srgb, var(--text-muted) 12%, transparent) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.28);
+}
 .mask-overlay { pointer-events: none; }
 .preview-layer { pointer-events: none; }
 .draw-layer { pointer-events: none; }
+.compare-original { pointer-events: none; z-index: 2; }
+
+/* 좌우 분할 원본 비교 디바이더 */
+.compare-divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 24px;
+  margin-left: -12px;
+  z-index: 4;
+  cursor: ew-resize;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.compare-divider::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--accent);
+  box-shadow: 0 0 10px rgba(0, 0, 0, 0.55);
+}
+.compare-knob {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--bg-card);
+  border: 2px solid var(--accent);
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: var(--fw-bold);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+.compare-pill {
+  position: absolute;
+  top: 14px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: var(--fs-label);
+  font-weight: var(--fw-bold);
+  background: color-mix(in srgb, var(--bg-card) 88%, transparent);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  backdrop-filter: blur(8px);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.compare-pill.left { right: 20px; }
+.compare-pill.right { left: 20px; }
+.compare-hold-badge {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-bold);
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+  pointer-events: none;
+}
+
 /* 텍스트 도구 입력칸 — 찍힐 자리에 그대로 뜬다 */
 .text-entry {
   position: absolute;
-  z-index: 3;
+  z-index: 5;
   transform: translateY(-2px);
 }
 .text-entry-input {
-  min-width: 160px;
-  padding: 4px 8px;
-  background: rgba(0, 0, 0, 0.85);
-  /* 바탕이 이미지 위에 얹히는 고정 검정 오버레이라 테마를 따라가면 안 된다 —
-     라이트에서 글자만 어두워지면 검은 알약 위에서 안 읽힌다. */
-  color: #fff;
-  border: 1px solid var(--edge, #666);
-  border-radius: 4px;
-  font-size: 13px;
+  min-width: 180px;
+  padding: 6px 10px;
+  background: color-mix(in srgb, var(--bg-card) 94%, transparent);
+  color: var(--text-primary);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  font-size: 14px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
   outline: none;
 }
+
+/* 플로팅 하단 캔버스 HUD — 줌 · 화면 맞춤 · 원본 비교 · 해상도 */
 .canvas-info {
-  position: absolute; bottom: 8px; right: 12px;
-  /* 위와 같은 이유 — 고정 검정 알약 위의 글자라 테마와 무관하다 */
-  color: #585858; font-size: 11px;
-  background: rgba(0,0,0,0.6); padding: 2px 8px; border-radius: 4px;
-  pointer-events: none; z-index: 2;
+  color: var(--text-secondary);
+  background: var(--bg-secondary);
 }
+.canvas-hud {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-card) 88%, transparent);
+  border: 1px solid var(--border-strong);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+  max-width: calc(100% - 24px);
+}
+.hud-group { display: flex; align-items: center; gap: 4px; }
+.hud-sep { width: 1px; height: 14px; background: var(--rule); flex-shrink: 0; }
+.hud-btn, .hud-val, .hud-chip {
+  height: 26px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+  padding: 0 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+}
+.hud-btn { width: 26px; padding: 0; font-size: 14px; font-weight: var(--fw-bold); }
+.hud-val { min-width: 44px; font-family: 'Consolas', monospace; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+.hud-btn:hover, .hud-val:hover, .hud-chip:hover:not(:disabled) {
+  background: var(--bg-button-hover);
+  color: var(--text-primary);
+  border-color: var(--border);
+}
+.hud-chip.active {
+  background: var(--accent-dim);
+  color: var(--accent);
+  border-color: var(--accent);
+  font-weight: var(--fw-bold);
+}
+.hud-chip:disabled { opacity: 0.4; cursor: not-allowed; }
+.hud-meta {
+  font-size: var(--fs-label);
+  color: var(--text-muted);
+  font-family: 'Consolas', monospace;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.hud-mask-dot { color: var(--accent); font-weight: var(--fw-bold); }
 </style>

@@ -13,6 +13,11 @@ describe('settings field search', () => {
     expect(searchSettings(entries, 'H3 인코딩_캐시')).toEqual([entries[1]])
     expect(searchSettings(entries, 'ENCODING CACHE')).toEqual([entries[1]])
   })
+  it('prefers a field alias over a containing group heading', () => {
+    const group = { id: 'paths', tab: 'forge', title: 'Forge Neo 모델 경로' }
+    const field = { id: 'checkpoint', tab: 'forge', title: 'CHECKPOINT / MODEL', keywords: '모델 경로 모델 폴더' }
+    expect(searchSettings([group, field], '모델 경로')).toEqual([field, group])
+  })
   it('does not suggest unrelated fields or match an empty query', () => {
     expect(searchSettings(entries, 'unavailable option')).toEqual([])
     expect(searchSettings(entries, ' ')).toEqual([])

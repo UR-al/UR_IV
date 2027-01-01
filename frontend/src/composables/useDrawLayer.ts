@@ -1,20 +1,44 @@
 /**
- * 드로잉 레이어 — 원본을 건드리지 않는 별도 레이어와 10개 도구의 상태 기계.
+ * 다중 드로잉 레이어(최대 5장) — 원본을 건드리지 않는 별도 레이어 스택과 11개 도구의 상태 기계.
  *
- * PyQt 판(`widgets/interactive_label.py`, 은퇴해 삭제됨)은 `display_base_image` 를 직접 고쳤다.
- * 그래서 (1) 되돌리려면 이미지 전체 스냅샷이 필요했고, (2) 투명도 있는 펜은 획이
- * 겹치는 관절마다 진해졌다. 여기서는 캔버스를 셋으로 나눈다.
- *
- *   committed — 확정된 레이어 내용 (병합 전까지 원본은 그대로다)
- *   scratch   — 그리는 중인 획 하나. 놓을 때 **한 번만** 투명도를 먹여 합친다
- *               (그래서 관절이 진해지지 않는다)
- *   heal      — 복원 브러시 표시. 내용이 아니라 '여기를 지워라'는 표시라 따로 둔다
- *
- * 되돌리기는 획이 바꾼 경계 상자만 저장한다. 이미지 전체를 쌓으면 큰 그림에서
- * 몇 획 만에 수백 MB가 된다.
+ * - 레이어별 표시/숨김, 개별 불투명도(0~100%), 블렌드 모드(일반/곱하기/스크린/오버레이/부드러운 빛)
+ * - 브러시 경도(hardness 0~100%: 95% 미만이면 방사형 소프트 에어브러시)
+ * - 드로잉 전용 지우개(`draw_eraser`, destination-out) — 마스크나 원본은 건드리지 않음
+ * - 텍스트 외곽선(textStroke)·배경 알약(textBg)·글꼴 선택(textFont)
+ * - `getOverlayBase64()` 는 보이는 모든 레이어를 합성해 단일 PNG 로 내보내므로
+ *   기존 저장·자동저장·병합·전송 파이프라인과 100% 호환된다.
  */
 import { ref } from 'vue'
 import { floodFillMask, gradientLine, hexToRgb, normalizedRect, rgbToHex } from '../utils/drawTools'
+
+export type LayerBlendMode = 'source-over' | 'multiply' | 'screen' | 'overlay' | 'soft-light'
+
+export const LAYER_BLEND_MODES: ReadonlyArray<{ id: LayerBlendMode; label: string }> = [
+  { id: 'source-over', label: '일반' },
+  { id: 'multiply', label: '곱하기' },
+  { id: 'screen', label: '스크린' },
+  { id: 'overlay', label: '오버레이' },
+  { id: 'soft-light', label: '부드러운 빛' },
+]
+
+export const DRAW_TEXT_FONTS: readonly string[] = [
+  'Pretendard',
+  'Malgun Gothic',
+  'Noto Sans KR',
+  'Noto Serif KR',
+  'Arial',
+  'Georgia',
+  'Consolas',
+]
+
+export interface DrawLayerMeta {
+  id: string
+  name: string
+  visible: boolean
+  /** 0~100 */
+  opacity: number
+  blendMode: LayerBlendMode
+}
 
 export interface DrawParams {
   tool: string
@@ -25,6 +49,13 @@ export interface DrawParams {
   opacity: number
   filled: boolean
   gradientEnd: string
+  /** 0~100 (기본 100 = 단단한 브러시, 낮을수록 부드러운 에어브러시) */
+  hardness?: number
+  /** 텍스트 도구 전용 옵션 */
+  textFont?: string
+  textStroke?: boolean
+  textStrokeColor?: string
+  textBg?: boolean
 }
 
 interface Bounds {
@@ -35,48 +66,45 @@ interface Bounds {
 }
 
 interface UndoEntry {
+  layerId: string
   x: number
   y: number
   data: ImageData
 }
 
-/** 되돌리기 스택 상한 — 개수와 총 바이트 둘 다 건다. 큰 그림에서는 개수만으론 못 막는다. */
+interface InternalLayer extends DrawLayerMeta {
+  canvas: HTMLCanvasElement
+  ctx: CanvasRenderingContext2D | null
+}
+
+const MAX_LAYERS = 5
 const UNDO_MAX_STEPS = 24
 const UNDO_MAX_BYTES = 64 * 1024 * 1024
-
-/** 플러드 필 허용 오차 — PyQt 판의 loDiff/upDiff(20)와 같게 둔다. */
 const FILL_TOLERANCE = 20
 
 export function useDrawLayer(options: {
-  /** 원본 이미지가 그려진 캔버스 */
   baseCanvas: () => HTMLCanvasElement | null
-  /** 화면에 보이는 레이어 캔버스 */
   visibleCanvas: () => HTMLCanvasElement | null
   params: () => DrawParams
-  /** 스포이트가 집은 색 */
   onColorPicked: (hex: string) => void
 }) {
   const hasContent = ref(false)
   const hasHeal = ref(false)
   const undoCount = ref(0)
-  /**
-   * 확정 레이어 내용이 바뀔 때마다 오르는 번호(획 확정·되돌리기·지우기·크기 재설정).
-   * 에디터가 '저장한 뒤로 레이어가 바뀌었는지'를 이것으로 판단한다 — 병합하지 않은
-   * 그림도 저장본에 들어가므로, 바뀌면 저장 안 된 변경이다.
-   */
   const revision = ref(0)
-  /** 텍스트 도구가 클릭한 위치 — 컴포넌트가 여기에 입력칸을 띄운다 */
   const textAnchor = ref<{ x: number; y: number } | null>(null)
 
-  const committed = document.createElement('canvas')
+  let layerSeq = 1
+  const layerStore: InternalLayer[] = []
+  const layers = ref<DrawLayerMeta[]>([])
+  const activeLayerId = ref<string>('')
+
   const scratch = document.createElement('canvas')
   const heal = document.createElement('canvas')
-  /** 클론 스탬프가 읽을 원본 스냅샷 — 획 중에 자기가 그린 걸 다시 읽으면 번진다 */
   const cloneSource = document.createElement('canvas')
-  /** 스포이트·채우기가 합성본을 읽을 버퍼. 클론 스냅샷과 섞이면 획 도중에 원본이 바뀐다. */
   const sampleBuffer = document.createElement('canvas')
+  const exportBuffer = document.createElement('canvas')
 
-  let committedCtx: CanvasRenderingContext2D | null = null
   let scratchCtx: CanvasRenderingContext2D | null = null
   let healCtx: CanvasRenderingContext2D | null = null
 
@@ -89,21 +117,62 @@ export function useDrawLayer(options: {
   let lastX = 0
   let lastY = 0
   let strokeBounds: Bounds | null = null
-  /** 알트+클릭으로 잡은 복제 원점 */
   let cloneAnchor: { x: number; y: number } | null = null
   let cloneOffset: { x: number; y: number } | null = null
+  let widthPx = 0
+  let heightPx = 0
 
-  function size() {
-    return { w: committed.width, h: committed.height }
+  function makeLayer(name?: string): InternalLayer {
+    const id = `layer-${layerSeq}`
+    const label = name || `레이어 ${layerSeq}`
+    layerSeq++
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, widthPx)
+    canvas.height = Math.max(1, heightPx)
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    return { id, name: label, visible: true, opacity: 100, blendMode: 'source-over', canvas, ctx }
   }
 
-  /** 이미지 크기에 맞춰 레이어를 다시 잡는다. 내용은 모두 지워진다. */
-  function resize(width: number, height: number) {
-    for (const canvas of [committed, scratch, heal, cloneSource]) {
-      canvas.width = width
-      canvas.height = height
+  function syncLayersMeta() {
+    layers.value = layerStore.map(({ id, name, visible, opacity, blendMode }) => ({
+      id, name, visible, opacity, blendMode,
+    }))
+  }
+
+  function getActiveLayer(): InternalLayer | null {
+    if (!layerStore.length) return null
+    return layerStore.find((l) => l.id === activeLayerId.value) ?? layerStore[layerStore.length - 1]
+  }
+
+  function ensureBaseLayer() {
+    if (!layerStore.length) {
+      const first = makeLayer('레이어 1')
+      layerStore.push(first)
+      activeLayerId.value = first.id
+      syncLayersMeta()
     }
-    committedCtx = committed.getContext('2d', { willReadFrequently: true })
+  }
+
+  ensureBaseLayer()
+
+  function size() {
+    return { w: widthPx, h: heightPx }
+  }
+
+  function resize(width: number, height: number) {
+    widthPx = Math.max(0, Math.round(width))
+    heightPx = Math.max(0, Math.round(height))
+    layerSeq = 1
+    layerStore.length = 0
+    const base = makeLayer('레이어 1')
+    layerStore.push(base)
+    activeLayerId.value = base.id
+    syncLayersMeta()
+
+    for (const canvas of [scratch, heal, cloneSource, exportBuffer]) {
+      canvas.width = Math.max(1, widthPx)
+      canvas.height = Math.max(1, heightPx)
+    }
     scratchCtx = scratch.getContext('2d')
     healCtx = heal.getContext('2d')
     undoStack.length = 0
@@ -120,7 +189,7 @@ export function useDrawLayer(options: {
 
   function clear() {
     const { w, h } = size()
-    committedCtx?.clearRect(0, 0, w, h)
+    for (const l of layerStore) l.ctx?.clearRect(0, 0, w, h)
     scratchCtx?.clearRect(0, 0, w, h)
     healCtx?.clearRect(0, 0, w, h)
     undoStack.length = 0
@@ -140,9 +209,176 @@ export function useDrawLayer(options: {
     render()
   }
 
+  // ── 레이어 관리 API ────────────────────────────────────────────────────────
+
+  function addLayer(name?: string): boolean {
+    if (layerStore.length >= MAX_LAYERS) return false
+    const next = makeLayer(name)
+    layerStore.push(next)
+    activeLayerId.value = next.id
+    syncLayersMeta()
+    revision.value++
+    render()
+    return true
+  }
+
+  function duplicateLayer(id?: string): boolean {
+    if (layerStore.length >= MAX_LAYERS) return false
+    const src = id ? layerStore.find((l) => l.id === id) : getActiveLayer()
+    if (!src) return false
+    const dup = makeLayer(`${src.name} 복사`)
+    dup.opacity = src.opacity
+    dup.blendMode = src.blendMode
+    dup.visible = src.visible
+    dup.ctx?.drawImage(src.canvas, 0, 0)
+    const idx = layerStore.indexOf(src)
+    layerStore.splice(idx + 1, 0, dup)
+    activeLayerId.value = dup.id
+    syncLayersMeta()
+    hasContent.value = hasAnyLayerPixels()
+    revision.value++
+    render()
+    return true
+  }
+
+  function removeLayer(id?: string): boolean {
+    if (layerStore.length <= 1) {
+      // 마지막 1장은 지우지 않고 내용만 비운다
+      clear()
+      return true
+    }
+    const targetId = id || activeLayerId.value
+    const idx = layerStore.findIndex((l) => l.id === targetId)
+    if (idx < 0) return false
+    layerStore.splice(idx, 1)
+    for (let i = undoStack.length - 1; i >= 0; i--) {
+      if (undoStack[i].layerId === targetId) {
+        undoBytes -= undoStack[i].data.data.byteLength
+        undoStack.splice(i, 1)
+      }
+    }
+    undoCount.value = undoStack.length
+    if (activeLayerId.value === targetId) {
+      activeLayerId.value = layerStore[Math.max(0, idx - 1)].id
+    }
+    syncLayersMeta()
+    hasContent.value = hasAnyLayerPixels()
+    revision.value++
+    render()
+    return true
+  }
+
+  function selectLayer(id: string) {
+    if (layerStore.some((l) => l.id === id)) activeLayerId.value = id
+  }
+
+  function setLayerVisible(id: string, visible: boolean) {
+    const l = layerStore.find((item) => item.id === id)
+    if (!l || l.visible === visible) return
+    l.visible = visible
+    syncLayersMeta()
+    revision.value++
+    render()
+  }
+
+  function setLayerOpacity(id: string, opacity: number) {
+    const l = layerStore.find((item) => item.id === id)
+    const clamped = Math.max(0, Math.min(100, Math.round(opacity)))
+    if (!l || l.opacity === clamped) return
+    l.opacity = clamped
+    syncLayersMeta()
+    revision.value++
+    render()
+  }
+
+  function setLayerBlendMode(id: string, blendMode: LayerBlendMode) {
+    const l = layerStore.find((item) => item.id === id)
+    if (!l || l.blendMode === blendMode) return
+    l.blendMode = blendMode
+    syncLayersMeta()
+    revision.value++
+    render()
+  }
+
+  function moveLayer(id: string, dir: -1 | 1): boolean {
+    const idx = layerStore.findIndex((l) => l.id === id)
+    const nextIdx = idx + dir
+    if (idx < 0 || nextIdx < 0 || nextIdx >= layerStore.length) return false
+    const [item] = layerStore.splice(idx, 1)
+    layerStore.splice(nextIdx, 0, item)
+    syncLayersMeta()
+    revision.value++
+    render()
+    return true
+  }
+
+  function mergeDownLayer(id?: string): boolean {
+    const targetId = id || activeLayerId.value
+    const idx = layerStore.findIndex((l) => l.id === targetId)
+    if (idx <= 0) return false
+    const upper = layerStore[idx]
+    const lower = layerStore[idx - 1]
+    if (!lower.ctx) return false
+    if (upper.visible && upper.opacity > 0) {
+      lower.ctx.save()
+      lower.ctx.globalAlpha = upper.opacity / 100
+      lower.ctx.globalCompositeOperation = upper.blendMode
+      lower.ctx.drawImage(upper.canvas, 0, 0)
+      lower.ctx.restore()
+    }
+    layerStore.splice(idx, 1)
+    activeLayerId.value = lower.id
+    syncLayersMeta()
+    hasContent.value = hasAnyLayerPixels()
+    revision.value++
+    render()
+    return true
+  }
+
   // ── 화면 갱신 ─────────────────────────────────────────────────────────────
 
-  /** 보이는 캔버스 = 확정 레이어 + (투명도 먹인) 그리는 중 획 + 복원 표시. */
+  function drawLayersToContext(ctx: CanvasRenderingContext2D, includeLiveScratch: boolean) {
+    const cur = getActiveLayer()
+    const p = options.params()
+    const isEraseScratch = includeLiveScratch && active && p.tool === 'draw_eraser'
+
+    for (const l of layerStore) {
+      if (!l.visible || l.opacity <= 0) continue
+      const isCur = cur && l.id === cur.id
+      ctx.save()
+      ctx.globalAlpha = l.opacity / 100
+      ctx.globalCompositeOperation = l.blendMode
+      if (isCur && isEraseScratch) {
+        // 지우개 프리뷰: 현재 레이어에서 scratch 를 destination-out 한 임시 합성
+        const { w, h } = size()
+        if (exportBuffer.width !== w || exportBuffer.height !== h) {
+          exportBuffer.width = w
+          exportBuffer.height = h
+        }
+        const ectx = exportBuffer.getContext('2d')
+        if (ectx) {
+          ectx.clearRect(0, 0, w, h)
+          ectx.globalCompositeOperation = 'source-over'
+          ectx.globalAlpha = 1
+          ectx.drawImage(l.canvas, 0, 0)
+          ectx.globalCompositeOperation = 'destination-out'
+          ectx.globalAlpha = strokeOpacity()
+          ectx.drawImage(scratch, 0, 0)
+          ctx.drawImage(exportBuffer, 0, 0)
+        } else {
+          ctx.drawImage(l.canvas, 0, 0)
+        }
+      } else {
+        ctx.drawImage(l.canvas, 0, 0)
+        if (isCur && includeLiveScratch && active && p.tool !== 'heal') {
+          ctx.globalAlpha = (l.opacity / 100) * strokeOpacity()
+          ctx.drawImage(scratch, 0, 0)
+        }
+      }
+      ctx.restore()
+    }
+  }
+
   function render() {
     const visible = options.visibleCanvas()
     if (!visible) return
@@ -155,14 +391,8 @@ export function useDrawLayer(options: {
     const ctx = visible.getContext('2d')
     if (!ctx) return
     ctx.clearRect(0, 0, w, h)
-    ctx.drawImage(committed, 0, 0)
-    if (active) {
-      ctx.globalAlpha = strokeOpacity()
-      ctx.drawImage(scratch, 0, 0)
-      ctx.globalAlpha = 1
-    }
+    drawLayersToContext(ctx, true)
     if (hasHeal.value) {
-      // 복원 표시는 레이어 내용이 아니다 — 초록으로 덮어 '여기를 지운다'만 알린다
       ctx.save()
       ctx.globalAlpha = 0.45
       ctx.drawImage(heal, 0, 0)
@@ -172,6 +402,11 @@ export function useDrawLayer(options: {
 
   function strokeOpacity(): number {
     return Math.max(0, Math.min(1, options.params().opacity ?? 1))
+  }
+
+  function brushHardness(): number {
+    const h = options.params().hardness
+    return typeof h === 'number' ? Math.max(0, Math.min(100, h)) : 100
   }
 
   // ── 되돌리기 ──────────────────────────────────────────────────────────────
@@ -191,16 +426,16 @@ export function useDrawLayer(options: {
     strokeBounds.maxY = Math.max(strokeBounds.maxY, maxY)
   }
 
-  function pushUndo(bounds: Bounds) {
-    if (!committedCtx) return
+  function pushUndo(layer: InternalLayer, bounds: Bounds) {
+    if (!layer.ctx) return
     const { w, h } = size()
     const x = Math.max(0, Math.floor(bounds.minX))
     const y = Math.max(0, Math.floor(bounds.minY))
     const right = Math.min(w, Math.ceil(bounds.maxX) + 1)
     const bottom = Math.min(h, Math.ceil(bounds.maxY) + 1)
     if (right <= x || bottom <= y) return
-    const data = committedCtx.getImageData(x, y, right - x, bottom - y)
-    undoStack.push({ x, y, data })
+    const data = layer.ctx.getImageData(x, y, right - x, bottom - y)
+    undoStack.push({ layerId: layer.id, x, y, data })
     undoBytes += data.data.byteLength
     while (undoStack.length > UNDO_MAX_STEPS || (undoBytes > UNDO_MAX_BYTES && undoStack.length > 1)) {
       const dropped = undoStack.shift()
@@ -211,43 +446,50 @@ export function useDrawLayer(options: {
 
   function undo(): boolean {
     const entry = undoStack.pop()
-    if (!entry || !committedCtx) return false
+    if (!entry) return false
     undoBytes -= entry.data.data.byteLength
     undoCount.value = undoStack.length
-    committedCtx.putImageData(entry.data, entry.x, entry.y)
-    hasContent.value = undoStack.length > 0 || layerHasPixels()
+    const layer = layerStore.find((l) => l.id === entry.layerId)
+    if (!layer?.ctx) return undo()
+    layer.ctx.putImageData(entry.data, entry.x, entry.y)
+    hasContent.value = undoStack.length > 0 || hasAnyLayerPixels()
     revision.value++
     render()
     return true
   }
 
-  /** 되돌린 뒤 레이어가 정말 비었는지 — 스택이 비어도 지운 뒤 그린 게 있을 수 있다. */
-  function layerHasPixels(): boolean {
-    if (!committedCtx) return false
+  function hasAnyLayerPixels(): boolean {
     const { w, h } = size()
     if (!w || !h) return false
-    // 전체 스캔은 병합 직전에나 필요하다. 여기서는 스택 기준으로 충분히 근사한다.
-    return undoStack.length > 0
+    for (const l of layerStore) {
+      if (!l.ctx) continue
+      const pixels = l.ctx.getImageData(0, 0, w, h).data
+      for (let i = 3; i < pixels.length; i += 4) {
+        if (pixels[i] !== 0) return true
+      }
+    }
+    return false
   }
 
-  /** scratch 를 확정 레이어에 한 번만 합친다 — 투명도도 여기서 한 번만 먹인다. */
   function commitScratch() {
     const { w, h } = size()
-    if (!committedCtx || !scratchCtx || !strokeBounds) return
-    pushUndo(strokeBounds)
-    committedCtx.save()
-    committedCtx.globalAlpha = strokeOpacity()
-    committedCtx.drawImage(scratch, 0, 0)
-    committedCtx.restore()
+    const layer = getActiveLayer()
+    if (!layer?.ctx || !scratchCtx || !strokeBounds) return
+    pushUndo(layer, strokeBounds)
+    layer.ctx.save()
+    const isEraser = options.params().tool === 'draw_eraser'
+    layer.ctx.globalCompositeOperation = isEraser ? 'destination-out' : 'source-over'
+    layer.ctx.globalAlpha = strokeOpacity()
+    layer.ctx.drawImage(scratch, 0, 0)
+    layer.ctx.restore()
     scratchCtx.clearRect(0, 0, w, h)
     strokeBounds = null
-    hasContent.value = true
+    hasContent.value = isEraser ? hasAnyLayerPixels() : true
     revision.value++
   }
 
   // ── 합성본 읽기 (스포이트 · 채우기 · 클론) ─────────────────────────────────
 
-  /** 원본 + 확정 레이어를 합친 캔버스. 사용자가 보는 것과 같은 픽셀을 읽기 위한 것. */
   function compositeInto(target: HTMLCanvasElement): CanvasRenderingContext2D | null {
     const base = options.baseCanvas()
     const { w, h } = size()
@@ -260,7 +502,7 @@ export function useDrawLayer(options: {
     if (!ctx) return null
     ctx.clearRect(0, 0, w, h)
     ctx.drawImage(base, 0, 0)
-    ctx.drawImage(committed, 0, 0)
+    drawLayersToContext(ctx, false)
     return ctx
   }
 
@@ -279,21 +521,49 @@ export function useDrawLayer(options: {
 
   function strokeStyle(ctx: CanvasRenderingContext2D) {
     const p = options.params()
-    ctx.strokeStyle = p.color
-    ctx.fillStyle = p.color
+    ctx.strokeStyle = p.tool === 'draw_eraser' ? '#000000' : p.color
+    ctx.fillStyle = p.tool === 'draw_eraser' ? '#000000' : p.color
     ctx.lineWidth = Math.max(1, p.size)
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
   }
 
+  function stampSoftDab(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, color: string, hardnessPct: number) {
+    const [r, g, b] = hexToRgb(color)
+    const inner = Math.max(0, Math.min(0.95, (hardnessPct / 100) * 0.85))
+    const grad = ctx.createRadialGradient(x, y, radius * inner, x, y, radius)
+    grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, 1)`)
+    grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`)
+    ctx.fillStyle = grad
+    ctx.beginPath()
+    ctx.arc(x, y, radius, 0, Math.PI * 2)
+    ctx.fill()
+  }
+
   function drawPenSegment(x1: number, y1: number, x2: number, y2: number) {
     if (!scratchCtx) return
-    strokeStyle(scratchCtx)
-    scratchCtx.beginPath()
-    scratchCtx.moveTo(x1, y1)
-    scratchCtx.lineTo(x2, y2)
-    scratchCtx.stroke()
-    const pad = Math.max(1, options.params().size)
+    const p = options.params()
+    const hardness = brushHardness()
+    const sizePx = Math.max(1, p.size)
+    const color = p.tool === 'draw_eraser' ? '#000000' : p.color
+
+    if (hardness >= 95 || sizePx <= 2) {
+      strokeStyle(scratchCtx)
+      scratchCtx.beginPath()
+      scratchCtx.moveTo(x1, y1)
+      scratchCtx.lineTo(x2, y2)
+      scratchCtx.stroke()
+    } else {
+      const radius = sizePx / 2
+      const dist = Math.hypot(x2 - x1, y2 - y1)
+      const step = Math.max(1, radius * 0.22)
+      const steps = Math.max(1, Math.ceil(dist / step))
+      for (let i = 0; i <= steps; i++) {
+        const t = steps === 0 ? 1 : i / steps
+        stampSoftDab(scratchCtx, x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, radius, color, hardness)
+      }
+    }
+    const pad = Math.max(2, Math.ceil(sizePx / 2) + 2)
     expand(x1, y1, pad)
     expand(x2, y2, pad)
   }
@@ -324,7 +594,6 @@ export function useDrawLayer(options: {
         else scratchCtx.stroke()
       }
     } else if (p.tool === 'gradient') {
-      // PyQt 판과 같이 화면 전체를 덮는다 — 드래그는 방향과 길이만 정한다(길이 0 이면 그리지 않는다)
       const line = gradientLine(startX, startY, x2, y2)
       if (line) {
         const grad = scratchCtx.createLinearGradient(line.x1, line.y1, line.x2, line.y2)
@@ -377,19 +646,11 @@ export function useDrawLayer(options: {
     scratchCtx.beginPath()
     scratchCtx.arc(x, y, radius, 0, Math.PI * 2)
     scratchCtx.clip()
-    // 대상 d 에 원본 (d + offset) 이 와야 하므로 이미지는 **-offset** 만큼 옮겨 그린다.
-    // 부호를 반대로 두면 반대편의 엉뚱한 자리를 복제한다.
     scratchCtx.drawImage(cloneSource, -cloneOffset.x, -cloneOffset.y)
     scratchCtx.restore()
     expand(x, y, radius + 1)
   }
 
-  /**
-   * 이전 위치에서 현재 위치까지 도장을 촘촘히 찍는다.
-   *
-   * 포인터 이벤트 자리에만 찍으면 조금만 빨리 움직여도 점선이 된다 (PyQt 판이 그랬다).
-   * 간격은 반지름의 1/4 — 이보다 성기면 가장자리가 물결친다.
-   */
   function stampCloneAlong(x1: number, y1: number, x2: number, y2: number) {
     const radius = Math.max(1, options.params().size / 2)
     const distance = Math.hypot(x2 - x1, y2 - y1)
@@ -416,7 +677,6 @@ export function useDrawLayer(options: {
 
   // ── 포인터 상태 기계 ───────────────────────────────────────────────────────
 
-  /** @returns 이 도구가 포인터를 잡았으면 true (캔버스의 마스크 처리로 넘어가지 않는다) */
   function begin(x: number, y: number, event: PointerEvent): boolean {
     const p = options.params()
     startX = x; startY = y
@@ -445,12 +705,11 @@ export function useDrawLayer(options: {
 
     if (p.tool === 'clone_stamp') {
       if (event.altKey) {
-        // 알트+클릭 = 복제 원점 지정. 다음 클릭에서 원점↔대상 간격이 고정된다.
         cloneAnchor = { x: Math.round(x), y: Math.round(y) }
         cloneOffset = null
         return true
       }
-      if (!cloneAnchor) return true   // 원점 없이 찍으면 아무 일도 없다
+      if (!cloneAnchor) return true
       compositeInto(cloneSource)
       cloneOffset = { x: cloneAnchor.x - Math.round(x), y: cloneAnchor.y - Math.round(y) }
       active = true
@@ -466,9 +725,8 @@ export function useDrawLayer(options: {
       return true
     }
 
-    // pen / line / rect / ellipse / gradient
     active = true
-    if (p.tool === 'pen') drawPenSegment(x, y, x, y)
+    if (p.tool === 'pen' || p.tool === 'draw_eraser') drawPenSegment(x, y, x, y)
     else drawShapePreview(x, y)
     render()
     return true
@@ -477,7 +735,7 @@ export function useDrawLayer(options: {
   function move(x: number, y: number): boolean {
     if (!active) return false
     const p = options.params()
-    if (p.tool === 'pen') {
+    if (p.tool === 'pen' || p.tool === 'draw_eraser') {
       drawPenSegment(lastX, lastY, x, y)
     } else if (p.tool === 'heal') {
       paintHeal(lastX, lastY, x, y)
@@ -500,25 +758,50 @@ export function useDrawLayer(options: {
     return true
   }
 
-  /** 텍스트 도구가 입력을 마쳤을 때. 빈 문자열이면 아무것도 그리지 않는다. */
+  /** 텍스트 도구가 입력을 마쳤을 때 (폰트 · 외곽선 · 배경 박스 지원). */
   function commitText(text: string) {
     const anchor = textAnchor.value
     textAnchor.value = null
     if (!anchor || !scratchCtx || !text.trim()) return
     const p = options.params()
-    // 크기 슬라이더(1~100)를 글자 크기(px)로 그대로 쓴다. 패널에 폰트 크기 슬라이더가
-    // 따로 없어서 이걸 쓰는데, 배수를 곱하면 슬라이더 눈금과 결과가 어긋나 짐작이 안 된다.
     const fontSize = Math.max(12, p.size)
-    scratchCtx.font = `${fontSize}px 'Pretendard', system-ui, sans-serif`
+    const fontFamily = p.textFont || 'Pretendard'
+    scratchCtx.save()
+    scratchCtx.font = `600 ${fontSize}px '${fontFamily}', 'Malgun Gothic', system-ui, sans-serif`
     scratchCtx.textBaseline = 'top'
+    const textW = scratchCtx.measureText(text).width
+    const padX = p.textBg ? Math.round(fontSize * 0.35) : 0
+    const padY = p.textBg ? Math.round(fontSize * 0.2) : 0
+    const strokeW = p.textStroke ? Math.max(2, Math.round(fontSize * 0.12)) : 0
+
+    if (p.textBg) {
+      const rx = anchor.x - padX
+      const ry = anchor.y - padY
+      const rw = textW + padX * 2
+      const rh = fontSize * 1.25 + padY * 2
+      scratchCtx.fillStyle = 'rgba(0, 0, 0, 0.58)'
+      scratchCtx.beginPath()
+      const rad = Math.min(12, Math.round(fontSize * 0.25))
+      scratchCtx.roundRect?.(rx, ry, rw, rh, rad)
+      if (!scratchCtx.roundRect) scratchCtx.rect(rx, ry, rw, rh)
+      scratchCtx.fill()
+    }
+    if (p.textStroke) {
+      scratchCtx.strokeStyle = p.textStrokeColor || '#000000'
+      scratchCtx.lineWidth = strokeW
+      scratchCtx.lineJoin = 'round'
+      scratchCtx.strokeText(text, anchor.x, anchor.y)
+    }
     scratchCtx.fillStyle = p.color
     scratchCtx.fillText(text, anchor.x, anchor.y)
-    const width = scratchCtx.measureText(text).width
+    scratchCtx.restore()
+
+    const margin = Math.max(padX, strokeW) + 4
     strokeBounds = {
-      minX: anchor.x,
-      minY: anchor.y,
-      maxX: anchor.x + width,
-      maxY: anchor.y + fontSize * 1.4,
+      minX: anchor.x - margin,
+      minY: anchor.y - Math.max(padY, strokeW) - 4,
+      maxX: anchor.x + textW + margin,
+      maxY: anchor.y + fontSize * 1.45 + Math.max(padY, strokeW) + 4,
     }
     active = true
     commitScratch()
@@ -532,19 +815,25 @@ export function useDrawLayer(options: {
 
   // ── 내보내기 ──────────────────────────────────────────────────────────────
 
-  /** 확정 레이어를 PNG base64 로. 그린 게 없으면 null (백엔드를 부를 이유가 없다). */
+  /** 보이는 모든 레이어를 합성한 PNG base64. 그린 게 없으면 null. */
   function getOverlayBase64(): string | null {
-    if (!committedCtx) return null
     const { w, h } = size()
     if (!w || !h) return null
-    const pixels = committedCtx.getImageData(0, 0, w, h).data
+    if (exportBuffer.width !== w || exportBuffer.height !== h) {
+      exportBuffer.width = w
+      exportBuffer.height = h
+    }
+    const ectx = exportBuffer.getContext('2d', { willReadFrequently: true })
+    if (!ectx) return null
+    ectx.clearRect(0, 0, w, h)
+    drawLayersToContext(ectx, false)
+    const pixels = ectx.getImageData(0, 0, w, h).data
     for (let i = 3; i < pixels.length; i += 4) {
-      if (pixels[i] !== 0) return committed.toDataURL('image/png')
+      if (pixels[i] !== 0) return exportBuffer.toDataURL('image/png')
     }
     return null
   }
 
-  /** 복원 브러시가 칠한 곳을 흰색으로 만든 마스크 PNG. 백엔드 inpaint 용. */
   function getHealMaskBase64(): string | null {
     if (!hasHeal.value || !healCtx) return null
     const { w, h } = size()
@@ -575,6 +864,17 @@ export function useDrawLayer(options: {
     undoCount,
     revision,
     textAnchor,
+    layers,
+    activeLayerId,
+    addLayer,
+    duplicateLayer,
+    removeLayer,
+    selectLayer,
+    setLayerVisible,
+    setLayerOpacity,
+    setLayerBlendMode,
+    moveLayer,
+    mergeDownLayer,
     resize,
     clear,
     clearHeal,

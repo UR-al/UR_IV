@@ -338,5 +338,55 @@ class ApiFormatOnlyTests(unittest.TestCase):
             self.assertFalse(hasattr(ComfyUIBackend, name), name)
 
 
+class CustomWorkflowPartialModuleOverrideTests(unittest.TestCase):
+    def test_vae_only_override_keeps_custom_workflow_text_encoder(self):
+        workflow = _split_custom_workflow()
+        workflow["11"] = _block_weight(["1", 0], ["8", 0])
+        workflow["5"]["inputs"]["model"] = ["11", 0]
+        workflow["2"]["inputs"]["clip"] = ["11", 1]
+        workflow["3"]["inputs"]["clip"] = ["11", 1]
+        graph = ComfyWorkflowCompiler(_anima_pack_capabilities()).compile(
+            "txt2img", V1_MODEL, {"forge_additional_modules": [VAE]}, workflow=workflow,
+        )
+        vae_overrides = [
+            node_id for node_id, node in graph.items()
+            if node["class_type"] == "VAELoader" and node_id != "9"
+        ]
+        self.assertEqual(len(vae_overrides), 1)
+        self.assertEqual(graph["6"]["inputs"]["vae"], [vae_overrides[0], 0])
+        # Original CLIP loader & block-weight CLIP chain stay intact (no TE=0 error).
+        self.assertEqual(graph["11"]["inputs"]["clip"], ["8", 0])
+        self.assertEqual(graph["2"]["inputs"]["clip"], ["11", 1])
+        self.assertEqual(graph["3"]["inputs"]["clip"], ["11", 1])
+
+    def test_te_only_override_rebases_lora_clip_and_keeps_workflow_vae(self):
+        workflow = _split_custom_workflow()
+        workflow["11"] = _block_weight(["1", 0], ["8", 0])
+        workflow["5"]["inputs"]["model"] = ["11", 0]
+        workflow["2"]["inputs"]["clip"] = ["11", 1]
+        workflow["3"]["inputs"]["clip"] = ["11", 1]
+        graph = ComfyWorkflowCompiler(_anima_pack_capabilities()).compile(
+            "txt2img", V1_MODEL, {"forge_additional_modules": [NATIVE_CLIP]}, workflow=workflow,
+        )
+        clip_overrides = [
+            node_id for node_id, node in graph.items()
+            if node["class_type"] == "CLIPLoader" and node_id != "8"
+        ]
+        self.assertEqual(len(clip_overrides), 1)
+        self.assertEqual(graph["11"]["inputs"]["clip"], [clip_overrides[0], 0])
+        self.assertEqual(graph["6"]["inputs"]["vae"], ["9", 0])
+
+    def test_multiple_vaes_or_unknown_modules_still_fail(self):
+        workflow = _split_custom_workflow()
+        with self.assertRaisesRegex(WorkflowCompileError, "custom workflow additional modules 매핑 실패"):
+            ComfyWorkflowCompiler(_anima_pack_capabilities()).compile(
+                "txt2img", V1_MODEL, {"forge_additional_modules": [VAE, VAE]}, workflow=workflow,
+            )
+        with self.assertRaisesRegex(WorkflowCompileError, "custom workflow additional modules 매핑 실패"):
+            ComfyWorkflowCompiler(_anima_pack_capabilities()).compile(
+                "txt2img", V1_MODEL, {"forge_additional_modules": ["missing_module.safetensors"]}, workflow=workflow,
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -184,6 +184,7 @@ def wait_for_pending_unload(timeout: float = 30.0, *, cancelled: Callable[[], bo
 
 @contextmanager
 def reserve_generation_lease(owner: str, *, coordinator=None, unload_llm: bool = False,
+                             reservation=None,
                              cancelled: Callable[[], bool] | None = None) -> Iterator[object]:
     """진행 중인 '생성 후 언로드'를 기다린 뒤 공유 GPU 리스를 잡는다(``reserve(timeout=0)`` —
     다른 생성 작업은 기다리지 않고 곧바로 ResourceBusyError).
@@ -196,14 +197,20 @@ def reserve_generation_lease(owner: str, *, coordinator=None, unload_llm: bool =
     """
     from core.resource_coordinator import ResourceBusyError
     coord = coordinator if coordinator is not None else _shared_coordinator()
+
+    def next_attempt():
+        if reservation is not None:
+            return reservation
+        return coord.reserve(owner, unload_llm=unload_llm, timeout=0)
+
     wait_for_pending_unload(cancelled=cancelled)
     with ExitStack() as stack:
         busy = False
         try:
-            state = stack.enter_context(coord.reserve(owner, unload_llm=unload_llm, timeout=0))
+            state = stack.enter_context(next_attempt())
         except ResourceBusyError:
             busy = True
         if busy:
             wait_for_pending_unload(cancelled=cancelled)
-            state = stack.enter_context(coord.reserve(owner, unload_llm=unload_llm, timeout=0))
+            state = stack.enter_context(next_attempt())
         yield state

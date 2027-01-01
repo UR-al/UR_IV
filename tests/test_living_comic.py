@@ -1,9 +1,11 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from PIL import Image
 
+from core.comic_studio import ComicStudio
 from core.living_comic import (
     LivingComicDependencyError,
     LivingComicError,
@@ -54,6 +56,40 @@ class LivingComicLayoutTests(unittest.TestCase):
 
 
 class LivingComicNormalizationTests(unittest.TestCase):
+    def test_studio_document_keeps_percentage_bubbles_and_custom_size_through_save_and_export(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            image_path = root / "panel.png"
+            Image.new("RGB", (8, 8), "red").save(image_path)
+            studio = ComicStudio(root / "page.json")
+            studio.save({
+                "width": 521, "height": 447,
+                "panels": [{"imagePath": str(image_path), "bubbles": [
+                    {"text": "1%", "x": 1, "y": 0.5},
+                ]}],
+            })
+            raw = studio.load().to_dict()
+            document = normalize_living_document(raw)
+            self.assertEqual((document.width, document.height), (521, 447))
+            bubble = document.panels[0].bubbles[0]
+            self.assertEqual((bubble.x, bubble.y, bubble.width, bubble.height), (0.01, 0.005, 0.38, 0.18))
+
+    def test_custom_dimensions_reach_both_encoded_files(self):
+        try:
+            import av
+        except ImportError:
+            self.skipTest("PyAV is required for an actual MP4 export")
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            image_path = root / "panel.png"
+            Image.new("RGB", (16, 16), "green").save(image_path)
+            raw = {"width": 521, "height": 447, "panels": [{"imagePath": str(image_path)}]}
+            mp4, webp = render_living_comic(raw, root, fps=1, seconds=1)
+            with av.open(mp4) as video, Image.open(webp) as animated:
+                frame = next(video.decode(video=0))
+                self.assertEqual((frame.width, frame.height), (521, 447))
+                self.assertEqual(animated.size, (521, 447))
+
     def test_nested_bubbles_accept_percentage_or_ratio_coordinates(self):
         with TemporaryDirectory() as temp:
             image_path = Path(temp) / "panel.png"
@@ -68,6 +104,8 @@ class LivingComicNormalizationTests(unittest.TestCase):
                             "bubbles": [
                                 {"id": "ratio", "text": "hello", "x": 0.25, "y": 0.1, "width": 0.4},
                                 {"id": "percent", "text": "world", "x": 25, "y": 10, "width": 40},
+                                {"text": "1 percent", "x": 1, "y": 8, "width": 40},
+                                {"text": "right edge", "x": 1, "width": 0.4},
                             ],
                         }
                     ],
@@ -76,10 +114,11 @@ class LivingComicNormalizationTests(unittest.TestCase):
 
             self.assertEqual(document.layout, "hero")
             self.assertFalse(document.panels[0].is_video)
-            first, second = document.panels[0].bubbles
+            first, second, percent_edge, ratio_edge = document.panels[0].bubbles
             self.assertAlmostEqual(first.x, 0.25)
             self.assertAlmostEqual(second.x, 0.25)
             self.assertAlmostEqual(first.width, second.width)
+            self.assertEqual((percent_edge.x, ratio_edge.x), (0.01, 0.95))
 
     def test_flattened_bubbles_are_used_as_fallback(self):
         with TemporaryDirectory() as temp:
@@ -113,14 +152,7 @@ class LivingComicNormalizationTests(unittest.TestCase):
                 normalize_living_document({"panels": [{"videoPath": str(source)}]})
 
     def test_missing_pyav_error_is_clear_and_leaves_no_output(self):
-        try:
-            import av  # noqa: F401
-        except ImportError:
-            pass
-        else:
-            self.skipTest("This assertion covers the no-PyAV installation path")
-
-        with TemporaryDirectory() as temp:
+        with patch.dict("sys.modules", {"av": None}), TemporaryDirectory() as temp:
             root = Path(temp)
             image_path = root / "panel.png"
             Image.new("RGB", (8, 8), "red").save(image_path)

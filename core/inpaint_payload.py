@@ -17,14 +17,18 @@ Vue 옵션 ↔ A1111/Forge 필드:
 from __future__ import annotations
 
 from dataclasses import dataclass
+import base64
 from typing import Callable, Mapping, Optional
 
 from core.image_payload import (
     ImagePayloadError,
+    EncodedImage,
+    MAX_INPUT_BYTES,
     decode_base64_image,
     encode_image_bytes,
     encode_image_file,
     image_size_from_bytes,
+    probe_image_bytes,
     strip_data_url,
 )
 from core.prompt_comments import strip_prompt_comments
@@ -67,6 +71,26 @@ def _default_resolver(raw: str) -> Optional[str]:
     return safe_input_path(raw)
 
 
+def _edit_boxes(raw, width, height, *, protected=False, denoise=.75):
+    if not isinstance(raw, list) or len(raw) > 64:
+        raise ImagePayloadError("인페인트 박스는 종류별 최대 64개입니다.")
+    from core.comfy_workflows.shared_edits import RegionEditBox
+    boxes = []
+    for value in raw:
+        if not isinstance(value, Mapping):
+            raise ImagePayloadError("인페인트 박스 좌표가 잘못되었습니다.")
+        geometry = {k: value.get(k) for k in ("x", "y", "width", "height")}
+        try:
+            RegionEditBox(**geometry).validate(width, height)
+        except ValueError as exc:
+            raise ImagePayloadError("인페인트 박스가 원본 이미지 범위를 벗어났습니다.") from exc
+        if not protected:
+            geometry["caption"] = strip_prompt_comments(str(value.get("caption") or "")).strip()
+            geometry["denoise"] = _clamped_float(value.get("denoise"), denoise, 0, 1)
+        boxes.append(geometry)
+    return boxes
+
+
 def build_inpaint_request(
     vue_payload: Mapping,
     *,
@@ -83,7 +107,30 @@ def build_inpaint_request(
 
     image_field = strip_data_url(data.get("image"))
     raw_path = str(data.get("image_path") or "").strip()
-    if image_field:
+    workspace = None
+    if data.get("workspace_family") or data.get("family"):
+        from core.workspace_generation import validated_workspace_params
+        try:
+            workspace = validated_workspace_params(data)
+        except ValueError as exc:
+            raise ImagePayloadError(str(exc)) from exc
+
+    if workspace:
+        source_path = ""
+        if image_field:
+            source_bytes = decode_base64_image(image_field, label="Inpaint")
+        elif raw_path and (source_path := resolve_path(raw_path)):
+            try:
+                with open(source_path, "rb") as handle:
+                    source_bytes = handle.read(MAX_INPUT_BYTES + 1)
+            except OSError as exc:
+                raise ImagePayloadError("Inpaint: 원본 파일을 읽을 수 없습니다.") from exc
+        else:
+            raise ImagePayloadError("Inpaint: 입력 이미지 파일을 찾을 수 없습니다")
+        # Region masks follow browser EXIF orientation. Keep original alpha until the worker prepares the PNG.
+        probe = probe_image_bytes(source_bytes, label="Inpaint")
+        encoded = EncodedImage(base64.b64encode(source_bytes).decode("ascii"), probe.width, probe.height, False)
+    elif image_field:
         # 파일 선택·드롭·조명 편집 결과 — 경로가 없다. 이전 경로의 크기를 쓰면 안 된다.
         encoded = encode_image_bytes(decode_base64_image(image_field, label="Inpaint"), label="Inpaint")
         source_path = ""
@@ -97,10 +144,22 @@ def build_inpaint_request(
         raise ImagePayloadError("Inpaint: 입력 이미지가 없습니다")
 
     mask = strip_data_url(data.get("mask"))
-    if not mask:
+    denoise = _clamped_float(data.get("denoising"), DEFAULT_DENOISING, 0.0, 1.0)
+    boxes = _edit_boxes(data.get("region_boxes", []), encoded.width, encoded.height, denoise=denoise)
+    protected = _edit_boxes(data.get("protected_boxes", []), encoded.width, encoded.height, protected=True)
+    clothing = data.get("clothing_mode", "off")
+    lanpaint = data.get("lanpaint", False)
+    if clothing not in ("off", "color", "contour") or type(lanpaint) is not bool:
+        raise ImagePayloadError("의상 보존 방식과 LanPaint 설정을 확인하세요.")
+    if (boxes or protected or clothing != "off" or lanpaint) and workspace is None:
+        raise ImagePayloadError("영역 편집을 사용할 모델 작업공간을 선택하세요.")
+    if not mask and not boxes and not protected:
         raise ImagePayloadError("Inpaint: 마스크를 그려주세요")
     # 마스크가 실제 이미지인지 먼저 확인 — 깨진 마스크로 백엔드 왕복을 하지 않는다.
-    image_size_from_bytes(decode_base64_image(mask, label="Inpaint 마스크"), label="Inpaint 마스크")
+    if mask:
+        mask_size = image_size_from_bytes(decode_base64_image(mask, label="Inpaint 마스크"), label="Inpaint 마스크")
+        if workspace and mask_size != (encoded.width, encoded.height):
+            raise ImagePayloadError("브러시 마스크와 원본 이미지의 크기가 다릅니다.")
 
     # 프롬프트 주석(// · /* */)은 떼고 본다 — 주석만 있는 칸은 빈 칸이라 T2I 값을 쓴다(core/prompt_comments)
     prompt = (strip_prompt_comments(str(data.get("prompt") or "")).strip()
@@ -118,7 +177,7 @@ def build_inpaint_request(
         "mask": mask,
         "prompt": prompt,
         "negative_prompt": negative,
-        "denoising_strength": _clamped_float(data.get("denoising"), DEFAULT_DENOISING, 0.0, 1.0),
+        "denoising_strength": denoise,
         "inpainting_fill": mask_content,
         "inpaint_full_res": inpaint_area == 1,
         "inpaint_full_res_padding": _clamped_int(data.get("padding"), DEFAULT_PADDING, 0, MAX_PADDING),
@@ -134,5 +193,9 @@ def build_inpaint_request(
         "save_images": True,
         "alwayson_scripts": {},
     }
+    if workspace:
+        payload["_workspace_params"] = workspace
+        payload["_inpaint_edit"] = dict(region_boxes=boxes, protected_boxes=protected,
+                                        clothing_mode=clothing, lanpaint=lanpaint)
     return InpaintRequest(payload=payload, source_path=source_path,
                           width=encoded.width, height=encoded.height)
