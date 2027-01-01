@@ -12,7 +12,7 @@ installFakeDom();
 const IMAGE = "이미지 모델 내리기";
 const AFTER = "끝나면 이미지 모델 내리기";
 const LLM = "LLM 내리기";
-const AUTO = "생성할 때 자동";
+const AUTO = "LLM 자동 내리기";
 const BUSY = "내리는 중…";
 const GONE = { what: "llm", before: 30.4, after: 1.9, names: ["muse-glimmer"], later: false };
 const ANSWERING = { ...GONE, after: 30.4, later: true };

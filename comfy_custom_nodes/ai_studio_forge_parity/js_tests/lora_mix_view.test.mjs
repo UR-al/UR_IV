@@ -204,7 +204,7 @@ test("PanelView places the LoRA Mix card immediately below the LoRA card in ê³µí
   });
   await flush();
   const stack = view.element.querySelector(".ais-stack");
-  const titles = stack.children.map((node) => node.querySelector(".ais-nt").children[0].textContent);
+  const titles = stack.children.map((node) => node.querySelector(".ais-nt")?.children[0].textContent);
   const loraIndex = titles.findIndex((t) => t === "LoRA");
   assert.ok(loraIndex >= 0, `expected LoRA card in ${JSON.stringify(titles)}`);
   assert.equal(titles[loraIndex + 1], "LoRA Mix");

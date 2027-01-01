@@ -19,6 +19,21 @@ export function h(tag, props = {}, ...children) {
   return element;
 }
 
+/**
+ * `parent` with exactly `children` (false / null ones skipped). One that is there already and stays is not taken out of the page,
+ * not even for a moment: a text box that leaves it loses its undo history (Ctrl+Z) and its focus.
+ */
+export function setChildren(parent, children) {
+  const wanted = children.filter(Boolean);
+  const stays = new Set(wanted);
+  for (const child of [...parent.childNodes]) if (!stays.has(child)) child.remove();
+  let at = parent.firstChild;
+  for (const child of wanted) {
+    if (child === at) at = at.nextSibling;
+    else parent.insertBefore(child, at);
+  }
+}
+
 const SVG_HEAD = 'width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ececec" stroke-width="2"';
 const ICON_SVG = {
   folder: `<svg ${SVG_HEAD} stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`,

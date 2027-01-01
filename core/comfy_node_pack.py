@@ -194,7 +194,9 @@ PACK_ID = "ai_studio_forge_parity"
 # queued), on by default. Axis "[MOSS] FP16 연산", infotext "MOSS precision". A reference or a control picture keeps bf16.
 # 1.40.0: two buttons on the panel take models out of VRAM (studio_unload, POST /unload): ComfyUI's image models, and the LLMs in
 # this PC's Ollama and Strata. A switch takes the LLMs out before every run.
-PACK_VERSION = "1.40.0"
+# 1.41.0: the panel takes a list of prompts and draws them one after the other (web only: prompt_list, prompt_line), an LLM's answer
+# is pasted into it; size presets, the time left, pictures grouped by prompt, folded settings, nodes as tall as the window.
+PACK_VERSION = "1.41.0"
 OWNER_ID = "ai-studio-pro.bundled-comfy-nodes"
 OWNER_MARKER = ".aistudio-owned.json"
 

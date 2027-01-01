@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { installFakeDom, mount } from "./fake_dom.mjs";
+import { installFakeDom, mount, openModel } from "./fake_dom.mjs";
 import { PanelView } from "../web/ai_studio/panel_view.js";
 import { renderReference } from "../web/ai_studio/reference_view.js";
 import { BOX_SWITCHES, applyStateToPrompt, assembledPrompt, withDefaults } from "../web/ai_studio/studio_logic.js";
@@ -105,7 +105,7 @@ test("a switch keeps the keyboard focus across the redraw of its own toggle", ()
         const button = switchOf(view, key);
         button.focus();
         button.fire("click");
-        assert.notEqual(switchOf(view, key), button, key); // drawn again
+        assert.equal(switchOf(view, key), button, key); // the card's own elements stay (pack 1.41.0)
         assert.equal(globalThis.document.activeElement, switchOf(view, key), key);
         assert.equal(isOn(switchOf(view, key)), on, key);
       }
@@ -116,7 +116,7 @@ test("a switch keeps the keyboard focus across the redraw of its own toggle", ()
 });
 
 test("the 스텝 row's 선행 / 후행 and the card's switches are the same two flags", () => {
-  const view = panelView(TEXTS);
+  const view = openModel(panelView(TEXTS));
   try {
     for (const [text, key] of [["선행", "prompt_prefix"], ["후행", "prompt_suffix"]]) {
       const pillOn = () => stepPill(view, text).attrs["aria-pressed"] === "true";

@@ -95,6 +95,18 @@ export class FakeElement {
     }
   }
   appendChild(node) { this.append(node); return node; }
+  get childNodes() { return this.children.filter((child) => child instanceof FakeElement); }
+  get firstChild() { return this.childNodes[0] ?? null; }
+  get nextSibling() {
+    const around = this.parent?.childNodes ?? [];
+    return around[around.indexOf(this) + 1] ?? null;
+  }
+  insertBefore(node, before) {
+    if (node.parent) node.parent.children = node.parent.children.filter((child) => child !== node);
+    node.parent = this;
+    this.children.splice(before ? this.children.indexOf(before) : this.children.length, 0, node);
+    return node;
+  }
   replaceChildren(...nodes) {
     const old = this.children.filter((child) => !nodes.includes(child));
     this.children = [];

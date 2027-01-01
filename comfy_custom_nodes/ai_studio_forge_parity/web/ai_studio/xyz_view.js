@@ -4,6 +4,7 @@
 import { guardCanvasKeys, h, keepScroll, numberBox, optionItems, pill, select } from "./studio_dom.js";
 import { LORA_MIX_NORMS, effectiveMixGroup, normalizeLoraMix } from "./lora_mix_plan.js";
 import { rowFace } from "./lora_rows.js";
+import { spanText } from "./run_times.js";
 import { CONTROL_KINDS } from "./moss_pose_plan.js";
 import { SKIP_AXIS_VALUES, SLG_MODE_LABELS } from "./moss_slg_plan.js";
 import { extAxes } from "./studio_ext.js";
@@ -156,13 +157,18 @@ export function estimateText(axes, labels) {
 const isListed = (spec) => Boolean(spec.choices) || spec.values.length > 0 || spec.kind === "bool";
 
 export class XyzView {
-  /** `ctx`: `choices(kind)` -> Promise<{items}>, `plan(body)` -> Promise<plan JSON>, `getState()`, `changed()`. */
+  /**
+   * `ctx`: `choices(kind)` -> Promise<{items}>, `plan(body)` -> Promise<plan JSON>, `getState()`, `changed()`, optional `seconds(state)`
+   * (what a prompt of that state takes, null when unknown) and `costChanged()` (see `cost`).
+   */
   constructor(widget, ctx) {
     this.widget = widget;
     this.ctx = ctx;
     this.choices = {};
     this.typed = new Set(); // the list and text-block axes (by index) shown as their text box: 직접 입력
     this.fields = []; // the drawn block fields, by axis index
+    this.fold();
+    this.planned = null; // the states of the plan's pictures, null while it is not known
     this.estimate = "";
     this.error = "";
     this.loraColumns = {}; // letter -> the columns a LoRA axis makes, and where their pictures go
@@ -197,6 +203,7 @@ export class XyzView {
   load() {
     this.settings = this.read();
     this.typed = new Set();
+    this.fold();
     this.render({ fresh: true });
     this.refreshEstimate();
     this.loadLoraFiles();
@@ -209,6 +216,7 @@ export class XyzView {
   /** The EXIF panel's 설정 가져오기: the plot as the image's run had it. */
   pullSettings(saved) {
     this.typed = new Set();
+    this.fold();
     this.set((settings) => { Object.assign(settings, xyzWithDefaults(saved)); }, { rerender: true, fresh: true });
     this.loadLoraFiles();
   }
@@ -222,7 +230,26 @@ export class XyzView {
     if (estimate) this.refreshEstimate();
   }
 
-  onStudioEvent(type) {
+  /** Every fold shut, as in a new panel. */
+  fold() {
+    this.openRow = null; // {axis, row}: the LoRA row that is unfolded, one at a time
+    this.open = new Set(); // what else is unfolded: "options", "sets-<axis>"
+  }
+
+  /** What the plot draws, `{count: pictures, seconds, plot: true}`, a part that is not known null; null while it is off. */
+  cost() {
+    if (!this.settings.on) return null;
+    const states = this.planned;
+    const each = (states || []).map((state) => this.ctx.seconds?.(state) ?? null);
+    return {
+      count: states && states.reduce((sum, state) => sum + (state.batch ?? 1), 0),
+      seconds: each.length && !each.includes(null) ? each.reduce((a, b) => a + b, 0) : null,
+      plot: true,
+    };
+  }
+
+  onStudioEvent(type, payload) {
+    if (type === "running" && !payload.running) this.renderEstimate(); // the run was timed
     if (type !== "state") return;
     this.syncBaseLoras();
     this.refreshEstimate();
@@ -242,6 +269,7 @@ export class XyzView {
     if (!this.settings.on) {
       this.estimate = "";
       this.error = "";
+      this.planned = null;
       this.loraColumns = {};
       this.loraTables = {};
       this.gridPercent = 100;
@@ -265,6 +293,7 @@ export class XyzView {
       if (!this.settings.on || request !== this.estimateRequest) return; // switched off, or a newer request ran, meanwhile
       this.error = error;
       this.estimate = estimate;
+      this.planned = error ? [] : (plan?.cells || []).map((cell) => cell.state || {});
       this.loraColumns = error ? {} : plan?.lora_preview || {};
       this.loraTables = error ? {} : plan?.lora_table || {};
       this.gridPercent = error ? 100 : plan?.grid_percent ?? 100;
@@ -312,6 +341,7 @@ export class XyzView {
 
   pickAxis(index, value) {
     this.typed.delete(index); // its own 직접 입력 only: the other axes keep their boxes, and the column its length
+    this.openRow = value === "lora" ? { axis: index, row: 0 } : null; // its epochs are what comes next
     this.set((s) => {
       s.axes[index].axis = value;
       if (value === "lora") s.axes[index].lora ??= newLoraBlock(baseItems(this.ctx.getState())[0]?.value);
@@ -325,6 +355,7 @@ export class XyzView {
       if (on) this.typed.add(index);
       else this.typed.delete(index);
     }
+    this.fold();
     this.set((s) => { [s.axes[a], s.axes[b]] = [s.axes[b], s.axes[a]]; }, { rerender: true });
   }
 
@@ -333,6 +364,17 @@ export class XyzView {
     if (!this.typed.delete(index)) this.typed.add(index);
     this.render();
     this.element.querySelector(`[data-k="typed-${index}"]`)?.focus({ preventScroll: true });
+  }
+
+  /** A fold was pressed: `key` of `this.open`. */
+  toggle(key) {
+    if (!this.open.delete(key)) this.open.add(key);
+    this.render();
+  }
+
+  toggleRow(axis, row) {
+    this.openRow = this.openRow?.axis === axis && this.openRow.row === row ? null : { axis, row };
+    this.render();
   }
 
   // ------------------------------------------------------------------------------------------- drawing
@@ -368,42 +410,59 @@ export class XyzView {
     const swap = (a, b) =>
       h("button", { type: "button", class: "ais-mini ais-swap", "aria-label": `${LETTERS[a]} ${LETTERS[b]} 축 바꾸기`,
         onClick: () => this.swapAxes(a, b) }, `${LETTERS[a]}↔${LETTERS[b]}`);
-    this.estimateEl = h("span", { class: "ais-f ais-estimate" });
+    this.costEl = h("span", { class: "ais-xyz-cost", title: "생성 한 번에 그릴 장수와 걸릴 시간" });
     this.smallerEl = h("div", { class: "ais-note ais-xyz-smaller" });
     this.errorEl = h("div", { class: "ais-xyz-error", role: "status" });
+    const options = this.open.has("options");
     const body = h("div", { class: "ais-xb", "data-scroll": "body" },
       settings.axes.map((_, index) => this.axisBlock(index)),
-      h("div", { class: "ais-row ais-swaps" }, h("span", { class: "ais-label" }, "축 바꾸기"), h("span", { class: "ais-ctl" }, swap(0, 1), swap(1, 2), swap(0, 2))),
+      settings.axes.slice(1).some(({ axis }) => axis !== "nothing")
+        ? h("div", { class: "ais-row ais-swaps" }, h("span", { class: "ais-label" }, "축 바꾸기"), h("span", { class: "ais-ctl" }, swap(0, 1), swap(1, 2), swap(0, 2)))
+        : null,
+      this.smallerEl,
       h("div", { class: "ais-xopts" },
-        option("draw_legend", "범례 그리기"),
+        h("button", { type: "button", class: "ais-fold", "aria-expanded": options ? "true" : "false", "data-focus-key": "xyz-options", onClick: () => this.toggle("options") },
+          h("b", {}, "옵션"), options ? null : h("span", { class: "ais-fold-sum" }, this.optionsText()), h("span", { class: "ais-fold-mark", "aria-hidden": "true" }, options ? "▴" : "▾")),
+        !options ? null : [option("draw_legend", "범례 그리기"),
         option("keep_minus1", "-1 시드 유지"),
         vary,
         option("include_images", "개별 이미지 포함"),
         option("include_sub_grids", "하위 격자 포함"),
         number("margin", "여백 (px)", 0, 500, 2),
-        number("row_count", "Row Count (0 = 자동)", 0, 8, 1),
-        h("div", { class: "ais-row" }, h("span", { class: "ais-label" }, "예상 장수"), this.estimateEl),
-        this.smallerEl,
-        this.errorEl));
+        number("row_count", "Row Count (0 = 자동)", 0, 8, 1)]));
     this.element.replaceChildren(
-      h("div", { class: "ais-xh" }, h("span", {}, "XYZ 비교"),
+      h("div", { class: "ais-xh" }, h("span", {}, "XYZ 비교"), this.costEl,
         pill(settings.on, () => this.set((s) => { s.on = !s.on; }, { rerender: true }), { title: "켜면 생성 버튼이 XYZ로 돈다" })),
+      this.errorEl,
       body,
     );
     this.renderEstimate();
   }
 
+  optionsText() {
+    const { options } = this.settings;
+    const vary = ["x", "y", "z"].filter((letter) => options[`vary_${letter}`]).join("·").toUpperCase();
+    return [
+      options.draw_legend && "범례", options.keep_minus1 && "-1 시드 유지", vary && `시드 바꾸기 ${vary}`, options.include_images && "개별 이미지 포함",
+      options.include_sub_grids && "하위 격자 포함", options.margin && `여백 ${options.margin}`, options.row_count && `Row Count ${options.row_count}`,
+    ].filter(Boolean).join(" · ") || "모두 끔";
+  }
+
   renderEstimate() {
-    if (!this.estimateEl) return;
-    this.estimateEl.textContent = this.estimate || "-";
+    if (!this.costEl) return;
+    const seconds = this.cost()?.seconds;
+    const time = Number.isFinite(seconds) ? ` · 약 ${spanText(seconds)}` : "";
+    this.costEl.textContent = !this.settings.on ? "한 장씩" : this.error ? "0장" : this.estimate ? `${this.estimate}${time}` : "…";
+    this.costEl.classList.toggle("bad", Boolean(this.error));
     this.smallerEl.hidden = this.gridPercent >= 100;
     this.smallerEl.textContent = `격자 그림은 약 ${this.gridPercent}% 크기로 줄여 저장 (개별 그림은 원래 크기)`;
     for (const [letter, box] of Object.entries(this.gridEls)) keepScroll(box, () => box.replaceChildren(...this.gridBody(letter)));
     this.errorEl.hidden = !this.error;
     this.errorEl.textContent = this.error;
+    this.ctx.costChanged?.();
   }
 
-  /** Under a LoRA axis: the grid its pictures make, or why there is none. */
+  /** Under a LoRA axis: the grid its pictures make (why there is none stands under the head). */
   gridBody(letter) {
     const table = this.loraTables[letter];
     const index = LETTERS.indexOf(letter.toUpperCase());
@@ -411,8 +470,7 @@ export class XyzView {
       const onFlip = () => this.set((s) => { s.axes[index].lora.flip = !s.axes[index].lora.flip; }, { rerender: true });
       return [gridPreview({ table, columns: this.loraColumns[letter] || [], onFlip, letter })];
     }
-    if (!this.settings.on) return [h("div", { class: "ais-note" }, "XYZ 비교를 켜면 만들어질 격자가 여기에 보임")];
-    return this.error ? [h("div", { class: "ais-xyz-error" }, this.error)] : [];
+    return this.settings.on ? [] : [h("div", { class: "ais-note" }, "XYZ 비교를 켜면 만들어질 격자가 여기에 보임")];
   }
 
   loraBody(index) {
@@ -427,6 +485,14 @@ export class XyzView {
       change: (mutate, rerender = false) => this.set((s) => mutate(s.axes[index].lora), { rerender }),
       refreshFiles: () => this.loadLoraFiles(true),
       onFiles: (draw) => this.epochBoxes.push(draw),
+      openRow: this.openRow?.axis === index ? this.openRow.row : null,
+      toggleRow: (row) => this.toggleRow(index, row),
+      cutRow: (row) => {
+        this.openRow = null;
+        this.set((s) => { s.axes[index].lora.rows.splice(row, 1); }, { rerender: true });
+      },
+      openSets: this.open.has(`sets-${index}`),
+      toggleSets: () => this.toggle(`sets-${index}`),
     }), grid];
   }
 
@@ -445,7 +511,7 @@ export class XyzView {
       h("div", { class: "ais-axh" }, h("span", {}, LETTERS[index]),
         select(types, entry.axis, (value) => this.pickAxis(index, value), { class: "ais-f ais-grow", "aria-label": `${LETTERS[index]} 종류` }),
         typedPill),
-      spec.kind === "lora" ? this.loraBody(index)
+      spec.kind === "nothing" ? null : spec.kind === "lora" ? this.loraBody(index)
         : spec.id === "lora_mix_shares" ? this.mixSharesBody(index, spec)
           : spec.id === "lora_mix_blocks" ? this.mixBlocksBody(index, spec)
             : spec.id === "lora_mix_steps" ? this.mixStepsBody(index, spec)

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { installFakeDom } from "./fake_dom.mjs";
+import { installFakeDom, openModel } from "./fake_dom.mjs";
 import { PanelView } from "../web/ai_studio/panel_view.js";
 import { applyStateToPrompt, mossFp16Runs, postPrompt, postRunState, recordFromParameters, withDefaults } from "../web/ai_studio/studio_logic.js";
 import { imageSettings, pulledState } from "../web/ai_studio/studio_settings.js";
@@ -64,7 +64,7 @@ test("설정 가져오기 on an image from before the switch turns it off, MOSS 
 
 const ctx = (hasRole = () => true) => ({ choices: async () => ({ items: [] }), hasRole, engineRoom: { collapsed: () => true, toggle() {} }, fetchChoices: async () => ({}),
   i2i: { get: () => "", set() {}, url: () => "", upload: async () => ({}), maskEditor() {} } });
-const panel = (state, hasRole) => new PanelView({ value: JSON.stringify({ unet: MOSS, ...state }) }, ctx(hasRole));
+const panel = (state, hasRole) => openModel(new PanelView({ value: JSON.stringify({ unet: MOSS, ...state }) }, ctx(hasRole)));
 const row = (view) => view.element.all((element) => (element.className || "").split(" ").includes("ais-row") && element.byClass("ais-label").some((label) => label.text === "fp32 stream"))[0];
 const pills = (view) => row(view).all((element) => element.tag === "button");
 const lit = (button) => / on( |$)/.test(` ${button.className}`);

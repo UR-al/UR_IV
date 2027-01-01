@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { installFakeDom } from "./fake_dom.mjs";
+import { installFakeDom, openModel } from "./fake_dom.mjs";
 import { mossSpectrumRow } from "../web/ai_studio/moss_spectrum_view.js";
 import { normalizeMossSpectrum, spectrumModelSteps } from "../web/ai_studio/moss_spectrum_plan.js";
 import { PanelView } from "../web/ai_studio/panel_view.js";
@@ -51,7 +51,7 @@ test("the row switches it and says how many steps are left to compute", () => {
 test("only MOSS shows the row; a workflow without the MOSS node runs without it", () => {
   const ctx = (hasRole) => ({ choices: async () => ({ items: [] }), hasRole, engineRoom: { collapsed: () => true, toggle() {} }, fetchChoices: async () => ({}),
     i2i: { get: () => "", set() {}, url: () => "", upload: async () => ({}), maskEditor() {} } });
-  const panel = (state, hasRole = () => true) => new PanelView({ value: JSON.stringify(state) }, ctx(hasRole));
+  const panel = (state, hasRole = () => true) => openModel(new PanelView({ value: JSON.stringify(state) }, ctx(hasRole)));
   const labels = (view) => view.element.byClass("ais-label").map((label) => label.text);
   const on = { unet: MOSS, moss_spectrum: { on: true, flex: 0.5 } };
   assert.ok(labels(panel(on)).includes("Spectrum"));

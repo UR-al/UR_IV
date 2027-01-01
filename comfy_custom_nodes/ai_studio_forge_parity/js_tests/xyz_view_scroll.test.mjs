@@ -124,6 +124,7 @@ test("a list that arrives later marks the unknown blocks in place", async () => 
 
 test("a switch and the XYZ pill redraw without moving what was scrolled", async () => {
   const view = await xyzView();
+  view.toggle("options");
   const scrollAll = () => {
     one(view, "ais-chips").scrollTop = 30;
     one(view, "ais-xb").scrollTop = 90;

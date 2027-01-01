@@ -89,6 +89,16 @@ export function shownEpochs(row, series) {
   return from.filter((key) => key === own || (key === LAST ? (numbers.at(-1) ?? 0) + interval : key) <= row.epoch);
 }
 
+/** A row's epochs in a few words: "1 · 3 · 끝", "전부 12"; "" while the files are not read. */
+export function epochsText(row, entries) {
+  const series = runEpochs(row.lora, entries);
+  if (!series.length) return row.lora && entries?.length ? "파일 없음" : "";
+  const on = shownEpochs(row, series);
+  if (!on.length) return "없음";
+  if (on.length === series.length && on.length > 1) return `전부 ${on.length}`;
+  return on.length > 4 ? `${on.length}개` : on.map((key) => (key === LAST ? "끝" : key)).join(" · ");
+}
+
 /** Writes a row's picked epochs; null: the row's own file. */
 export function setEpochs(row, epochs) {
   row.epochs = epochs;
@@ -196,6 +206,14 @@ export function setChips(sets, now) {
     const text = (value) => (key === "steps" ? `${value.replace("-", "~")}%` : value);
     return { key, name, items: [...items, ...extra.map((value) => [value, text(value), text(value)])].map(chipOf(sets, key, now)) };
   });
+}
+
+/** The settings a LoRA axis compares in one line: "강도 0.6·1 · 끝까지 · 트리거 있음". */
+export function setsText({ sets, bare }, now) {
+  const on = (items) => items.filter((item) => item.on).map((item) => item.key);
+  const names = (line) => line.items.filter((item) => item.on).map((item) => item.text).join("·");
+  const strengths = ascending([...on(strengthChips(sets, now)), ...numbersOf(sets.more)]);
+  return [`강도 ${strengths.join("·")}`, ...setChips(sets, now).map((line) => (line.key === "steps" ? names(line) : `${line.name} ${names(line)}`)), bare && "LoRA 없이 한 장"].filter(Boolean).join(" · ");
 }
 
 /** A click on a setting's chip. With nothing left, or only the prompt's own value, the setting is back at "as the prompt has it". */

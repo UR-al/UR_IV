@@ -53,7 +53,7 @@ test("an XYZ row's file button opens the window in replace mode without strength
   const opened = [];
   const view = {
     block, baseItems: [], loras: ["LoKr\\A\\a_2.9b\\a_2.9b-000002.safetensors"],
-    change: (mutate) => mutate(block), refreshFiles() {}, loraBrowser: (opts) => opened.push(opts),
+    change: (mutate) => mutate(block), refreshFiles() {}, loraBrowser: (opts) => opened.push(opts), openRow: 1,
   };
   const roots = loraAxisBody(view).flat(Infinity);
   const button = roots.flatMap((root) => root.byClass("ais-lb-pick"))[0];

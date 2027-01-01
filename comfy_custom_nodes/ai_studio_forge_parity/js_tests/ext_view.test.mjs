@@ -3,73 +3,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { FakeElement, flush, installFakeDom, openModel } from "./fake_dom.mjs";
 import { EXT_SCHEMA } from "../web/ai_studio/ext_schema.js";
 import { dropBlockedExt, extMemory, renderExtensions } from "../web/ai_studio/ext_view.js";
 import { referenceBlock, renderReference } from "../web/ai_studio/reference_view.js";
 import { PanelView } from "../web/ai_studio/panel_view.js";
 import { withDefaults } from "../web/ai_studio/studio_logic.js";
 
-class FakeElement {
-  constructor(tag) {
-    this.tag = tag;
-    this.children = [];
-    this.style = {};
-    this.attrs = {};
-    this.listeners = {};
-    this.className = "";
-    this.value = "";
-    this.scrollTop = 0;
-    this.parent = null;
-  }
-  append(...nodes) {
-    for (const node of nodes) {
-      if (typeof node !== "string") node.parent = this;
-      this.children.push(node);
-    }
-  }
-  replaceChildren(...nodes) {
-    this.children = [];
-    this.append(...nodes);
-  }
-  setAttribute(name, value) { this.attrs[name] = String(value); }
-  addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
-  remove() { if (this.parent) this.parent.children = this.parent.children.filter((child) => child !== this); }
-  fire(type) {
-    for (const fn of this.listeners[type] || []) fn({ target: this, stopPropagation() {} });
-  }
-  get text() {
-    return this.children.map((child) => (typeof child === "string" ? child : child.text)).join("");
-  }
-  /** Every descendant (itself included) the test function accepts, in document order. */
-  all(accept) {
-    const own = accept(this) ? [this] : [];
-    return own.concat(this.children.flatMap((child) => (typeof child === "string" ? [] : child.all(accept))));
-  }
-  byClass(name) {
-    return this.all((element) => element.className.split(" ").includes(name));
-  }
-  querySelector(selector) {
-    const attr = /^\[([\w-]+)="(.*)"\]$/.exec(selector);
-    if (attr) return this.all((element) => element.attrs[attr[1]] === attr[2])[0] ?? null;
-    return this.byClass(selector.slice(1))[0] ?? null;
-  }
-  getAttribute(name) { return this.attrs[name] ?? null; }
-  contains(node) {
-    for (let at = node; at; at = at.parent) if (at === this) return true;
-    return false;
-  }
-  focus() { globalThis.document.activeElement = this; }
-  querySelectorAll() {
-    return []; // growPrompts: no layout here
-  }
-}
-
-globalThis.document = { createElement: (tag) => new FakeElement(tag) };
-globalThis.Node = FakeElement;
+installFakeDom();
 
 const ITEMS = EXT_SCHEMA.extensions;
 const item = (key) => ITEMS.find((entry) => entry.key === key);
-const flush = () => new Promise((done) => setTimeout(done));
 
 /** The group over a live state: `set` applies the mutation, `redraw()` draws again with the same view memory. */
 function panel({ state = withDefaults({}), hasRole, fetchChoices, memory = extMemory() } = {}) {
@@ -305,7 +249,7 @@ function panelView(state = {}, hasRole = () => true, fetchChoices = async () => 
     hasRole,
     fetchChoices,
   };
-  return new PanelView({ value: JSON.stringify(state) }, ctx);
+  return openModel(new PanelView({ value: JSON.stringify(state) }, ctx));
 }
 
 test("the group sits between the tabs and the engine-room bar", () => {
@@ -361,15 +305,15 @@ async function listedPanel(state = {}, extra = {}) {
   };
   const view = new PanelView({ value: JSON.stringify(state) }, ctx);
   await flush();
-  return view;
+  return openModel(view);
 }
 
 const caret = (view, label) => view.element.all((element) => element.attrs["aria-label"] === `${label} 세부 설정`)[0];
 const section = (view, name) => view.element.byClass("ais-ext-sec").find((button) => button.text.includes(name));
 const field = (view, key) => view.element.all((element) => element.attrs["data-field"] === key)[0];
 const rowLabelled = (view, label) => view.element.byClass("ais-row").find((row) => row.byClass("ais-label")[0]?.text === label);
-const postNode = (view) => view.element.byClass("ais-node").find((node) => node.byClass("ais-nt")[0].text.startsWith("후처리"));
-const hiresNode = (view) => view.element.byClass("ais-node").find((node) => node.byClass("ais-nt")[0].text === "Hires fix");
+const postNode = (view) => view.element.byClass("ais-node").find((node) => node.byClass("ais-nt")[0]?.text.startsWith("후처리"));
+const hiresNode = (view) => view.element.byClass("ais-node").find((node) => node.byClass("ais-nt")[0]?.text === "Hires fix");
 
 test("the SAM3 caret unfolds its sections in the card", async () => {
   const view = await listedPanel();
@@ -385,9 +329,10 @@ test("the SAM3 caret unfolds its sections in the card", async () => {
 test("the common cards and the extension groups stack one per line", async () => {
   const view = await listedPanel();
   const stacks = view.element.byClass("ais-stack");
-  assert.equal(stacks.length, 2);
-  assert.deepEqual(stacks[0].children.map((node) => node.byClass("ais-nt")[0].children[0].text), ["프롬프트", "모델 · 샘플링", "LoRA", "LoRA Mix", "후처리 (켜면 바로 적용)"]);
-  assert.match(stacks[1].parent.className, /ais-ext-root/);
+  assert.equal(stacks.length, 3); // the tab's between them
+  const names = stacks[0].children.map((node) => (node.byClass("ais-nt")[0] || node).children[0]);
+  assert.deepEqual(names.map((name) => name.text), ["프롬프트", "크기", "모델 · 샘플링▴", "LoRA", "LoRA Mix", "후처리 (켜면 바로 적용)"]);
+  assert.match(stacks[2].parentElement.className, /ais-ext-root/);
   assert.equal(view.element.byClass("ais-grid3").length, 0);
 });
 
@@ -716,7 +661,7 @@ test("autocomplete: typing in the prompt asks for tags and still saves the text;
 test("the prompt card lists its boxes in the order they join, each with its name", () => withBody(async () => {
   const view = panelWithTags(async () => []);
   await later(5);
-  const card = view.element.byClass("ais-prompt")[0].parent.parent.parent;
+  const card = view.element.byClass("ais-prompt")[0].parentElement.parentElement.parentElement;
   const names = card.byClass("ais-label").map((label) => label.text);
   assert.deepEqual(names, ["선행 고정", "인물 수", "캐릭터", "작품", "작가", "프롬프트", "후행 고정", "네거티브"]);
   const boxes = card.all((element) => element.tag === "textarea");
@@ -921,7 +866,7 @@ test("the 그림체 block is greyed while a character picture is set, and opens 
   assert.ok(block.className.split(" ").includes("dis"));
   assert.ok(notesOf(locked.card).some((note) => note.includes("Mix") && note.includes("그림체만")));
   assert.equal(styleBoxes(locked.card)[0].listeners.click, undefined); // inert: no picking
-  assert.ok(block.all((element) => element.tag === "input" && element.attrs.type === "range").every((range) => "disabled" in range.attrs));
+  assert.ok(block.all((element) => element.tag === "input" && element.attrs.type === "range").every((range) => range.disabled));
   const open = referenceCard({ image: "" });
   assert.ok(!open.card.byClass("ais-ref-style")[0].className.split(" ").includes("dis"));
   assert.equal(styleBoxes(open.card).length, 1);

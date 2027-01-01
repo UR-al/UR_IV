@@ -87,6 +87,7 @@ test("+ 블록, ✕ and ↑ change the value text and redraw only the blocks", a
 
 test("a switch redraws the panel: the block list keeps its place, and the blocks their values", async () => {
   const view = await xyzView([{ axis: "prompt_sr", text: "a\nb\nc\nd\ne\nf\ng" }]);
+  view.toggle("options");
   one(view, "ais-xb").scrollTop = 200;
   one(view, "ais-blks").scrollTop = 44;
   const before = one(view, "ais-blks");

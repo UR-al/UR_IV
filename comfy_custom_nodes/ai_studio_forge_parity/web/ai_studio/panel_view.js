@@ -6,6 +6,7 @@ import { nodeInstalled, referenceBlock, renderReference } from "./reference_view
 import { cameraBlock, cameraLoraMissing, renderCamera } from "./camera_view.js";
 import { addRoutedPick, renderRouted, routedBlock, routedFileBlock } from "./routed_view.js";
 import { renderLoraMix } from "./lora_mix_view.js";
+import { ATTENTION_LABELS, modelLine } from "./model_line.js";
 import { createAutocomplete } from "./studio_autocomplete.js";
 import { addSession, listedStem, replaceRow, rowFace } from "./lora_rows.js";
 import { hiresCard, hiresSizeText, postCard } from "./post_view.js";
@@ -14,10 +15,14 @@ import { renderMossPose } from "./moss_pose_view.js";
 import { mossSlgRows } from "./moss_slg_view.js";
 import { mossSpectrumRow } from "./moss_spectrum_view.js";
 import { labelMark } from "./preset_logic.js";
+import { PromptLine } from "./prompt_line.js";
+import { ROW_BOXES, keepBoxes, readPromptList } from "./prompt_list.js";
+import { PromptListView } from "./prompt_list_view.js";
+import { sizeRow } from "./size_view.js";
 import { FAMILY_LABELS } from "./studio_ext.js";
 import { BOX_LABELS, BOX_SWITCHES, CROSS_ATTN_MODES, DORA_MODES, FP16_LOADER, INPAINT_FILLS, LORA_BASE_MAX, PROMPT_SWITCHES, defaultModel, fileStem, inpaintByDetailer, familyHasNegpip, imageSize, modelFamily, mossPose, negpipKey, pickCheckpoint, sizeStep, withDefaults } from "./studio_logic.js";
 import { pulledState } from "./studio_settings.js";
-import { autoGrow, card, guardCanvasKeys, h, numberBox, optionItems, pill, row, select } from "./studio_dom.js";
+import { autoGrow, card, guardCanvasKeys, h, numberBox, optionItems, pill, row, select, setChildren } from "./studio_dom.js";
 import { unloadButtons } from "./unload_view.js";
 
 const CHOICE_KINDS = ["unets", "tes", "vaes", "samplers", "schedulers", "loras", "upscalers", "sam3", "controlnets", "face_models", "attentions", "wildcards", "moss_refs"];
@@ -57,7 +62,6 @@ const LORA_CROSS_FAMILY = "Anima 에서만 들음 (MOSS·Krea2 에는 교차 어
 const LORA_CROSS_TITLE =
   "LoRA가 Anima의 글자→그림 경로(교차 어텐션, LLM 어댑터)는 건드리지 않게 한다(+변조 = 교차 어텐션의 adaLN 변조까지). 모든 패스에 적용";
 const ATTENTION_FORGE = "Forge처럼: PyTorch 어텐션";
-const ATTENTION_LABELS = { launch: "실행 옵션대로", pytorch: "PyTorch", sage: "Sage", flash: "Flash", comfy_kitchen_int8: "Kitchen" };
 const FILL_LABELS = { original: "원본", fill: "채우기", "latent noise": "latent noise", "latent nothing": "latent nothing" };
 
 // "Forge처럼" items; greyed ones follow studio_forge_parity.md (불가 rows).
@@ -74,7 +78,9 @@ const group = (title, color, extraClass, ...children) =>
 export class PanelView {
   /**
    * `widget`: the node's hidden `state` widget. `ctx`: `choices(kind)` -> Promise<{items}>, `fetchChoices(class)` ->
-   * Promise<`/object_info/<class>` input>, `hasRole(role)`, `generate()`, `stop()`, `changed()`, optional `tags(query, limit)` ->
+   * Promise<`/object_info/<class>` input>, `hasRole(role)`, `generate()`, `stop()`, `skip()` (건너뛰기), `changed()`, optional
+   * `lineChanged()` (the prompt list changed while it is drawn), `cost()` ({count, seconds, plot}: what one prompt draws),
+   * `plot()` (the X/Y/Z panel's settings as text), `readClipboard()` -> Promise<text>, `tags(query, limit)` ->
    * Promise<[{name, category, count, alias?, ko?}]> (prompt tag autocomplete), `pickedSeed()` -> Promise<seed of the image
    * picked in the gallery, or null>, `engineRoom` {collapsed(),
    * toggle()}, `i2i` {get(), set(value), url(value), upload(file) -> {name, width, height}, maskEditor()},
@@ -92,6 +98,7 @@ export class PanelView {
     this.widget = widget;
     this.ctx = ctx;
     this.running = false;
+    this.lineView = null; // the prompts of the run: {at, rows}, null for a run of one
     this.unloads = new Set(); // 모델 내리기 asked for and not answered yet: "image", "llm"
     this.unloadAfter = false; // the image models go when the run that is going ends
     this.percent = 0;
@@ -103,8 +110,29 @@ export class PanelView {
       ? createAutocomplete({ fetchTags: ctx.tags, loras: () => this.choices.loras || [], wildcards: () => this.choices.wildcards || [] })
       : null;
     this.state = this.read();
+    this.line = new PromptLine({
+      state: () => this.state,
+      changed: () => this.listChanged(),
+      runState: (row) => this.getState(row),
+      settings: () => this.settingsText(),
+    });
+    this.list = new PromptListView({
+      state: () => this.state,
+      edit: (mutate) => {
+        this.set(mutate);
+        this.drawBoxes(this.state);
+        this.growPrompts();
+      },
+      line: this.line,
+      running: () => this.running,
+      cost: () => this.ctx.cost?.() ?? null,
+      skip: () => this.ctx.skip(),
+      write: () => this.boxRows.prompt.box.focus({ preventScroll: true }),
+      readClipboard: this.ctx.readClipboard,
+    });
     // Delete / Backspace on a focused button (a box name after its preset list closed) must not delete this node.
     this.element = guardCanvasKeys(h("div", { class: "ais-root ais-panel" }));
+    this.frame();
     this.render();
     this.loadChoices();
     // The first render has no size yet (the DOM widget is attached later).
@@ -206,11 +234,15 @@ export class PanelView {
   }
 
   read() {
+    let saved = {};
     try {
-      return withDefaults(JSON.parse(this.widget?.value || "{}"));
+      saved = JSON.parse(this.widget?.value || "{}");
     } catch {
-      return withDefaults({});
+      // unreadable: the defaults
     }
+    const state = withDefaults(saved);
+    state.prompt_list = readPromptList(saved?.prompt_list, state); // the panel's own: withDefaults, as Python, does not know it
+    return state;
   }
 
   /** Re-reads the saved state (after the workflow was loaded into the node). */
@@ -220,12 +252,21 @@ export class PanelView {
     this.loadChoices();
   }
 
+  save() {
+    if (this.widget) this.widget.value = JSON.stringify(this.state);
+  }
+
   set(mutate, rerender = false) {
     mutate(this.state);
-    if (this.widget) this.widget.value = JSON.stringify(this.state);
+    keepBoxes(this.state);
+    this.save();
     this.ctx.changed?.();
+    if (this.running) this.ctx.lineChanged?.();
     if (rerender) this.render();
     else {
+      this.sizes?.refresh(this.state);
+      this.list.draw();
+      this.refreshRun();
       this.sizeText?.replaceChildren(hiresSizeText(this.state)); // no redraw: it would take the focus from the size boxes
       this.extMemory.cameraRefresh?.(); // the camera card's prompt line follows the prompt boxes and the LoRA card
       this.extMemory.routedRefresh?.(); // the Routed LoRA card's notes follow the prompt boxes
@@ -234,9 +275,27 @@ export class PanelView {
     }
   }
 
-  /** The complete panel state; the i2i image is the LoadImage node's value (the mask editor writes there). */
-  getState() {
-    const state = structuredClone(this.state);
+  /** The run marked a row, or a press put one behind it: the list, the numbers on the boxes and the blue button follow. */
+  listChanged() {
+    this.save();
+    this.drawBoxes(this.state);
+    this.list.draw();
+    this.refreshRun();
+  }
+
+  /** What a run depends on besides the three boxes of its row. */
+  settingsText() {
+    return JSON.stringify([this.getState(Object.fromEntries(ROW_BOXES.map((key) => [key, ""]))), this.ctx.plot?.()]);
+  }
+
+  /**
+   * The complete state of a run, of the picked row or with the boxes of `words`; the i2i image is the LoadImage node's value (the mask
+   * editor writes there). The prompt list is the panel's own: no run and no picture's settings have it.
+   */
+  getState(words = null) {
+    const { prompt_list: _, ...own } = this.state;
+    const state = structuredClone(own);
+    if (words) for (const key of ROW_BOXES) state[key] = words[key];
     const image = this.ctx.i2i.get();
     if (image) state.i2i.image = image;
     if (this.negpipBlock()) Object.assign(state, { negpip: false, moss_negpip: false });
@@ -295,6 +354,7 @@ export class PanelView {
     if (type === "running") {
       this.running = payload.running;
       this.percent = 0;
+      this.list.onRun();
       this.renderTop();
       if (!this.running && this.unloadAfter) {
         this.unloadAfter = false;
@@ -302,8 +362,15 @@ export class PanelView {
       }
     } else if (type === "progress") {
       const step = payload.max > 0 ? payload.value / payload.max : 0;
-      this.percent = payload.cell ? ((payload.cell.index - 1 + step) * 100) / payload.cell.total : step * 100;
-      if (this.bar) this.bar.style.width = `${Math.min(100, this.percent)}%`;
+      const row = payload.cell ? (payload.cell.index - 1 + step) / payload.cell.total : step;
+      this.percent = (((this.lineView?.at ?? 0) + row) * 100) / (this.lineView?.rows.length ?? 1);
+      this.bar.style.width = `${Math.min(100, this.percent)}%`;
+      this.list.onProgress(payload);
+    } else if (type === "line") {
+      this.lineView = payload;
+    } else if (type === "cost") {
+      this.list.draw(); // what one prompt draws changed: the X/Y/Z plot was planned
+      this.refreshRun();
     } else if (type === "unload") {
       this.unloads[payload.busy ? "add" : "delete"](payload.what);
       this.renderTop();
@@ -322,20 +389,39 @@ export class PanelView {
     });
   }
 
+  /** What stays for the panel's life: the top bar, the scroll box, and the prompt card with its boxes (see `boxRow`). */
+  frame() {
+    this.title = h("strong");
+    this.stopButton = h("button", { type: "button", class: "ais-run stop", title: "지금 뽑는 것을 멈춤. 줄 선 프롬프트는 켜진 채로 남음", "data-focus-key": "stop", onClick: () => this.ctx.stop() }, "정지");
+    this.runButton = h("button", { type: "button", "data-focus-key": "run", onClick: () => this.ctx.generate() }); // greyed too: the notice says why not
+    this.topCtl = h("span", { class: "ais-top-ctl" });
+    this.top = h("div", { class: "ais-top" }, this.title, this.topCtl);
+    this.bar = h("div");
+    this.thin = h("div", { class: "ais-thin" }, this.bar);
+    this.scroll = h("div", { class: "ais-scroll" });
+    this.stack = h("div", { class: "ais-stack" });
+    this.common = group("공통 설정", "#4b6a8f", "", this.stack);
+    this.boxRows = Object.fromEntries(Object.keys(BOX_SWITCHES).map((key) => [key, this.boxRow(key)])); // in the order they join, then the negative
+    this.promptHead = h("div", { class: "ais-nt" });
+    this.prompts = h("div", { class: "ais-node ais-prompts" }, this.promptHead, h("div", { class: "ais-nb" }, this.list.element, Object.values(this.boxRows).map(({ row }) => row)));
+    this.element.append(this.top, this.thin, this.scroll);
+  }
+
   render() {
     const s = this.state;
-    this.autocomplete?.close(); // the prompt boxes below are rebuilt
+    this.autocomplete?.close(); // what it hangs under may move
     this.sizeText = null; // drawn again with the t2i tab
-    const scrolled = this.element.querySelector(".ais-scroll")?.scrollTop ?? 0;
+    const scrolled = this.scroll.scrollTop;
     const giveFocusBack = this.holdFocus(); // a LoRA button the picker window gave the focus back to keeps it, and a 스텝 row switch its own
-    this.top = h("div", { class: "ais-top" });
-    this.thin = h("div", { class: "ais-thin" }, (this.bar = h("div")));
-    const scroll = h("div", { class: "ais-scroll" }, this.common(s), this.tabs(s), this.extensions(s), this.engineBar());
-    this.element.replaceChildren(this.top, this.thin, scroll);
+    this.drawBoxes(s);
+    this.list.draw();
+    this.sizes = sizeRow(s, { set: (mutate) => this.set(mutate), step: sizeStep(this.family) });
+    setChildren(this.stack, [this.prompts, this.sizes.element, this.modelCard(s), this.loraCard(s), renderLoraMix(s, this.loraMixView()), postCard(s, this.postView())]);
+    setChildren(this.scroll, [this.common, this.tabs(s), this.extensions(s), this.engineBar()]);
     this.renderTop();
     giveFocusBack();
     this.growPrompts(); // first: the prompts' height decides how far the column can scroll
-    scroll.scrollTop = scrolled;
+    this.scroll.scrollTop = scrolled;
     if (globalThis.requestAnimationFrame) requestAnimationFrame(() => this.growPrompts());
   }
 
@@ -347,19 +433,26 @@ export class PanelView {
   }
 
   renderTop() {
-    if (!this.top) return;
     const giveFocusBack = this.holdFocus();
-    const label = this.running ? "정지" : "생성 (Ctrl+Enter)";
-    const button = h(
-      "button",
-      { type: "button", class: `ais-run ${this.running ? "stop" : ""}`, "aria-label": label, onClick: () => (this.running ? this.ctx.stop() : this.ctx.generate()) },
-      label,
-    );
     const unload = unloadButtons({ running: this.running, after: this.unloadAfter, busy: this.unloads, press: (what) => this.unload(what), llmFirst: this.ctx.llmFirst });
-    this.top.replaceChildren(h("strong", {}, `${FAMILY_LABELS[this.family]} 생성`), h("span", { class: "ais-top-ctl" }, unload, button));
+    this.title.textContent = `${FAMILY_LABELS[this.family]} 생성`;
+    setChildren(this.topCtl, [unload, this.running && this.stopButton, this.runButton].flat()); // 정지 left of it: a double click on 생성 does not stop what it started
+    this.refreshRun();
     giveFocusBack();
     this.thin.hidden = !this.running;
     this.bar.style.width = `${Math.min(100, this.percent)}%`;
+  }
+
+  /** The blue button: 생성 with what a press draws, or while something runs 뒤에 넣기. In place: the press that leaves a number box is on it when that box's edit comes in. */
+  refreshRun() {
+    const refusal = this.running ? this.line.refusal() : "";
+    const count = this.running ? null : this.list.pictures();
+    const text = `${this.running ? "뒤에 넣기" : count > 1 ? `${count}장 생성` : "생성"} (Ctrl+Enter)`;
+    if (this.runButton.textContent !== text) this.runButton.textContent = text;
+    this.runButton.className = `ais-run${refusal ? " dis" : ""}`;
+    this.runButton.setAttribute("aria-disabled", refusal ? "true" : "false");
+    this.runButton.setAttribute("title", refusal
+      || (this.running ? "지금 칸의 프롬프트를 목록 맨 뒤에 넣음. 차례가 오면 그때의 설정으로 뽑음" : "목록에서 켜진 줄을 위에서부터 차례로 뽑음"));
   }
 
   /** 모델 내리기: `what` = "image" / "llm". During a run the image models go when all of it is done, pressed again they stay. */
@@ -371,44 +464,21 @@ export class PanelView {
 
   // ------------------------------------------------------------------------------------------- 공통 설정
 
-  common(s) {
-    const typed = (key) => (e) => { autoGrow(e.target); this.set((st) => { st[key] = e.target.value; }); this.markBox(key); };
-    const blocked = this.negpipBlock();
-    const key = negpipKey(this.family);
-    const negpip = pill(s[key] && !blocked, () => this.set((st) => { st[key] = !st[key]; }, true), {
-      on: "NegPiP",
-      off: "NegPiP",
-      title: blocked || NEGPIP_TITLE[this.family],
-      disabled: Boolean(blocked),
-    });
-    const keys = Object.keys(BOX_SWITCHES); // the boxes in the order they join, then the negative
-    const boxes = keys.map((key) =>
-      h("textarea", { class: `ais-f ${key === "prompt" ? "ais-prompt" : "ais-negative"}`, "aria-label": BOX_LABELS[key], value: s[key], onInput: typed(key) }));
-    boxes.forEach((box) => this.autocomplete?.attach(box)); // after the panel's own input handler: a picked tag is saved too
-    const rows = boxes.map((box, index) => this.promptRow(s, keys[index], box));
-    const prompt = card("프롬프트", negpip, rows, "ais-prompts");
-    return group("공통 설정", "#4b6a8f", "", h("div", { class: "ais-stack" }, prompt, this.modelCard(s), this.loraCard(s), renderLoraMix(s, this.loraMixView()), postCard(s, this.postView())));
-  }
-
   /**
-   * One row of the prompt card: the box's on/off switch, its name, the box. Off, the box keeps its text (and can still be
-   * typed in) and the run leaves it out; the row is dimmed and says so.
+   * One row of the prompt card, drawn once for the panel's life: the box's on/off switch, its name, the box. Ctrl+Z works in a box only
+   * as long as it never leaves the page, so a redraw changes these elements in place (`drawBoxes`).
    * The name is an element of its own, `.ais-box-label[data-section="<key>"]`, never the switch: with `ctx.boxLabel` it is a
-   * button that calls `ctx.boxLabel(key, thatButton)` (the preset list opens under it).
-   * It is ONE element a box for the panel's life (`this.boxNames`), like "+ LoRA": the list keeps the name it opened under
-   * as its anchor (its place, a press on it, aria-expanded, the focus back when it closes) while the panel redraws under it.
-   * So nothing that changes with the state may be set on the name itself: its look when off comes from the row's classes.
+   * button that calls `ctx.boxLabel(key, thatButton)` (the preset list opens under it, and keeps it as its anchor: its place, a press on
+   * it, aria-expanded, the focus back when it closes). So nothing that changes with the state is set on the name itself: its look when
+   * off comes from the row's classes.
    * With `ctx.boxPreset` a third element follows, `.ais-box-mark[data-for="<key>"]`: what the box holds (markBox).
    */
-  promptRow(s, key, box) {
+  boxRow(key) {
     const flag = BOX_SWITCHES[key];
-    const on = s[flag] !== false;
     const negative = key === "negative";
     const toggle = h("button", {
       type: "button",
-      class: `ais-box-switch ${on ? "on" : "off"}`,
       role: "switch",
-      "aria-checked": on ? "true" : "false",
       "aria-label": `${BOX_LABELS[key]} ${negative ? "쓰기" : "프롬프트에 넣기"}`,
       title: negative ? NEGATIVE_SWITCH_TITLE : BOX_SWITCH_TITLE,
       "data-switch": flag,
@@ -416,21 +486,50 @@ export class PanelView {
       onClick: () => this.set((st) => { st[flag] = st[flag] === false; }, true),
     });
     const open = this.ctx.boxLabel;
-    const name = ((this.boxNames ??= {})[key] ??= h(open ? "button" : "span", {
+    const name = h(open ? "button" : "span", {
       type: open ? "button" : undefined,
       class: "ais-box-label",
       "data-section": key,
       "data-focus-key": open ? `box-label-${key}` : undefined,
-      onClick: open ? () => open(key, this.boxNames[key]) : undefined,
-    }, BOX_LABELS[key]));
-    const mark = this.ctx.boxPreset ? ((this.boxMarks ??= {})[key] ??= h("span", { class: "ais-box-mark", "data-for": key, hidden: true })) : null;
-    this.markBox(key);
-    return h(
-      "div",
-      { class: `ais-row ${negative ? "ais-neg" : "ais-pos"}${on ? "" : " ais-off"}`, "data-box": key, title: on ? undefined : negative ? NEGATIVE_OFF_TITLE : BOX_OFF_TITLE },
-      h("span", { class: "ais-label" }, toggle, name, mark),
-      h("span", { class: "ais-ctl" }, box),
-    );
+      onClick: open ? () => open(key, name) : undefined,
+    }, BOX_LABELS[key]);
+    const mark = this.ctx.boxPreset ? ((this.boxMarks ??= {})[key] = h("span", { class: "ais-box-mark", "data-for": key, hidden: true })) : null;
+    const box = h("textarea", { class: `ais-f ${key === "prompt" ? "ais-prompt" : "ais-negative"}`, rows: 1, "aria-label": BOX_LABELS[key],
+      onInput: (e) => { autoGrow(e.target); this.set((st) => { st[key] = e.target.value; }); this.markBox(key); } });
+    this.autocomplete?.attach(box); // after the panel's own input handler: a picked tag is saved too
+    const label = h("span", { class: "ais-label" }, toggle, name, mark);
+    return { key, flag, toggle, label, mark, box, row: h("div", { "data-box": key }, label, h("span", { class: "ais-ctl" }, box)) };
+  }
+
+  /**
+   * The prompt card after the state: switches, texts, and in a list of several prompts the picked row's number on the boxes that are
+   * its own. Off, a box keeps its text (and can still be typed in) and the run leaves it out; the row is dimmed and says so.
+   */
+  drawBoxes(s) {
+    const { rows, at } = s.prompt_list;
+    const number = rows.length > 1 ? rows.findIndex((one) => one.id === at) + 1 : 0;
+    for (const { key, flag, toggle, label, mark, box, row } of Object.values(this.boxRows)) {
+      const on = s[flag] !== false;
+      const negative = key === "negative";
+      const own = number > 0 && ROW_BOXES.includes(key);
+      toggle.className = `ais-box-switch ${on ? "on" : "off"}`;
+      toggle.setAttribute("aria-checked", on ? "true" : "false");
+      row.className = `ais-row ${negative ? "ais-neg" : "ais-pos"}${own ? " ais-own" : ""}${on ? "" : " ais-off"}`;
+      if (on) row.removeAttribute("title");
+      else row.setAttribute("title", negative ? NEGATIVE_OFF_TITLE : BOX_OFF_TITLE);
+      const badge = own ? h("b", { class: "ais-box-no", title: "목록에서 고른 줄의 칸" }, String(number)) : null;
+      setChildren(label, [toggle, label.children[1], badge, mark]);
+      if (box.value !== s[key]) box.value = s[key]; // writing it ends its undo history
+      this.markBox(key);
+    }
+    const blocked = this.negpipBlock();
+    const key = negpipKey(this.family);
+    this.promptHead.replaceChildren(h("span", {}, "프롬프트"), pill(s[key] && !blocked, () => this.set((st) => { st[key] = !st[key]; }, true), {
+      on: "NegPiP",
+      off: "NegPiP",
+      title: blocked || NEGPIP_TITLE[this.family],
+      disabled: Boolean(blocked),
+    }));
   }
 
   /**
@@ -457,7 +556,17 @@ export class PanelView {
     const pick = (kind, key, empty) =>
       select(optionItems(this.choices[kind], s[key], { empty }), s[key], (value) => this.set((st) => { st[key] = value; }), { title: empty });
     const num = (key, opts) => numberBox(s[key], (value) => this.set((st) => { st[key] = value; }), opts);
-    const head = h(
+    const stream = this.streamBlock();
+    const fp16 = this.fp16Block(s);
+    const open = this.extMemory.open.has("model");
+    const sum = open ? null : modelLine(s, { lists: this.choices, stream: s.moss_stream && !stream, fp16: s.moss_fp16 && !fp16, skip: !this.layerSkipBlock() });
+    const fold = h("button", { type: "button", class: "ais-fold", "aria-expanded": open ? "true" : "false", title: sum?.map((part) => part.text).join("\n"), "data-focus-key": "model-fold",
+      onClick: () => { if (!this.extMemory.open.delete("model")) this.extMemory.open.add("model"); this.render(); } },
+    h("span", {}, "모델 · 샘플링"),
+    sum ? h("span", { class: "ais-fold-sum" }, sum.map((part, index) => [index ? " · " : null, h("span", { class: part.bad ? "bad" : "" }, part.text)])) : null,
+    h("span", { class: "ais-fold-mark", "aria-hidden": "true" }, open ? "▴" : "▾"));
+    if (!open) return h("div", { class: "ais-node ais-model" }, h("div", { class: "ais-nt" }, fold));
+    const forge = h(
       "span",
       { class: "ais-head-ctl" },
       pill(s.forge_like.master, () => this.set((st) => { st.forge_like.master = !st.forge_like.master; }, true), { on: "Forge처럼", off: "Forge처럼", title: "Forge처럼 맞추기 (전체)" }),
@@ -465,9 +574,7 @@ export class PanelView {
     );
     const unet = select(optionItems(this.choices.unets, s.unet, { empty: "[체크포인트]" }), s.unet,
       (value) => this.set((st) => pickCheckpoint(st, value, { tes: this.choices.tes, vaes: this.choices.vaes }), true), { title: "[체크포인트]" });
-    const stream = this.streamBlock();
-    const fp16 = this.fp16Block(s);
-    return card("모델 · 샘플링", head, [
+    return card(fold, forge, [
       unet,
       pick("tes", "te", "[TE]"),
       pick("vaes", "vae", "[VAE]"),
@@ -492,7 +599,7 @@ export class PanelView {
       row("시드", num("seed", { min: -1, step: 1, width: 120, title: "-1 = 랜덤, 그 밖의 값은 그대로 유지", live: true }), // Ctrl+Enter comes before the box is left
         h("button", { type: "button", class: "ais-mini", title: "현재 이미지의 시드 가져오기", "aria-label": "현재 이미지 시드 가져오기", onClick: () => this.pinSeed() }, "♻"),
         h("button", { type: "button", class: "ais-mini", title: "랜덤 (-1)", "aria-label": "랜덤 시드", onClick: () => this.setSeed(-1) }, "랜덤")),
-    ]);
+    ], "ais-model");
   }
 
   /** The 스텝 row's switches, right before the steps box: the two fixed prompt boxes. */
@@ -615,25 +722,9 @@ export class PanelView {
       h("button", { type: "button", class: `ais-tab ${s.tab === name ? "active" : ""}`, "aria-pressed": s.tab === name ? "true" : "false",
         onClick: () => this.set((st) => { st.tab = name; }, true) }, name);
     const body = s.tab === "t2i"
-      ? group(null, "#3f7a52", "ais-tabgrp", h("div", { class: "ais-grid2" }, this.sizeCard(s), hiresCard(s, this.postView())))
+      ? group(null, "#3f7a52", "ais-tabgrp", h("div", { class: "ais-stack" }, hiresCard(s, this.postView())))
       : group(null, "#8a5a7a", "ais-tabgrp", h("div", { class: "ais-grid-i2i" }, this.imageBox(), this.i2iCard(s)));
     return h("div", { class: "ais-tabs-wrap" }, h("div", { class: "ais-tabs" }, tab("t2i"), tab("i2i")), body);
-  }
-
-  /** `section`: where the size lives, the state itself (t2i) or `i2i`. */
-  sizeBox(s, key, section = null) {
-    const owner = (st) => (section ? st[section] : st);
-    return numberBox(owner(s)[key], (value) => this.set((st) => { owner(st)[key] = value; }), { min: 64, max: 4096, step: sizeStep(this.family), width: 62 });
-  }
-
-  sizeCard(s) {
-    const size = (key) => this.sizeBox(s, key);
-    const swap = h("button", { type: "button", class: "ais-mini", title: "가로 세로 바꾸기", "aria-label": "가로 세로 바꾸기",
-      onClick: () => this.set((st) => { [st.width, st.height] = [st.height, st.width]; }, true) }, "⇅");
-    return card("크기", null, [
-      row("크기", size("width"), "×", size("height"), swap),
-      row("장수", numberBox(s.batch, (value) => this.set((st) => { st.batch = value; }), { min: 1, max: 16, step: 1, width: 62 })),
-    ]);
   }
 
   imageBox() {
@@ -669,7 +760,6 @@ export class PanelView {
     const fills = INPAINT_FILLS.map((value) => ({ value, label: FILL_LABELS[value] }));
     return card("i2i 설정", null, [
       row("모드", mode("img2img", "i2i"), mode("inpaint", "인페인트")),
-      row("크기", this.sizeBox(s, "width", "i2i"), "×", this.sizeBox(s, "height", "i2i")), // the image's size when sent / uploaded
       row("디노이즈", numberBox(s.i2i.denoise, (value) => this.set((st) => { st.i2i.denoise = value; }), { min: 0, max: 1, step: 0.05, width: 62 })),
       row("인페인트 영역", area),
       inpainting && s.i2i.inpaint_area === "masked" ? row("패딩", numberBox(s.i2i.inpaint_padding, (value) => this.set((st) => { st.i2i.inpaint_padding = value; }), { min: 0, max: 2048, step: 4, width: 62, title: "마스크 둘레에 함께 자를 픽셀" })) : null,

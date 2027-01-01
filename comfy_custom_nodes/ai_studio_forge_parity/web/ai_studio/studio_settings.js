@@ -29,6 +29,21 @@ function savedWidget(workflow, type) {
   return isObject(value) && Object.keys(value).length ? value : null;
 }
 
+/**
+ * The workflow a picture is saved with: its panel has the picture's own prompt (`words`, the row's boxes), not the list it came from.
+ * Without `words` the boxes stay as they are. The graph's own workflow is not changed.
+ */
+export function ownPrompt(workflow, words = {}) {
+  if (!Array.isArray(workflow?.nodes)) return workflow;
+  const nodes = workflow.nodes.map((node) => {
+    const saved = node?.type === PANEL ? parsed(node.widgets_values?.[0]) : null;
+    if (!isObject(saved?.prompt_list)) return node;
+    const { prompt_list: _, ...state } = saved;
+    return { ...node, widgets_values: [JSON.stringify({ ...state, ...words }), ...node.widgets_values.slice(1)] };
+  });
+  return { ...workflow, nodes };
+}
+
 /** `{panel, xyz}` of a studio image, `{infotext}` of any other image with generation info, else null. */
 export function imageSettings(entries) {
   const text = (key) => entries.find((entry) => entry.key === key)?.text;

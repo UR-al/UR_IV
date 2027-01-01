@@ -6,8 +6,8 @@ import { rowFace } from "./lora_rows.js";
 import { h, optionItems, optionTags, pill, select } from "./studio_dom.js";
 import { fileStem, loraTagNames } from "./studio_logic.js";
 import {
-  LAST, NOW_UNKNOWN, cleanEpochs, cleanSets, emptySets, nowReader, ownEpoch, rowsOfPicks, runEpochs, setChips, setEpochs, shownEpochs, strengthChips, toggleEpoch,
-  toggleSet, typeStrengths,
+  LAST, NOW_UNKNOWN, cleanEpochs, cleanSets, emptySets, epochsText, nowReader, ownEpoch, rowsOfPicks, runEpochs, setChips, setEpochs, setsText, shownEpochs, strengthChips,
+  toggleEpoch, toggleSet, typeStrengths,
 } from "./xyz_lora_sets.js";
 
 const NO_PICK = "[LoRA]";
@@ -196,27 +196,54 @@ function fileButton(row, index, view) {
     h("span", { class: "ais-lb-pick-text" }, face.text));
 }
 
+/** The line of a row: 기준 or its number, the LoRA, its epochs and what it has of its own. `draw(entries)` writes it again in place. */
+function rowFold(row, index, open, view) {
+  const name = h("span");
+  const picks = h("span");
+  const draw = (entries) => {
+    const face = row.lora ? rowFaceOf(row.lora, entries) : { text: "LoRA 고르기", title: "", missing: true };
+    const epochs = epochsText(row, entries);
+    name.textContent = face.text;
+    name.title = face.title;
+    name.className = `ais-lx-name${face.missing ? " missing" : ""}`;
+    picks.textContent = [epochs, row.own && `강도 ${row.own}`, row.trigger && "트리거"].filter(Boolean).join(" · ");
+    picks.title = picks.textContent;
+    picks.className = `ais-lx-picks${["없음", "파일 없음"].includes(epochs) ? " none" : ""}`;
+  };
+  draw(view.loras);
+  view.onFiles?.(draw);
+  const element = h("button", { type: "button", class: "ais-fold", "aria-expanded": open ? "true" : "false", "data-focus-key": `lx${view.id}-${index}-fold`, onClick: () => view.toggleRow(index) },
+    h("span", { class: "ais-lx-badge" }, index === 0 ? "기준" : String(index + 1)), name, picks, h("span", { class: "ais-fold-mark", "aria-hidden": "true" }, open ? "▴" : "▾"));
+  return { element, draw };
+}
+
 function rowBlock(row, index, view) {
   const isBase = index === 0;
+  const open = view.openRow === index;
+  const fold = rowFold(row, index, open, view);
   const change = (mutate, rerender) => view.change((block) => mutate(block.rows[index]), rerender);
+  const type = (mutate) => {
+    change(mutate);
+    fold.draw(view.loras);
+  };
   const pickBase = (value) => change((r) => {
     r.lora = value;
     setEpochs(r, null);
   }, true);
-  return h("div", { class: `ais-lx-row ${isBase ? "base" : ""}` },
-    h("div", { class: "ais-lx-head" },
-      h("span", { class: "ais-lx-badge" }, isBase ? "기준" : String(index + 1)),
+  const pick = isBase
+    ? select(optionItems(view.baseItems, row.lora, { empty: NO_PICK, loaded: true }), row.lora, pickBase,
+      { class: "ais-f ais-grow", title: row.lora, "aria-label": "프롬프트에서 찾을 LoRA" })
+    : fileButton(row, index, view);
+  return h("div", { class: `ais-lx-row${isBase ? " base" : ""}${open ? " open" : ""}` },
+    h("div", { class: "ais-lx-head" }, fold.element, isBase ? null : mini("✕", () => view.cutRow(index), { title: "빼기", "aria-label": "이 LoRA 빼기" })),
+    !open ? null : h("div", { class: "ais-lx-body" },
+      h("div", { class: "ais-lx-find" }, h("span", {}, isBase ? "찾을 LoRA" : "파일"), pick),
+      epochBox(row, index, view),
       isBase
-        ? select(optionItems(view.baseItems, row.lora, { empty: NO_PICK, loaded: true }), row.lora, pickBase,
-          { class: "ais-f ais-grow", title: row.lora, "aria-label": "프롬프트에서 찾을 LoRA" })
-        : fileButton(row, index, view),
-      isBase ? null : mini("✕", () => view.change((block) => { block.rows.splice(index, 1); }, true), { title: "빼기", "aria-label": "이 LoRA 빼기" })),
-    epochBox(row, index, view),
-    isBase
-      ? findLine(view)
-      : h("div", { class: "ais-lx-fields" },
-        field("이 LoRA 만 강도", row.own, (value) => change((r) => { r.own = value; }), "아래와 같이"),
-        field("새 트리거", row.trigger, (value) => change((r) => { r.trigger = value; }), "비우면 그대로, - 는 지움")));
+        ? findLine(view)
+        : h("div", { class: "ais-lx-fields" },
+          field("이 LoRA 만 강도", row.own, (value) => type((r) => { r.own = value; }), "아래와 같이"),
+          field("새 트리거", row.trigger, (value) => type((r) => { r.trigger = value; }), "비우면 그대로, - 는 지움"))));
 }
 
 /** "설정도 같이 비교": every picked epoch runs with every combination of what is on here. */
@@ -225,9 +252,13 @@ function setsBox(view) {
   const now = view.baseItems.find((item) => item.value === view.block.rows[0].lora)?.now ?? NOW_UNKNOWN;
   const chips = (name, items) => items.map((item) =>
     chip(item, () => view.change((block) => toggleSet(block.sets, name, item.key, now), true), `lx${view.id}-${name}-${item.key}`));
-  return h("div", { class: "ais-lx-sets" },
-    h("div", { class: "ais-lx-bar title" }, h("span", {}, "설정도 같이 비교"),
-      mini("처음 값으로", () => view.change((block) => { block.sets = emptySets(); }, true), { "data-focus-key": `lx${view.id}-reset` })),
+  const open = view.openSets;
+  const head = h("div", { class: "ais-lx-head" },
+    h("button", { type: "button", class: "ais-fold", "aria-expanded": open ? "true" : "false", "data-focus-key": `lx${view.id}-sets`, onClick: view.toggleSets },
+      h("b", {}, "설정도 같이 비교"), open ? null : h("span", { class: "ais-fold-sum" }, setsText(view.block, now)), h("span", { class: "ais-fold-mark", "aria-hidden": "true" }, open ? "▴" : "▾")),
+    open ? mini("처음 값으로", () => view.change((block) => { block.sets = emptySets(); }, true), { "data-focus-key": `lx${view.id}-reset` }) : null);
+  if (!open) return h("div", { class: "ais-lx-sets" }, head);
+  return h("div", { class: "ais-lx-sets" }, head, h("div", { class: "ais-lx-body" },
     h("div", { class: "ais-lx-group", role: "group", "aria-label": "강도" },
       h("label", { class: "ais-lx-bar" }, h("span", {}, "강도"),
         textField(sets.more, (value) => view.change((block) => typeStrengths(block.sets, value, now)), { placeholder: "더 넣기: 0.85, 1.35", "aria-label": "강도 더 넣기" })),
@@ -236,18 +267,22 @@ function setsBox(view) {
       h("div", { class: "ais-lx-line", role: "group", "aria-label": line.name }, h("span", { class: "ais-lx-tag" }, line.name), chips(line.key, line.items))),
     h("div", { class: "ais-lx-bar ais-lx-bare" }, h("span", {}, "LoRA 없이도 한 장"),
       pill(bare, () => view.change((block) => { block.bare = !block.bare; }, true), { focusKey: `lx${view.id}-bare` })),
-    h("div", { class: "ais-note" }, h("span", { class: "ais-lx-gold" }, "금색 테"), ": 지금 프롬프트의 값 · 에폭은 Shift+클릭으로 구간 켜기"));
+    h("div", { class: "ais-note" }, h("span", { class: "ais-lx-gold" }, "금색 테"), ": 지금 프롬프트의 값 · 에폭은 Shift+클릭으로 구간 켜기")));
 }
 
 /**
  * The inside of a LoRA axis. `view`: `id` (the axis' index), `block`, `baseItems`, `loras` (the list entries), `change(mutate(block), rerender)`,
  * `refreshFiles()`, `onFiles(draw(entries))` (called with a list that arrives later), `loraBrowser(opts)` (the picker window; without it
- * "+ 비교할 LoRA" adds an empty row as before).
+ * "+ 비교할 LoRA" adds an empty row, opened), and the folds: `openRow` (the one row that is unfolded, null for none), `toggleRow(index)`,
+ * `cutRow(index)`, `openSets`, `toggleSets()`.
  */
 export function loraAxisBody(view) {
   const add = () => {
     view.refreshFiles();
-    if (!view.loraBrowser) return view.change((block) => { block.rows.push(emptyRow()); }, true);
+    if (!view.loraBrowser) {
+      view.change((block) => { block.rows.push(emptyRow()); });
+      return view.toggleRow(view.block.rows.length - 1);
+    }
     view.loraBrowser({
       mode: "xyz",
       onPickMany: (picks) => {

@@ -14,8 +14,10 @@ import { wirePresets } from "./preset_panel.js";
 import { createPresetTools } from "./preset_tools.js";
 import { ResultView } from "./result_view.js";
 import { NOTICES, RunController } from "./run_controller.js";
+import { createRunTimes } from "./run_times.js";
 import { refFromValue } from "./studio_dom.js";
 import { engineRoomCollapsed, toggleEngineRoom } from "./studio_engine_room.js";
+import { clearBelow, uiHeight } from "./studio_heights.js";
 import { unetFamily } from "./studio_logic.js";
 import { readPngText } from "./studio_pnginfo.js";
 import { ROLE_PROPERTY } from "./studio_roles.js";
@@ -28,15 +30,16 @@ const PANEL = "AIStudioPanel";
 const RESULT = "AIStudioResultView";
 const XYZ = "AIStudioXYZView";
 const EXIF = "AIStudioExifView";
-// Node sizes of the studio workflow (canvas units); the DOM widget fills the node body (R11: pixel heights).
+// Node widths of the studio workflow (canvas units); the DOM widget fills the node body (R11: pixel heights, studio_heights.js).
 const UI_NODES = {
-  [PANEL]: { widget: "state", width: 790, height: 960, View: PanelView },
-  [RESULT]: { widget: "view", width: 680, height: 960, View: ResultView },
-  [XYZ]: { widget: "xyz", width: 400, height: 960, View: XyzView },
-  [EXIF]: { widget: "exif", width: 400, height: 960, View: ExifView },
+  [PANEL]: { widget: "state", width: 790, View: PanelView },
+  [RESULT]: { widget: "view", width: 680, View: ResultView },
+  [XYZ]: { widget: "xyz", width: 400, View: XyzView },
+  [EXIF]: { widget: "exif", width: 400, View: ExifView },
 };
 const BODY_INSET = 16; // node body height - DOM widget height (widget margins)
 const MASK_EDITOR_WAIT_MS = 3000;
+const RESIZE_WAIT_MS = 200;
 const CHOICES_TTL_MS = 60000;
 
 const views = new WeakMap(); // UI node -> its view
@@ -44,6 +47,7 @@ const choiceCache = new Map();
 const loaded = { families: undefined, upscalers: undefined, loras: undefined };
 let controller = null;
 let originalGraphToPrompt = null;
+let kept = null; // where the prompt list's rows stand in the panel that ComfyUI is about to draw anew
 
 const graph = () => app.rootGraph ?? app.graph;
 const viewOf = (comfyClass) => {
@@ -68,6 +72,14 @@ function emit(type, payload) {
 }
 
 const notice = (text) => emit("notice", { text });
+
+const times = createRunTimes(globalThis.localStorage);
+
+/** What one prompt of the list draws now, `{count, seconds, plot}`: the X/Y/Z plot, else the panel's 장수; null without a panel. */
+function cost() {
+  const state = viewOf(PANEL)?.state;
+  return state ? viewOf(XYZ)?.cost() || { count: state.batch, seconds: times.guess(state), plot: false } : null;
+}
 
 async function route(path, body) {
   const init = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
@@ -327,6 +339,14 @@ function contextFor(comfyClass) {
       previewPose: () => controller.previewPose().catch((error) => notice(String(error?.message || error))),
       imageUrl,
       stop: () => controller.stop(),
+      skip: () => controller.skip(),
+      lineChanged: () => controller.showLine(),
+      cost,
+      plot: () => {
+        const xyz = viewOf(XYZ)?.getXyz();
+        return xyz?.on ? JSON.stringify(xyz) : "";
+      },
+      readClipboard: async () => navigator.clipboard?.readText(),
       unload: unloader.press,
       llmFirst,
       changed: () => emit("state", null),
@@ -344,7 +364,10 @@ function contextFor(comfyClass) {
   }
   if (comfyClass === RESULT) return { imageUrl, action: galleryAction, selected: (image, record) => emit("selected", { image, record }) };
   if (comfyClass === EXIF) return { imageUrl, readImage, pullSettings };
-  return { choices, loraBrowser, plan: (body) => route("/xyz/plan", body), getState: () => viewOf(PANEL)?.getState() || {} };
+  return {
+    choices, loraBrowser, plan: (body) => route("/xyz/plan", body), getState: () => viewOf(PANEL)?.getState() || {},
+    seconds: times.guess, costChanged: () => emit("cost", null),
+  };
 }
 
 // ---------------------------------------------------------------------------------------------- ComfyUI hooks
@@ -368,8 +391,23 @@ function chain(node, method, after) {
 }
 
 function fixSize(node, spec) {
-  node.setSize([spec.width, spec.height]);
+  node.setSize([spec.width, uiHeight(window.innerHeight)]);
   node.resizable = false;
+}
+
+/** The UI nodes as tall as the window; the engine room under them makes room. */
+function fitHeights() {
+  const { nodes = [], groups = [] } = graph() || {};
+  const uis = nodes.filter((node) => views.has(node));
+  for (const node of uis) fixSize(node, UI_NODES[node.comfyClass]);
+  clearBelow(uis, [...nodes.filter((node) => !views.has(node)), ...groups]);
+  graph()?.setDirtyCanvas(true, true);
+}
+
+let resizing = 0;
+function onResize() {
+  clearTimeout(resizing);
+  resizing = setTimeout(fitHeights, RESIZE_WAIT_MS);
 }
 
 /** R11: no pre-queue hook in frontend 1.57.4 — Ctrl+Enter / Run reach app.queuePrompt and app.graphToPrompt. */
@@ -427,14 +465,27 @@ app.registerExtension({
       loras: () => loaded.loras,
       reloadLoras: () => choices("loras", true),
       extFiles: () => viewOf(PANEL)?.extMemory.lists,
+      line: () => viewOf(PANEL)?.line,
+      times,
+      rowSeconds: () => cost()?.seconds ?? null,
       emit,
     });
     wrapQueue();
+    window.addEventListener("resize", onResize);
+  },
+
+  // Undo and redo draw the same workflow anew without clearing the canvas first, from a state that may be older than the run that goes on:
+  // where the rows stand goes along, or drawn prompts would be drawn again and waiting ones never. Another workflow comes to an empty canvas.
+  beforeConfigureGraph() {
+    kept = viewOf(PANEL)?.line.keep() || null;
   },
 
   afterConfigureGraph() {
+    fitHeights();
+    if (kept) viewOf(PANEL)?.line.restore(kept);
     viewOf(PANEL)?.render(); // the engine-room button and the i2i image depend on nodes configured after the panel
     viewOf(RESULT)?.announce(); // the EXIF panel may be configured after the result view
+    controller.attach(); // the views are new: a run may be going on
   },
 
   nodeCreated(node) {
@@ -442,18 +493,19 @@ app.registerExtension({
     if (!spec) return;
     const widget = node.widgets?.find((item) => item.name === spec.widget) || null;
     const view = new spec.View(widget, contextFor(node.comfyClass));
-    const height = spec.height - BODY_INSET;
+    const height = () => uiHeight(window.innerHeight) - BODY_INSET;
     const dom = node.addDOMWidget(`aistudio_${spec.widget}`, "aistudio_view", view.element, {
       hideOnZoom: false,
       serialize: false, // not an API prompt input
       getValue: () => "",
       setValue: () => {},
-      getMinHeight: () => height,
-      getMaxHeight: () => height,
+      getMinHeight: height,
+      getMaxHeight: height,
     });
     dom.serialize = false; // not in widgets_values: the hidden STRING widget holds the saved state
     views.set(node, view);
     if (node.comfyClass === PANEL) presets.load(); // once: the names' marks appear when the presets arrive
+    emit("cost", null); // the panel drew itself before it could ask for it
     fixSize(node, spec);
     chain(node, "onConfigure", () => {
       view.load?.(); // widgets_values were just restored into the hidden widget

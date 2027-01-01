@@ -6,7 +6,7 @@ import { h, pill } from "./studio_dom.js";
 const IMAGE_TITLE = "ComfyUI 의 모델을 VRAM 에서 내림 (LLM 을 쓰기 전에). RAM 에는 남아서 다시 생성하면 금방 올라옴";
 const AFTER_TITLE = "지금 생성이 모두 끝나면 이미지 모델을 VRAM 에서 내림. 다시 누르면 취소";
 const LLM_TITLE = "Ollama 와 Strata 에 올라온 LLM 을 VRAM 에서 내림 (그림을 뽑기 전에). 답하는 중이면 그 답이 끝난 뒤에 내려감";
-const FIRST = "생성할 때 자동";
+const FIRST = "LLM 자동 내리기";
 const FIRST_TITLE = "켜면 생성을 시작하기 전에 LLM 을 먼저 내림 (X/Y/Z·같은 시드·Hires·SAM3 도). 답하는 중이면 그 답이 끝날 때까지 기다림";
 
 /**

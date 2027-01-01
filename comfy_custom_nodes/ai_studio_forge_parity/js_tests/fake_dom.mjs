@@ -44,6 +44,7 @@ export class FakeElement {
   append(...nodes) {
     for (const node of nodes) {
       if (node instanceof FakeElement) {
+        if (node.parentElement) node.taken = (node.taken ?? 0) + 1;
         node.remove();
         node.parentElement = this;
       }
@@ -56,8 +57,28 @@ export class FakeElement {
     parent.children = parent.children.filter((child) => child !== this);
     this.parentElement = null;
   }
+  /** The element children (a text here is a plain string, which has no neighbours). */
+  get childNodes() { return this.children.filter((child) => child instanceof FakeElement); }
+  get firstChild() { return this.childNodes[0] ?? null; }
+  get nextSibling() {
+    const around = this.parentElement?.childNodes ?? [];
+    return around[around.indexOf(this) + 1] ?? null;
+  }
+  /** As in the page: moving an element takes it out first (`taken` counts that). */
+  insertBefore(node, before) {
+    if (node.parentElement) node.taken = (node.taken ?? 0) + 1;
+    node.remove();
+    node.parentElement = this;
+    const at = before ? this.children.indexOf(before) : this.children.length;
+    this.children.splice(at, 0, node);
+    return node;
+  }
   replaceChildren(...nodes) {
-    for (const child of this.children) if (child instanceof FakeElement) child.parentElement = null;
+    for (const child of this.children) {
+      if (!(child instanceof FakeElement)) continue;
+      child.parentElement = null;
+      child.taken = (child.taken ?? 0) + 1;
+    }
     this.children = [];
     this.append(...nodes);
   }
@@ -146,6 +167,13 @@ export function installFakeDom() {
 export function mount(element) {
   element.root = true;
   return element;
+}
+
+/** Opens the panel's 모델 · 샘플링 card, which a new panel shows as one line. */
+export function openModel(view) {
+  const [fold] = view.element.byClass("ais-model")[0].byClass("ais-fold");
+  if (fold.attrs["aria-expanded"] === "false") fold.fire("click");
+  return view;
 }
 
 export const flush = () => new Promise((done) => setTimeout(done));

@@ -153,7 +153,7 @@ function drawn(block, more = {}) {
 
 test("the base row: a chip an epoch, the prompt's own one ringed, 전부 · 전부 해제 · 지금 것만", () => {
   const block = newLoraBlock("enaa");
-  const { root, draw, chip, mini } = drawn(block);
+  const { root, draw, chip, mini } = drawn(block, { openRow: 0 });
   const epochs = () => root.byClass("ais-lx-epochs")[0].byClass("ais-lx-chip");
   assert.deepEqual(epochs().map((item) => item.textContent), ["1", "2", "3", "4", "5", "6", "7", "8", "9", "끝"]);
   assert.deepEqual(epochs().filter((item) => item.classList.contains("now")).map((item) => item.textContent), ["끝"]);
@@ -175,7 +175,7 @@ test("the base row: a chip an epoch, the prompt's own one ringed, 전부 · 전�
 test("another LoRA's row: 끝만, its own strengths and its trigger; the settings are for all rows", () => {
   const block = newLoraBlock("enaa");
   block.rows.push(row("other-000002"));
-  const { root, draw, mini, calls } = drawn(block);
+  const { root, draw, mini, calls } = drawn(block, { openRow: 1, openSets: true });
   mini("끝만").fire("click");
   assert.deepEqual(block.rows[1].epochs, ["last"]);
   const own = root.byTag("input").find((item) => item.attrs["aria-label"] === "이 LoRA 만 강도");
@@ -196,7 +196,7 @@ test("another LoRA's row: 끝만, its own strengths and its trigger; the setting
 
 test("the file list arriving late draws the epochs in place", () => {
   const refresh = [];
-  const { root, view } = drawn(newLoraBlock("enaa"), { loras: [], onFiles: (fn) => refresh.push(fn) });
+  const { root, view } = drawn(newLoraBlock("enaa"), { openRow: 0, loras: [], onFiles: (fn) => refresh.push(fn) });
   assert.equal(root.byClass("ais-lx-epochs")[0].byClass("ais-lx-chip").length, 0);
   view.loras = FILES;
   for (const fn of refresh) fn(FILES);
@@ -242,6 +242,7 @@ test("the panel shows each LoRA axis' grid, how much smaller its picture gets, a
     choices: async () => ({ items: FILES }), plan: async () => answer, getState: () => ({ prompt: "<lora:enaa:1>" }),
   });
   mount(view.element);
+  view.element.byClass("ais-lx-row")[0].byClass("ais-fold")[0].fire("click");
   const settle = async () => {
     t.mock.timers.tick(1000);
     for (let i = 0; i < 5; i++) await Promise.resolve();
@@ -255,7 +256,8 @@ test("the panel shows each LoRA axis' grid, how much smaller its picture gets, a
   answer = { errors: ["LoRA 축: 비교할 에폭을 하나 이상 고르세요", "생성하지 않습니다."], labels: {}, lora_preview: {}, lora_table: {} };
   view.refreshEstimate();
   await settle();
-  assert.match(view.element.byClass("ais-lx-grid")[0].textContent, /에폭을 하나 이상 고르세요/);
+  assert.match(view.element.byClass("ais-xyz-error")[0].textContent, /에폭을 하나 이상 고르세요/);
+  assert.equal(view.element.byClass("ais-lx-grid")[0].textContent, "");
   assert.equal(view.element.byClass("ais-xyz-smaller")[0].hidden, true);
 });
 
@@ -266,7 +268,7 @@ test("a chip keeps the keyboard focus over the redraw it causes", () => {
   });
   mount(view.element);
   view.choices.loras = FILES;
-  view.render();
+  view.toggleRow(0, 0);
   const chip = () => view.element.byClass("ais-lx-chip").find((item) => item.textContent === "4");
   chip().focus();
   const before = chip();

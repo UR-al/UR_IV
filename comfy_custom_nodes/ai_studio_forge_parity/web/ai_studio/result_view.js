@@ -1,16 +1,18 @@
 // Anima studio: the result column (C4 middle, 680px) drawn into AIStudioResultView's DOM widget — image, 미리보기 /
 // XYZ 격자 tabs, progress, gallery, the seven gallery buttons and 갤러리 자동 비우기. The gallery's image refs are kept as
-// JSON in the node's hidden `view` widget; the settings each image was made with are kept for this session only.
+// JSON in the node's hidden `view` widget; the settings each image was made with are kept for this session only. The pictures
+// of a prompt list (prompt_line.js) stay together under their prompt's number and name.
 // ←/→ (Home/End) pick the previous/next gallery image while the focus is somewhere in this node (a click in it puts it
 // there): the key listener is on the node's own element, nothing on document or window. The picked thumbnail is kept in
 // the middle of the strip (result_gallery.css has the focus styles). With the focus in the node, the canvas's own shortcuts
 // (Delete, Backspace, ...) stay in it too: ComfyUI would run them on this node.
 // The enlarged view (a click on the image) pages through the gallery; the pick follows it (`follow`).
 // Pure ES module: nothing runs at import (ComfyUI also loads this file as an extension).
+import { leftText } from "./run_times.js";
 import { h, icon, pill, refKey } from "./studio_dom.js";
 import { lightboxOpen, openLightbox } from "./studio_lightbox.js";
 
-const GALLERY_LIMIT = 40;
+const GALLERY_LIMIT = 120; // ten prompts with a grid of ten each
 const NOTICE_MS = 8000;
 const AUTO_CLEAR = "갤러리 자동 비우기";
 const GALLERY_CSS_ID = "aistudio-result-gallery-css";
@@ -34,6 +36,12 @@ export const GALLERY_BUTTONS = Object.freeze([
 
 const isRef = (ref) => ref && typeof ref === "object" && typeof ref.filename === "string" && ref.filename !== "";
 const cleanRef = (ref) => ({ filename: ref.filename, subfolder: String(ref.subfolder || ""), type: ref.type || "output" });
+
+/** The saved prompts of the gallery's pictures, `key -> {no, name}`; broken ones are left out. */
+function cleanRows(raw) {
+  const isRow = (row) => row && typeof row === "object" && Number.isInteger(row.no) && typeof row.name === "string";
+  return Object.fromEntries(Object.entries(raw && typeof raw === "object" ? raw : {}).filter(([, row]) => isRow(row)).map(([key, { no, name }]) => [key, { no, name }]));
+}
 
 function duration(seconds) {
   const total = Math.max(0, Math.round(seconds));
@@ -90,7 +98,9 @@ export class ResultView {
     this.running = false;
     this.elapsed = null; // ms of the last run that made images
     this.progress = null;
+    this.line = null; // the prompts of the run, `{at, rows: [{no, name, state}]}`; null for a run of one
     this.previewUrl = "";
+    this.looking = false; // a finished picture was picked during the run: it stays in the big place instead of the live preview
     this.notice = "";
     this.view = this.read();
     this.uncentred = false; // the pick still has to be brought to the middle: the strip had no size when it was picked
@@ -114,9 +124,11 @@ export class ResultView {
     } catch {
       raw = {};
     }
-    const gallery = (Array.isArray(raw.gallery) ? raw.gallery : []).filter(isRef).map(cleanRef).slice(0, GALLERY_LIMIT);
+    const rows = cleanRows(raw.rows);
+    const gallery = (Array.isArray(raw.gallery) ? raw.gallery : []).filter(isRef).slice(0, GALLERY_LIMIT)
+      .map((ref) => ({ ...cleanRef(ref), ...(Object.hasOwn(rows, ref.row) ? { row: ref.row } : {}) }));
     const selected = Number.isInteger(raw.selected) && raw.selected >= 0 && raw.selected < gallery.length ? raw.selected : 0;
-    return { tab: raw.tab === "grid" ? "grid" : "preview", gallery, selected, grid: isRef(raw.grid) ? cleanRef(raw.grid) : null, auto_clear: raw.auto_clear === true };
+    return { tab: raw.tab === "grid" ? "grid" : "preview", gallery, rows, selected, grid: isRef(raw.grid) ? cleanRef(raw.grid) : null, auto_clear: raw.auto_clear === true };
   }
 
   load() {
@@ -139,14 +151,18 @@ export class ResultView {
   /**
    * New images go in front, in their own order; the first of them is picked. `replace` (RunController: a generation's
    * first images) empties the gallery first with 갤러리 자동 비우기 on, so a stopped or failed run leaves the last images (Forge).
+   * `row` {key, no, name}: the prompt of a list they were made from.
    */
-  add(items, replace = false) {
+  add(items, replace = false, row = null) {
     const fresh = items.filter((item) => isRef(item.image));
     if (!fresh.length) return;
     for (const item of fresh) if (item.record) this.records.set(refKey(item.image), item.record);
     const keys = new Set(fresh.map((item) => refKey(item.image)));
     const rest = replace && this.view.auto_clear ? [] : this.view.gallery.filter((ref) => !keys.has(refKey(ref)));
-    this.view.gallery = [...fresh.map((item) => cleanRef(item.image)), ...rest].slice(0, GALLERY_LIMIT);
+    this.view.gallery = [...fresh.map((item) => ({ ...cleanRef(item.image), ...(row ? { row: row.key } : {}) })), ...rest].slice(0, GALLERY_LIMIT);
+    const rows = { ...this.view.rows, ...(row ? { [row.key]: { no: row.no, name: row.name } } : {}) };
+    const used = new Set(this.view.gallery.map((ref) => ref.row));
+    this.view.rows = Object.fromEntries(Object.entries(rows).filter(([key]) => used.has(key)));
     this.view.selected = 0;
     if (this.galleryEl) this.galleryEl.scrollLeft = 0; // the picked image is in front now
     this.save();
@@ -165,13 +181,14 @@ export class ResultView {
     const onThumb = !!active && active !== this.galleryEl && this.galleryEl.contains?.(active) === true;
     this.view.selected = index;
     this.view.tab = "preview";
+    this.looking = true;
     this.save();
     if (redraw) this.render();
     else {
-      Array.from(this.galleryEl.children).forEach((thumb, at) => { thumb.className = `ais-thumb ${at === index ? "sel" : ""}`; });
+      this.thumbs.forEach((thumb, at) => { thumb.className = `ais-thumb ${at === index ? "sel" : ""}`; });
       this.renderStage();
     }
-    const thumb = this.galleryEl.children[index];
+    const thumb = this.thumbs[index];
     if (onThumb && thumb !== active) thumb?.focus?.({ preventScroll: true }); // centre() alone scrolls the strip
     this.centre(true);
     this.announce();
@@ -226,7 +243,7 @@ export class ResultView {
    */
   centre(smooth = false) {
     const box = this.galleryEl;
-    const thumb = box?.children?.[this.view.selected];
+    const thumb = this.thumbs?.[this.view.selected];
     if (!thumb) {
       this.uncentred = false;
       return;
@@ -247,12 +264,16 @@ export class ResultView {
   }
 
   onStudioEvent(type, payload) {
+    if (["running", "images", "grid"].includes(type)) this.looking = false;
     if (type === "running") {
       this.running = payload.running;
       this.elapsed = payload.elapsed ?? this.elapsed;
       this.progress = null;
       this.setPreview(null);
       this.render();
+    } else if (type === "line") {
+      this.line = payload;
+      this.renderProgress();
     } else if (type === "progress") {
       this.progress = payload;
       this.renderProgress();
@@ -261,13 +282,13 @@ export class ResultView {
       this.renderStage();
     } else if (type === "images") {
       this.view.tab = "preview";
-      this.add(payload.items, payload.replace);
+      this.add(payload.items, payload.replace, payload.row);
       this.render();
       this.centre();
     } else if (type === "grid") {
       this.view.grid = cleanRef(payload.item.image);
       this.view.tab = "grid";
-      this.add([payload.item, ...(payload.subgrids || [])], payload.replace);
+      this.add([payload.item, ...(payload.subgrids || [])], payload.replace, payload.row);
       this.render();
       this.centre();
     } else if (type === "notice") {
@@ -304,7 +325,8 @@ export class ResultView {
   render() {
     const tab = (name, text) =>
       h("button", { type: "button", class: `ais-pill ${this.view.tab === name ? "on" : "off"}`, "aria-pressed": this.view.tab === name ? "true" : "false",
-        onClick: () => { this.view.tab = name; this.save(); this.render(); } }, text);
+        title: name === "preview" && this.running ? "지금 그리는 그림 보기" : undefined,
+        onClick: () => { this.view.tab = name; this.looking = false; this.save(); this.render(); } }, text);
     const scrolled = this.galleryEl?.scrollLeft ?? 0; // the gallery is drawn anew
     const held = this.holdsFocus(); // on a thumbnail it goes away with the old strip
     this.progressEl = h("div", { class: "ais-progress" });
@@ -333,18 +355,27 @@ export class ResultView {
     this.renderStage();
   }
 
+  /** The run: a bar a prompt, each filled by its cells and their steps; above them which prompt it is (in a list) and when all of it is done. */
   renderProgress() {
     if (!this.progressEl) return;
     this.progressEl.hidden = !this.running;
-    const p = this.progress;
     if (!this.running) return;
-    const cell = p?.cell ? `칸 ${p.cell.index} / ${p.cell.total} · ` : "";
-    const step = p ? `스텝 ${p.value} / ${p.max} · ${p.percent}%` : "준비 중";
-    const eta = p && p.eta !== null && p.eta !== undefined ? `남은 시간 약 ${duration(p.eta)}` : "";
-    this.progressEl.replaceChildren(
-      h("div", { class: "ais-progress-text" }, h("span", {}, cell + step), h("span", {}, eta)),
-      h("div", { class: "ais-progress-bar" }, h("div", { style: `width:${p ? Math.min(100, p.percent) : 0}%` })),
-    );
+    const { progress: p, line } = this;
+    const step = p?.max > 0 ? p.value / p.max : 0;
+    const drawn = Math.round((p?.cell ? (p.cell.index - 1 + step) / p.cell.total : step) * 100);
+    const detail = p ? [p.cell && `칸 ${p.cell.index} / ${p.cell.total}`, p.cell?.text, `스텝 ${p.value} / ${p.max}`].filter(Boolean).join(" · ") : "준비 중";
+    const rows = line?.rows || [{ state: "now" }];
+    const bar = ({ no, name, state }) => {
+      const width = state === "now" ? drawn : state === "wait" ? 0 : 100;
+      return h("div", { class: `ais-progress-bar ${state}`, title: name && `${no} ${name}` }, h("div", { style: `width:${Math.min(100, width)}%` }));
+    };
+    this.progressEl.replaceChildren(...[
+      h("div", { class: "ais-progress-text" },
+        h(line ? "b" : "span", { class: "ais-progress-what" }, line ? `프롬프트 ${line.at + 1} / ${rows.length} · ${rows[line.at].name}` : detail),
+        h("span", {}, Number.isFinite(p?.left) ? leftText(p.left) : "")),
+      h("div", { class: "ais-progress-bars" }, rows.map(bar)),
+      line && h("div", { class: "ais-progress-what" }, detail),
+    ].filter(Boolean));
   }
 
   renderNotice() {
@@ -359,7 +390,7 @@ export class ResultView {
     let zoom = null; // what a click on the image opens big (`ref`: what `follow` picks); the live step preview opens nothing
     let xyzCaption = null;
     let text = this.running ? "생성 중 미리보기 (중간 단계)" : "선택한 이미지";
-    if (this.running && this.previewUrl && this.view.tab === "preview") src = this.previewUrl;
+    if (this.running && this.previewUrl && !this.looking && this.view.tab === "preview") src = this.previewUrl;
     else if (this.view.tab === "grid") {
       if (this.view.grid) {
         src = this.ctx.imageUrl(this.view.grid);
@@ -370,10 +401,11 @@ export class ResultView {
       src = this.ctx.imageUrl(pickedRef);
       zoom = { items: this.view.gallery.map((ref) => ({ url: this.ctx.imageUrl(ref), ref })), index: this.view.selected };
       const xyz = this.records.get(refKey(pickedRef))?.xyz;
-      if (xyz?.text) {
+      const row = this.view.rows[pickedRef.row];
+      if (row || xyz?.text) {
         xyzCaption = h("div", { class: "ais-stage-xyz", "data-stage-xyz": "" },
-          h("span", { class: "ais-stage-xyz-idx" }, `칸 ${xyz.index}/${xyz.total}`),
-          h("span", { class: "ais-stage-xyz-txt" }, xyz.text));
+          row && h("span", { class: "ais-stage-row" }, h("b", { class: "ais-box-no" }, String(row.no)), row.name),
+          xyz?.text && [h("span", { class: "ais-stage-xyz-idx" }, `칸 ${xyz.index}/${xyz.total}`), h("span", { class: "ais-stage-xyz-txt" }, xyz.text)]);
       }
     }
     const img = src
@@ -383,16 +415,30 @@ export class ResultView {
     this.stage.replaceChildren(...(img ? [xyzCaption, img].filter(Boolean) : [h("div", { class: "ais-stage-empty" }, text)]));
   }
 
+  /** The strip; with pictures of a prompt list in it, a group a prompt under its number and name. */
   gallery() {
-    return h("div", { class: "ais-gallery", tabindex: "0", "aria-label": GALLERY_LABEL }, this.view.gallery.map((ref, index) => {
-      const xyz = this.records.get(refKey(ref))?.xyz;
-      return h("button", { type: "button", class: `ais-thumb ${index === this.view.selected ? "sel" : ""}`, title: ref.filename, "aria-label": ref.filename,
-        onClick: () => {
-          this.pick(index);
-          if (!this.holdsFocus()) this.focusGallery(); // where a click does not focus a button (Safari)
-        } },
-      h("img", { src: this.ctx.imageUrl(ref, true), loading: "lazy", alt: "" }),
-      xyz ? h("span", { class: "ais-thumb-xyz", title: `칸 ${xyz.index}/${xyz.total} · ${xyz.text}` }, `#${xyz.index}`) : null);
-    }));
+    const { gallery, rows, selected } = this.view;
+    this.thumbs = gallery.map((ref, index) => this.thumb(ref, index, index === selected));
+    const groups = [];
+    gallery.forEach(({ row }, index) => {
+      if (!index || gallery[index - 1].row !== row) groups.push({ row: rows[row], thumbs: [] });
+      groups.at(-1).thumbs.push(this.thumbs[index]);
+    });
+    const grouped = groups.some((group) => group.row);
+    return h("div", { class: `ais-gallery${grouped ? " grouped" : ""}`, tabindex: "0", "aria-label": GALLERY_LABEL }, !grouped ? this.thumbs : groups.map((group) =>
+      h("div", { class: "ais-group" },
+        h("div", { class: "ais-group-head", title: group.row?.name }, group.row && [h("b", { class: "ais-box-no" }, String(group.row.no)), h("span", {}, group.row.name)]),
+        h("div", { class: "ais-group-thumbs" }, group.thumbs))));
+  }
+
+  thumb(ref, index, selected) {
+    const xyz = this.records.get(refKey(ref))?.xyz;
+    return h("button", { type: "button", class: `ais-thumb ${selected ? "sel" : ""}`, title: ref.filename, "aria-label": ref.filename,
+      onClick: () => {
+        this.pick(index);
+        if (!this.holdsFocus()) this.focusGallery(); // where a click does not focus a button (Safari)
+      } },
+    h("img", { src: this.ctx.imageUrl(ref, true), loading: "lazy", alt: "" }),
+    xyz ? h("span", { class: "ais-thumb-xyz", title: `칸 ${xyz.index}/${xyz.total} · ${xyz.text}` }, xyz.short || `#${xyz.index}`) : null);
   }
 }
