@@ -18,9 +18,10 @@ from .studio_choices import unet_family
 from .studio_moss_layout import moss_layout_infotext
 from .studio_moss_pose import moss_pose_infotext
 from .studio_moss_slg import moss_slg_infotext, normalize_moss_slg
+from .studio_moss_fp16 import moss_fp16_infotext
 from .studio_moss_spectrum import moss_spectrum_infotext
 from .studio_state import (effective_attention, effective_cross_attn, effective_layer_skip, effective_moss_layout, effective_moss_pose,
-                           effective_moss_spectrum, effective_negative, effective_prompt, generation_size, lora_split_steps, size_grid)
+                           effective_moss_fp16, effective_moss_spectrum, effective_negative, effective_prompt, generation_size, lora_split_steps, size_grid)
 from .studio_upscale import hires_size
 
 # ComfyUI sampler name -> Forge label.  Unknown names are written as they are.
@@ -273,6 +274,7 @@ def build_infotext(state: dict, *, seed: int, extra: dict[str, str] | None = Non
     params.update(_upscale_params(state.get("upscale") or {}))
     if effective_attention(state) != "launch":
         params["Attention"] = effective_attention(state)
+    params.update(moss_fp16_infotext(effective_moss_fp16(state)))
     if effective_layer_skip(state):
         params.update(moss_slg_infotext(normalize_moss_slg(state.get("moss_slg"))))
     if effective_moss_spectrum(state):

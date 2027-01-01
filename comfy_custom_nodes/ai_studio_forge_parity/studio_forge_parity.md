@@ -137,6 +137,10 @@ xformers > PyTorch 순, 실행 옵션으로 정함). 위 비교의 ComfyUI는 Sa
 - 계열은 체크포인트 이름으로 정한다: `moss` → MOSS-Image, `krea` → Krea2, 나머지 → Anima. Forge 대응이 없는 항목이다.
 - MOSS fp32: ComfyUI-MOSS-Toolkit `MOSSStreamFP32`. 코어 로더로 읽은 모델에서만 된다. Sage·Flash 로 켠 ComfyUI 에서는 fp32 로
   도는 텍스트 블록 두 개만 PyTorch 어텐션으로 보낸다(1.30.1, `moss_fp32_text_attention`).
+- MOSS FP16 연산(1.39.0): 생성할 때 `UNETLoader` 자리에 `AIStudioMossFP16Loader` 를 넣는다(`studio_logic.js loadFp16`). fp32 stream 을 켰고
+  레퍼런스와 구도 제어가 꺼졌을 때만이다(`effective_moss_fp16`). `weight_dtype` 을 바꿔 둔 로더는 그대로 둔다. `parameters` 에
+  `MOSS precision: fp16`. 이 키가 없는 기록과 그림은 bf16 으로 친다(`postRunState`, `imageSettings`). 모델을 부르는 동안만
+  `allow_fp16_accumulation` 과 `comfy_force_forward` 를 켠다(`fp16_products`).
 - MOSS 레이어 스킵(1.20.0): 아래 "스텝 줄 스위치". 같은 노드(`AIStudioMossStream`)가 맡고 외부 팩은 필요 없다.
 - Anima 레퍼런스: SnapRef 또는 ComfyUI-Anima-Ref-Adapter. 가중치는 Anima base(28블록) 기준이고, 2.9B·3.8B 는 일반 LoRA 와
   같은 블록 계보 표로 변환한 사본을 쓴다(실측 확인). 변환 없이 쓰면 SnapRef 는 참조 그림을 베끼고 Ref Adapter 는 노이즈가

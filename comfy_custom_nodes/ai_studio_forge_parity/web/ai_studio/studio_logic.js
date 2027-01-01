@@ -104,6 +104,7 @@ export const DEFAULT_STATE = deepFreeze({
   moss_negpip: false, // MOSS's own switch: on, its tokenizer reads a plain sentence's parentheses as weights
   attention: "launch", // what ComfyUI was started with, else a registered attention function
   moss_stream: true, // MOSS-Image only: the fp32 residual stream
+  moss_fp16: true, // MOSS-Image only (pack 1.39.0), under that stream: fp16 weights and products
   moss_layer_skip: true, // MOSS-Image only: the uncond pass skips block 22 (OpenMOSS's sampling); an older panel gets it too
   moss_slg: MOSS_SLG_DEFAULT, // which blocks, and standard SLG in its place (moss_slg_plan.js); the switch above is both's
   moss_spectrum: MOSS_SPECTRUM_DEFAULT, // MOSS-Image only (pack 1.33.0): forecasts steps, changes the picture's details
@@ -146,7 +147,7 @@ export const DEFAULT_STATE = deepFreeze({
 });
 
 const SECTIONS = new Set(["forge_like", "hires", "upscale", "sam3", "i2i"]);
-const SWITCHES = new Set(["moss_layer_skip", ...Object.values(BOX_SWITCHES)]); // studio_state._bool: anything but a boolean is the default
+const SWITCHES = new Set(["moss_layer_skip", "moss_fp16", ...Object.values(BOX_SWITCHES)]); // studio_state._bool: anything but a boolean is the default
 const REFERENCE_SECTIONS = ["snapref", "ref_adapter", "krea2"];
 const POST_SECTIONS = Object.freeze({ upscale: "upscale", hires: "hires", sam3: "sam3" });
 // Post runs route the image around the stages they do not use, so e.g. an upscale never takes a VAE round trip.
@@ -620,6 +621,10 @@ export function mossPose(s) {
   return runs ? s.moss_pose : null;
 }
 
+/** Does a run load the MOSS file in fp16 (studio_state.effective_moss_fp16)? Under the fp32 stream alone; a reference and a control
+ * picture are read outside it, where MOSS-Image nearly fills fp16's range. */
+export const mossFp16Runs = (s) => Boolean(s.moss_fp16 && s.moss_stream) && modelFamily(s.unet) === "moss" && !s.reference.on && !mossPose(s);
+
 const boxWords = (s) => layoutBoxes(s).map((box) => box.desc);
 
 /** True when a prompt has an explicit `(x:1.2)`: Krea2's encoder reads it as words, and MOSS's without NegPiP. `action`: as in missingPicks. */
@@ -884,6 +889,18 @@ function writeRoles(prompt, roleIds, table) {
   }
 }
 
+export const FP16_LOADER = "AIStudioMossFP16Loader"; // studio_moss_fp16.py
+const FP16_TEXT_KEY = "MOSS precision";
+
+/** The pack's fp16 loader in place of ComfyUI's for a run that has it. Another loader, or a dtype somebody set there, stays: then
+ * the run, and with it the image's text, has no fp16. */
+function loadFp16(prompt, roleIds, s) {
+  if (!mossFp16Runs(s)) return;
+  const node = prompt[String(roleIds.unet)];
+  s.moss_fp16 = node?.class_type === "UNETLoader" && (node.inputs.weight_dtype ?? "default") === "default";
+  if (s.moss_fp16) prompt[String(roleIds.unet)] = { ...node, class_type: FP16_LOADER, inputs: { unet_name: node.inputs.unet_name } };
+}
+
 function prepared(state, rng) {
   const s = withDefaults(state);
   s.seed = concreteSeed(s.seed, rng || Math.random);
@@ -898,6 +915,7 @@ function prepared(state, rng) {
 export function applyStateToPrompt(apiPrompt, roleIds, state, options = {}) {
   const s = prepared(state, options.rng);
   const out = structuredClone(apiPrompt);
+  loadFp16(out, roleIds, s);
   writeRoles(out, roleIds, mainInputs(s, options));
   linkReferenceMasks(out, roleIds.anima_ref);
   const pose = mossPose(s);
@@ -954,7 +972,8 @@ export function postRunState(record, currentState, action) {
   const routed = { ...current.routed, on: false }; // the Routed card the same way (pack 1.28.0): its tags are in the prompt
   const moss_layout = { ...current.moss_layout, on: false }; // and the layout boxes: without them in its record it had none (pack 1.34.0)
   const moss_pose = { ...current.moss_pose, on: false }; // the pose too (pack 1.35.0)
-  const merged = withDefaults({ ...current, loras: [], ...EMPTY_PROMPT_BOXES, ...BOX_SWITCHES_ON, camera, routed, moss_layout, moss_pose, ...generation });
+  const moss_fp16 = false; // made in bf16 (before pack 1.39.0)
+  const merged = withDefaults({ ...current, loras: [], ...EMPTY_PROMPT_BOXES, ...BOX_SWITCHES_ON, camera, routed, moss_layout, moss_pose, moss_fp16, ...generation });
   for (const section of Object.values(POST_SECTIONS)) {
     merged[section] = { ...current[section], on: POST_SECTIONS[action] === section };
   }
@@ -984,6 +1003,7 @@ export function postPrompt(apiPrompt, roleIds, record, action, currentState = re
   if (!image) throw new Error("postPrompt: the record has no image");
   const s = prepared(postRunState(record, currentState, action), options.rng);
   const out = structuredClone(apiPrompt);
+  loadFp16(out, roleIds, s);
   writeRoles(out, roleIds, mainInputs(s, { ...options, postAction: action }));
   linkReferenceMasks(out, roleIds.anima_ref);
   writeRoles(out, roleIds, {
@@ -1032,6 +1052,7 @@ export function recordFromParameters(text) {
   if (params.Model) record.model = params.Model; // not a state key: it only tells which family made the image
   if (params[LAYOUT_TEXT_KEY]) record.moss_layout = readMossLayout(params);
   if (params[POSE_TEXT_KEY]) record.moss_pose = readMossPose(params);
+  if (params[FP16_TEXT_KEY]) record.moss_fp16 = params[FP16_TEXT_KEY] === "fp16";
   const cfg = Number.parseFloat(params["CFG scale"]);
   if (Number.isFinite(cfg)) record.cfg = cfg;
   const size = /^(\d+)x(\d+)$/.exec(params.Size ?? "");

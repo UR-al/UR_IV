@@ -17,6 +17,7 @@ from .studio_infotext import (LATENT_LABELS, LORA_BASE_KEY, LORA_CROSS_ATTN_KEY,
 from .studio_moss_layout import read_moss_layout
 from .studio_moss_pose import read_moss_pose
 from .studio_moss_slg import read_moss_slg
+from .studio_moss_fp16 import read_moss_fp16
 from .studio_moss_spectrum import read_moss_spectrum
 from .studio_state import ATTENTION_MODES, INPAINT_FILLS, NEGATIVE_SWITCH, single_prompt
 
@@ -144,10 +145,10 @@ def parse_infotext(text) -> dict | None:
     settings["camera"] = {"on": False}
     # Likewise the Routed LoRA card's tags (pack 1.28.0) and packed triggers are in the prompt.
     settings["routed"] = {"on": False}
-    # MOSS's layer skip, Spectrum, layout boxes and pose change it too; on another family the panel's switches mean nothing and stay.
+    # MOSS's layer skip, Spectrum, layout boxes, pose and fp16 change it too; on another family the panel's switches mean nothing and stay.
     if unet_family(params.get("Model", "")) == "moss":
         settings.update(read_moss_slg(params), moss_spectrum=read_moss_spectrum(params), moss_layout=read_moss_layout(params),
-                        moss_pose=read_moss_pose(params))
+                        moss_pose=read_moss_pose(params), moss_fp16=read_moss_fp16(params))
 
     hires = any(key.startswith("Hires ") for key in params)
     settings["hires"] = _hires(params) if hires else {"on": False}

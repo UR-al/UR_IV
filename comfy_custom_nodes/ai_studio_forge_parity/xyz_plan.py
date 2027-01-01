@@ -761,7 +761,7 @@ def plan_xyz(state: dict, axes: list, options: dict, *, rng: random.Random, fami
         return XyzPlan(errors=_refusal(exc.args, axes))
     return XyzPlan(
         cells=cells,
-        order=_order(counts, {letter: axis.spec.cost for letter, axis in zip(LETTERS, parsed)}),
+        order=_order(counts, {letter: xyz_switches.run_cost(axis.spec.id, axis.spec.cost, base, family) for letter, axis in zip(LETTERS, parsed)}),
         labels={letter: [_label(axis.spec, v) for v in axis.values] for letter, axis in zip(LETTERS, parsed)},
         fixed=fixed,
         infotext_extra=_infotext(parsed, fixed),

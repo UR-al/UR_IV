@@ -101,6 +101,8 @@ inspector recognises them.
   `AIStudioMossPose` (both prompts with that control picture, for MOSS-Image with the control LoRA of its kind) and
   `AIStudioControlSteps` (the control LoRA and its prompts for the first steps only, then the MODEL and the prompts without them);
   pack 1.35.0+, see "1.35.0 changes" and "1.36.0 changes"
+- `AIStudioMossFP16Loader` (a MOSS-Image file -> MODEL in fp16 with fp16 accumulation, for the fp32 stream only; the studio puts
+  it in place of `UNETLoader` when a run is queued; pack 1.39.0+, see "1.39.0 changes")
 - `AIStudioMossReferenceStream` (MODEL -> MODEL, pack 1.32.0+: right after a SnapRef Moss node, so its read works beside the
   fp32 stream and torch.compile (1.32.1); the app's MOSS workspace graph (`core/comfy_workflows/families/moss.py`) puts it there)
 - `AIStudioLoraControl`, `AIStudioCFGSchedule`, `AIStudioWordEmphasis` (Anima studio, 1.17.0: LoRA Base 먼저 / 교차 어텐션 제외,
@@ -116,6 +118,27 @@ When the app generates from an ANIMA custom workflow it keeps
 model chain as they are (they already handle the 28/40/52-block layouts) and
 remaps only a core `LoraLoader` to `ForgeNeoAnimaLoraLoader`. Other LoRA nodes
 (including core `LoraLoaderModelOnly`) are rejected before queueing.
+
+## 1.39.0 changes
+
+- **MOSS-Image 를 bf16 대신 FP16 으로 계산한다** (`studio_moss_fp16.py`). 모델 카드의 fp32 stream 옆 `FP16 연산` 스위치고, 기본 켬이다.
+  X/Y/Z 축은 `[MOSS] FP16 연산`.
+  - 더 정확하다. 같은 시드의 1024x1024 한 장을 전부 fp32 로 뽑은 그림과 비교했다(SSIM, 1 이 똑같음): 전 0.954, FP16 0.994.
+  - 더 빠르다. RTX 5090, 2048x2048 에서 한 스텝 3.37초 → 3.07초(-9 %). 1024x1024 에서는 약 20 %.
+  - 전에 뽑은 그림을 같은 시드로 다시 뽑으면 잔 세부가 달라진다. 똑같이 뽑으려면 끈다.
+  - Sage 어텐션을 같이 쓰면 2048x2048 한 스텝이 2.32초(-31 %)다. 그 그림은 SSIM 0.982 로, bf16 으로 PyTorch 어텐션을 쓴 전보다 가깝다.
+- **fp32 stream 을 켰을 때만 쓴다.** MOSS 는 블록 사이에 흐르는 값이 FP16 한계 65,504 에 거의 닿아서(2048x2048 에서 64,096) 그냥 FP16 으로
+  돌리면 큰 그림이 까맣게 나온다([KBlueLeaf 의 측정](https://huggingface.co/KBlueLeaf/MOSS-Image-FP16-fixed)). stream 을 켜면 그 값은 fp32 로
+  흐르고 블록 안의 곱셈만 FP16 이다.
+- 레퍼런스(SnapRef)나 구도 제어를 켠 그림은 전처럼 bf16 이다. 그 그림들을 읽는 계산은 stream 밖에서 돈다.
+- 가중치도 FP16 으로 읽는다. LoRA 를 bf16 가중치에 합치면 거기서 다시 반올림된다. 양자화 파일(INT8 등)은 전과 같다.
+- torch.compile 노드와 같이 쓸 수 있다. FP16 누산을 켜면 ComfyUI 는 블록마다 곱셈 하나를 comfy_kitchen 의 함수로 보내는데, torch.compile 이 그 함수를
+  추적하지 못해 생성이 멈췄다(comfy_kitchen 0.2.42). 그 곱셈도 나머지와 같은 길로 돌린다. 그림은 같고 속도 차이는 없었다.
+- X/Y/Z 에서 fp32 stream, 레퍼런스, 구도 제어를 끄고 켜면 FP16 도 같이 바뀐다. 그때마다 모델을 다시 읽으므로 그 축을 바깥쪽으로 돌린다.
+- 1.39.0 전에 뽑은 MOSS 그림을 `같은 시드` 로 다시 뽑거나 후처리하면 그 그림처럼 bf16 으로 계산한다.
+- 노드: `AIStudioMossFP16Loader`. 생성할 때 요청에서 `UNETLoader` 자리에 넣으므로 저장한 워크플로를 고칠 필요가 없다. 로더의 `weight_dtype` 을 직접
+  바꿔 둔 워크플로는 그대로 둔다.
+- 이미지 정보에 `MOSS precision: fp16` 이 남는다. 없는 MOSS 그림은 bf16 으로 뽑은 것이라 설정을 가져오면 꺼진다.
 
 ## 1.38.0 changes
 

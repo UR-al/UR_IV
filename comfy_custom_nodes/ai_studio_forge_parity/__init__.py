@@ -78,6 +78,11 @@ from .studio_nodes import (
     NODE_CLASS_MAPPINGS as _STUDIO_NODES,
     NODE_DISPLAY_NAME_MAPPINGS as _STUDIO_DISPLAY_NAMES,
 )
+# MOSS-Image in fp16 (pack 1.39.0): the loader a run gets while the panel's FP16 switch is on. Registers nothing at import.
+from .studio_moss_fp16 import (
+    NODE_CLASS_MAPPINGS as _STUDIO_MOSS_FP16_NODES,
+    NODE_DISPLAY_NAME_MAPPINGS as _STUDIO_MOSS_FP16_DISPLAY_NAMES,
+)
 # MOSS-Image pose, depth and outline control (pack 1.35.0, 1.36.0): the control picture, the prompts with it, its steps. Registers nothing at import.
 from .studio_pose_nodes import (
     NODE_CLASS_MAPPINGS as _STUDIO_POSE_NODES,
@@ -87,7 +92,7 @@ from .studio_routes import register_routes as _register_studio_routes
 from .lora_routes import register_lora_handlers as _register_lora_handlers
 
 
-__version__ = "1.38.0"
+__version__ = "1.39.0"
 
 # ComfyUI's unload-all-models (/free, OOM recovery, --disable-smart-memory)
 # also releases the SAM3 bundle this pack keeps between runs. No-op outside
@@ -137,6 +142,7 @@ NODE_CLASS_MAPPINGS = _merge_node_maps(
     _DORA_MODE_NODES,
     _STUDIO_NODES,
     _STUDIO_MODEL_NODES,
+    _STUDIO_MOSS_FP16_NODES,
     _STUDIO_POSE_NODES,
     _STUDIO_ADHERENCE_NODES,
     _ROUTED_LOKR_NODES,
@@ -158,6 +164,7 @@ NODE_DISPLAY_NAME_MAPPINGS.update(_MOSS_SPECTRUM_DISPLAY_NAMES)
 NODE_DISPLAY_NAME_MAPPINGS.update(_DORA_MODE_DISPLAY_NAMES)
 NODE_DISPLAY_NAME_MAPPINGS.update(_STUDIO_DISPLAY_NAMES)
 NODE_DISPLAY_NAME_MAPPINGS.update(_STUDIO_MODEL_DISPLAY_NAMES)
+NODE_DISPLAY_NAME_MAPPINGS.update(_STUDIO_MOSS_FP16_DISPLAY_NAMES)
 NODE_DISPLAY_NAME_MAPPINGS.update(_STUDIO_POSE_DISPLAY_NAMES)
 NODE_DISPLAY_NAME_MAPPINGS.update(_STUDIO_ADHERENCE_DISPLAY_NAMES)
 NODE_DISPLAY_NAME_MAPPINGS.update(_ROUTED_LOKR_DISPLAY_NAMES)

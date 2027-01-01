@@ -15,7 +15,7 @@ import { mossSlgRows } from "./moss_slg_view.js";
 import { mossSpectrumRow } from "./moss_spectrum_view.js";
 import { labelMark } from "./preset_logic.js";
 import { FAMILY_LABELS } from "./studio_ext.js";
-import { BOX_LABELS, BOX_SWITCHES, CROSS_ATTN_MODES, DORA_MODES, INPAINT_FILLS, LORA_BASE_MAX, PROMPT_SWITCHES, defaultModel, fileStem, inpaintByDetailer, familyHasNegpip, imageSize, modelFamily, negpipKey, pickCheckpoint, sizeStep, withDefaults } from "./studio_logic.js";
+import { BOX_LABELS, BOX_SWITCHES, CROSS_ATTN_MODES, DORA_MODES, FP16_LOADER, INPAINT_FILLS, LORA_BASE_MAX, PROMPT_SWITCHES, defaultModel, fileStem, inpaintByDetailer, familyHasNegpip, imageSize, modelFamily, mossPose, negpipKey, pickCheckpoint, sizeStep, withDefaults } from "./studio_logic.js";
 import { pulledState } from "./studio_settings.js";
 import { autoGrow, card, guardCanvasKeys, h, numberBox, optionItems, pill, row, select } from "./studio_dom.js";
 
@@ -29,6 +29,9 @@ const NEGPIP_NO_FAMILY = "불가: Krea2 는 가중치를 못 읽음. 빼고 싶�
 const NEGPIP_TITLE = { anima: "음수 가중치 (단어:-1.0)", moss: "음수 가중치 (단어:-1.0). 켜면 (단어:1.2) 도 읽고, 글의 괄호도 가중치가 됨: 글자 괄호는 \\( \\)" };
 const STREAM_MISSING = "불가: ComfyUI-MOSS-Toolkit 노드 팩(MOSSStreamFP32)이 설치돼 있지 않음";
 const STREAM_OLD_GRAPH = "불가: 이 워크플로에는 fp32 노드가 없음. AI Studio Anima.json 을 새로 여세요";
+const FP16_NO_STREAM = "불가: fp32 stream 을 켜야 씀. 없이 FP16 으로 계산하면 큰 그림에서 값이 넘쳐 까맣게 나올 수 있음";
+const FP16_RESTART = "불가: ComfyUI 를 다시 켜면 쓸 수 있음";
+const FP16_REFERENCE = "불가: 레퍼런스나 구도 제어를 켜면 bf16 으로 계산함";
 const SKIP_OLD_GRAPH = "불가: 이 워크플로에는 MOSS 노드가 없음. AI Studio Anima.json 을 새로 여세요";
 // The 스텝 row's switches of the two fixed boxes: [box, pill text, tooltip]; off, the box keeps its text. The same two flags
 // as those boxes' switches on the prompt card: either one moves both.
@@ -143,6 +146,14 @@ export class PanelView {
     return this.ctx.hasRole && !this.ctx.hasRole("moss_stream") ? STREAM_OLD_GRAPH : "";
   }
 
+  /** Why MOSS cannot compute in fp16 now ("" = it can; studio_logic mossFp16Runs). */
+  fp16Block(s) {
+    if (!nodeInstalled(FP16_LOADER)) return FP16_RESTART;
+    if (this.streamBlock() || !s.moss_stream) return FP16_NO_STREAM;
+    const reference = s.reference.on && !referenceBlock(this.family, s.reference.method, this.ctx.hasRole);
+    return reference || mossPose(s) ? FP16_REFERENCE : "";
+  }
+
   /** Why MOSS's layer skip cannot run here ("" = it can): this graph predates the MOSS node. It needs no other pack. */
   layerSkipBlock() {
     return this.ctx.hasRole && !this.ctx.hasRole("moss_stream") ? SKIP_OLD_GRAPH : "";
@@ -227,6 +238,7 @@ export class PanelView {
     if (image) state.i2i.image = image;
     if (this.negpipBlock()) Object.assign(state, { negpip: false, moss_negpip: false });
     if (this.streamBlock()) state.moss_stream = false;
+    if (!nodeInstalled(FP16_LOADER)) state.moss_fp16 = false; // the other reasons are the run's own (mossFp16Runs): an axis may lift them
     if (this.layerSkipBlock()) Object.assign(state, { moss_layer_skip: false, moss_spectrum: { ...state.moss_spectrum, on: false } });
     if (this.loraCtlBlock()) Object.assign(state, { lora_base: 0, lora_cross_attn: CROSS_ATTN_MODES[0] });
     if (this.attentionBlock()) {
@@ -428,6 +440,7 @@ export class PanelView {
     const unet = select(optionItems(this.choices.unets, s.unet, { empty: "[체크포인트]" }), s.unet,
       (value) => this.set((st) => pickCheckpoint(st, value, { tes: this.choices.tes, vaes: this.choices.vaes }), true), { title: "[체크포인트]" });
     const stream = this.streamBlock();
+    const fp16 = this.fp16Block(s);
     return card("모델 · 샘플링", head, [
       unet,
       pick("tes", "te", "[TE]"),
@@ -436,6 +449,10 @@ export class PanelView {
         ? row("fp32 stream", pill(s.moss_stream && !stream, () => this.set((st) => { st.moss_stream = !st.moss_stream; }, true), {
           title: stream || "손가락·글자 오차 감소. VRAM 약 0.6GB 더, 속도 약 1.5~10% 느림",
           disabled: Boolean(stream),
+        }), "FP16 연산", pill(s.moss_fp16 && !fp16, () => this.set((st) => { st.moss_fp16 = !st.moss_fp16; }, true), {
+          title: fp16 || "모델을 bf16 대신 FP16 으로 계산. fp32 원본에 더 가깝고 2048 에서 약 9% 빠름. 같은 시드라도 bf16 그림과 잔 세부가 다름",
+          disabled: Boolean(fp16),
+          focusKey: "moss_fp16",
         }))
         : null,
       this.family === "moss" ? mossSlgRows(s, this.layerSkipControl()) : null,

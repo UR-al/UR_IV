@@ -15,11 +15,12 @@ from dataclasses import dataclass
 
 from .studio_moss_layout import usable_boxes
 from .studio_post_schema import POST_SCHEMA
-from .studio_state import PROMPT_SWITCHES
+from .studio_state import PROMPT_SWITCHES, effective_moss_pose
 
 SWITCH_GROUP = "켜기 / 끄기"
 ID_PREFIX = "sw."
 NEGPIP = "negpip"
+MOSS_FP16 = "moss_fp16"
 MOSS_LAYOUT = "sw.moss_layout.on"
 MOSS_POSE = "sw.moss_pose.on"
 
@@ -48,7 +49,7 @@ class Switch:
         return ID_PREFIX + self.field
 
 
-_PATCH, _WORDS, _LORAS = 0.2, 0.1, 0.5  # a model patch to redo, a prompt to encode, LoRAs to merge again
+_PATCH, _WORDS, _LORAS, _FILE = 0.2, 0.1, 0.5, 1.5  # a model patch to redo, a prompt to encode, LoRAs to merge again, the model file to load again
 _BOX_LABELS = {"prompt_prefix": "선행 고정", "prompt_char_count": "인물 수", "prompt_character": "캐릭터", "prompt_copyright": "작품",
                "prompt_artist": "작가", "prompt": "프롬프트", "prompt_suffix": "후행 고정"}
 _FORGE = (("forge_like.master", True),)
@@ -79,6 +80,7 @@ SWITCHES: tuple[Switch, ...] = (
     Switch("negative_on", "[프롬프트] 네거티브 칸", cost=_WORDS, bake=True),
     Switch(NEGPIP, "[NegPiP] 켜기", ("anima", "moss"), cost=_PATCH),
     Switch("moss_stream", "[MOSS] fp32 stream", ("moss",), cost=_PATCH),
+    Switch(MOSS_FP16, "[MOSS] FP16 연산", ("moss",), (("moss_stream", True),), _FILE),
     Switch("moss_layout.on", "[MOSS] 배치 박스", ("moss",), cost=_WORDS),
     Switch("moss_pose.on", "[MOSS] 구도 제어", ("moss",), cost=_LORAS),
     Switch("moss_pose.hands", "[MOSS] 구도 포즈: 손", ("moss",), _POSE, _WORDS),
@@ -100,6 +102,7 @@ SWITCHES: tuple[Switch, ...] = (
     *(Switch(f"forge_like.{key}", f"[Forge처럼] {label}", needs=_FORGE, cost=_PATCH) for key, label in _FORGE_LABELS.items()),
 )
 _BY_ID = {switch.id: switch for switch in SWITCHES}
+_TAKE_FP16_AWAY = ("sw.moss_stream", "sw.reference.on", "sw.moss_pose.on")  # studio_state.effective_moss_fp16
 _BOX_OF = {f"{ID_PREFIX}{path}": box for box, path in PROMPT_SWITCHES.items()}
 _ROUTED_AXES = ("routed_artist", "routed_limit")
 MIX_AXIS_IDS = frozenset(switch.id for switch in SWITCHES if switch.field.startswith("lora_mix."))
@@ -107,6 +110,11 @@ MIX_AXIS_IDS = frozenset(switch.id for switch in SWITCHES if switch.field.starts
 
 def bakes(axis_id: str) -> bool:
     return axis_id in _BY_ID and _BY_ID[axis_id].bake
+
+
+def run_cost(axis_id: str, cost: float, state: dict, family: str) -> float:
+    """``cost``, or a file load where the axis moves a MOSS run between bf16 and fp16: the dearer an axis, the further out it loops."""
+    return max(cost, _FILE) if family == "moss" and state["moss_fp16"] and axis_id in _TAKE_FP16_AWAY else cost
 
 
 def set_path(state: dict, path: str, value) -> None:
@@ -142,6 +150,8 @@ def refusal(axis_id: str, state: dict, family: str, axis_ids: list) -> str:
     box = _BOX_OF.get(axis_id)
     if (box and not (state.get(box) or "").strip()) or (switch.field == "negative_on" and not (state.get("negative") or "").strip()):
         return "칸이 비어 있어서 켜도 꺼도 같음"
+    if switch.field == MOSS_FP16 and (state["reference"]["on"] or effective_moss_pose(state)):
+        return "레퍼런스나 구도 제어를 켜면 늘 bf16 이라 켜도 꺼도 같음"
     if switch.field.startswith("moss_pose."):
         if (reason := pose_refusal(state)) or switch.id == MOSS_POSE:
             return reason

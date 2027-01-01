@@ -3,11 +3,12 @@
 // has its infotext, which studio_infotext_read.py reads through POST /infotext/parse.
 // Pure ES module without side effects (ComfyUI also loads every .js under web/ as an extension).
 import { INFOTEXT_KEYS } from "./studio_exif.js";
-import { fileStem, missingLoras, pickCheckpoint, withDefaults } from "./studio_logic.js";
+import { fileStem, missingLoras, modelFamily, pickCheckpoint, withDefaults } from "./studio_logic.js";
 
 const PANEL = "AIStudioPanel";
 const XYZ = "AIStudioXYZView";
 const INFOTEXT_LINE = /^Steps: /m;
+const IN_FP16 = /(^|, )MOSS precision: fp16(,|$)/m;
 const HIRES_FILES = Object.freeze({ upscaler: "upscalers", vae: "vaes" });
 const LISTED = Object.freeze({ unet: "unets", te: "tes", vae: "vaes", sampler: "samplers", scheduler: "schedulers" });
 
@@ -33,9 +34,11 @@ export function imageSettings(entries) {
   const text = (key) => entries.find((entry) => entry.key === key)?.text;
   const workflow = parsed(text("workflow"));
   const panel = savedWidget(workflow, PANEL);
-  if (panel) return { panel, xyz: savedWidget(workflow, XYZ) };
   const infotext = INFOTEXT_KEYS.map(text).find((value) => value && INFOTEXT_LINE.test(value));
-  return infotext ? { infotext } : null;
+  if (!panel) return infotext ? { infotext } : null;
+  // A MOSS panel from before the FP16 switch (pack 1.39.0) cannot say how the image was made; its text does.
+  if (panel.moss_fp16 === undefined && modelFamily(panel.unet) === "moss") panel.moss_fp16 = IN_FP16.test(infotext || "");
+  return { panel, xyz: savedWidget(workflow, XYZ) };
 }
 
 const byName = (list, name) => (list || []).find((item) => item === name || fileStem(item) === name);

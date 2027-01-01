@@ -108,6 +108,7 @@ DEFAULT_STATE: dict = {
     "moss_negpip": False,
     "attention": ATTENTION_MODES[0],
     "moss_stream": True,  # MOSS-Image only: the fp32 residual stream
+    "moss_fp16": True,  # pack 1.39.0, MOSS only and under that stream: fp16 weights and products (studio_moss_fp16)
     # MOSS-Image only: the uncond pass skips block 22, OpenMOSS's own sampling. A panel saved before 1.20.0 gets it too.
     "moss_layer_skip": True,
     # Which blocks, and the guide's other variant, standard SLG (pack 1.31.0, studio_moss_slg.py); the switch above is both's
@@ -522,6 +523,7 @@ def normalize_state(raw: object) -> dict:
         "moss_negpip": _bool(raw.get("moss_negpip"), d["moss_negpip"]),
         "attention": _enum(raw.get("attention"), d["attention"], "attention"),
         "moss_stream": _bool(raw.get("moss_stream"), d["moss_stream"]),
+        "moss_fp16": _bool(raw.get("moss_fp16"), d["moss_fp16"]),
         "moss_layer_skip": _bool(raw.get("moss_layer_skip"), d["moss_layer_skip"]),
         "moss_slg": normalize_moss_slg(raw.get("moss_slg")),
         "moss_spectrum": normalize_moss_spectrum(raw.get("moss_spectrum")),
@@ -623,6 +625,13 @@ def effective_moss_pose(state: dict) -> dict | None:
     runs = (pose.get("on") is True and pose.get("image") and _family_by_name(state.get("unet", "")) == "moss"
             and not state["reference"]["on"] and not inpaint_by_detailer(state))
     return pose if runs else None
+
+
+def effective_moss_fp16(state: dict) -> bool:
+    """Does a run load the MOSS file in fp16 (``studio_moss_fp16``)? Under the fp32 stream alone; a reference and a control
+    picture are read outside it, where MOSS-Image nearly fills fp16's range."""
+    return (_family_by_name(state.get("unet", "")) == "moss" and state.get("moss_fp16") is True and state.get("moss_stream") is True
+            and not state["reference"]["on"] and effective_moss_pose(state) is None)
 
 
 def lora_split_steps(state: dict) -> int:

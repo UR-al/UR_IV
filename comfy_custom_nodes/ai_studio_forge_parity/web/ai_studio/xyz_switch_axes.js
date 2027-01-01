@@ -13,6 +13,7 @@ export const SWITCH_AXES = Object.freeze([
   ["sw.negative_on", "[프롬프트] 네거티브 칸"],
   ["sw.negpip", "[NegPiP] 켜기"],
   ["sw.moss_stream", "[MOSS] fp32 stream"],
+  ["sw.moss_fp16", "[MOSS] FP16 연산"],
   ["sw.moss_layout.on", "[MOSS] 배치 박스"],
   ["sw.moss_pose.on", "[MOSS] 구도 제어"],
   ["sw.moss_pose.hands", "[MOSS] 구도 포즈: 손"],

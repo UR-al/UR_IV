@@ -67,7 +67,7 @@ class MossSlgInfotextTests(unittest.TestCase):
         standard = {"mode": "standard"}
         for raw in ({"moss_layer_skip": False, "moss_slg": standard}, {"unet": "anima.safetensors", "moss_slg": standard}):
             with self.subTest(raw=raw):
-                self.assertNotIn("MOSS", self._text(**raw).split("\n")[-1].replace("Model: moss_image_sft", ""))
+                self.assertNotRegex(self._text(**raw), "MOSS (layer skip|SLG)")
         back = self._back(moss_layer_skip=False, moss_slg=standard)
         self.assertIs(back["moss_layer_skip"], False)
         self.assertNotIn("moss_slg", back)  # the panel's own numbers stay
