@@ -431,7 +431,8 @@ class StudioHandlerRegistrationTests(unittest.IsolatedAsyncioTestCase):
         # They are added while the pack imports (the server mounts what exists); none may be added lazily later.
         expected = {("GET", "/choices"), ("GET", "/tags"), ("POST", "/xyz/plan"), ("POST", "/xyz/grid"),
                     ("POST", "/open_output"), ("POST", "/to_input"), ("POST", "/wildcards/expand"), ("POST", "/infotext/parse"),
-                    ("GET", "/presets"), ("POST", "/presets")}  # the prompt-box presets (preset_routes, test_studio_presets)
+                    ("GET", "/presets"), ("POST", "/presets"),  # the prompt-box presets (preset_routes, test_studio_presets)
+                    ("POST", "/unload")}  # 모델 내리기 (test_studio_unload)
         # (the LoRA picker's /loras/* routes are registered by lora_routes and checked in test_lora_routes)
         self.assertEqual({k for k in studio_routes._HANDLERS if not k[1].startswith("/loras/")}, expected)
         studio_routes._HANDLERS.clear()

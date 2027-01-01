@@ -192,7 +192,9 @@ PACK_ID = "ai_studio_forge_parity"
 # files in models/tag_search written by tools/build_tag_search.py); without the files it is the letter search as before.
 # 1.39.0: MOSS-Image in fp16 under the fp32 stream (studio_moss_fp16: AIStudioMossFP16Loader in place of UNETLoader when a run is
 # queued), on by default. Axis "[MOSS] FP16 연산", infotext "MOSS precision". A reference or a control picture keeps bf16.
-PACK_VERSION = "1.39.0"
+# 1.40.0: two buttons on the panel take models out of VRAM (studio_unload, POST /unload): ComfyUI's image models, and the LLMs in
+# this PC's Ollama and Strata. A switch takes the LLMs out before every run.
+PACK_VERSION = "1.40.0"
 OWNER_ID = "ai-studio-pro.bundled-comfy-nodes"
 OWNER_MARKER = ".aistudio-owned.json"
 

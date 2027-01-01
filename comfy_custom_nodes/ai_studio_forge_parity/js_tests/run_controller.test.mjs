@@ -99,7 +99,7 @@ function plan2x2(stateOf = () => ({})) {
 // The panel's model picks (missingPicks refuses a run while any is empty).
 const PICKS = { unet: "anima-2.9b.safetensors", te: "qwen_3_06b_base.safetensors", vae: "qwen_image_vae.safetensors" };
 
-function setup({ plan = plan2x2(), xyz = { on: false }, parameters = null, state = {}, route = null, loras = undefined, extFiles = undefined, reloadLoras = undefined, roleClass = undefined, now = () => 0 } = {}) {
+function setup({ plan = plan2x2(), xyz = { on: false }, parameters = null, state = {}, route = null, loras = undefined, extFiles = undefined, reloadLoras = undefined, roleClass = undefined, beforeRun = undefined, now = () => 0 } = {}) {
   const api = new FakeApi();
   const emitted = [];
   const routes = [];
@@ -108,6 +108,7 @@ function setup({ plan = plan2x2(), xyz = { on: false }, parameters = null, state
   const controller = new RunController({
     api,
     basePrompt: fakeBasePrompt(baseCalls),
+    beforeRun,
     roleIds: () => ROLE_IDS,
     roleClass,
     getState: () => withDefaults({ ...structuredClone(DEFAULT_STATE), ...PICKS, ...state }),
@@ -230,6 +231,39 @@ test("stop marks remaining cells null", async () => {
   const images = cellImages(gridBody(routes));
   assert.deepEqual(images, [`cell${plan.order[0]}.png`, null, null, null]);
   assert.equal(controller.running, false);
+});
+
+test("a run that draws makes room once, before its first prompt; the pose preview does not", async () => {
+  const item = { image: ref("picked.png"), record: { state: withDefaults({ ...PICKS, seed: 7 }), seed: 7 } };
+  const starts = {
+    생성: [(controller) => controller.generate(), {}, 1],
+    와일드카드: [(controller) => controller.generate(), { state: { prompt: "__a__", batch: 2 }, route: () => ({ states: [1, 2].map((seed) => withDefaults({ ...PICKS, seed })), missing: [] }) }, 2],
+    "X/Y/Z": [(controller) => controller.generate(), { xyz: XYZ_ON }, 4],
+    "같은 시드": [(controller) => controller.sameSeed(item), {}, 1],
+    Hires: [(controller) => controller.runPost("hires", item), { state: { hires: { on: true, upscaler: "4x.pth" } } }, 1],
+  };
+  for (const [name, [start, options, prompts]] of Object.entries(starts)) {
+    const seen = [];
+    const { api, controller, baseCalls } = setup({ ...options, beforeRun: async (stopped) => { seen.push([api.queued.length, baseCalls.length, stopped()]); } });
+    await start(controller);
+    assert.deepEqual([seen, api.queued.length], [[[0, 0, false]], prompts], name);
+  }
+  const { api, controller } = setup({ state: { moss_pose: { on: true, image: "a.png" } }, beforeRun: () => assert.fail("no image model is needed") });
+  await controller.previewPose();
+  assert.equal(api.queued.length, 1);
+});
+
+test("stop ends a run that is still making room, and nothing is queued", async () => {
+  let stopped;
+  const { api, controller, emitted } = setup({ beforeRun: (given) => { stopped = given; return new Promise(() => {}); } }); // an LLM that writes on
+  const run = controller.generate();
+  await new Promise(setImmediate);
+  assert.deepEqual([controller.running, api.queued.length], [true, 0]);
+  await controller.stop();
+  await run;
+  assert.equal(stopped(), true);
+  assert.deepEqual([controller.running, api.queued.length], [false, 0]);
+  assert.deepEqual(emittedOf(emitted, "running").map((event) => event.running), [true, false]);
 });
 
 test("stop during queueing never queues the remaining cells", async () => {

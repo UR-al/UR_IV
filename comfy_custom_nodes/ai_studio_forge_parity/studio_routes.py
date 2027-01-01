@@ -19,6 +19,7 @@ The routes (all JSON; a failure is ``{"error": ...}`` with status 400, the prese
                               500 when the file is there but cannot be opened
 - ``POST /presets``           one preset change ``{op, ...}`` -> the new ``{doc, limits}`` (+ ``id`` for ``add``);
                               404 for a preset that is gone, 500 when the file cannot be read or written
+- ``POST /unload``            ``{what: "image" | "llm"}``: ComfyUI's models / the LLMs in Ollama and Strata out of VRAM (``studio_unload``)
 
 Each ``handle_*`` is a pure function ``-> (status, dict)``; the aiohttp wrappers are thin.  An image is only ever
 named by ``{filename, subfolder, type}`` and must resolve inside ComfyUI's output, temp or input folder.
@@ -36,7 +37,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from . import preset_routes, studio_choices, studio_infotext_read, studio_tag_meaning, studio_tags, studio_wildcards, xyz_plan
+from . import preset_routes, studio_choices, studio_infotext_read, studio_tag_meaning, studio_tags, studio_unload, studio_wildcards, xyz_plan
 from .compat import folder_paths_module
 
 LOGGER = logging.getLogger("ai_studio_forge_parity")
@@ -494,6 +495,7 @@ def register_studio_handlers() -> None:
     add_handler("POST", "/xyz/grid", _route(handle_grid))
     add_handler("POST", "/open_output", _route(handle_open_output, read="none", loopback_only=True))
     add_handler("POST", "/to_input", _route(handle_to_input))
+    add_handler("POST", "/unload", _route(studio_unload.handle_unload))
     preset_routes.register_preset_handlers(add_handler, _route)  # GET / POST /presets
 
 

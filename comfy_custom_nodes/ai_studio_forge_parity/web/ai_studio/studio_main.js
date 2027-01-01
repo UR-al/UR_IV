@@ -19,6 +19,7 @@ import { engineRoomCollapsed, toggleEngineRoom } from "./studio_engine_room.js";
 import { unetFamily } from "./studio_logic.js";
 import { readPngText } from "./studio_pnginfo.js";
 import { ROLE_PROPERTY } from "./studio_roles.js";
+import { createUnloader } from "./unload_view.js";
 import { XyzView } from "./xyz_view.js";
 
 const ROUTE = "/aistudio/studio";
@@ -138,6 +139,14 @@ async function readParameters(ref) {
   const buffer = await readImage(ref);
   return buffer ? (await readPngText(buffer)).parameters || null : null;
 }
+
+// 모델 내리기's switch is a setting of ComfyUI's: it belongs to this PC, not to a workflow or a picture.
+const LLM_FIRST = "AIStudio.LlmFirst";
+const llmFirst = {
+  get: () => Boolean(app.extensionManager?.setting?.get(LLM_FIRST)),
+  set: (on) => app.extensionManager.setting.set(LLM_FIRST, on).catch((error) => notice(`설정을 저장하지 못함: ${error.message}`)),
+};
+const unloader = createUnloader({ route, notice, auto: llmFirst.get, busy: (what, busy) => emit("unload", { what, busy }) });
 
 /** graphToPrompt with the role nodes set to `modes` (R7 bypass) for this one call; the graph keeps its own modes. */
 async function basePrompt(modes) {
@@ -318,6 +327,8 @@ function contextFor(comfyClass) {
       previewPose: () => controller.previewPose().catch((error) => notice(String(error?.message || error))),
       imageUrl,
       stop: () => controller.stop(),
+      unload: unloader.press,
+      llmFirst,
       changed: () => emit("state", null),
       engineRoom,
       i2i,
@@ -385,6 +396,14 @@ function wrapQueue() {
 
 app.registerExtension({
   name: "AIStudio.Studio",
+  settings: [{
+    id: LLM_FIRST,
+    category: ["AI Studio", "모델 내리기", LLM_FIRST],
+    name: "생성할 때 LLM 먼저 내리기 (Ollama, Strata)",
+    type: "boolean",
+    defaultValue: false,
+    onChange: () => viewOf(PANEL)?.renderTop(),
+  }],
 
   // init: runs before the node types are registered, so the controller exists before any UI node is created.
   init() {
@@ -392,6 +411,7 @@ app.registerExtension({
     controller = new RunController({
       api,
       basePrompt,
+      beforeRun: unloader.beforeRun,
       roleIds,
       roleClass: (role) => roleNodes().get(role)?.comfyClass,
       getState: () => {

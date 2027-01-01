@@ -211,7 +211,8 @@ export class RunController {
   /**
    * `deps`: `api` (ComfyUI api: queuePrompt, interrupt, deleteItem, addEventListener, cancelJob when the host has
    * it), `basePrompt(modes)` (graphToPrompt
-   * with those node modes -> `{output, workflow}`), `roleIds()`, `getState()`, `getXyz()` (`{on, axes, options}`),
+   * with those node modes -> `{output, workflow}`), optional `beforeRun(stopped)` (awaited before a run that draws: room in
+   * VRAM; `stopped()`: 정지 was pressed), `roleIds()`, `getState()`, `getXyz()` (`{on, axes, options}`),
    * `route(path, body)` (studio route JSON; throws on an HTTP error), `readParameters(imageRef)` (PNG `parameters` or
    * null), `families()`, `upscalers()`, `loras()` (LoRA file list or undefined), `extFiles()` (class -> `/object_info`
    * input, the lists the panel has read), `emit(type, payload)` for the views,
@@ -489,6 +490,7 @@ export class RunController {
     const job = this.job;
     if (!job || job.stopped) return;
     job.stopped = true;
+    job.halt?.();
     const pending = [...job.entries.values()].filter((entry) => !entry.done && !entry.started);
     const started = [...job.entries.values()].filter((entry) => !entry.done && entry.started);
     pending.forEach((entry) => {
@@ -546,6 +548,10 @@ export class RunController {
     this.progressBase = null;
     this.emit("running", { running: true, kind });
     try {
+      if (kind !== "pose" && this.deps.beforeRun) {
+        const halted = new Promise((done) => { job.halt = done; }); // 정지 does not wait for it
+        await Promise.race([this.deps.beforeRun(() => job.stopped), halted]);
+      }
       await body(job);
     } catch (error) {
       this.noticeOnce(job, errorText(error));

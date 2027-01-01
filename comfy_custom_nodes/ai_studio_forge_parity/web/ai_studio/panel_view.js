@@ -18,6 +18,7 @@ import { FAMILY_LABELS } from "./studio_ext.js";
 import { BOX_LABELS, BOX_SWITCHES, CROSS_ATTN_MODES, DORA_MODES, FP16_LOADER, INPAINT_FILLS, LORA_BASE_MAX, PROMPT_SWITCHES, defaultModel, fileStem, inpaintByDetailer, familyHasNegpip, imageSize, modelFamily, mossPose, negpipKey, pickCheckpoint, sizeStep, withDefaults } from "./studio_logic.js";
 import { pulledState } from "./studio_settings.js";
 import { autoGrow, card, guardCanvasKeys, h, numberBox, optionItems, pill, row, select } from "./studio_dom.js";
+import { unloadButtons } from "./unload_view.js";
 
 const CHOICE_KINDS = ["unets", "tes", "vaes", "samplers", "schedulers", "loras", "upscalers", "sam3", "controlnets", "face_models", "attentions", "wildcards", "moss_refs"];
 // Model picks filled with an Anima default when their list arrives empty-handed (an empty pick would run the
@@ -91,6 +92,8 @@ export class PanelView {
     this.widget = widget;
     this.ctx = ctx;
     this.running = false;
+    this.unloads = new Set(); // 모델 내리기 asked for and not answered yet: "image", "llm"
+    this.unloadAfter = false; // the image models go when the run that is going ends
     this.percent = 0;
     this.forgeOpen = false;
     this.extMemory = extMemory();
@@ -293,10 +296,17 @@ export class PanelView {
       this.running = payload.running;
       this.percent = 0;
       this.renderTop();
+      if (!this.running && this.unloadAfter) {
+        this.unloadAfter = false;
+        this.unload("image");
+      }
     } else if (type === "progress") {
       const step = payload.max > 0 ? payload.value / payload.max : 0;
       this.percent = payload.cell ? ((payload.cell.index - 1 + step) * 100) / payload.cell.total : step * 100;
       if (this.bar) this.bar.style.width = `${Math.min(100, this.percent)}%`;
+    } else if (type === "unload") {
+      this.unloads[payload.busy ? "add" : "delete"](payload.what);
+      this.renderTop();
     } else if (type === "pose") {
       this.extMemory.mossPoseSkeleton = payload;
       this.scheduleRender();
@@ -317,30 +327,46 @@ export class PanelView {
     this.autocomplete?.close(); // the prompt boxes below are rebuilt
     this.sizeText = null; // drawn again with the t2i tab
     const scrolled = this.element.querySelector(".ais-scroll")?.scrollTop ?? 0;
-    const active = globalThis.document?.activeElement; // a LoRA button the picker window gave the focus back to keeps it, and a 스텝 row switch its own
-    const focusKey = active && this.element.contains?.(active) ? active.getAttribute?.("data-focus-key") : null;
+    const giveFocusBack = this.holdFocus(); // a LoRA button the picker window gave the focus back to keeps it, and a 스텝 row switch its own
     this.top = h("div", { class: "ais-top" });
     this.thin = h("div", { class: "ais-thin" }, (this.bar = h("div")));
     const scroll = h("div", { class: "ais-scroll" }, this.common(s), this.tabs(s), this.extensions(s), this.engineBar());
     this.element.replaceChildren(this.top, this.thin, scroll);
-    if (focusKey) this.element.querySelector(`[data-focus-key="${focusKey}"]`)?.focus({ preventScroll: true });
     this.renderTop();
+    giveFocusBack();
     this.growPrompts(); // first: the prompts' height decides how far the column can scroll
     scroll.scrollTop = scrolled;
     if (globalThis.requestAnimationFrame) requestAnimationFrame(() => this.growPrompts());
   }
 
+  /** To call before a redraw: the function it returns gives the focus back to the control that had it, by its `data-focus-key`. */
+  holdFocus() {
+    const active = globalThis.document?.activeElement;
+    const key = active && this.element.contains?.(active) ? active.getAttribute?.("data-focus-key") : null;
+    return () => { if (key) this.element.querySelector(`[data-focus-key="${key}"]`)?.focus({ preventScroll: true }); };
+  }
+
   renderTop() {
     if (!this.top) return;
+    const giveFocusBack = this.holdFocus();
     const label = this.running ? "정지" : "생성 (Ctrl+Enter)";
     const button = h(
       "button",
       { type: "button", class: `ais-run ${this.running ? "stop" : ""}`, "aria-label": label, onClick: () => (this.running ? this.ctx.stop() : this.ctx.generate()) },
       label,
     );
-    this.top.replaceChildren(h("strong", {}, `${FAMILY_LABELS[this.family]} 생성`), button);
+    const unload = unloadButtons({ running: this.running, after: this.unloadAfter, busy: this.unloads, press: (what) => this.unload(what), llmFirst: this.ctx.llmFirst });
+    this.top.replaceChildren(h("strong", {}, `${FAMILY_LABELS[this.family]} 생성`), h("span", { class: "ais-top-ctl" }, unload, button));
+    giveFocusBack();
     this.thin.hidden = !this.running;
     this.bar.style.width = `${Math.min(100, this.percent)}%`;
+  }
+
+  /** 모델 내리기: `what` = "image" / "llm". During a run the image models go when all of it is done, pressed again they stay. */
+  unload(what) {
+    if (what !== "image" || !this.running) return this.ctx.unload(what);
+    this.unloadAfter = !this.unloadAfter;
+    return this.renderTop();
   }
 
   // ------------------------------------------------------------------------------------------- 공통 설정
